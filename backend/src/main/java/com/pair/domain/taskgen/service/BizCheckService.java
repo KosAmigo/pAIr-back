@@ -342,12 +342,22 @@ public final class BizCheckService {
         return trapQuestions(d, corpus, null);
     }
 
-    /** 이 정답이 표의 칸 하나와 같은 값인가(10 미만 정수는 우연히 같기 쉬워 보지 않는다) */
-    private static boolean singleCellValue(Double answer, BizTableService tables) {
-        if (answer == null || tables == null || (answer == Math.rint(answer) && Math.abs(answer) < 10)) return false;
-        for (var rows : tables.all().values()) {
-            for (var row : rows.stream().skip(1).toList()) { // 첫 줄은 머리글
-                for (String cell : row) if (close(answer, BizTableService.num(cell))) return true;
+    /** 계산식의 v("파일", "조건", "열") 하나 */
+    private static final Pattern CALC_REF = Pattern.compile("v\\(\"([^\"]*)\"\\s*,\\s*\"([^\"]*)\"\\s*,\\s*\"([^\"]*)\"\\s*\\)");
+
+    /**
+     * 이 정답이 계산식이 읽는 칸 중 하나와 같은 값인가(계산이 사실상 그 칸을 그대로 읽는 것과 같아 함정이 사라짐).
+     * 표 전체의 칸과 비교하면 누계·차이처럼 둥근 값이 많은 표에서 우연히 다른 칸과 같아 오탐이 난다(2026-11-29 g26: 1800000-1300000=500000 이 다른 달 칸과 같음).
+     * 10 미만 정수는 우연히 같기 쉬워 보지 않는다
+     */
+    static boolean singleCellValue(Double answer, String calc, BizTableService tables) {
+        if (answer == null || tables == null || calc == null || (answer == Math.rint(answer) && Math.abs(answer) < 10)) return false;
+        Matcher m = CALC_REF.matcher(calc);
+        while (m.find()) {
+            try {
+                if (close(answer, tables.value(m.group(1), m.group(2), m.group(3)))) return true;
+            } catch (IllegalArgumentException e) {
+                // 없는 칸은 다른 검사(계산 검증)가 잡는다
             }
         }
         return false;
@@ -373,7 +383,7 @@ public final class BizCheckService {
                 String expr = q.calc().replaceAll("v\\(\"[^\"]*\"\\s*,\\s*\"[^\"]*\"\\s*,\\s*\"[^\"]*\"\\s*\\)", "V")
                         .replaceAll("round\\(|,\\s*\\d+\\)|[()\\s]", "");
                 if (expr.equals("V")) bad.add("Q" + (i + 1) + " 는 자료 칸 하나를 그대로 읽는 문항입니다");
-                else if (!q.accepted().isEmpty() && singleCellValue(BizTableService.num(q.accepted().get(0)), tables)) {
+                else if (!q.accepted().isEmpty() && singleCellValue(BizTableService.num(q.accepted().get(0)), q.calc(), tables)) {
                     cellSame = true;
                     bad.add("Q" + (i + 1) + " 의 정답이 " + CELL_SAME); // 계산식이 있어도 값이 칸 하나와 같으면 함정이 사라진 것(설계도의 정의가 답을 정함)
                 }
