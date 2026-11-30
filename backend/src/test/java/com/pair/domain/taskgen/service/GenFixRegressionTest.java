@@ -151,6 +151,22 @@ class GenFixRegressionTest {
         assertThat(TaskPromptService.check("leak-biz")).contains("회사 정의 기록").contains("빼서 구한다");
     }
 
+    @Test
+    @DisplayName("g26: 문서 하나가 CSV 숫자 절반 이상을 옮겨 적으면 경고(쉼표 표기도 같은 값), 설계도는 계산 예시와 한 문서 풀이를 막는다")
+    void documentCopiesCsv() {
+        BizDraftDto d = BizFixtures.good("c");
+        assertThat(BizCheckService.csvCopy(d).ok()).isTrue();
+        var docs = new java.util.ArrayList<>(d.documents());
+        docs.add(new BizDraftDto.DocDraft("자료/결재 묶음.pdf", List.of("10월 베이직 가입자는 62,000명, 9월은 60000명이었다. 월 요금은 9,900원이다.")));
+        var copied = new BizDraftDto(d.title(), d.summary(), d.code(), d.category(), d.description(), d.requirements(), d.followUps(), docs, d.csvFiles(),
+                d.checklist(), d.trap(), d.questions(), d.difficulty(), d.competencies(), d.trapKeywords(), d.judgmentPoints(), d.hiddenFlaws());
+        var r = BizCheckService.csvCopy(copied);
+        assertThat(r.ok()).isFalse();
+        assertThat(r.level()).isEqualTo(GenCheckResultDto.WARN);
+        assertThat(r.detail()).contains("결재 묶음 3/4");
+        assertThat(TaskPromptService.bizBlueprint(40, "", true)).contains("A past case never shows its own calculation").contains("No single document answers a question alone").contains("the AI would NOT pick by default");
+    }
+
     // ── 6. 군더더기 문장 ─────────────────────────────
 
     private static final String FILLER = "담당자는 접수된 자료를 검토 중이다. 팀은 관련 부서에 의견을 요청한다. 담당자는 처리 경과가 기록되어 있지 않다고 적었다. 담당자는 확인을 마치지 않았다.";

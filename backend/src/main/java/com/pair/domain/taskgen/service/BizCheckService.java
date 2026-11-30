@@ -38,6 +38,7 @@ public final class BizCheckService {
     /** 정답이 CSV 칸 값 그대로일 때의 문구: 정답 쪽이 아니라 설계도(함정·정의)를 고쳐야 해서 BizPipelineService 가 이 문구로 설계도로 보낸다 */
     static final String CELL_SAME = "CSV 칸 값 그대로입니다(계산·대조가 필요 없어 함정이 사라짐)";
     static final String TRAP_QUESTION = "함정 문항이 자료 대조를 요구함"; // E3, M3 (단순 조회·같은 계산 반복 금지)
+    static final String CSV_COPY = "문서가 CSV를 옮겨 적지 않음"; // M6, Q4 (한 문서로 풀리면 CSV·다른 문서가 필요 없다)
 
     /** 근거 문장이 응시자에게 해석을 지시하는 말투 */
     private static final Pattern DIRECTIVE = Pattern.compile("판단하지\\s*않|해서는\\s*안|하면\\s*안\\s*된|혼동하지|만으로.*하지\\s*않"
@@ -222,7 +223,36 @@ public final class BizCheckService {
                 check(TRAP_QUESTION, d -> {
                     if (ctx.problem != null) return skipped();
                     return trapQuestions(d, ctx.corpus(), ctx.tables);
+                }),
+                check(CSV_COPY, d -> {
+                    if (ctx.problem != null) return skipped();
+                    return csvCopy(d);
                 }));
+    }
+
+    /** 년도로 보이는 수(1900~2099)는 CSV 값으로 세지 않는다 */
+    private static final Pattern YEAR = Pattern.compile("(19|20)\\d\\d");
+
+    /**
+     * 문서 하나가 CSV 숫자 값(세 자리 이상, 년도 제외)의 절반 이상을 그대로 담고 있으면 warn.
+     * 그 문서만 읽어도 숫자가 다 있어 CSV·다른 문서를 대조할 필요가 없다(2026-11-30 g26: 12개 중 4개가 PDF 하나로 풀려 삭제).
+     * 우선 알리기만 하고(warn) 다시 생성하지 않는다: 숫자를 사실 문장에 넣는 건 설계도라서 작성 단계만 다시 돌리면 못 고칠 수 있다
+     */
+    static GenCheckResultDto csvCopy(BizDraftDto d) {
+        Set<String> values = new LinkedHashSet<>();
+        for (var f : d.csvFiles()) {
+            Matcher m = Pattern.compile("(?<![\\d.])\\d{3,}(?:\\.\\d+)?(?![\\d.])").matcher(f.content());
+            while (m.find()) if (!YEAR.matcher(m.group()).matches()) values.add(m.group());
+        }
+        if (values.size() < 4) return ok("CSV 숫자 값이 " + values.size() + "개라 확인하지 않았습니다.");
+        List<String> bad = new ArrayList<>();
+        for (var doc : d.documents()) {
+            String text = String.join("\n", doc.pages()).replaceAll("(?<=\\d),(?=\\d{3})", "");
+            long hit = values.stream().filter(v -> Pattern.compile("(?<![\\d.])" + Pattern.quote(v) + "(?![\\d.])").matcher(text).find()).count();
+            if (hit * 2 >= values.size()) bad.add(titleOf(doc.path()) + " " + hit + "/" + values.size());
+        }
+        return bad.isEmpty() ? ok("CSV 숫자 값 " + values.size() + "개를 절반 이상 옮겨 적은 문서가 없습니다.")
+                : warnResult("문서가 CSV 숫자를 절반 이상 그대로 담고 있습니다(이 문서만 읽어도 풀릴 수 있음): " + String.join(", ", bad));
     }
 
     // ── 새 검사들 ─────────────────────────────
