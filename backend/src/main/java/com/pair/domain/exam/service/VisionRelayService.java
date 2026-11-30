@@ -107,6 +107,8 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
         volatile long lastRestartAt;
         volatile boolean paused;
         volatile long emptySince;
+        /** 입장 점검 중 받은 마지막 휴대폰 사진 (점검 미통과로 저장할 때 감독관용으로 남긴다). 시험이 시작되면 비운다 */
+        volatile byte[] lastCheckPhone;
         boolean removed;
 
         Room(long sessionId, long participantId, String visionKey, String pairCode, long endsAtMs) {
@@ -331,6 +333,8 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
         if (phone) touchPhone(room, now);
         if (room.exam) {
             recorder.offer(room.sessionId, room.participantId, phone ? ProctorStreamPack.Channel.PHONE : ProctorStreamPack.Channel.WEBCAM, now, image);
+        } else if (phone) {
+            room.lastCheckPhone = image;
         }
         forward(room, phone, now, image);
     }
@@ -377,6 +381,13 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
     }
 
     // ── 추론 서버가 보내는 것 (InferenceClient.Listener) ──
+
+    /** 입장 점검 중 받은 마지막 휴대폰 사진. 연결이 없거나 시험이 이미 시작됐으면 비어 있다 */
+    public java.util.Optional<byte[]> latestCheckPhone(long participantId) {
+        Room room = byParticipant.get(participantId);
+        if (room == null || room.exam) return java.util.Optional.empty();
+        return java.util.Optional.ofNullable(room.lastCheckPhone);
+    }
 
     @Override
     public void onState(String sessionKey) {
@@ -524,6 +535,7 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
     private void switchToExam(Room room, long now) {
         room.exam = true;
         room.examSinceMs = now;
+        room.lastCheckPhone = null;
         sendToWebcam(room, json.createObjectNode().put("type", "mode").put("mode", "exam"));
         try {
             worker.execute(() -> {
