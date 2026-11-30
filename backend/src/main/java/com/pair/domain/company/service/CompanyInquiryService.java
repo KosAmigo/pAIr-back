@@ -102,6 +102,15 @@ public class CompanyInquiryService {
         return CompanyResponse.from(company);
     }
 
+    /** 처리된 문의를 콘솔 목록에서 숨긴다(모든 관리자에게). dismissed=false 면 다시 보이게 한다 */
+    @Transactional
+    public void dismiss(Long inquiryId, boolean dismissed) {
+        CompanyInquiry inquiry = inquiries.lockById(inquiryId)
+                .orElseThrow(() -> new java.util.NoSuchElementException("기업 문의를 찾을 수 없습니다."));
+        if (dismissed) inquiry.dismiss(Instant.now());
+        else inquiry.restore();
+    }
+
     @Transactional
     public void reject(Long inquiryId, Long adminId) {
         CompanyInquiry inquiry = inquiries.lockById(inquiryId)
@@ -131,7 +140,7 @@ public class CompanyInquiryService {
     private static InquiryResponse view(CompanyInquiry inquiry, List<InquiryMemberDto> roster) {
         return new InquiryResponse(inquiry.getId(), inquiry.getCompanyName(), inquiry.getBusinessNo(),
                 inquiry.getContactName(), inquiry.getContactEmail(), inquiry.getMessage(), inquiry.getStatus(),
-                inquiry.getCompanyId(), inquiry.getCreatedAt(), roster);
+                inquiry.getCompanyId(), inquiry.getCreatedAt(), roster, inquiry.getDismissedAt() != null);
     }
 
     private static void validateRoster(List<InquiryMemberInputDto> roster) {

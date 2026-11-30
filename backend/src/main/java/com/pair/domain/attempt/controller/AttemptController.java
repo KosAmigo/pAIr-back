@@ -62,13 +62,16 @@ public class AttemptController {
     private final ChatAttachmentService chatAttachments;
     private final RescoreService rescores;
     private final com.pair.domain.attempt.service.AttemptRegistryService registry;
+    private final com.pair.domain.attempt.service.AttemptActiveTimeService activeTime;
 
     public AttemptController(TaskDefRepository tasks, AttemptService attempts, AttemptStateRepository store, com.pair.global.config.PairProperties props,
             AttemptRepository records, TaskCatalogService catalog, com.pair.domain.attempt.service.CheckpointService checkpoints,
             com.pair.domain.attempt.service.RollbackService rollbacks, com.pair.domain.attempt.service.ReplayTreeService replayTree,
             com.pair.domain.question.service.QuestionService questions, com.pair.domain.attempt.service.ReplayCompareService replayCompare,
             ChatAttachmentService chatAttachments,
-            RescoreService rescores, com.pair.domain.attempt.service.AttemptRegistryService registry) {
+            RescoreService rescores, com.pair.domain.attempt.service.AttemptRegistryService registry,
+            com.pair.domain.attempt.service.AttemptActiveTimeService activeTime) {
+        this.activeTime = activeTime;
         this.rescores = rescores;
         this.registry = registry;
         this.tasks = tasks;
@@ -165,8 +168,15 @@ public class AttemptController {
         var attached = chatAttachments.views(Long.parseLong(id));
         m.put("turns", store.turns(id).stream().map(t -> view(a, t, edits.getOrDefault(t.turn(), List.of()), attached)).toList());
         m.put("chatMaxChars", props.assistant().maxInputChars());
-        m.put("elapsedSeconds", Duration.between(a.startedAt(), a.submittedAt() != null ? a.submittedAt() : Instant.now()).toSeconds());
+        // 자가진단 풀이 중이면 화면을 보고 있던 시간만(여는 것도 화면 신호로 친다), 아니면 시작부터 제출까지
+        m.put("elapsedSeconds", activeTime.touch(Long.parseLong(id)));
         return m;
+    }
+
+    /** 응시 화면이 보이는 동안 30초마다 보내는 신호. 지금까지 푼 시간을 돌려준다(자리를 비운 시간은 빠진다) */
+    @PostMapping("/attempts/{id}/active")
+    public Map<String, Object> active(@PathVariable String id) {
+        return Map.of("elapsedSeconds", activeTime.touch(Long.parseLong(id)));
     }
 
     @GetMapping("/attempts/{id}/file")
