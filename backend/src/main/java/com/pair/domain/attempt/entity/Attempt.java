@@ -97,6 +97,14 @@ public class Attempt {
     @Column(name = "deleted_at", updatable = false)
     private Instant deletedAt;
 
+    /** 자가진단 응시 화면을 보고 있던 시간 합(초). 남은 시간은 제한 시간에서 이 값을 뺀다(자리를 비운 시간은 빠진다) */
+    @Column(name = "active_seconds", nullable = false)
+    private long activeSeconds;
+
+    /** 마지막으로 화면 신호를 받은 시각 */
+    @Column(name = "active_at")
+    private Instant activeAt;
+
     private Attempt(Mode mode, Long userId, Long participantId, Long taskId, String assistantModel, Instant startedAt) {
         this.mode = mode;
         this.userId = userId;
@@ -151,4 +159,22 @@ public class Attempt {
         return submittedAt != null;
     }
 
+
+    /**
+     * 화면 신호: 직전 신호에서 maxGap 안이면 그 사이를 푼 시간으로 더한다. 더 오래 비었으면(자리 비움·창 닫음) 더하지 않고 다시 센다.
+     */
+    public void touchActive(Instant now, java.time.Duration maxGap) {
+        if (activeAt != null) {
+            long gap = java.time.Duration.between(activeAt, now).toSeconds();
+            if (gap > 0 && gap <= maxGap.toSeconds()) activeSeconds += gap;
+        }
+        activeAt = now;
+    }
+
+    /** 지금까지 푼 시간(초): 쌓인 시간 + 마지막 신호 뒤 아직 maxGap 안이면 그 시간 */
+    public long activeElapsed(Instant now, java.time.Duration maxGap) {
+        if (activeAt == null) return activeSeconds;
+        long gap = java.time.Duration.between(activeAt, now).toSeconds();
+        return activeSeconds + (gap > 0 && gap <= maxGap.toSeconds() ? gap : 0);
+    }
 }

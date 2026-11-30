@@ -67,6 +67,22 @@ public class AdminCompanyController {
         return inquiries.replaceRoster(inquiryId, file.getBytes());
     }
 
+    /** 처리된 문의를 목록에서 숨긴다(모든 관리자). 대기 중 문의는 400 */
+    @PostMapping("/company-inquiries/{inquiryId}/dismiss")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void dismiss(CurrentUser user, @PathVariable Long inquiryId) {
+        requireAdmin(user);
+        inquiries.dismiss(inquiryId, true);
+    }
+
+    /** 숨긴 문의를 다시 보이게 한다 */
+    @PostMapping("/company-inquiries/{inquiryId}/restore")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void restore(CurrentUser user, @PathVariable Long inquiryId) {
+        requireAdmin(user);
+        inquiries.dismiss(inquiryId, false);
+    }
+
     @PostMapping("/company-inquiries/{inquiryId}/reject")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void reject(CurrentUser user, @PathVariable Long inquiryId) {

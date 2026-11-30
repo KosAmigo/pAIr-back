@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 과제별 최고점 랭킹 (로그인한 사람). 내 기록은 일반 회원에게만 */
+/** 과제별 최고점 랭킹 (로그인한 사람). season 을 주면 그 시즌(지난 시즌 보기), 없으면 이번 시즌. 내 기록은 일반 회원에게만 */
 @RestController
 @RequestMapping("/api/tasks")
 public class TaskRankingController {
@@ -22,7 +22,8 @@ public class TaskRankingController {
 
     @GetMapping("/{taskId}/ranking")
     public TaskRankingResponse ranking(CurrentUser user, @PathVariable String taskId,
+                                       @RequestParam(required = false) Integer season,
                                        @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) {
-        return rankings.page(taskId, user.role() == CurrentUser.Role.USER ? user.userId() : null, page, size);
+        return rankings.page(taskId, user.role() == CurrentUser.Role.USER ? user.userId() : null, season, page, size);
     }
 }

@@ -415,6 +415,10 @@ pair:
       model: claude-sonnet-5-5   # 비우면 정의 파일(grade-judge.md)의 모델. OpenAI 모델은 도구와 추론 강도를 함께 못 써서 Claude 로 둔다
       effort: medium
       checks: [C1, C2, J3, P3]
+    # 과제 생성 에이전트(4단계). 기본 꺼짐: 꺼지면 기존 한 번 호출 그대로. 측정 뒤에 켠다
+    # solo-solver: "AI 단독 풀이"를 응시자 흉내 에이전트로(응시 화면 모델·같은 AI 제한)
+    solo-solver:
+      enabled: ${PAIR_AGENT_SOLO_SOLVER:false}
 
   # 다시 채점: 응시 하나를 24시간에 채점할 수 있는 횟수(첫 채점과 채점 큐의 자동 재시도 포함). 넘으면 429
   rescore:

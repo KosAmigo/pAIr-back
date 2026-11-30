@@ -90,7 +90,7 @@ class GradeAgentShadowIntegrationTest extends ExamIntegrationTest {
     /** 이 테스트의 가짜 에이전트 서비스로 갈아 끼운다 */
     @SuppressWarnings("unchecked")
     private void useAgent(boolean enabledByConfig) {
-        var cfg = new AgentProperties(new AgentProperties.GradeShadow(enabledByConfig, null, null, null));
+        var cfg = AgentProperties.ofShadow(new AgentProperties.GradeShadow(enabledByConfig, null, null, null));
         var svc = new GradeAgentService(agentRunner, new AgentDefinitionService(JSON), cfg, pair, JSON);
         ObjectProvider<GradeAgentService> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(svc);

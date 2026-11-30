@@ -75,7 +75,7 @@ class ModelClientStepTest {
                 new DefaultUsage(100, 20, 120));
         var c = client(new ModelClient.OpenAiBackend(chat), null);
 
-        var r = c.step("gpt-6.1-terra", "system", HISTORY, TOOLS, 4000, "low");
+        var r = c.step("gpt-6.1-terra", "system", HISTORY, TOOLS, 4000, "none"); // 추론 강도가 있으면 Responses API 로 간다(ModelClientResponsesTest)
 
         assertThat(r.toolCalls()).extracting(ModelClient.ToolCall::id, ModelClient.ToolCall::name)
                 .containsExactly(org.assertj.core.groups.Tuple.tuple("call_a", "read_transcript"), org.assertj.core.groups.Tuple.tuple("call_b", "list_events"));
