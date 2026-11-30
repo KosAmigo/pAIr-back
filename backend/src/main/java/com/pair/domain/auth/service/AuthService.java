@@ -2,6 +2,9 @@ package com.pair.domain.auth.service;
 
 import com.pair.domain.auth.dto.AuthResponse;
 import com.pair.domain.auth.dto.LoginRequest;
+import com.pair.domain.auth.dto.NicknameAvailabilityResponse;
+import com.pair.domain.auth.dto.NicknameUpdateRequest;
+import com.pair.domain.auth.dto.RankingSettingRequest;
 import com.pair.domain.auth.dto.PasswordChangeRequest;
 import com.pair.domain.auth.dto.ProfileUpdateRequest;
 import com.pair.domain.auth.dto.SignupRequest;
@@ -50,11 +53,14 @@ public class AuthService {
     private final WithdrawnEmailHashService withdrawnEmailHasher;
     private final CompanyRepository companies;
     private final TransactionTemplate tx;
+    private final NicknameService nicknames;
 
     public AuthService(AuthAccountRepository accounts, RefreshSessionRepository sessions, JwtTokens tokens,
             CreditService credits, EmailVerificationService emailVerification, ExamSessionRepository examSessions,
-            WithdrawnEmailHashService withdrawnEmailHasher, CompanyRepository companies, TransactionTemplate tx) {
+            WithdrawnEmailHashService withdrawnEmailHasher, CompanyRepository companies, TransactionTemplate tx,
+            NicknameService nicknames) {
         this.tx = tx;
+        this.nicknames = nicknames;
         this.accounts = accounts;
         this.sessions = sessions;
         this.tokens = tokens;
@@ -99,6 +105,9 @@ public class AuthService {
         requireBcryptLength(request.password());
         String email = normalizeEmail(request.email());
         if (accounts.existsByEmailIgnoreCase(email)) throw new ConflictException("이미 가입된 이메일입니다.");
+        // 닉네임은 인증번호를 쓰기 전에 검사해, 닉네임만 틀렸을 때 인증번호를 다시 받지 않게 한다
+        boolean hasNickname = request.nickname() != null && !request.nickname().isBlank();
+        if (hasNickname) requireAvailableNickname(request.nickname(), null);
         EmailVerificationService.ConsumeResult verification = emailVerification.consume(email, request.code());
         if (verification != EmailVerificationService.ConsumeResult.CONSUMED) {
             throw new EmailVerificationException(verification.message());
@@ -112,9 +121,14 @@ public class AuthService {
         } else {
             account.reactivate(email, request.name().trim(), passwordHash);
         }
+        if (hasNickname) account.changeNickname(NicknameService.normalize(request.nickname()), NicknameService.key(request.nickname()));
         try {
             account = accounts.saveAndFlush(account);
         } catch (DataIntegrityViolationException e) {
+            // 위 검사 뒤에 같은 닉네임이 먼저 들어온 경우
+            if (hasNickname && !nicknames.check(request.nickname(), null).available()) {
+                throw new ConflictException("이미 사용 중인 닉네임입니다.");
+            }
             throw new ConflictException("이미 가입된 이메일입니다.");
         }
         if (newAccount) credits.grantSignup(account.getId());
@@ -196,6 +210,45 @@ public class AuthService {
         if (name.isEmpty()) throw new IllegalArgumentException("이름을 입력해 주세요.");
         account.rename(name);
         return userResponse(account);
+    }
+
+    /** 닉네임을 쓸 수 있는지(가입 화면·마이페이지). 로그인했으면 본인 지금 닉네임은 쓸 수 있다고 본다 */
+    public NicknameAvailabilityResponse checkNickname(String nickname, String accessToken) {
+        Long me = accessToken == null ? null : tokens.verify(accessToken, "access").map(JwtTokens.VerifiedToken::userId).orElse(null);
+        return nicknames.check(nickname, me);
+    }
+
+    /** 닉네임 정하기·바꾸기 */
+    @Transactional
+    public UserResponse updateNickname(String accessToken, NicknameUpdateRequest request) {
+        AuthAccount account = lockCurrentAccount(requireAccess(accessToken));
+        requireAvailableNickname(request.nickname(), account.getId());
+        account.changeNickname(NicknameService.normalize(request.nickname()), NicknameService.key(request.nickname()));
+        try {
+            accounts.saveAndFlush(account);
+        } catch (DataIntegrityViolationException e) {
+            throw new ConflictException("이미 사용 중인 닉네임입니다.");
+        }
+        return userResponse(account);
+    }
+
+    /** 랭킹 공개 동의. 일반 회원만, 공개하려면 닉네임이 있어야 한다 */
+    @Transactional
+    public UserResponse updateRanking(String accessToken, RankingSettingRequest request) {
+        AuthAccount account = lockCurrentAccount(requireAccess(accessToken));
+        if (account.getRole() != CurrentUser.Role.USER) throw new ForbiddenException("랭킹은 일반 회원만 참여할 수 있습니다.");
+        if (request.rankingPublic() && account.getNickname() == null) {
+            throw new ConflictException("랭킹을 공개하려면 먼저 닉네임을 정해 주세요.");
+        }
+        account.changeRankingPublic(request.rankingPublic());
+        return userResponse(account);
+    }
+
+    private void requireAvailableNickname(String nickname, Long exceptUserId) {
+        NicknameAvailabilityResponse r = nicknames.check(nickname, exceptUserId);
+        if (r.available()) return;
+        if (NicknameService.formatProblem(nickname) != null) throw new IllegalArgumentException(r.message());
+        throw new ConflictException(r.message());
     }
 
     @Transactional

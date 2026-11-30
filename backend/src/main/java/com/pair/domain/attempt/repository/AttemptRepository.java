@@ -118,4 +118,31 @@ public interface AttemptRepository extends JpaRepository<Attempt, Long> {
             group by a.userId
             """)
     java.util.List<UserAttemptSummary> summarizeSelfByUsers(@org.springframework.data.repository.query.Param("userIds") java.util.Collection<Long> userIds);
+
+    /**
+     * MMR 첫 응시 판정: 그 사용자가 그 과제를 처음 시작한 자가진단 응시(복기 분기 제외, 지운 응시 포함).
+     * 시작 시각이 같으면 응시 ID 순. 결과는 하나만 쓴다.
+     */
+    @Query("""
+            select a.id from Attempt a
+            where a.userId = :userId and a.taskId = :taskId and a.mode = com.pair.domain.attempt.entity.Attempt.Mode.SELF
+              and a.forkedFromCheckpointId is null
+            order by a.startedAt asc, a.id asc
+            """)
+    List<Long> findSelfAttemptIdsInStartOrder(@Param("userId") Long userId, @Param("taskId") Long taskId,
+                                              org.springframework.data.domain.Pageable page);
+
+    /** MMR 다시 채우기: 복기 분기를 뺀 자가진단 응시 전부(시작 순). 사용자·과제마다 첫 것만 쓴다 */
+    interface SelfStart {
+        Long getId();
+        Long getUserId();
+        Long getTaskId();
+    }
+
+    @Query("""
+            select a.id as id, a.userId as userId, a.taskId as taskId from Attempt a
+            where a.mode = com.pair.domain.attempt.entity.Attempt.Mode.SELF and a.forkedFromCheckpointId is null and a.userId is not null
+            order by a.startedAt asc, a.id asc
+            """)
+    List<SelfStart> findSelfStartsInOrder();
 }

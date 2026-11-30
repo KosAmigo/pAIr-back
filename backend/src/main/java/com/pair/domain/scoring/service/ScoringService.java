@@ -80,6 +80,7 @@ public class ScoringService {
     private final Duration shutdownWait;
     /** 채점 큐(Redis). pair.scoring-queue.enabled=true 일 때만 있다. */
     private final ObjectProvider<ScoringQueueService> queues;
+    private final ObjectProvider<com.pair.domain.rating.service.RatingService> ratings;
     /**
      * 채점 모델 호출 풀. 채점 1건이 모델 호출을 여러 번(모델별 calls 합) 동시에 하므로 "동시 채점 수 × 채점 1건의 호출 수"만큼 둔다.
      * 예전처럼 8개로 고정하면 동시 채점 수를 늘려도 호출이 이 풀에서 줄을 서서 처리량이 늘지 않았다(부하 테스트 2026-11-26).
@@ -91,8 +92,10 @@ public class ScoringService {
                           PromptVersionStateRepository prompts, ReferenceDocService referenceDocs, ScoringResultRepository records,
                           com.pair.domain.question.service.QuestionService questions,
                           ObjectProvider<ScoringQueueService> queues,
+                          ObjectProvider<com.pair.domain.rating.service.RatingService> ratings,
                           @Value("${pair.scoring.shutdown-wait:90s}") Duration shutdownWait) {
         this.queues = queues;
+        this.ratings = ratings;
         this.shutdownWait = shutdownWait;
         this.store = store;
         this.tasks = tasks;
@@ -267,7 +270,25 @@ public class ScoringService {
             records.fail(scoringId, e.getMessage() == null ? e.toString() : e.getMessage());
             throw e;
         }
+        applyRating(a.id());
         logSummary(a, tasks.get(a.taskId()), (int) report.get("total"), items);
+    }
+
+    /**
+     * 자가진단 MMR 반영(첫 응시만, RatingService). 채점은 이미 끝났으므로 실패해도 채점을 되돌리지 않는다:
+     * 처음 만드는 MMR 행이 겹쳐 실패하면 한 번 더 하고, 그래도 안 되면 기록만 남긴다(관리자 다시 계산으로 채운다).
+     */
+    private void applyRating(String attemptId) {
+        com.pair.domain.rating.service.RatingService r = ratings.getIfAvailable();
+        if (r == null) return;
+        for (int tryNo = 1; tryNo <= 2; tryNo++) {
+            try {
+                r.applyScored(Long.parseLong(attemptId));
+                return;
+            } catch (RuntimeException e) {
+                if (tryNo == 2) log.warn("MMR 반영 실패 attempt={}: {}", attemptId, e.toString());
+            }
+        }
     }
 
     /**

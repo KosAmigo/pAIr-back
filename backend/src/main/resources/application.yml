@@ -152,6 +152,22 @@ pair:
       per-ip: 50            # 한 곳에서 여러 계정 (학원·회사처럼 IP 를 같이 쓰는 곳을 고려)
       trusted-proxy-hops: ${PAIR_TRUSTED_PROXY_HOPS:1} # 앞단 프록시 수. nginx 앞에 HTTPS 프록시를 더 두면 2
   # 로그인 없이 부를 수 있는 API 의 IP별 요청 수 제한. 넘으면 429 (학원·회사처럼 IP 를 같이 쓰는 곳을 고려)
+  # 자가진단 MMR (RatingProperties, pAIr-docs 기획/자가진단_MMR_티어_기획안.md). 기존 응시 기록을 다시 돌려 보정한다
+  rating:
+    initial: 1500
+    k-placement: 120
+    k-mid: 60
+    k-late: 40
+    placement-count: 5
+    mid-until: 30
+    season-boost-k: 100
+    season-boost-count: 3
+    prior-weight: 10
+    prior-mean: 60
+    score-clamp: 0.01
+    reset-factor: 0.5
+    season-start: 2026-11-29T15:00:00Z   # 시즌 1 = 2026-11-30 00:00 KST, 3주마다
+    season-days: 21
   ip-limit:
     window: 1h
     mail: 40     # 인증 메일 요청

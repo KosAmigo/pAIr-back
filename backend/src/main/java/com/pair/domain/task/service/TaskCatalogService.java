@@ -1,5 +1,8 @@
 package com.pair.domain.task.service;
 
+import com.pair.domain.rating.entity.TaskRating;
+import com.pair.domain.rating.repository.TaskRatingRepository;
+
 import com.pair.domain.task.dto.TaskDefDto;
 import com.pair.domain.task.entity.Task;
 import com.pair.domain.task.repository.TaskRepository;
@@ -25,9 +28,12 @@ public class TaskCatalogService {
     private final TaskRepository records;
     private final TaskDefRepository definitions;
 
-    public TaskCatalogService(TaskRepository records, TaskDefRepository definitions) {
+    private final TaskRatingRepository ratings;
+
+    public TaskCatalogService(TaskRepository records, TaskDefRepository definitions, TaskRatingRepository ratings) {
         this.records = records;
         this.definitions = definitions;
+        this.ratings = ratings;
     }
 
     @Transactional(readOnly = true)
@@ -53,7 +59,11 @@ public class TaskCatalogService {
     }
 
     /** 응시자에게 보이는 과제 한 줄 (목록용). id 는 과제 code, type 은 dev | biz */
-    public record Summary(String id, String type, String title, int minutes, Task.Status status) {}
+    /**
+     * people: 응시하고 채점까지 받은 사람 수(사람마다 첫 응시 하나), averageScore: 그 평균 점수(0~100, 소수 한 자리, 없으면 null).
+     * 과제 MMR 은 보여 주지 않는다.
+     */
+    public record Summary(String id, String type, String title, int minutes, Task.Status status, int people, Double averageScore) {}
 
     /**
      * 응시자에게 보이는 자가진단 과제 목록: 용도 SELF, 상태 OPEN(응시 가능)과 CLOSED(목록에만 보임). HIDDEN(검수 대기)과 실전(LIVE) 과제는 뺀다.
@@ -61,10 +71,18 @@ public class TaskCatalogService {
      */
     @Transactional(readOnly = true)
     public List<Summary> selfTasks(String track) {
-        return records.findByUsageAndStatusInOrderByIdAsc(Task.Usage.SELF, List.of(Task.Status.OPEN, Task.Status.CLOSED)).stream()
+        List<Task> list = records.findByUsageAndStatusInOrderByIdAsc(Task.Usage.SELF, List.of(Task.Status.OPEN, Task.Status.CLOSED)).stream()
                 .filter(t -> track == null || track.isBlank() || t.getTrack().equalsIgnoreCase(track))
-                .map(t -> new Summary(t.getCode(), t.getTrack().toLowerCase(), t.getTitle(), t.getTimeLimitMin(), t.getStatus()))
                 .toList();
+        // 과제마다 조회하지 않고 한 번에 읽는다
+        java.util.Map<Long, TaskRating> stats = new java.util.HashMap<>();
+        ratings.findAllById(list.stream().map(Task::getId).toList()).forEach(r -> stats.put(r.getTaskId(), r));
+        return list.stream().map(t -> {
+            TaskRating r = stats.get(t.getId());
+            Double avg = r == null ? null : r.averageScore();
+            return new Summary(t.getCode(), t.getTrack().toLowerCase(), t.getTitle(), t.getTimeLimitMin(), t.getStatus(),
+                    r == null ? 0 : r.getScoredCount(), avg == null ? null : Math.round(avg * 10) / 10.0);
+        }).toList();
     }
 
     /** 응시자에게 보여 줄 과제 상세. 목록에 나오지 않는 과제(실전 복사본, 검수 대기)는 없는 과제로 본다 */
