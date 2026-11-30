@@ -4,6 +4,9 @@ import com.pair.domain.auth.dto.AuthResponse;
 import com.pair.domain.auth.dto.EmailVerificationRequest;
 import com.pair.domain.auth.dto.EmailVerificationResponse;
 import com.pair.domain.auth.dto.LoginRequest;
+import com.pair.domain.auth.dto.NicknameAvailabilityResponse;
+import com.pair.domain.auth.dto.NicknameUpdateRequest;
+import com.pair.domain.auth.dto.RankingSettingRequest;
 import com.pair.domain.auth.dto.OnboardingEmailVerificationRequest;
 import com.pair.domain.auth.dto.PasswordChangeRequest;
 import com.pair.domain.auth.dto.ProfileUpdateRequest;
@@ -25,6 +28,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -94,6 +98,27 @@ public class AuthController {
     public UserResponse updateMe(@RequestHeader(name = "Authorization", required = false) String authorization,
             @Valid @RequestBody ProfileUpdateRequest request) {
         return auth.updateProfile(bearerToken(authorization), request);
+    }
+
+    /** 닉네임을 쓸 수 있는지. 가입 전에도 부른다(로그인했으면 본인 닉네임은 쓸 수 있다고 본다) */
+    @GetMapping("/nicknames/availability")
+    public NicknameAvailabilityResponse nicknameAvailability(@RequestParam String nickname,
+            @RequestHeader(name = "Authorization", required = false) String authorization) {
+        return auth.checkNickname(nickname, bearerToken(authorization));
+    }
+
+    /** 닉네임 정하기·바꾸기. 바뀐 회원 정보를 반환한다. */
+    @PatchMapping("/me/nickname")
+    public UserResponse updateNickname(@RequestHeader(name = "Authorization", required = false) String authorization,
+            @Valid @RequestBody NicknameUpdateRequest request) {
+        return auth.updateNickname(bearerToken(authorization), request);
+    }
+
+    /** 랭킹 공개 동의 켜기·끄기. 바뀐 회원 정보를 반환한다. */
+    @PatchMapping("/me/ranking")
+    public UserResponse updateRanking(@RequestHeader(name = "Authorization", required = false) String authorization,
+            @Valid @RequestBody RankingSettingRequest request) {
+        return auth.updateRanking(bearerToken(authorization), request);
     }
 
     /** Refresh Token을 교체하고 새로운 토큰 쌍을 반환한다. */
