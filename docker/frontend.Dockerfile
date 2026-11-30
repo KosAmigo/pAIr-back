@@ -39,6 +39,15 @@ server {
         proxy_read_timeout 3600s;
     }
 
+    # 추론 서버(RunPod) → 백엔드 이벤트 콜백·주소 등록. 둘 다 서명(HMAC)으로 보호된다.
+    # 이 두 경로만 정확히 연다. /internal/ 아래의 다른 내부 API(샌드박스 등)는 밖에 열지 않는다
+    location ~ ^/internal/vision/(events|register)$ {
+        proxy_pass $backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
     # 다시 빌드하면 assets/ 파일 이름이 바뀐다. index.html 을 브라우저가 캐시하면 옛 파일을 계속 불러오므로 항상 새로 받게 한다
     location = /index.html {
         add_header Cache-Control "no-cache";

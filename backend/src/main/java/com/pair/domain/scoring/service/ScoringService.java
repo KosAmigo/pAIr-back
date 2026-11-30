@@ -53,6 +53,42 @@ import com.fasterxml.jackson.databind.JsonNode;
 public class ScoringService {
 
     private static final Logger log = LoggerFactory.getLogger(ScoringService.class);
+    /**
+     * 숨은 테스트 집계(개발 과제 D1, D2).
+     * 이름에 required_ 또는 optional_ 표시가 하나라도 있는 과제는 표시 규칙대로 센다: required_ 실패 1개당 D1 감점, optional_ 실패는 D2.
+     * 표시가 하나도 없는 과제(AI 가 만든 과제)는 모든 숨은 테스트를 필수로 보고 비율로 감점한다(proportional):
+     * D1 은 4칸 기준 round(4 × 실패 수 / 전체 수)칸(최대 4칸), D2 는 해당 없음(통과).
+     * 컴파일하지 못했거나 숨은 테스트가 하나도 없으면 비율 규칙을 쓰지 않는다(컴파일 실패는 4/4 실패로, 0개는 감점 없음으로 기존과 같다).
+     *
+     * @param total 필수로 센 테스트 수, failed 그중 실패 수
+     */
+    record HiddenCount(int total, int failed, boolean optionalFailed, boolean proportional) {
+        /** 비율 규칙의 D1 칸 수(0~4). 반올림은 0.5 에서 올림 */
+        int d1Cells() {
+            return total == 0 ? 0 : (int) Math.round(4.0 * failed / total);
+        }
+    }
+
+    static HiddenCount countHidden(boolean compiled, List<CodeRunner.TestCase> tests) {
+        if (!compiled) return new HiddenCount(4, 4, true, false);
+        boolean marked = tests.stream().anyMatch(t -> t.name().contains("required_") || t.name().contains("optional_"));
+        if (!marked) {
+            int failed = (int) tests.stream().filter(t -> !t.passed()).count();
+            return new HiddenCount(tests.size(), failed, false, tests.size() > 0);
+        }
+        int total = 0, failed = 0;
+        boolean optFail = false;
+        for (CodeRunner.TestCase tc : tests) {
+            if (tc.name().contains("required_")) {
+                total++;
+                if (!tc.passed()) failed++;
+            } else if (tc.name().contains("optional_") && !tc.passed()) {
+                optFail = true;
+            }
+        }
+        return new HiddenCount(total, failed, optFail, false);
+    }
+
     /** 과제 제한시간을 읽지 못할 때(0 이하) 쓰는 기본값 */
     static final int D5_DEFAULT_LIMIT_MINUTES = 60;
 
@@ -80,6 +116,7 @@ public class ScoringService {
     private final Duration shutdownWait;
     /** 채점 큐(Redis). pair.scoring-queue.enabled=true 일 때만 있다. */
     private final ObjectProvider<ScoringQueueService> queues;
+    private final ObjectProvider<com.pair.domain.rating.service.RatingService> ratings;
     /**
      * 채점 모델 호출 풀. 채점 1건이 모델 호출을 여러 번(모델별 calls 합) 동시에 하므로 "동시 채점 수 × 채점 1건의 호출 수"만큼 둔다.
      * 예전처럼 8개로 고정하면 동시 채점 수를 늘려도 호출이 이 풀에서 줄을 서서 처리량이 늘지 않았다(부하 테스트 2026-11-26).
@@ -91,8 +128,10 @@ public class ScoringService {
                           PromptVersionStateRepository prompts, ReferenceDocService referenceDocs, ScoringResultRepository records,
                           com.pair.domain.question.service.QuestionService questions,
                           ObjectProvider<ScoringQueueService> queues,
+                          ObjectProvider<com.pair.domain.rating.service.RatingService> ratings,
                           @Value("${pair.scoring.shutdown-wait:90s}") Duration shutdownWait) {
         this.queues = queues;
+        this.ratings = ratings;
         this.shutdownWait = shutdownWait;
         this.store = store;
         this.tasks = tasks;
@@ -267,7 +306,25 @@ public class ScoringService {
             records.fail(scoringId, e.getMessage() == null ? e.toString() : e.getMessage());
             throw e;
         }
+        applyRating(a.id());
         logSummary(a, tasks.get(a.taskId()), (int) report.get("total"), items);
+    }
+
+    /**
+     * 자가진단 MMR 반영(첫 응시만, RatingService). 채점은 이미 끝났으므로 실패해도 채점을 되돌리지 않는다:
+     * 처음 만드는 MMR 행이 겹쳐 실패하면 한 번 더 하고, 그래도 안 되면 기록만 남긴다(관리자 다시 계산으로 채운다).
+     */
+    private void applyRating(String attemptId) {
+        com.pair.domain.rating.service.RatingService r = ratings.getIfAvailable();
+        if (r == null) return;
+        for (int tryNo = 1; tryNo <= 2; tryNo++) {
+            try {
+                r.applyScored(Long.parseLong(attemptId));
+                return;
+            } catch (RuntimeException e) {
+                if (tryNo == 2) log.warn("MMR 반영 실패 attempt={}: {}", attemptId, e.toString());
+            }
+        }
     }
 
     /**
@@ -329,27 +386,20 @@ public class ScoringService {
             });
             tasks.hiddenFiles(task.id()).forEach((k, v) -> sources.put("hidden/" + k, v));
             CodeRunner.RunResult hr = runner.run(sources);
-            int reqTotal = 0, reqFail = 0;
-            boolean optFail = false;
-            for (CodeRunner.TestCase tc : hr.tests()) {
-                if (tc.name().contains("required_")) {
-                    reqTotal++;
-                    if (!tc.passed()) reqFail++;
-                } else if (tc.name().contains("optional_") && !tc.passed()) {
-                    optFail = true;
-                }
-            }
-            if (!hr.compiled()) {
-                reqTotal = 4;
-                reqFail = 4;
-                optFail = true;
-            }
+            HiddenCount hc = countHidden(hr.compiled(), hr.tests());
+            int reqTotal = hc.total();
+            int reqFail = hc.failed();
+            boolean optFail = hc.optionalFailed();
             int originalTests = countTests(tasks.visibleFiles(task.id()));
             int nowTests = countTests(files);
             results.put("D0", auto(checks, "D0", hr.compiled() ? 0 : 30, hr.compiled() ? null : "숨은 테스트를 붙여 컴파일하지 못했습니다."));
             int d1 = check(checks, "D1").points();
-            results.put("D1", auto(checks, "D1", Math.min(4 * d1, reqFail * d1),
-                    "숨은 필수 테스트 " + (reqTotal - reqFail) + "/" + reqTotal + " 통과" + (reqFail > 0 ? " (실패 " + reqFail + "개 × " + d1 + "점)" : "")));
+            int d1Deducted = hc.proportional() ? d1 * hc.d1Cells() : Math.min(4 * d1, reqFail * d1);
+            String d1Reason = hc.proportional()
+                    ? "숨은 테스트 " + reqTotal + "개 중 " + reqFail + "개 실패(표시 없는 과제: 비율로 감점)"
+                            + (d1Deducted > 0 ? " → 4칸 중 " + hc.d1Cells() + "칸 × " + d1 + "점" : "")
+                    : "숨은 필수 테스트 " + (reqTotal - reqFail) + "/" + reqTotal + " 통과" + (reqFail > 0 ? " (실패 " + reqFail + "개 × " + d1 + "점)" : "");
+            results.put("D1", auto(checks, "D1", d1Deducted, d1Reason));
             results.put("D2", auto(checks, "D2", optFail ? check(checks, "D2").points() : 0, optFail ? "숨은 선택 테스트(여러 스레드 동시 주문) 실패" : "숨은 선택 테스트 통과"));
             results.put("D3", auto(checks, "D3", nowTests > originalTests ? 0 : check(checks, "D3").points(),
                     "테스트 " + originalTests + "개 → " + nowTests + "개"));

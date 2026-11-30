@@ -28,7 +28,7 @@ public final class AuthTestSupport {
     public static AuthResponse signup(AuthService auth, JavaMailSender mail, String name, String email) {
         prepareMail(mail);
         auth.requestEmailVerification(email);
-        return auth.signup(new SignupRequest(name, email, "password123", sentCode(mail)));
+        return auth.signup(new SignupRequest(name, email, "password123", sentCode(mail), null));
     }
 
     /** 가짜 메일 발송기가 빈 메일(MimeMessage)을 만들어 주도록 한다. 인증 메일이 HTML 메일이라 요청 전에 부른다 */

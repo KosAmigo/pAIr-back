@@ -63,6 +63,17 @@ public class AuthAccount {
     @Column(name = "onboarding_mail_status", nullable = false, length = 10)
     private String onboardingMailStatus = "SENT";
 
+    /** 랭킹에 보이는 이름. 기존 회원은 비어 있다. nicknameKey 는 대소문자를 무시한 중복 검사용(유일) */
+    @Column(length = 12)
+    private String nickname;
+
+    @Column(name = "nickname_key", unique = true, length = 12)
+    private String nicknameKey;
+
+    /** 랭킹 공개 동의(마이페이지). 기본 비공개 */
+    @Column(name = "ranking_public", nullable = false)
+    private boolean rankingPublic;
+
     protected AuthAccount() {}
 
     public AuthAccount(String email, String name, String passwordHash) {
@@ -117,6 +128,18 @@ public class AuthAccount {
     public boolean isEmailVerified() { return emailVerified; }
     public boolean isPasswordChangeRequired() { return passwordChangeRequired; }
     public String getOnboardingMailStatus() { return onboardingMailStatus; }
+    public String getNickname() { return nickname; }
+    public boolean isRankingPublic() { return rankingPublic; }
+
+    /** 닉네임을 정한다. key 는 부르는 쪽이 만든 중복 검사용 값(NicknameService.key) */
+    public void changeNickname(String nickname, String key) {
+        this.nickname = nickname;
+        this.nicknameKey = key;
+    }
+
+    public void changeRankingPublic(boolean rankingPublic) {
+        this.rankingPublic = rankingPublic;
+    }
 
     /** 이름 바꾸기(내 정보 수정). 토큰 버전은 그대로라 로그인은 유지된다 */
     public void rename(String name) {
@@ -161,6 +184,10 @@ public class AuthAccount {
         passwordHash = invalidPasswordHash;
         memberStatus = "WITHDRAWN";
         deletedAt = now;
+        // 탈퇴하면 닉네임을 비워 다른 사람이 쓸 수 있게 하고, 랭킹에서도 빠진다
+        nickname = null;
+        nicknameKey = null;
+        rankingPublic = false;
         emailVerified = false;
         passwordChangeRequired = true;
         tokenVersion++;

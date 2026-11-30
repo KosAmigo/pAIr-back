@@ -105,7 +105,7 @@ public class ExamConsoleController {
     @ResponseStatus(HttpStatus.CREATED)
     public SessionSummaryResponse create(CurrentUser user, @Valid @RequestBody ExamSessionRequest req) {
         access.requireSessionCreation(user);
-        return sessions.create(req.withCompany(access.companyFor(user, req.companyId())), user.userId(), user.isAdmin());
+        return sessions.create(req.withCompany(access.companyFor(user, req.companyId())), user.userId());
     }
 
     @GetMapping("/{sessionId}")
@@ -118,7 +118,7 @@ public class ExamConsoleController {
     public SessionSummaryResponse update(CurrentUser user, @PathVariable Long sessionId, @Valid @RequestBody ExamSessionRequest req) {
         access.requireManager(user);
         access.requireSession(user, sessionId);
-        return sessions.update(sessionId, req.withCompany(access.companyFor(user, req.companyId())), user.isAdmin());
+        return sessions.update(sessionId, req.withCompany(access.companyFor(user, req.companyId())));
     }
 
     /** 시작 전 취소. 지우지 않고 canceled_at 을 남기며 대상자에게 안내 메일을 보낸다 */

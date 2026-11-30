@@ -58,16 +58,29 @@ public class EnvCheckPhotoService {
         if (s.getCanceledAt() != null) throw new IllegalStateException("취소된 회차입니다.");
         if (now.isAfter(s.getEndsAt().plus(LATE_GRACE))) throw new IllegalStateException("끝난 시험의 점검 사진은 받지 않습니다.");
 
-        byte[] jpeg = validator.decode(req.image());
-        EnvCheckPhoto f = photos.findByParticipantIdAndStage(p.getId(), req.stage()).orElse(null);
+        if (req.stage() == EnvCheckPhoto.Stage.PHONE_SETUP) throw new IllegalArgumentException("휴대폰 점검 사진은 서버가 남깁니다.");
+        return store(p, req.stage(), validator.decode(req.image()), now);
+    }
+
+    /**
+     * 서버가 받은 사진을 점검 사진으로 남긴다 (휴대폰 점검 미통과로 저장할 때의 PHONE_SETUP).
+     * 따로 커밋한다(REQUIRES_NEW): 저장이 실패해도 부른 쪽(동의 저장)이 롤백되지 않게. 사진은 서버가 받은 JPEG 그대로라 다시 검증하지 않는다.
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public EnvCheckPhotoResponse storeServerPhoto(ExamParticipant p, EnvCheckPhoto.Stage stage, byte[] jpeg) {
+        return store(p, stage, jpeg, clock.instant());
+    }
+
+    private EnvCheckPhotoResponse store(ExamParticipant p, EnvCheckPhoto.Stage stage, byte[] jpeg, Instant now) {
+        EnvCheckPhoto f = photos.findByParticipantIdAndStage(p.getId(), stage).orElse(null);
         try {
-            if (f == null) f = photos.saveAndFlush(new EnvCheckPhoto(p.getId(), req.stage(), now));
+            if (f == null) f = photos.saveAndFlush(new EnvCheckPhoto(p.getId(), stage, now));
             else f.replace(jpeg.length, now);
         } catch (org.springframework.dao.DataIntegrityViolationException raced) {
             throw new IllegalStateException("같은 점검 사진을 다른 요청이 올리는 중입니다. 잠시 뒤 다시 시도해 주세요.");
         }
         // 파일 올리기가 실패하면 예외 → 기록도 롤백되어 주인 없는 기록이 남지 않는다
-        String key = SnapshotStorage.envCheckKeyOf(s.getId(), f.getId());
+        String key = SnapshotStorage.envCheckKeyOf(p.getSession().getId(), f.getId());
         storage.put(key, jpeg);
         f.attachFile(key, jpeg.length);
         return EnvCheckPhotoResponse.from(f);

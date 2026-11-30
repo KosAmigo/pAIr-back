@@ -120,4 +120,16 @@ class ConsoleAuthIntegrationTest extends ExamIntegrationTest {
         mvc.perform(as(post("/api/console/sessions"), 1, "ADMIN", null).contentType(MediaType.APPLICATION_JSON).content(sessionBody(503L)))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    @DisplayName("매니저는 회차를 만들 때 서버 추론 감독을 켤 수 있다")
+    void managerCanEnableServerVision() throws Exception {
+        Instant start = Instant.now().plusSeconds(3600);
+        String body = """
+                {"companyId": 999, "title": "vision", "startsAt": "%s", "endsAt": "%s", "proctoring": true, "taskIds": ["order-deadlock-live"], "serverVision": true}
+                """.formatted(start, start.plusSeconds(3600));
+        String res = mvc.perform(as(post("/api/console/sessions"), 4, "MANAGER", 1L).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(json.readTree(res).path("serverVision").asBoolean()).isTrue();
+    }
 }

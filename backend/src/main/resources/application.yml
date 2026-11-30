@@ -69,7 +69,9 @@ spring:
     baseline-version: 1
     # 파일 번호는 공유 RDS 의 flyway_schema_history 와 맞춘다(V6 email verifications, V9 task content, V10 prompt versions, V11 connection grace).
     # 번호가 이미 RDS 에 들어간 파일은 이름을 바꾸지 않는다. 팀원 로컬 DB 에만 있는 옛 번호는 검증에서 무시한다
-    ignore-migration-patterns: "*:missing"
+    # future: DB 에 코드보다 새 마이그레이션이 있어도 뜬다(이전 이미지로 롤백할 수 있게). 이전 이미지에도 적용되도록
+    # docker-compose.prod.yml 에도 같은 값을 환경변수로 둔다
+    ignore-migration-patterns: "*:missing,*:future"
   data:
     redis:
       host: ${PAIR_REDIS_HOST:localhost}
@@ -152,6 +154,22 @@ pair:
       per-ip: 50            # 한 곳에서 여러 계정 (학원·회사처럼 IP 를 같이 쓰는 곳을 고려)
       trusted-proxy-hops: ${PAIR_TRUSTED_PROXY_HOPS:1} # 앞단 프록시 수. nginx 앞에 HTTPS 프록시를 더 두면 2
   # 로그인 없이 부를 수 있는 API 의 IP별 요청 수 제한. 넘으면 429 (학원·회사처럼 IP 를 같이 쓰는 곳을 고려)
+  # 자가진단 MMR (RatingProperties, pAIr-docs 기획/자가진단_MMR_티어_기획안.md). 기존 응시 기록을 다시 돌려 보정한다
+  rating:
+    initial: 1500
+    k-placement: 120
+    k-mid: 60
+    k-late: 40
+    placement-count: 5
+    mid-until: 30
+    season-boost-k: 100
+    season-boost-count: 3
+    prior-weight: 10
+    prior-mean: 60
+    score-clamp: 0.01
+    reset-factor: 0.5
+    season-start: 2026-11-29T15:00:00Z   # 시즌 1 = 2026-11-30 00:00 KST, 3주마다
+    season-days: 21
   ip-limit:
     window: 1h
     mail: 40     # 인증 메일 요청
@@ -168,6 +186,9 @@ pair:
   vision:
     enabled: ${PAIR_SERVER_VISION_ENABLED:false}
     inference-url: ${PAIR_VISION_INFERENCE_URL:}
+    # 추론 서버(RunPod)가 켜질 때 자기 주소를 /internal/vision/register 로 알린다. 켜면 inference-url 보다 등록 주소가 우선이고,
+    # inference-url 이 비어 있어도 실제 클라이언트를 쓴다(등록 전까지 추론 서버 준비 안 됨). Pod 를 새로 만들어도 설정을 고칠 필요가 없다
+    inference-registration: ${PAIR_VISION_INFERENCE_REGISTRATION:false}
     inference-key: ${PAIR_VISION_INFERENCE_KEY:}
     # 이벤트 콜백 서명 비밀. 키 번호 k1, k2 가 동시에 유효하다 (교체용)
     event-hmac-secret: ${PAIR_VISION_EVENT_HMAC_SECRET:}
@@ -190,6 +211,29 @@ pair:
     webcam-max-edge: 400
     webcam-quality: 0.55
     phone-max-edge: 512
+
+    # 관리자 콘솔 버튼으로 추론 서버(RunPod Pod)를 켜고 끈다 (/api/admin/vision-server). api-key 가 비면 기능이 꺼진다.
+    # 비밀(api-key)은 환경 변수/application-secret.yml 로만. Pod 안의 추론 서버 키·콜백 비밀은 RunPod Secrets(vision_api_key, vision_callback_secret)에 둔다.
+    runpod:
+      api-key: ${PAIR_VISION_RUNPOD_API_KEY:}
+      base-url: https://api.runpod.io
+      # RunPod 에 등록한 GHCR 레지스트리 인증 id (비공개 이미지를 받으려면 필요)
+      registry-auth-id: ${PAIR_VISION_RUNPOD_REGISTRY_AUTH_ID:}
+      # 쉼표로 구분한 RunPod GPU type id. 앞에서부터 시도하고 여유가 없으면 다음으로 넘어간다
+      gpu-ids: ${PAIR_VISION_RUNPOD_GPU_IDS:NVIDIA GeForce RTX 4090,NVIDIA L4,NVIDIA RTX A5000}
+      image: ${PAIR_VISION_RUNPOD_IMAGE:ghcr.io/kosamigo/pair-vision:gpu}
+      container-disk-gb: ${PAIR_VISION_RUNPOD_DISK_GB:40}
+      pod-name: pair-vision
+      cloud: ${PAIR_VISION_RUNPOD_CLOUD:SECURE}
+      # 추론 서버가 이벤트를 보낼 주소 (Pod 환경 변수 VISION_CALLBACK_URL). 비우면 켜기가 막힌다
+      callback-url: ${PAIR_VISION_RUNPOD_CALLBACK_URL:https://kosamigo.duckdns.org/internal/vision/events}
+      api-key-secret-name: vision_api_key
+      callback-secret-name: vision_callback_secret
+      # 로컬에서 운영 Pod 를 건드리지 않으려면 false
+      auto-stop-enabled: ${PAIR_VISION_RUNPOD_AUTO_STOP:true}
+      auto-stop-idle-minutes: 60
+      auto-stop-interval-ms: 30000
+      boot-timeout-minutes: 10
 
   # 실전 시험 회차 (팀원 4)
   exam:
