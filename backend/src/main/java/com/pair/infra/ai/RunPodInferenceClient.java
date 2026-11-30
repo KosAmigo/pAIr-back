@@ -34,13 +34,17 @@ public class RunPodInferenceClient implements InferenceClient {
     private static final int FRAME_HEADER_BYTES = 30;
 
     private final VisionProperties props;
+    private final InferenceEndpoint endpoint;
     private final ObjectMapper json;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(REQUEST_TIMEOUT).build();
     private final AtomicReference<WebSocket> socket = new AtomicReference<>();
+    /** 지금 열린 스트림이 연결된 주소. 등록으로 주소가 바뀌면 옛 스트림을 닫고 새로 연다 */
+    private volatile String socketBase = "";
     private volatile Listener listener;
 
-    public RunPodInferenceClient(VisionProperties props, ObjectMapper json) {
+    public RunPodInferenceClient(VisionProperties props, InferenceEndpoint endpoint, ObjectMapper json) {
         this.props = props;
+        this.endpoint = endpoint;
         this.json = json;
     }
 
@@ -135,21 +139,34 @@ public class RunPodInferenceClient implements InferenceClient {
     }
 
     private HttpRequest.Builder request(String path) {
-        String base = props.inferenceUrl().replaceAll("/+$", "");
+        String base = requireBase();
         return HttpRequest.newBuilder(URI.create(base + path)).timeout(REQUEST_TIMEOUT)
                 .header("Authorization", "Bearer " + props.inferenceKey());
     }
 
+    /** 등록 방식이면 처음에는 주소가 없다: 준비 안 됨(ready=false)·요청 실패로 보이게 한다 */
+    private String requireBase() {
+        String base = endpoint.baseUrl();
+        if (base.isEmpty()) throw new InferenceRequestException("Inference server not registered yet", 0, null);
+        return base;
+    }
+
     private synchronized WebSocket connectedSocket() {
+        String base = requireBase();
         WebSocket current = socket.get();
-        if (current != null && !current.isOutputClosed()) return current;
-        String base = props.inferenceUrl().replaceFirst("^https://", "wss://").replaceFirst("^http://", "ws://")
-                .replaceAll("/+$", "");
+        if (current != null && !current.isOutputClosed()) {
+            if (base.equals(socketBase)) return current;
+            log.info("Inference server address changed, reconnecting stream");
+            socket.compareAndSet(current, null);
+            current.abort();
+        }
+        String wsBase = base.replaceFirst("^https://", "wss://").replaceFirst("^http://", "ws://");
         try {
             WebSocket created = http.newWebSocketBuilder().connectTimeout(REQUEST_TIMEOUT)
                     .header("Authorization", "Bearer " + props.inferenceKey())
-                    .buildAsync(URI.create(base + "/v1/stream"), new StreamListener()).get(REQUEST_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+                    .buildAsync(URI.create(wsBase + "/v1/stream"), new StreamListener()).get(REQUEST_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
             socket.set(created);
+            socketBase = base;
             return created;
         } catch (Exception e) {
             throw new InferenceRequestException("Inference stream unavailable", 0, e);

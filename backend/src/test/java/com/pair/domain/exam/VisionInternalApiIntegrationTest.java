@@ -59,6 +59,18 @@ class VisionInternalApiIntegrationTest extends ExamIntegrationTest {
     }
 
     @Test
+    @DisplayName("주소 등록은 inference-registration 이 꺼져 있으면(테스트 기본) 404 REGISTRATION_DISABLED")
+    void registerDisabledByDefault() throws Exception {
+        String body = "{\"url\":\"https://abc123xyz-8000.proxy.runpod.net\"}";
+        String ts = Long.toString(Instant.now().getEpochSecond());
+        mvc.perform(post("/internal/vision/register").contentType(MediaType.APPLICATION_JSON)
+                        .header("X-Vision-Key-Id", "k1").header("X-Vision-Timestamp", ts)
+                        .header("X-Vision-Signature", VisionSignatureService.sign(SECRET, ts, body.getBytes(StandardCharsets.UTF_8)))
+                        .content(body))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("REGISTRATION_DISABLED"));
+    }
+
+    @Test
     @DisplayName("올바른 이벤트라도 모르는 sessionKey 면 404 UNKNOWN_SESSION_KEY")
     void unknownSessionKey() throws Exception {
         String body = "{\"clientId\":\"v3b7c1f0a9d2e4458a1c0f6e7d2b9a41c\",\"sessionKey\":\"Zk3xQmV0aGlzSXNBS2V5MQ\",\"type\":\"HANDS_OUT\",\"source\":\"PHONE_CAM\","
