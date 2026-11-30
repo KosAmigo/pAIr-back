@@ -16,7 +16,7 @@ import jakarta.persistence.Table;
 @Table(name = "env_check_photos")
 public class EnvCheckPhoto {
 
-    /** PHONE_SETUP: 서버 추론 회차에서 휴대폰 점검을 통과하지 못하고 저장했을 때 서버가 남긴 휴대폰 화면 (V37) */
+    /** PHONE_SETUP: 서버 추론 회차에서 휴대폰 점검을 통과하지 못하고 저장했을 때 서버가 남긴 휴대폰 화면 (V38) */
     public enum Stage { EAR_LEFT, EAR_RIGHT, WRIST, PHONE_SETUP }
 
     @Id
