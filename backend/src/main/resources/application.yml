@@ -406,6 +406,16 @@ pair:
     # 서버를 끌 때 하던 채점이 끝나기를 기다리는 최대 시간 (채점 1건은 보통 1분 안팎). 시작하지 않은 채점은 다음 시작 때 다시 맡긴다
     shutdown-wait: ${PAIR_SCORING_SHUTDOWN_WAIT:90s}
 
+  # AI 에이전트(설계: pAIr-docs 설계/AI_에이전트_설계.md). 에이전트 정의(프롬프트, 도구, 예산)는 resources/agent/*.md
+  agent:
+    # 채점 에이전트 그림자 실행: 켜면 실제 채점 때 에이전트(grade-judge)도 돌려 리포트 agentShadow 에 판정, 토큰, 비용, 실행 ID,
+    # 기존 판정과의 일치를 남긴다. 점수에는 쓰지 않고, 에이전트가 실패해도 채점은 계속된다. 켜면 채점 1건마다 모델 호출이 늘어(약 $0.04) 기본은 꺼 둔다
+    grade-shadow:
+      enabled: ${PAIR_AGENT_GRADE_SHADOW:false}
+      model: claude-sonnet-5-5   # 비우면 정의 파일(grade-judge.md)의 모델. OpenAI 모델은 도구와 추론 강도를 함께 못 써서 Claude 로 둔다
+      effort: medium
+      checks: [C1, C2, J3, P3]
+
   # 다시 채점: 응시 하나를 24시간에 채점할 수 있는 횟수(첫 채점과 채점 큐의 자동 재시도 포함). 넘으면 429
   rescore:
     max-per-day: 10

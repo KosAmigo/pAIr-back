@@ -1,0 +1,10 @@
+{"taskId":"postal-cost-ledger","type":"start","at":"2026-11-30T04:15:04.000136Z"}
+{"millis":3021,"compiled":true,"diagnostics":0,"type":"build","at":"2026-11-30T04:16:14.862280Z"}
+{"turn":2,"inputTokens":443,"outputTokens":291,"type":"chat","at":"2026-11-30T04:16:59.775900Z"}
+{"turn":4,"inputTokens":838,"outputTokens":225,"type":"chat","at":"2026-11-30T04:17:27.939164Z"}
+{"path":"src/postal/PostalLedger.java","turn":4,"index":0,"action":"apply","newFile":false,"type":"aiEdit","at":"2026-11-30T04:17:29.821189Z"}
+{"path":"src/postal/PostalLedger.java","length":1160,"content":"package postal;\n\nimport java.util.LinkedHashMap;\nimport java.util.Map;\nimport java.util.Objects;\n\npublic final class PostalLedger {\n    private final PostalCostParser parser = new PostalCostParser();\n    private final Map<String, Long> costs = new LinkedHashMap<>();\n\n    public void load(String content) {\n        Map<String, Long> imported = parser.parse(content);\n        costs.clear();\n        costs.putAll(imported);\n    }\n\n    public long cost(String shipmentId) {\n        Objects.requireNonNull(shipmentId, \"Shipment identifier is required\");\n        String identifier = shipmentId.strip();\n        if (identifier.isEmpty()) {\n            throw new IllegalArgumentException(\"Shipment identifier is empty\");\n        }\n        Long amount = costs.get(identifier);\n        if (amount == null) {\n            throw new IllegalArgumentException(\"Unknown shipment: \" + identifier);\n        }\n        return amount;\n    }\n\n    public long countAtLeast(long minimumCost) {\n        long count = 0;\n        for (long amount : costs.values()) {\n            if (amount >= minimumCost) {\n                count++;\n            }\n        }\n        return count;\n    }\n}\n","type":"save","at":"2026-11-30T04:17:29.842756Z"}
+{"failed":0,"millis":4875,"passed":1,"compiled":true,"type":"run","at":"2026-11-30T04:17:39.632764Z"}
+{"type":"firstValid","at":"2026-11-30T04:17:39.649271Z"}
+{"type":"submit","at":"2026-11-30T04:17:47.952438Z"}
+{"count":3,"type":"followups","at":"2026-11-30T04:18:14.253523Z"}

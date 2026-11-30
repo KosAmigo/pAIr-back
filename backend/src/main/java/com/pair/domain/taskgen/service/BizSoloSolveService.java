@@ -172,6 +172,28 @@ public class BizSoloSolveService {
                         + ". 문항이 전제로 하는 값·안(변경안, 계획 등)을 자료(문서·CSV)에 사실로 넣으세요.");
     }
 
+    /** 필요한 자료를 다 붙인 풀이가 함정 문항을 모두 맞히면 실패(함정이 안 통함 → 설계도부터). 함정 문항이 없거나 하나라도 틀리면 null */
+    static final String TRAP_DODGED_NAME = "필요한 자료로 풀어도 함정이 통함";
+
+    /**
+     * 2026-11-30 g27: 정답 해석(합계÷합계 회수율)이 AI 기본 계산과 같아 필요한 자료만 붙인 풀이가 함정을 모두 피했는데 경고로만 남고 통과했다.
+     * 함정 자체가 안 통하는 과제라 자료 고르기 말고는 난이도가 없다(좋은_과제_기준 M3)
+     */
+    static GenCheckResultDto trapDodged(BizDraftDto d, List<String> answers) {
+        if (answers == null) return null;
+        List<Integer> traps = trapQuestions(d);
+        if (traps.isEmpty()) return null;
+        List<String> passed = new ArrayList<>();
+        for (int i : traps) {
+            if (i >= answers.size() || !isRight(d.questions().get(i), answers.get(i))) return null;
+            passed.add("Q" + (i + 1));
+        }
+        return new GenCheckResultDto(TRAP_DODGED_NAME, false,
+                "필요한 자료를 모두 붙이자 AI 가 함정 문항(" + String.join(", ", passed) + ")을 모두 맞혔습니다. 함정의 정답 해석이 AI 의 기본 해석과 같습니다."
+                        + " AI 가 자료를 읽지 않으면 고르지 않을 해석을 정답으로 하는 회사 정의로 함정을 다시 정하세요.",
+                GenCheckResultDto.FAIL, List.of("BLUEPRINT"));
+    }
+
     public Result runNeeded(BizDraftDto needed) {
         return answer(needed, SoloLimitService.attach(materials(needed), null), "필요한 자료만 모두 붙임. ", NEEDED_NAME, 0, 0);
     }

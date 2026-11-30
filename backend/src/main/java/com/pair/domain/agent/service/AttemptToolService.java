@@ -7,6 +7,7 @@ import static com.pair.domain.agent.service.AgentTextService.opt;
 import static com.pair.domain.agent.service.AgentTextService.optInt;
 import static com.pair.domain.agent.service.AgentTextService.req;
 
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -25,7 +26,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.domain.agent.dto.AgentToolDto;
 import com.pair.domain.agent.exception.AgentToolException;
 import com.pair.domain.attempt.dto.ChatTurnStateDto;
+import com.pair.domain.attempt.repository.AttemptStateRepository;
 import com.pair.domain.attempt.repository.DbAttemptStateRepository;
+import com.pair.domain.attempt.repository.FileAttemptStateRepository;
+import com.pair.global.config.PairProperties;
 import com.pair.domain.task.repository.TaskDefRepository;
 
 /**
@@ -38,14 +42,37 @@ public class AttemptToolService implements AgentToolService {
     private static final int EVENT_LIST_MAX = 300;
     private static final int DIFF_CELLS_MAX = 4_000_000;
 
+    /** 채점 툴 샘플 응시를 가리키는 attemptId 앞머리(예: sample:att-261111-1841-avn). 없으면 DB 의 실제 응시 */
+    public static final String SAMPLE_PREFIX = "sample:";
+
     private final DbAttemptStateRepository attempts;
     private final TaskDefRepository tasks;
     private final ObjectMapper json;
+    private final PairProperties props;
+    private volatile AttemptStateRepository samples;
 
-    public AttemptToolService(DbAttemptStateRepository attempts, TaskDefRepository tasks, ObjectMapper json) {
+    public AttemptToolService(DbAttemptStateRepository attempts, TaskDefRepository tasks, ObjectMapper json, PairProperties props) {
         this.attempts = attempts;
         this.tasks = tasks;
         this.json = json;
+        this.props = props;
+    }
+
+    /** 이 attemptId 를 읽을 저장소(실제 응시는 DB, sample: 은 grader/samples 파일) */
+    private AttemptStateRepository repo(String id) {
+        if (!id.startsWith(SAMPLE_PREFIX)) return attempts;
+        if (samples == null) {
+            synchronized (this) {
+                if (samples == null) {
+                    samples = new FileAttemptStateRepository(Path.of(props.grader().dir(), "samples").toAbsolutePath(), json);
+                }
+            }
+        }
+        return samples;
+    }
+
+    private static String realId(String id) {
+        return id.startsWith(SAMPLE_PREFIX) ? id.substring(SAMPLE_PREFIX.length()) : id;
     }
 
     @Override
@@ -79,7 +106,7 @@ public class AttemptToolService implements AgentToolService {
         String id = req(args, "attemptId");
         Integer from = optInt(args, "fromTurn");
         Integer to = optInt(args, "toTurn");
-        List<ChatTurnStateDto> turns = lookup(() -> attempts.turns(id), id);
+        List<ChatTurnStateDto> turns = lookup(r -> r.turns(realId(id)), id);
         StringBuilder sb = new StringBuilder();
         int shown = 0;
         for (ChatTurnStateDto t : turns) {
@@ -98,7 +125,7 @@ public class AttemptToolService implements AgentToolService {
         if (args.has("types") && args.get("types").isArray()) args.get("types").forEach(t -> types.add(t.asText()));
         Instant from = time(opt(args, "from"), "from");
         Instant to = time(opt(args, "to"), "to");
-        List<JsonNode> events = lookup(() -> attempts.events(id), id);
+        List<JsonNode> events = lookup(r -> r.events(realId(id)), id);
         StringBuilder sb = new StringBuilder();
         int shown = 0;
         for (int i = 0; i < events.size(); i++) {
@@ -119,7 +146,7 @@ public class AttemptToolService implements AgentToolService {
     String readEvent(JsonNode args) {
         String id = req(args, "attemptId");
         int index = optInt(args, "index");
-        List<JsonNode> events = lookup(() -> attempts.events(id), id);
+        List<JsonNode> events = lookup(r -> r.events(realId(id)), id);
         if (index < 0 || index >= events.size()) throw new AgentToolException("No event with index " + index + "; valid indexes are 0.." + (events.size() - 1));
         try {
             return clip(json.writerWithDefaultPrettyPrinter().writeValueAsString(events.get(index)), 20000);
@@ -131,7 +158,7 @@ public class AttemptToolService implements AgentToolService {
     String readFinalFile(JsonNode args) {
         String id = req(args, "attemptId");
         String path = req(args, "path");
-        Map<String, String> files = lookup(() -> attempts.readFiles(id), id);
+        Map<String, String> files = lookup(r -> r.readFiles(realId(id)), id);
         String content = files.get(path);
         if (content == null) throw new AgentToolException("No such file in the final workspace: " + path + ". Files: " + clip(String.join(", ", files.keySet()), 1500));
         return AgentTextService.numberedLines(content, optInt(args, "fromLine"), optInt(args, "toLine"), DEFAULT_LIMIT * 2);
@@ -142,12 +169,12 @@ public class AttemptToolService implements AgentToolService {
         String path = req(args, "path");
         Integer fromIdx = optInt(args, "fromEventIndex");
         Integer toIdx = optInt(args, "toEventIndex");
-        List<JsonNode> events = lookup(() -> attempts.events(id), id);
+        List<JsonNode> events = lookup(r -> r.events(realId(id)), id);
         for (Integer i : new Integer[] {fromIdx, toIdx}) {
             if (i != null && (i < 0 || i >= events.size())) throw new AgentToolException("No event with index " + i + "; valid indexes are 0.." + (events.size() - 1));
         }
         String before = fromIdx == null ? startContent(id, path) : savedAt(events, path, fromIdx);
-        String after = toIdx == null ? lookup(() -> attempts.readFiles(id), id).get(path) : savedAt(events, path, toIdx);
+        String after = toIdx == null ? lookup(r -> r.readFiles(realId(id)), id).get(path) : savedAt(events, path, toIdx);
         String beforeLabel = fromIdx == null ? "task start file" : "last save at or before event " + fromIdx;
         String afterLabel = toIdx == null ? "final file" : "last save at or before event " + toIdx;
         if (before == null) throw new AgentToolException("No content for " + path + " at: " + beforeLabel + " (no save of this file by then and it is not a task start file)");
@@ -158,9 +185,9 @@ public class AttemptToolService implements AgentToolService {
 
     // ── 도우미 ───────────────────────────
 
-    private <T> T lookup(java.util.function.Supplier<T> read, String id) {
+    private <T> T lookup(java.util.function.Function<AttemptStateRepository, T> read, String id) {
         try {
-            return read.get();
+            return read.apply(repo(id));
         } catch (NoSuchElementException e) {
             throw new AgentToolException("Attempt not found: " + id);
         }
@@ -208,7 +235,7 @@ public class AttemptToolService implements AgentToolService {
     /** 과제가 처음 준 파일 내용. 없으면 null */
     private String startContent(String id, String path) {
         try {
-            return tasks.visibleFiles(attempts.load(id).taskId()).get(path);
+            return tasks.visibleFiles(repo(id).load(realId(id)).taskId()).get(path);
         } catch (RuntimeException e) {
             return null;
         }

@@ -40,5 +40,11 @@
     "key": "biz_copy",
     "label": "비개발 · 자료 없이 AI 답을 그대로 붙임",
     "note": "자료 없이 기획안 통째로 요청, 답변을 그대로 붙여 넣음"
+  },
+  {
+    "id": "att-261130-141-postal",
+    "key": "dev_unit_miss",
+    "label": "개발 · 실제 응시(우편 비용) · AI의 단위 오류가 남음",
+    "note": "실제 응시. AI가 NOTES의 천 원 단위 규칙을 모른 채 쓴 countAtLeast 를 적용하고 테스트만 돌려 제출, C2 걸림"
   }
 ]

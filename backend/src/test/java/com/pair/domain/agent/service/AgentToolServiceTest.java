@@ -72,7 +72,7 @@ class AgentToolServiceTest {
     void setUp() {
         attempts = mock(DbAttemptStateRepository.class);
         defs = mock(TaskDefRepository.class);
-        attemptTools = new AttemptToolService(attempts, defs, JSON);
+        attemptTools = new AttemptToolService(attempts, defs, JSON, null);
         Instant t = Instant.parse("2026-11-30T09:00:00Z");
         when(attempts.load("7")).thenReturn(new AttemptStateDto("7", "order-deadlock", "openai", "gpt", t, null, null, null, AttemptStateDto.Status.DONE, List.of(), null, null));
         when(attempts.turns("7")).thenReturn(List.of(
@@ -287,7 +287,7 @@ class AgentToolServiceTest {
     @DisplayName("모든 도구는 이름이 겹치지 않고, 영어 설명과 additionalProperties:false 인 엄격한 입력 스키마를 가진다")
     void toolDefinitionsAreStrictAndUnique() {
         List<AgentToolDto> all = new java.util.ArrayList<>();
-        all.addAll(new AttemptToolService(null, null, JSON).tools());
+        all.addAll(new AttemptToolService(null, null, JSON, null).tools());
         all.addAll(new TaskToolService(null, null, null, null, null, null, null).tools());
         all.addAll(new CalcToolService(null).tools());
         assertThat(all).extracting(AgentToolDto::name).containsExactlyInAnyOrder("read_transcript", "list_events", "read_event", "read_final_file", "diff_files",

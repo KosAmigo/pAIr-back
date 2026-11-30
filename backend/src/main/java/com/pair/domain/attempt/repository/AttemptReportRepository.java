@@ -32,4 +32,28 @@ public interface AttemptReportRepository extends JpaRepository<AttemptReport, Lo
               and a.mode = com.pair.domain.attempt.entity.Attempt.Mode.SELF
             """)
     java.util.List<UserReport> findSelfReportsOfUsers(@org.springframework.data.repository.query.Param("userIds") java.util.Collection<Long> userIds);
+
+    /** 과제별 최고점 랭킹: 그 과제의 자가진단 응시 리포트(복기 분기 포함, 지운 응시 제외)와 응시자의 닉네임·공개 여부. 일반 회원만 */
+    interface TaskReportRow {
+        Long getUserId();
+        Long getAttemptId();
+        Long getForkedFrom();
+        String getReport();
+        java.time.Instant getScoredAt();
+        String getNickname();
+        boolean getRankingPublic();
+    }
+
+    @org.springframework.data.jpa.repository.Query("""
+            select a.userId as userId, a.id as attemptId, a.forkedFromCheckpointId as forkedFrom, r.report as report,
+                   r.updatedAt as scoredAt, u.nickname as nickname, u.rankingPublic as rankingPublic
+            from AttemptReport r, com.pair.domain.attempt.entity.Attempt a, com.pair.domain.auth.entity.AuthAccount u
+            where r.attemptId = a.id and u.id = a.userId and a.taskId = :taskId
+              and a.mode = com.pair.domain.attempt.entity.Attempt.Mode.SELF and a.deletedAt is null
+              and u.role = com.pair.global.security.CurrentUser.Role.USER and u.memberStatus = 'ACTIVE'
+              and r.updatedAt >= :from and r.updatedAt < :to
+            """)
+    java.util.List<TaskReportRow> findTaskReports(@org.springframework.data.repository.query.Param("taskId") Long taskId,
+                                                  @org.springframework.data.repository.query.Param("from") java.time.Instant from,
+                                                  @org.springframework.data.repository.query.Param("to") java.time.Instant to);
 }
