@@ -50,10 +50,13 @@ public class ExamEntryService {
     private final ObjectMapper json;
     private final Clock clock;
     private final VisionSessionService vision;
+    private final PhoneSetupPhotoService phoneSetupPhotos;
 
     public ExamEntryService(ExamParticipantRepository participants, ProctorConsentRepository consents,
             AttemptSubmitService attempts, AttemptRegistryService registry, ParticipantProgressService progress, ConnectionGraceService grace, TaskCatalogService catalog,
-            CompanyRepository companies, PairProperties props, ObjectMapper json, Clock clock, VisionSessionService vision) {
+            CompanyRepository companies, PairProperties props, ObjectMapper json, Clock clock, VisionSessionService vision,
+            PhoneSetupPhotoService phoneSetupPhotos) {
+        this.phoneSetupPhotos = phoneSetupPhotos;
         this.companies = companies;
         this.vision = vision;
         this.participants = participants;
@@ -91,6 +94,8 @@ public class ExamEntryService {
         if (env.length() > MAX_ENV_CHECK_CHARS) throw new IllegalArgumentException("환경 점검 결과가 너무 깁니다.");
         // 다시 점검하면 최신 결과로 바꾼다
         consents.save(new ProctorConsent(p.getId(), req.consentVersion(), env, now));
+        // 서버 추론 회차: 휴대폰 점검을 통과하지 못한 채 저장하면 마지막 휴대폰 사진을 감독관용 점검 사진으로 남긴다 (입장은 막지 않는다)
+        if (vision.isActive(p.getSession())) phoneSetupPhotos.captureIfFailed(p, req.envCheck());
         return view(p, now);
     }
 

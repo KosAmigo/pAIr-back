@@ -35,7 +35,6 @@ import com.pair.domain.exam.dto.SessionSummaryResponse;
 import com.pair.domain.task.service.TaskCatalogService;
 import com.pair.domain.task.service.TaskConsoleService;
 import com.pair.domain.auth.repository.AuthAccountRepository;
-import com.pair.global.error.ForbiddenException;
 import com.pair.global.error.UnauthorizedException;
 
 /** 기업 콘솔: 회차 생성·수정·취소와 대상자 등록. */
@@ -79,15 +78,9 @@ public class ExamSessionService {
     }
 
     /** createdBy: 만든 회원 (같은 회사 MANAGER 또는 관리자) */
+    /** 서버 추론 감독(serverVision)은 회차를 만드는 매니저가 고른다 (2026-11-30, 관리자 전용에서 변경) */
     @Transactional
     public SessionSummaryResponse create(ExamSessionRequest req, Long createdBy) {
-        return create(req, createdBy, false);
-    }
-
-    /** admin: 관리자만 서버 추론 감독(serverVision)을 켤 수 있다 */
-    @Transactional
-    public SessionSummaryResponse create(ExamSessionRequest req, Long createdBy, boolean admin) {
-        if (Boolean.TRUE.equals(req.serverVision()) && !admin) throw new ForbiddenException("서버 추론 감독 설정은 관리자만 바꿀 수 있습니다.");
         Instant now = clock.instant();
         if (req.companyId() == null) throw new IllegalArgumentException("회사를 알 수 없습니다.");
         validateSchedule(req, now);
@@ -154,18 +147,12 @@ public class ExamSessionService {
     }
 
     /** 시작 전에만 고칠 수 있다 (진행 중에 시각을 바꾸면 응시자마다 조건이 달라진다). 바뀌면 대상자에게 안내 메일 */
+    /** 서버 추론 감독(serverVision)은 회차를 고칠 수 있는 사람이 바꾼다. 시작 전 회차만 고칠 수 있으므로 시험 중에는 바뀌지 않는다 */
     @Transactional
     public SessionSummaryResponse update(Long sessionId, ExamSessionRequest req) {
-        return update(sessionId, req, false);
-    }
-
-    /** admin: 관리자만 서버 추론 감독(serverVision) 값을 바꿀 수 있다. 시작 전 회차만 고칠 수 있으므로 시험 중에는 바뀌지 않는다 */
-    @Transactional
-    public SessionSummaryResponse update(Long sessionId, ExamSessionRequest req, boolean admin) {
         Instant now = clock.instant();
         ExamSession s = requireUpcoming(sessionId, now, "고칠");
         if (req.serverVision() != null && req.serverVision() != s.isServerVision()) {
-            if (!admin) throw new ForbiddenException("서버 추론 감독 설정은 관리자만 바꿀 수 있습니다.");
             s.changeServerVision(req.serverVision());
         }
         if (!s.getCompanyId().equals(req.companyId())) throw new IllegalArgumentException("다른 회사의 회차로 옮길 수 없습니다.");
