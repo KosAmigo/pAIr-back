@@ -72,6 +72,11 @@ public class InferenceEndpoint {
         return changed;
     }
 
+    /** 추론 서버가 알려 준 유효한 등록 주소 (없거나 만료되면 빈 문자열). 설정값은 포함하지 않는다 */
+    public String registeredUrl() {
+        return activeUrl();
+    }
+
     private String activeUrl() {
         Registration current = registered.get();
         if (current == null) return "";
