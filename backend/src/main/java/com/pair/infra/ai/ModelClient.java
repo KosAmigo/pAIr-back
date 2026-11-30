@@ -70,7 +70,11 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     public record ToolResult(String callId, String name, String content, boolean error) {}
 
     /** step 에 넘기는 대화 한 칸: 사용자 글, 모델 답(글 + 도구 호출), 도구 결과 묶음 */
-    public record StepMessage(String role, String text, List<ToolCall> toolCalls, List<ToolResult> toolResults) {
+    public record StepMessage(String role, String text, List<ToolCall> toolCalls, List<ToolResult> toolResults, String raw) {
+
+        public StepMessage(String role, String text, List<ToolCall> toolCalls, List<ToolResult> toolResults) {
+            this(role, text, toolCalls, toolResults, null);
+        }
 
         public static StepMessage user(String text) {
             return new StepMessage("user", text, List.of(), List.of());
@@ -80,6 +84,11 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             return new StepMessage("assistant", text == null ? "" : text, calls == null ? List.of() : calls, List.of());
         }
 
+        /** 모델 답을 그대로 돌려보낸다. raw 는 StepResult.raw(추론 항목 등 회사가 다음 호출에 요구하는 불투명 값) */
+        public static StepMessage assistant(StepResult r) {
+            return new StepMessage("assistant", r.text() == null ? "" : r.text(), r.toolCalls(), List.of(), r.raw());
+        }
+
         /** 한 턴에 부른 도구들의 결과를 한 묶음으로 */
         public static StepMessage tools(List<ToolResult> results) {
             return new StepMessage("tool", "", List.of(), results);
@@ -87,7 +96,12 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     }
 
     /** step 결과: 모델이 쓴 글, 부르겠다는 도구들(실행하지 않음), 토큰, 끝난 이유 */
-    public record StepResult(String text, List<ToolCall> toolCalls, long inputTokens, long outputTokens, long cachedInputTokens, String finishReason) {}
+    public record StepResult(String text, List<ToolCall> toolCalls, long inputTokens, long outputTokens, long cachedInputTokens, String finishReason, String raw) {
+
+        public StepResult(String text, List<ToolCall> toolCalls, long inputTokens, long outputTokens, long cachedInputTokens, String finishReason) {
+            this(text, toolCalls, inputTokens, outputTokens, cachedInputTokens, finishReason, null);
+        }
+    }
 
     /** 회사별 구현. 모델 이름으로 하나가 골라진다 */
     interface Backend {
@@ -261,6 +275,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
 
     static final class OpenAiBackend implements Backend {
         private final AiKeyProperties keys;
+        private final ResponsesApi responses = new ResponsesApi();
         private volatile ChatModel chatModel;
 
         OpenAiBackend(AiKeyProperties keys) {
@@ -334,16 +349,168 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
 
         @Override
         public StepResult step(String model, String system, List<StepMessage> messages, List<ToolSpec> tools, int maxTokens, String effort) {
-            ChatModel chat = chatModel();
-            // 2026-11-30 실제 호출 확인: Chat Completions 는 도구와 reasoning_effort 를 같이 못 쓴다(400, low 로 확인). 도구를 달 때는 'none' 으로 고정한다.
-            // 추론을 쓰려면 Responses API 로 넘어가야 한다(Spring AI 1.1.8 은 Chat Completions 만 지원)
+            // Chat Completions 는 도구와 reasoning_effort 를 같이 못 쓴다(2026-11-30 실제 호출 확인, 400). 도구 + 추론은 Responses API 로 보낸다
+            // (Spring AI 1.1.8 에 없어 ModelClient 안에서 직접 부른다). 추론을 안 쓰면 지금처럼 Chat Completions
             if (!tools.isEmpty() && has(effort) && !"none".equalsIgnoreCase(effort)) {
-                log.debug("OpenAI step: 도구와 추론 강도({})는 함께 못 써 none 으로 보냅니다", effort);
+                if (keys == null || !keys.hasOpenai()) throw new AiUnavailableException("OpenAI API 키(spring.ai.openai.api-key, 환경 변수 OPENAI_API_KEY)가 없어 OpenAI 모델을 부를 수 없습니다.");
+                return responses.step(keys.openai(), model, system, messages, tools, maxTokens, effort);
             }
+            ChatModel chat = chatModel();
             Prompt prompt = new Prompt(stepMessages(system, messages),
                     options(model, maxTokens, tools.isEmpty() ? effort : "none").toolCallbacks(toolCallbacks(tools)).internalToolExecutionEnabled(false).build());
             ChatResponse res = SpringAi.call("OpenAI " + model, () -> chat.call(prompt));
             return stepResult(res, "OpenAI", model);
+        }
+    }
+
+    // ── OpenAI Responses API (도구 + 추론) ─────────────────────────────
+
+    /**
+     * OpenAI Responses API 로 도구를 달아 한 번 부른다. 상태를 서버에 두지 않고(store=false) 매번 전체 대화를 보내며,
+     * 모델이 낸 출력 항목(추론 항목은 암호화된 채)을 raw 로 돌려주고, 다음 호출 입력에 그대로 되돌려 보낸다(추론 이어 가기).
+     */
+    static final class ResponsesApi {
+        private static final ObjectMapper JSON = new ObjectMapper();
+        private final String url;
+        private final java.net.http.HttpClient http = java.net.http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(20)).build();
+
+        ResponsesApi() {
+            this("https://api.openai.com/v1/responses");
+        }
+
+        ResponsesApi(String url) {
+            this.url = url;
+        }
+
+        StepResult step(String apiKey, String model, String system, List<StepMessage> messages, List<ToolSpec> tools, int maxTokens, String effort) {
+            String body = request(model, system, messages, tools, maxTokens, effort);
+            long t0 = System.nanoTime();
+            boolean ok = false;
+            try {
+                StepResult r = parse(post(apiKey, body), model);
+                ok = true;
+                AiMetrics.tokens("OpenAI", model, r.inputTokens(), r.outputTokens());
+                return r;
+            } finally {
+                AiMetrics.call("OpenAI", model, ok, System.nanoTime() - t0);
+            }
+        }
+
+        String request(String model, String system, List<StepMessage> messages, List<ToolSpec> tools, int maxTokens, String effort) {
+            try {
+                var root = JSON.createObjectNode();
+                root.put("model", model);
+                if (has(system)) root.put("instructions", system);
+                root.put("max_output_tokens", maxTokens);
+                root.put("store", false);
+                root.putArray("include").add("reasoning.encrypted_content");
+                root.putObject("reasoning").put("effort", effort);
+                var tl = root.putArray("tools");
+                for (ToolSpec t : tools) {
+                    var o = tl.addObject();
+                    o.put("type", "function");
+                    o.put("name", t.name());
+                    o.put("description", t.description());
+                    o.set("parameters", JSON.readTree(t.inputSchema()));
+                    o.put("strict", false);
+                }
+                var in = root.putArray("input");
+                for (StepMessage m : messages) {
+                    switch (m.role()) {
+                        case "user" -> in.addObject().put("role", "user").put("content", m.text());
+                        case "assistant" -> {
+                            if (m.raw() != null && !m.raw().isBlank()) {
+                                for (var item : JSON.readTree(m.raw())) in.add(item);
+                            } else {
+                                if (!m.text().isBlank()) in.addObject().put("role", "assistant").put("content", m.text());
+                                for (ToolCall c : m.toolCalls()) {
+                                    in.addObject().put("type", "function_call").put("call_id", c.id()).put("name", c.name())
+                                            .put("arguments", c.arguments() == null || c.arguments().isBlank() ? "{}" : c.arguments());
+                                }
+                            }
+                        }
+                        case "tool" -> {
+                            for (ToolResult r : m.toolResults()) {
+                                in.addObject().put("type", "function_call_output").put("call_id", r.callId()).put("output", r.error() ? "ERROR: " + r.content() : r.content());
+                            }
+                        }
+                        default -> throw new IllegalArgumentException("모르는 대화 역할입니다: " + m.role());
+                    }
+                }
+                return JSON.writeValueAsString(root);
+            } catch (java.io.IOException e) {
+                throw new AiUnavailableException("OpenAI 요청을 만들지 못했습니다: " + e.getMessage());
+            }
+        }
+
+        private String post(String apiKey, String body) {
+            for (int attempt = 0; ; attempt++) {
+                String err;
+                boolean retry;
+                try {
+                    var req = java.net.http.HttpRequest.newBuilder(java.net.URI.create(url)).timeout(java.time.Duration.ofMinutes(8))
+                            .header("Authorization", "Bearer " + apiKey).header("Content-Type", "application/json")
+                            .POST(java.net.http.HttpRequest.BodyPublishers.ofString(body, java.nio.charset.StandardCharsets.UTF_8)).build();
+                    var res = http.send(req, java.net.http.HttpResponse.BodyHandlers.ofString(java.nio.charset.StandardCharsets.UTF_8));
+                    if (res.statusCode() / 100 == 2) return res.body();
+                    String b = res.body() == null ? "" : res.body();
+                    if (SpringAi.creditExhausted(b)) throw new AiUnavailableException(SpringAi.creditMessage("OpenAI"));
+                    err = "HTTP " + res.statusCode() + " " + (b.length() > 600 ? b.substring(0, 600) : b);
+                    retry = res.statusCode() == 429 || res.statusCode() >= 500;
+                } catch (java.io.IOException e) {
+                    err = "연결 실패: " + e.getMessage();
+                    retry = true;
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new AiUnavailableException("OpenAI 호출이 중단됐습니다.");
+                }
+                if (!retry || attempt >= SpringAi.MAX_RETRIES) throw new AiUnavailableException("OpenAI(Responses) 호출 실패: " + err);
+                long wait = SpringAi.BACKOFF_MILLIS << attempt;
+                try {
+                    Thread.sleep(wait + java.util.concurrent.ThreadLocalRandom.current().nextLong(wait / 4 + 1));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new AiUnavailableException("OpenAI 호출이 중단됐습니다.");
+                }
+            }
+        }
+
+        StepResult parse(String resp, String model) {
+            try {
+                var root = JSON.readTree(resp);
+                StringBuilder text = new StringBuilder();
+                List<ToolCall> calls = new ArrayList<>();
+                var raw = JSON.createArrayNode();
+                for (var item : root.path("output")) {
+                    String type = item.path("type").asText();
+                    if ("reasoning".equals(type)) {
+                        raw.add(item);
+                    } else if ("function_call".equals(type)) {
+                        raw.add(item);
+                        calls.add(new ToolCall(item.path("call_id").asText(), item.path("name").asText(), item.path("arguments").asText("{}")));
+                    } else if ("message".equals(type)) {
+                        raw.add(item);
+                        for (var c : item.path("content")) {
+                            String ct = c.path("type").asText();
+                            if ("output_text".equals(ct)) text.append(text.isEmpty() ? "" : "\n").append(c.path("text").asText());
+                            else if ("refusal".equals(ct)) throw new AiUnavailableException("OpenAI 가 요청을 거절했습니다(refusal).");
+                        }
+                    }
+                }
+                var usage = root.path("usage");
+                long in = usage.path("input_tokens").asLong(), out = usage.path("output_tokens").asLong();
+                long cached = usage.path("input_tokens_details").path("cached_tokens").asLong();
+                String status = root.path("status").asText("completed");
+                if (text.isEmpty() && calls.isEmpty()) {
+                    String msg = "OpenAI 응답이 비어 있습니다 (status=" + status + ", model=" + model + ", 토큰 입력 " + in + "·출력 " + out + ").";
+                    if ("incomplete".equals(status)) throw new OutputLimitException(msg, in, out, false);
+                    throw new AiUnavailableException(msg);
+                }
+                String finish = calls.isEmpty() ? ("incomplete".equals(status) ? "length" : "stop") : "tool_calls";
+                return new StepResult(text.toString(), calls, in, out, cached, finish, JSON.writeValueAsString(raw));
+            } catch (java.io.IOException e) {
+                throw new AiUnavailableException("OpenAI 응답을 읽지 못했습니다: " + e.getMessage());
+            }
         }
     }
 

@@ -10,7 +10,14 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * gradeShadow: 채점 에이전트 그림자 실행. 켜면 실제 채점 때 에이전트도 돌려 리포트 agentShadow 에 남기고, 점수에는 쓰지 않는다.
  */
 @ConfigurationProperties(prefix = "pair.agent")
-public record AgentProperties(GradeShadow gradeShadow) {
+public record AgentProperties(GradeShadow gradeShadow, Flag soloSolver) {
+
+    /** 과제 생성 에이전트 켜기(solo-solver: AI 단독 풀이). 기본 꺼짐, 꺼지면 기존 한 번 호출 */
+    public record Flag(boolean enabled) {}
+
+    public boolean soloSolverEnabled() {
+        return soloSolver != null && soloSolver.enabled();
+    }
 
     /** 기본 판정 항목: 대조·재계산이 필요한 항목 중 먼저 재 보는 네 개(AI_에이전트_설계.md 6장 2단계) */
     public static final List<String> DEFAULT_CHECKS = List.of("C1", "C2", "J3", "P3");
@@ -25,8 +32,13 @@ public record AgentProperties(GradeShadow gradeShadow) {
         }
     }
 
+    /** 채점 그림자 설정만 있는 값(테스트·기본) */
+    public static AgentProperties ofShadow(GradeShadow shadow) {
+        return new AgentProperties(shadow, null);
+    }
+
     public static AgentProperties off() {
-        return new AgentProperties(new GradeShadow(false, null, null, null));
+        return new AgentProperties(new GradeShadow(false, null, null, null), null);
     }
 
     public GradeShadow shadow() {

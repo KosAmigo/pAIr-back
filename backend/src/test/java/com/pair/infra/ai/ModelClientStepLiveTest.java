@@ -36,7 +36,7 @@ class ModelClientStepLiveTest {
         assertThat(first.toolCalls().get(0).name()).isEqualTo("get_code");
         assertThat(first.toolCalls().get(0).arguments()).contains("A7");
         assertThat(first.inputTokens()).isPositive();
-        msgs.add(ModelClient.StepMessage.assistant(first.text(), first.toolCalls()));
+        msgs.add(ModelClient.StepMessage.assistant(first));
         msgs.add(ModelClient.StepMessage.tools(List.of(new ModelClient.ToolResult(first.toolCalls().get(0).id(), "get_code", "ZX-4471", false))));
         var second = client.step(model, "You are a careful assistant.", msgs, TOOLS, 2000, effort);
         assertThat(second.text()).contains("ZX-4471");
