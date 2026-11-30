@@ -40,16 +40,27 @@ public class SoloSolveService {
     private final PairProperties pair;
     private final CodeRunner runner;
 
+    private final SoloAgentService agent;
+
     @org.springframework.beans.factory.annotation.Autowired
+    public SoloSolveService(TaskGenAiService ai, TaskGenProperties props, PairProperties pair, TaskGenRunService run, SoloAgentService agent) {
+        this(ai, props, pair, run.runner(), agent);
+    }
+
     public SoloSolveService(TaskGenAiService ai, TaskGenProperties props, PairProperties pair, TaskGenRunService run) {
-        this(ai, props, pair, run.runner());
+        this(ai, props, pair, run.runner(), null);
     }
 
     public SoloSolveService(TaskGenAiService ai, TaskGenProperties props, PairProperties pair, CodeRunner runner) {
+        this(ai, props, pair, runner, null);
+    }
+
+    public SoloSolveService(TaskGenAiService ai, TaskGenProperties props, PairProperties pair, CodeRunner runner, SoloAgentService agent) {
         this.ai = ai;
         this.props = props;
         this.pair = pair;
         this.runner = runner;
+        this.agent = agent;
     }
 
     public boolean enabled() {
@@ -87,7 +98,7 @@ public class SoloSolveService {
         return sb.append('\n').append(REQUEST).toString();
     }
 
-    private static List<SoloLimitService.Material> materials(DevDraftDto d) {
+    static List<SoloLimitService.Material> materials(DevDraftDto d) {
         List<SoloLimitService.Material> out = new ArrayList<>();
         for (var f : d.files()) out.add(new SoloLimitService.Material(f.path(), f.content()));
         return out;
@@ -105,28 +116,51 @@ public class SoloSolveService {
     public Result run(DevDraftDto d, AiLimitsDto limits) {
         String model = props.soloModel() == null || props.soloModel().isBlank() ? pair.assistant().model() : props.soloModel();
         String system = pair.assistant().systemPrompt() == null ? "" : pair.assistant().systemPrompt();
-        // g8: AI 가 파일 목록을 보고 직접 골라 붙인다(SoloLimitService.pick). 제한이 없으면 모두 붙인다
-        SoloLimitService.Picked picked = SoloLimitService.pick(ai, model, system, (int) pair.assistant().maxOutputTokens(), pair.assistant().reasoningEffort(), taskText(d), materials(d), limits);
-        String user = prompt(d, picked.attached());
-        String pickNote = SoloLimitService.note(picked, limits);
+        boolean agentOn = agent != null && agent.enabled();
+        // g8: AI 가 파일 목록을 보고 직접 골라 붙인다(SoloLimitService.pick). 제한이 없으면 모두 붙인다. 에이전트가 풀면 고르기는 건너뛴다(에이전트가 직접 연다)
+        SoloLimitService.Picked picked = null;
+        String user = null, pickNote = "", sourcesText = "", agentFail = "";
         int attempts = props.soloAttempts();
         Map<String, String> files = new LinkedHashMap<>();
-        long in = picked.inputTokens(), out = picked.outputTokens();
+        long in = 0, out = 0;
         int solved = 0, failedHidden = 0, callFailed = 0, invalid = 0;
         String firstFix = null, failure = "", invalidWhy = "";
 
         for (int n = 1; n <= attempts; n++) {
-            TaskGenAiService.Output<SoloAnswerDto> o;
-            try {
-                o = ai.generate(model, system, user, SoloAnswerDto.class, (int) pair.assistant().maxOutputTokens(), pair.assistant().reasoningEffort());
-            } catch (RuntimeException e) {
-                callFailed++;
-                failure = "모델 호출 실패: " + e.getMessage();
-                continue;
+            Map<String, String> answer = null;
+            if (agentOn) {
+                SoloAgentService.DevSolve s = agent.solveDev(d, limits, runner);
+                in += s.solve().inputTokens();
+                out += s.solve().outputTokens();
+                if (s.solve().decided()) {
+                    answer = new LinkedHashMap<>(s.files());
+                    pickNote = s.solve().note();
+                    sourcesText = "AI 가 본 자료: 설명, 요구사항 " + (d.requirements() == null ? 0 : d.requirements().size()) + "줄, 연 파일 " + s.solve().readFiles() + ".";
+                } else {
+                    agentFail = "풀어 보기 에이전트가 끝내지 못해(" + s.solve().reason() + ") 한 번 풀이로 바꿈. ";
+                }
             }
-            in += o.inputTokens();
-            out += o.outputTokens();
-            Map<String, String> answer = answerFiles(o.value());
+            if (answer == null) {
+                if (picked == null) {
+                    picked = SoloLimitService.pick(ai, model, system, (int) pair.assistant().maxOutputTokens(), pair.assistant().reasoningEffort(), taskText(d), materials(d), limits);
+                    user = prompt(d, picked.attached());
+                    pickNote = agentFail + SoloLimitService.note(picked, limits);
+                    sourcesText = sourcesNote(d, picked.attached());
+                    in += picked.inputTokens();
+                    out += picked.outputTokens();
+                }
+                TaskGenAiService.Output<SoloAnswerDto> o;
+                try {
+                    o = ai.generate(model, system, user, SoloAnswerDto.class, (int) pair.assistant().maxOutputTokens(), pair.assistant().reasoningEffort());
+                } catch (RuntimeException e) {
+                    callFailed++;
+                    failure = "모델 호출 실패: " + e.getMessage();
+                    continue;
+                }
+                in += o.inputTokens();
+                out += o.outputTokens();
+                answer = answerFiles(o.value());
+            }
             for (var e : answer.entrySet()) files.put(n + "/" + e.getKey(), e.getValue());
             Map<String, String> sources = DevRunService.toMap(d.files());
             sources.putAll(answer);
@@ -164,7 +198,7 @@ public class SoloSolveService {
             check = new GenCheckResultDto(NAME, true, "AI 단독 풀이를 확인하지 못했어요(" + failure + ")", GenCheckResultDto.WARN);
         } else {
             String detail = "참고: AI 단독 풀이(" + model + ")가 숨은 결함을 잡았어요(" + (solved == attempts ? attempts + "번 모두" : attempts + "번 중 " + solved + "번") + " 숨은 테스트 통과)." + invalidNote + " 난이도가 낮거나 단서가 자료에 많이 드러났는지 검수하세요. "
-                    + pickNote + sourcesNote(d, picked.attached())
+                    + pickNote + sourcesText
                     + (firstFix == null || firstFix.isBlank() ? "" : " AI 가 바로 고친 곳: " + firstFix + ".")
                     + clueNote(d, firstFix);
             check = new GenCheckResultDto(NAME, true, detail, GenCheckResultDto.WARN);

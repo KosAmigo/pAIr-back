@@ -127,7 +127,7 @@ class GradeAgentServiceTest {
     @DisplayName("모델은 실험 옵션 > 설정(pair.agent) > 정의 파일 순으로 정한다")
     void modelPriority() throws Exception {
         when(runner.run(any(AgentDefinitionDto.class), anyString())).thenReturn(decided("{\"verdicts\":[]}"));
-        var cfg = new AgentProperties(new AgentProperties.GradeShadow(true, "claude-haiku-5-5", "low", null));
+        var cfg = AgentProperties.ofShadow(new AgentProperties.GradeShadow(true, "claude-haiku-5-5", "low", null));
 
         assertThat(service(AgentProperties.off()).run("1", "p", "s", CHECKS, CTX, null).model()).isEqualTo("claude-sonnet-5-5"); // 정의 파일
         var withCfg = service(cfg).run("1", "p", "s", CHECKS, CTX, null);

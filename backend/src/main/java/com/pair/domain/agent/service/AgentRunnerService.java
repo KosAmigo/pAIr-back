@@ -57,7 +57,15 @@ public class AgentRunnerService {
             - Finish by calling submit_verdict exactly once with your final answer. Do not answer in free text.
             """;
 
-    private static final String NUDGE = "You must finish by calling the submit_verdict tool (or use another tool first). Do not answer in free text.";
+    private static final String NUDGE = "You must finish by calling the %s tool (or use another tool first). Do not answer in free text.";
+
+    /**
+     * 실행마다 달라지는 것: tools 는 정의 파일 밖에서 이 실행만을 위해 만든 도구(과제별 파일 열기 등), verdictTool·verdictDescription 은 끝내기 도구의 이름과 설명,
+     * rules 는 공통 규칙 대신 붙일 글(null 이면 RULES), beforeTools 는 모델 한 번의 답에 딸린 도구들을 돌리기 직전마다 그 호출 목록과 함께 불리는 함수(한 턴에 몇 개 열었는지 세는 용도)
+     */
+    public record RunOptions(List<AgentToolDto> tools, String verdictTool, String verdictDescription, String rules, java.util.function.Consumer<List<ModelClient.ToolCall>> beforeTools) {
+        public static final RunOptions NONE = new RunOptions(List.of(), VERDICT_TOOL, null, null, null);
+    }
 
     private final AgentDefinitionService definitions;
     private final Map<String, AgentToolDto> registry = new LinkedHashMap<>();
@@ -103,6 +111,11 @@ public class AgentRunnerService {
     }
 
     public AgentResultDto run(AgentDefinitionDto def, String input) {
+        return run(def, input, RunOptions.NONE);
+    }
+
+    public AgentResultDto run(AgentDefinitionDto def, String input, RunOptions opts) {
+        String verdictName = opts.verdictTool() == null ? VERDICT_TOOL : opts.verdictTool();
         // 정의의 도구 이름이 모두 있는지 먼저 본다(설정 실수는 실행 전에 알린다)
         List<AgentToolDto> allowed = new ArrayList<>();
         for (String name : def.tools()) {
@@ -110,14 +123,16 @@ public class AgentRunnerService {
             if (t == null) throw new AgentDefinitionException(def.name() + ": 없는 도구입니다: " + name + " (있는 도구: " + String.join(", ", registry.keySet()) + ")");
             allowed.add(t);
         }
+        allowed.addAll(opts.tools());
         Map<String, AgentToolDto> byName = new LinkedHashMap<>();
         allowed.forEach(t -> byName.put(t.name(), t));
         List<ModelClient.ToolSpec> specs = new ArrayList<>();
         allowed.forEach(t -> specs.add(new ModelClient.ToolSpec(t.name(), t.description(), t.inputSchema())));
-        specs.add(new ModelClient.ToolSpec(VERDICT_TOOL, "Submit your final answer and end the run. Call exactly once, when you have enough evidence.", def.verdictSchema().toString()));
+        specs.add(new ModelClient.ToolSpec(verdictName, opts.verdictDescription() == null ? "Submit your final answer and end the run. Call exactly once, when you have enough evidence." : opts.verdictDescription(),
+                def.verdictSchema().toString()));
 
         AgentBudgetDto budget = def.budget();
-        String system = def.systemPrompt() + RULES;
+        String system = def.systemPrompt() + (opts.rules() == null ? RULES : opts.rules());
         AgentRun run = runs.save(new AgentRun(def.name(), def.model(), input, Instant.now()));
         long t0 = nanoClock.getAsLong();
         List<ModelClient.StepMessage> messages = new ArrayList<>();
@@ -156,23 +171,23 @@ public class AgentRunnerService {
 
                 if (r.toolCalls().isEmpty()) {
                     steps.save(new AgentStep(run.getId(), stepNo, null, null, AgentTextService.clip(r.text(), 500), false, r.inputTokens(), r.outputTokens(), modelMs, 0, Instant.now()));
-                    messages.add(ModelClient.StepMessage.assistant(r.text(), List.of()));
+                    messages.add(ModelClient.StepMessage.assistant(r));
                     if (++textOnly >= 2) {
-                        undecided = "the model answered in free text instead of calling " + VERDICT_TOOL;
+                        undecided = "the model answered in free text instead of calling " + verdictName;
                     } else {
-                        messages.add(ModelClient.StepMessage.user(NUDGE));
+                        messages.add(ModelClient.StepMessage.user(NUDGE.formatted(verdictName)));
                     }
                     continue;
                 }
                 textOnly = 0;
-                messages.add(ModelClient.StepMessage.assistant(r.text(), r.toolCalls()));
+                messages.add(ModelClient.StepMessage.assistant(r));
 
                 // 판정 도구가 유효하게 불렸으면 거기서 끝낸다(같은 턴의 다른 도구는 실행하지 않는다)
                 List<ModelClient.ToolResult> results = new ArrayList<>();
                 boolean first = true;
-                ModelClient.ToolCall verdictCall = r.toolCalls().stream().filter(c -> VERDICT_TOOL.equals(c.name())).findFirst().orElse(null);
+                ModelClient.ToolCall verdictCall = r.toolCalls().stream().filter(c -> verdictName.equals(c.name())).findFirst().orElse(null);
                 if (verdictCall != null) {
-                    Outcome o = checkVerdict(def, verdictCall);
+                    Outcome o = checkVerdict(def, verdictCall, verdictName);
                     steps.save(step(run, stepNo, verdictCall, o, first ? r : null, modelMs));
                     first = false;
                     toolCalls++;
@@ -196,7 +211,8 @@ public class AgentRunnerService {
                 if (stepNo >= budget.maxSteps()) continue; // 다음 호출이 없으니 도구를 돌리지 않고 위에서 끝낸다
 
                 int remaining = (int) Math.max(1, budget.maxSeconds() - seconds(t0));
-                for (Outcome o : execute(others, byName, remaining)) {
+                if (opts.beforeTools() != null) opts.beforeTools().accept(others);
+                for (Outcome o : execute(others, byName, remaining, verdictName)) {
                     ModelClient.ToolCall c = o.call;
                     steps.save(step(run, stepNo, c, o, first ? r : null, first ? modelMs : 0));
                     first = false;
@@ -230,25 +246,25 @@ public class AgentRunnerService {
                 tokens == null ? 0 : tokens.inputTokens(), tokens == null ? 0 : tokens.outputTokens(), modelMs, o.millis, Instant.now());
     }
 
-    private Outcome checkVerdict(AgentDefinitionDto def, ModelClient.ToolCall call) {
+    private Outcome checkVerdict(AgentDefinitionDto def, ModelClient.ToolCall call, String verdictName) {
         long t = nanoClock.getAsLong();
         JsonNode args;
         try {
             args = json.readTree(call.arguments() == null || call.arguments().isBlank() ? "{}" : call.arguments());
         } catch (Exception e) {
-            return new Outcome(call, "Invalid JSON in arguments: " + e.getMessage() + ". Call " + VERDICT_TOOL + " again with valid JSON.", true, ms(t), null);
+            return new Outcome(call, "Invalid JSON in arguments: " + e.getMessage() + ". Call " + verdictName + " again with valid JSON.", true, ms(t), null);
         }
         List<String> errors = schemas.check(def.verdictSchema(), args);
         if (!errors.isEmpty()) {
-            return new Outcome(call, "The verdict does not match the schema: " + String.join("; ", errors) + ". Fix it and call " + VERDICT_TOOL + " again.", true, ms(t), null);
+            return new Outcome(call, "The verdict does not match the schema: " + String.join("; ", errors) + ". Fix it and call " + verdictName + " again.", true, ms(t), null);
         }
         return new Outcome(call, "accepted", false, ms(t), args);
     }
 
     /** 도구들을 함께 돌려 호출 순서대로 결과를 돌려준다. 어떤 실패도 오류 결과가 된다 */
-    private List<Outcome> execute(List<ModelClient.ToolCall> calls, Map<String, AgentToolDto> byName, int timeoutSeconds) {
+    private List<Outcome> execute(List<ModelClient.ToolCall> calls, Map<String, AgentToolDto> byName, int timeoutSeconds, String verdictName) {
         List<CompletableFuture<Outcome>> futures = new ArrayList<>();
-        for (ModelClient.ToolCall c : calls) futures.add(CompletableFuture.supplyAsync(() -> invoke(c, byName), executor));
+        for (ModelClient.ToolCall c : calls) futures.add(CompletableFuture.supplyAsync(() -> invoke(c, byName, verdictName), executor));
         List<Outcome> out = new ArrayList<>();
         for (int i = 0; i < calls.size(); i++) {
             ModelClient.ToolCall c = calls.get(i);
@@ -267,10 +283,10 @@ public class AgentRunnerService {
         return out;
     }
 
-    private Outcome invoke(ModelClient.ToolCall c, Map<String, AgentToolDto> byName) {
+    private Outcome invoke(ModelClient.ToolCall c, Map<String, AgentToolDto> byName, String verdictName) {
         long t = nanoClock.getAsLong();
         AgentToolDto tool = byName.get(c.name());
-        if (tool == null) return new Outcome(c, "Unknown tool '" + c.name() + "'. Available tools: " + String.join(", ", byName.keySet()) + ", " + VERDICT_TOOL, true, ms(t), null);
+        if (tool == null) return new Outcome(c, "Unknown tool '" + c.name() + "'. Available tools: " + String.join(", ", byName.keySet()) + ", " + verdictName, true, ms(t), null);
         JsonNode args;
         try {
             args = json.readTree(c.arguments() == null || c.arguments().isBlank() ? "{}" : c.arguments());

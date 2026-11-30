@@ -39,10 +39,19 @@ public class BizSoloSolveService {
     private final TaskGenProperties props;
     private final PairProperties pair;
 
-    public BizSoloSolveService(TaskGenAiService ai, TaskGenProperties props, PairProperties pair) {
+    private final SoloAgentService agent;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public BizSoloSolveService(TaskGenAiService ai, TaskGenProperties props, PairProperties pair, SoloAgentService agent) {
         this.ai = ai;
         this.props = props;
         this.pair = pair;
+        this.agent = agent;
+    }
+
+    /** 에이전트 없이(테스트·옛 코드) */
+    public BizSoloSolveService(TaskGenAiService ai, TaskGenProperties props, PairProperties pair) {
+        this(ai, props, pair, null);
     }
 
     public boolean enabled() {
@@ -95,7 +104,7 @@ public class BizSoloSolveService {
     }
 
     /** 붙일 자료(문서 → CSV 순서, 파일 하나가 첨부 하나). 문서는 쪽마다 머리글을 붙인다 */
-    private static List<SoloLimitService.Material> materials(BizDraftDto d) {
+    static List<SoloLimitService.Material> materials(BizDraftDto d) {
         List<SoloLimitService.Material> out = new ArrayList<>();
         for (var doc : d.documents()) {
             StringBuilder t = new StringBuilder();
@@ -142,9 +151,23 @@ public class BizSoloSolveService {
     public Result run(BizDraftDto d, AiLimitsDto limits) {
         String model = props.soloModel() == null || props.soloModel().isBlank() ? pair.assistant().model() : props.soloModel();
         String system = pair.assistant().systemPrompt() == null ? "" : pair.assistant().systemPrompt();
+        // pair.agent.solo-solver.enabled: 응시자 흉내 에이전트가 도구로 자료를 열어 푼다. 못 풀면(예산 초과·호출 실패) 아래 한 번 풀이로 바꾼다
+        String agentFail = "";
+        if (agent != null && agent.enabled()) {
+            SoloAgentService.BizSolve s = agent.solveBiz(d, limits);
+            if (s.solve().decided() && !s.items().isEmpty()) {
+                return gradeItems(d, s.items(), s.solve().note(), NAME, s.solve().inputTokens(), s.solve().outputTokens());
+            }
+            agentFail = "풀어 보기 에이전트가 끝내지 못해(" + (s.solve().decided() ? "답 없음" : s.solve().reason()) + ") 한 번 풀이로 바꿈. ";
+            return runOneShot(d, limits, model, system, agentFail, s.solve().inputTokens(), s.solve().outputTokens());
+        }
+        return runOneShot(d, limits, model, system, agentFail, 0, 0);
+    }
+
+    private Result runOneShot(BizDraftDto d, AiLimitsDto limits, String model, String system, String agentFail, long inBefore, long outBefore) {
         // g8: AI 가 파일 목록을 보고 직접 골라 붙인다(g7: 이름순 앞에서부터 붙여 필요한 자료를 하나도 못 붙임)
         SoloLimitService.Picked picked = SoloLimitService.pick(ai, model, system, (int) pair.assistant().maxOutputTokens(), pair.assistant().reasoningEffort(), taskText(d), materials(d), limits);
-        return answer(d, picked.attached(), SoloLimitService.note(picked, limits), NAME, picked.inputTokens(), picked.outputTokens());
+        return answer(d, picked.attached(), agentFail + SoloLimitService.note(picked, limits), NAME, picked.inputTokens() + inBefore, picked.outputTokens() + outBefore);
     }
 
     /**
@@ -209,6 +232,12 @@ public class BizSoloSolveService {
         }
         long in = o.inputTokens() + inBefore, out = o.outputTokens() + outBefore;
         List<SoloBizItemDto> items = o.value() == null || o.value().answers() == null ? List.of() : o.value().answers();
+        return gradeItems(d, items, pickNote, name, in, out);
+    }
+
+    /** 풀이가 낸 답(문항 번호 + 답)을 정답·함정과 맞춰 본다. 한 번 풀이와 에이전트 풀이가 같이 쓴다 */
+    private Result gradeItems(BizDraftDto d, List<SoloBizItemDto> items, String pickNote, String name, long in, long out) {
+        String model = props.soloModel() == null || props.soloModel().isBlank() ? pair.assistant().model() : props.soloModel();
         if (items.isEmpty()) return new Result(unchecked(name, "풀이 모델이 답을 주지 않음"), in, out, List.of());
         List<String> answers = matchByNumber(items, d.questions().size());
         if (answers == null) {
