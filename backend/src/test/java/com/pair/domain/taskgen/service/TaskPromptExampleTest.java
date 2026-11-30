@@ -32,7 +32,7 @@ class TaskPromptExampleTest {
         assertThat(biz).contains("tables:").contains("figures").contains("questionPlan").contains("B5 ")
                 .doesNotContain("api:").doesNotContain("separatedBy").doesNotContain("추가 method").doesNotContain("R1 ").doesNotContain("NOTES.md");
         assertThat(dev).contains("11. No case basis equals").doesNotContain("15. fillers");
-        assertThat(biz).contains("13. No case's expected value").contains("15. fillers");
+        assertThat(biz).contains("13. No case's expected value").contains("16. fillers");
     }
 
     @Test

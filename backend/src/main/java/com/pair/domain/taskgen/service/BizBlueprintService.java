@@ -4,10 +4,12 @@ import static com.pair.domain.taskgen.service.BlueprintService.blank;
 import static com.pair.domain.taskgen.service.BlueprintService.nz;
 
 import com.pair.domain.taskgen.dto.BlueprintDto;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -90,5 +92,120 @@ final class BizBlueprintService {
             }
         }
         return bad.stream().distinct().toList();
+    }
+
+    // ── 품질 검사(2026-11-30 감사): 프롬프트 문장으로 못 막던 반복 결함을 코드로 막는다. 기준 문서 5장 BIZ ──
+
+    private static final Pattern VALUE_NUM = Pattern.compile("(?<![\\d.,])\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|(?<![\\d.,])\\d+(?:\\.\\d+)?");
+    private static final Pattern NOT_VALUE = Pattern.compile("^\\s*(월|일|년|분기|쪽|페이지|번째|차|시)");
+    private static final Pattern TYPE_TAG = Pattern.compile("^\\s*\\[?([RB]\\d+)");
+    private static final Pattern Q_NUM = Pattern.compile("Q\\s*(\\d+)");
+    /** 근거 문장 하나에 허용하는 값 숫자 수(입력 둘과 결과가 한 문장에 있으면 계산 규칙이 드러난다) */
+    static final int MAX_EVIDENCE_NUMBERS = 2;
+    /** 사실 문장이 CSV 칸 값을 옮겨 적어도 되는 수(한 문서만 읽어도 풀리는 것을 막는다) */
+    static final int MAX_CSV_RESTATED_FACTS = 2;
+    /** 근거·판단·사례로 쓰이지 않는 문서 배경 사실의 상한(제한시간별)과, 그중 숫자가 없는 것의 상한 */
+    static int maxBackgroundFacts(int minutes) {
+        return minutes <= 30 ? 6 : minutes <= 50 ? 10 : 14;
+    }
+    static final int MAX_BACKGROUND_WITHOUT_NUMBER = 5;
+
+    /** 값 숫자(날짜·쪽·차례 단위 제외)를 정리해 모은다 */
+    static Set<String> valueNumbers(String text) {
+        Set<String> out = new LinkedHashSet<>();
+        if (text == null) return out;
+        Matcher m = VALUE_NUM.matcher(text);
+        while (m.find()) {
+            if (NOT_VALUE.matcher(text.substring(m.end())).find()) continue;
+            out.add(new BigDecimal(m.group().replace(",", "")).stripTrailingZeros().toPlainString());
+        }
+        return out;
+    }
+
+    /** 함정이 AI 기본 해석과 같지 않은지, 한 자료로 풀리지 않는지, 군더더기 사실이 없는지 본다. formTrap 은 "[B8 적용 순서] …" 꼴 */
+    static List<String> qualityProblems(BlueprintDto b, int minutes, String formTrap) {
+        List<String> bad = new ArrayList<>();
+        // 1. 기본 해석 답: 정답과 달라야 하고 객관식이면 보기에 있어야 한다
+        for (var f : nz(b.flaws())) {
+            String ref = f.caughtBy() == null ? "" : f.caughtBy();
+            if (blank(f.wrongAnswer())) {
+                bad.add("함정 '" + shorten(f.what()) + "' 에 defaultAnswer(함정을 놓치고 AI 기본 해석으로 풀었을 때 " + (ref.contains("결론") ? "결론" : ref + " 의 답") + ")가 있어야 합니다");
+                continue;
+            }
+            Matcher q = Q_NUM.matcher(ref);
+            if (!q.find()) continue;
+            var c = nz(b.cases()).stream().filter(x -> x.name() != null && x.name().replace(" ", "").equalsIgnoreCase("Q" + q.group(1))).findFirst().orElse(null);
+            if (c == null) continue;
+            if (sameValue(f.wrongAnswer(), c.expected())) {
+                bad.add(c.name() + " 의 정답(" + c.expected() + ")이 AI 기본 해석의 답과 같습니다. 자료를 읽지 않아도 맞히는 함정이니, 회사 해석이 기본 해석과 다른 규칙으로 바꾸세요");
+            } else if (!nz(c.choices()).isEmpty() && nz(c.choices()).stream().noneMatch(ch -> sameValue(ch, f.wrongAnswer()))) {
+                bad.add(c.name() + " 의 보기에 AI 기본 해석의 답(" + f.wrongAnswer() + ")이 있어야 합니다(다른 행의 값이 아니라 이 함정에 빠진 값을 오답 보기로)");
+            }
+        }
+        // 2. 근거 문장 하나에 값 숫자 3개 이상이면 입력과 결과가 함께 있어 규칙이 드러난다
+        for (var f : nz(b.flaws())) {
+            if (valueNumbers(f.evidence()).size() > MAX_EVIDENCE_NUMBERS) {
+                bad.add("함정 근거 문장에 값 숫자가 " + valueNumbers(f.evidence()).size() + "개입니다(" + MAX_EVIDENCE_NUMBERS + "개까지). 지난 사례의 입력은 CSV나 다른 문서에 두고, 이 문장에는 결과만 쓰세요: " + shorten(f.evidence()));
+            }
+        }
+        // 3. 사실 문장이 CSV 칸 값을 옮겨 적으면 그 문서 하나로 풀린다
+        Set<String> cells = BizNumbersService.tableNumbers(b);
+        Set<String> figures = new LinkedHashSet<>();
+        nz(b.figures()).forEach(x -> figures.addAll(BizNumbersService.numbers(x.value())));
+        long restated = nz(b.facts()).stream().filter(f -> !"description".equals(f.place())).filter(f -> {
+            Set<String> v = valueNumbers(f.text());
+            return v.stream().anyMatch(n -> n.replace(".", "").length() >= 3 && cells.contains(n) && !figures.contains(n));
+        }).count();
+        if (restated > MAX_CSV_RESTATED_FACTS) {
+            bad.add("사실 문장 " + restated + "개가 CSV 칸 값을 그대로 옮겨 적었습니다(" + MAX_CSV_RESTATED_FACTS + "개까지). 항목별 값은 CSV에만 두고, 문서에는 기준·기록·지난 합계만 쓰세요");
+        }
+        // 4. 근거·판단·사례로 쓰이지 않는 배경 사실은 적게(사람 행동만 적은 군더더기로 분량을 채우지 않는다)
+        Set<String> used = new LinkedHashSet<>();
+        nz(b.flaws()).forEach(f -> used.add(GenTextService.norm(f.evidence())));
+        nz(b.cases()).forEach(c -> used.add(GenTextService.norm(c.basis())));
+        for (var j : nz(b.judgments())) {
+            used.add(GenTextService.norm(j.basis()));
+            nz(j.options()).forEach(o -> used.add(GenTextService.norm(o.fact())));
+        }
+        List<BlueprintDto.Fact> background = nz(b.facts()).stream().filter(f -> !"description".equals(f.place()) && !used.contains(GenTextService.norm(f.text()))).toList();
+        long noNumber = background.stream().filter(f -> BizNumbersService.numbers(f.text()).isEmpty()).count();
+        if (background.size() > maxBackgroundFacts(minutes)) {
+            bad.add("근거·판단·사례로 쓰이지 않는 배경 사실이 " + background.size() + "개입니다(" + minutes + "분은 " + maxBackgroundFacts(minutes) + "개까지). 사람이 무엇을 했다는 문장으로 분량을 채우지 말고 줄이세요");
+        } else if (noNumber > MAX_BACKGROUND_WITHOUT_NUMBER) {
+            bad.add("숫자가 없는 배경 사실이 " + noNumber + "개입니다(" + MAX_BACKGROUND_WITHOUT_NUMBER + "개까지). 기록 값·항목 이름이 있는 사실로 바꾸거나 줄이세요");
+        }
+        // 5. 누계 대 월별 값(B5)은 배정된 과제에서만(2026-11-30: 거의 모든 과제가 같은 누계 문장 틀로 쏠림)
+        String assigned = tag(formTrap);
+        for (var f : nz(b.flaws())) {
+            String code = tag(f.what());
+            if ("B5".equals(code) && !"B5".equals(assigned)) bad.add("누계 대 월별 값(B5)은 배정된 유형이 아닙니다. 배정된 유형(" + (assigned.isEmpty() ? "없음" : assigned) + ")만 쓰세요");
+        }
+        // 6. 모든 문항이 함정 하나에 걸리면 기계적이다
+        Set<Integer> caught = new LinkedHashSet<>();
+        for (var f : nz(b.flaws())) {
+            Matcher m = Q_NUM.matcher(f.caughtBy() == null ? "" : f.caughtBy());
+            while (m.find()) caught.add(Integer.parseInt(m.group(1)));
+        }
+        long questions = nz(b.cases()).stream().filter(c -> !c.judgment()).count();
+        if (questions >= 4 && caught.size() >= questions) bad.add("모든 문항이 함정에 걸립니다. 함정과 상관없이 자료 두 곳을 읽어야 하는 문항을 하나 이상 두세요");
+        return bad;
+    }
+
+    private static String tag(String s) {
+        if (s == null) return "";
+        Matcher m = TYPE_TAG.matcher(s);
+        return m.find() ? m.group(1) : "";
+    }
+
+    private static boolean sameValue(String a, String b) {
+        if (blank(a) || blank(b)) return false;
+        if (GenTextService.norm(a).equals(GenTextService.norm(b))) return true;
+        Set<String> x = valueNumbers(a);
+        Set<String> y = valueNumbers(b);
+        return !x.isEmpty() && x.equals(y);
+    }
+
+    private static String shorten(String s) {
+        return s == null ? "" : s.length() <= 40 ? s : s.substring(0, 40) + "…";
     }
 }

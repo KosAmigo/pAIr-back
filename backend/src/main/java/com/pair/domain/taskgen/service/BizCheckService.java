@@ -290,7 +290,7 @@ public final class BizCheckService {
                 String lit = m.group();
                 var value = new java.math.BigDecimal(lit);
                 if (CALC_UNIT.contains(plain(value))) continue;
-                if (!appears(where, value)) missing.add(lit);
+                if (!appears(where, value) && !derivedFromVisible(where, value)) missing.add(lit);
             }
             if (!missing.isEmpty()) bad.add("Q" + (i + 1) + "(" + String.join(", ", missing) + ")");
         }
@@ -304,6 +304,20 @@ public final class BizCheckService {
         var hundred = java.math.BigDecimal.valueOf(100);
         for (var v : List.of(value, value.multiply(hundred), value.divide(hundred))) {
             if (Pattern.compile("(?<![\\d.])" + Pattern.quote(plain(v)) + "(?![\\d]|\\.\\d)").matcher(text).find()) return true;
+        }
+        return false;
+    }
+
+    /** 자료의 퍼센트 값에서 곧바로 나오는 상수(0.8 = 1 − 20퍼센트, 1.2 = 1 + 20퍼센트, 80 = 100 − 20)는 자료에 없어도 된다(2026-11-30: 거짓 경고) */
+    private static boolean derivedFromVisible(String text, java.math.BigDecimal value) {
+        var hundred = java.math.BigDecimal.valueOf(100);
+        var matcher = Pattern.compile("(?<![\\d.])(\\d+(?:\\.\\d+)?)\\s*(?:퍼센트|%)").matcher(text);
+        while (matcher.find()) {
+            var pct = new java.math.BigDecimal(matcher.group(1));
+            var rate = pct.divide(hundred);
+            for (var d : List.of(java.math.BigDecimal.ONE.subtract(rate), java.math.BigDecimal.ONE.add(rate), hundred.subtract(pct), hundred.add(pct))) {
+                if (d.compareTo(value) == 0) return true;
+            }
         }
         return false;
     }

@@ -154,6 +154,10 @@ class BizCheckServiceTest {
         // 퍼센트 표기(0.34 ↔ 34)와 round 자릿수는 숫자로 세지 않는다
         var pct = BizFixtures.shortQ("q", "21080", "round(v(\"자료/매출.csv\", \"월=2026-10;요금제=베이직\", \"가입자 수\") * 0.34, 0)", CSV + "|", DOC1 + "|2");
         assertThat(BizCheckService.calcNumbers(edit(d, b -> b.questions(replaceQuestion(d, 2, pct))), "할인율 34%").ok()).isTrue();
+        // 자료의 퍼센트에서 곧바로 나오는 상수(1 − 20퍼센트 = 0.8)는 자료에 없어도 된다(2026-11-30 거짓 경고)
+        var derived = BizFixtures.shortQ("q", "21080", "round(v(\"자료/매출.csv\", \"월=2026-10;요금제=베이직\", \"가입자 수\") * 0.8, 0)", CSV + "|", DOC1 + "|2");
+        assertThat(BizCheckService.calcNumbers(edit(d, b -> b.questions(replaceQuestion(d, 2, derived))), "본인부담률은 20퍼센트로 등록되어 있었다.").ok()).isTrue();
+        assertThat(BizCheckService.calcNumbers(edit(d, b -> b.questions(replaceQuestion(d, 2, derived))), "본인부담률은 25퍼센트로 등록되어 있었다.").ok()).isFalse();
     }
 
     @Test
