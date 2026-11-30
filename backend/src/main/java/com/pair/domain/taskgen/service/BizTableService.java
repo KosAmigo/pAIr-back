@@ -7,11 +7,11 @@ import java.util.List;
 import java.util.Map;
 
 /** 비개발 과제의 CSV 자료. 검산식(v(...))이 읽는 표와 칸 수 검사에 쓴다 */
-final class BizTableService implements CalcParserService.Tables {
+public final class BizTableService implements CalcParserService.Tables {
 
     private final Map<String, List<List<String>>> tables = new LinkedHashMap<>();
 
-    BizTableService(List<DevDraftDto.FileDraft> csvFiles) {
+    public BizTableService(List<DevDraftDto.FileDraft> csvFiles) {
         for (var f : csvFiles == null ? List.<DevDraftDto.FileDraft>of() : csvFiles) {
             if (f != null && f.path() != null && f.content() != null) tables.put(f.path(), parseCsv(f.content()));
         }
@@ -22,7 +22,7 @@ final class BizTableService implements CalcParserService.Tables {
     }
 
     /** 쉼표 구분, 큰따옴표 안의 쉼표·줄바꿈 허용. 빈 줄은 건너뛴다 */
-    static List<List<String>> parseCsv(String text) {
+    public static List<List<String>> parseCsv(String text) {
         List<List<String>> rows = new ArrayList<>();
         List<String> row = new ArrayList<>();
         StringBuilder cell = new StringBuilder();
@@ -53,7 +53,7 @@ final class BizTableService implements CalcParserService.Tables {
     }
 
     /** "8,430", "34%", "62000명" 같은 칸을 숫자로. 숫자가 아니면 null */
-    static Double num(String s) {
+    public static Double num(String s) {
         if (s == null) return null;
         String v = s.replaceAll("[,\\s원%명건개]", "");
         try {
