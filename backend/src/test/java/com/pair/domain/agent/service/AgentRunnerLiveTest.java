@@ -64,7 +64,7 @@ class AgentRunnerLiveTest {
     @Test
     @DisplayName("Claude 가 도구로 응시 기록을 읽고 판정한다")
     void claude() {
-        run(System.getenv().getOrDefault("PAIR_LIVE_CLAUDE", "claude-haiku-5-5"), "low");
+        run(System.getenv().getOrDefault("PAIR_LIVE_CLAUDE", "claude-haiku-5-5"), System.getenv().getOrDefault("PAIR_LIVE_EFFORT", "low"));
     }
 
     @Test
