@@ -8,5 +8,7 @@ public interface RatingEventRepository extends JpaRepository<RatingEvent, Long> 
 
     boolean existsByAttemptId(Long attemptId);
 
+    java.util.Optional<RatingEvent> findByAttemptId(Long attemptId);
+
     List<RatingEvent> findByUserIdOrderByScoredAtAscIdAsc(Long userId);
 }

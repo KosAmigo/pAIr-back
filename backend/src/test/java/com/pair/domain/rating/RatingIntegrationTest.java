@@ -133,6 +133,35 @@ class RatingIntegrationTest extends BearerIntegrationTest {
         assertThat(ratings.applyScored(first)).isEqualTo(Outcome.ALREADY);
     }
 
+    @Test
+    void reportCardShowsMmrChangeOrWhyNot() throws Exception {
+        AuthResponse signed = signup();
+        long userId = signed.user().id();
+        long first = scoredAttempt(userId, 1L, 80, Instant.now().minusSeconds(300), null);
+        assertThat(ratings.change(first).status()).isEqualTo("PENDING");   // 채점은 끝났지만 아직 반영 전
+        ratings.applyScored(first);
+        long retake = scoredAttempt(userId, 1L, 90, Instant.now().minusSeconds(200), null);
+        long fork = scoredAttempt(userId, 1L, 95, Instant.now().minusSeconds(100), 999L);
+
+        String bearer = "Bearer " + signed.token();
+        mvc.perform(get("/api/attempts/" + first + "/rating").header("Authorization", bearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPLIED"))
+                .andExpect(jsonPath("$.score").value(80.0))
+                .andExpect(jsonPath("$.before").value(1500))
+                .andExpect(jsonPath("$.placementCount").value(1))
+                .andExpect(jsonPath("$.placementNeeded").value(5));
+        var applied = ratings.change(first);
+        assertThat(applied.delta()).isEqualTo(applied.after() - applied.before());
+        assertThat(applied.delta()).isPositive();   // 80점은 처음 과제의 기대 점수(약 60점)보다 높다
+        assertThat(ratings.change(retake).status()).isEqualTo("RETAKE");
+        assertThat(ratings.change(fork).status()).isEqualTo("REVIEW");
+
+        // 남의 응시는 볼 수 없다(응시 주인 검사)
+        mvc.perform(get("/api/attempts/" + first + "/rating").header("Authorization", "Bearer " + signup().token()))
+                .andExpect(status().isForbidden());
+    }
+
     private long scoredAttempt(long userId, long taskId, int total, Instant startedAt, Long forkedFrom) {
         Attempt a = forkedFrom == null ? Attempt.self(userId, taskId, "m", startedAt) : Attempt.forkedSelf(userId, taskId, "m", forkedFrom, startedAt);
         long id = attempts.saveAndFlush(a).getId();
