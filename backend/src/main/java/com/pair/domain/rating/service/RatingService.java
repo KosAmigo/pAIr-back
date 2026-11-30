@@ -152,6 +152,32 @@ public class RatingService {
                 score, expected, k, before, after, taskBefore, scoredAt, now));
     }
 
+    // ── 시즌·표시 (랭킹 화면) ─────────────
+
+    /** 지금 시즌 번호 */
+    public int currentSeason() {
+        return seasonOf(Instant.now());
+    }
+
+    /** 시즌 시작 시각. 시즌 0(시즌 1 이전)은 없음 */
+    public Instant seasonStartsAt(int season) {
+        return season <= 0 ? null : props.seasonStart().plus(Duration.ofDays((long) (season - 1) * props.seasonDays()));
+    }
+
+    /** 시즌이 끝나는 시각(다음 시즌 시작) */
+    public Instant seasonEndsAt(int season) {
+        return season <= 0 ? props.seasonStart() : seasonStartsAt(season).plus(Duration.ofDays(props.seasonDays()));
+    }
+
+    /** 지금 보여 줄 MMR: 마지막 반영 뒤 시즌이 바뀌었으면 반쯤 초기화한 값(저장값은 다음 반영 때 바뀐다) */
+    public double displayMmr(double mmr, int lastSeason, int current) {
+        return current > lastSeason ? resetMmr(mmr, current - lastSeason) : mmr;
+    }
+
+    public int placementCount() {
+        return props.placementCount();
+    }
+
     // ── 계산 (단위 테스트용으로 패키지 공개) ─────────────
 
     /** 기대 점수 E = 1 / (1 + 10^((과제 − 사용자) / 400)) */
