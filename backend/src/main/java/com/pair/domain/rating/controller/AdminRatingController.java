@@ -1,6 +1,7 @@
 package com.pair.domain.rating.controller;
 
 import com.pair.domain.rating.dto.RatingRebuildResponse;
+import com.pair.domain.rating.service.RankingService;
 import com.pair.domain.rating.service.RatingService;
 import com.pair.global.error.ForbiddenException;
 import com.pair.global.security.CurrentUser;
@@ -14,14 +15,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminRatingController {
 
     private final RatingService ratings;
+    private final RankingService rankings;
 
-    public AdminRatingController(RatingService ratings) {
+    public AdminRatingController(RatingService ratings, RankingService rankings) {
         this.ratings = ratings;
+        this.rankings = rankings;
     }
 
     @PostMapping("/rebuild")
     public RatingRebuildResponse rebuild(CurrentUser user) {
         if (!user.isAdmin()) throw new ForbiddenException("관리자 권한이 필요합니다.");
-        return ratings.rebuild();
+        RatingRebuildResponse result = ratings.rebuild();
+        // MMR 이 통째로 바뀌었으니 티어 경계값도 바로 다시 계산한다
+        rankings.refreshCutoffs();
+        return result;
     }
 }

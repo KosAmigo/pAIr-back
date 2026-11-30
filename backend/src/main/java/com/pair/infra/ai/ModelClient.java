@@ -9,14 +9,18 @@ import org.springframework.ai.anthropic.AnthropicChatOptions;
 import org.springframework.ai.anthropic.api.AnthropicApi;
 import org.springframework.ai.anthropic.api.AnthropicCacheOptions;
 import org.springframework.ai.anthropic.api.AnthropicCacheStrategy;
+import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.converter.BeanOutputConverter;
-import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.openai.api.OpenAiApi;
 import org.springframework.ai.openai.api.ResponseFormat;
@@ -56,11 +60,45 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
 
     public record TextResult(String text, long inputTokens, long outputTokens, long cachedInputTokens) {}
 
+    /** 에이전트가 쓸 수 있는 도구 하나. inputSchema 는 JSON Schema 글 */
+    public record ToolSpec(String name, String description, String inputSchema) {}
+
+    /** 모델이 부르겠다고 한 도구. arguments 는 JSON 글 */
+    public record ToolCall(String id, String name, String arguments) {}
+
+    /** 도구를 돌린 결과. error 면 모델에게 "실패"로 알린다 */
+    public record ToolResult(String callId, String name, String content, boolean error) {}
+
+    /** step 에 넘기는 대화 한 칸: 사용자 글, 모델 답(글 + 도구 호출), 도구 결과 묶음 */
+    public record StepMessage(String role, String text, List<ToolCall> toolCalls, List<ToolResult> toolResults) {
+
+        public static StepMessage user(String text) {
+            return new StepMessage("user", text, List.of(), List.of());
+        }
+
+        public static StepMessage assistant(String text, List<ToolCall> calls) {
+            return new StepMessage("assistant", text == null ? "" : text, calls == null ? List.of() : calls, List.of());
+        }
+
+        /** 한 턴에 부른 도구들의 결과를 한 묶음으로 */
+        public static StepMessage tools(List<ToolResult> results) {
+            return new StepMessage("tool", "", List.of(), results);
+        }
+    }
+
+    /** step 결과: 모델이 쓴 글, 부르겠다는 도구들(실행하지 않음), 토큰, 끝난 이유 */
+    public record StepResult(String text, List<ToolCall> toolCalls, long inputTokens, long outputTokens, long cachedInputTokens, String finishReason) {}
+
     /** 회사별 구현. 모델 이름으로 하나가 골라진다 */
     interface Backend {
         <T> Result<T> json(String model, String system, String cachedPrefix, String user, Class<T> type, int maxTokens, String effort);
 
         TextResult text(String model, String system, String user, int maxTokens, String effort);
+
+        /** 도구를 달아 한 번 부르고, 모델이 고른 도구 호출을 실행하지 않고 돌려준다 */
+        default StepResult step(String model, String system, List<StepMessage> messages, List<ToolSpec> tools, int maxTokens, String effort) {
+            throw new UnsupportedOperationException("이 구현은 step 을 지원하지 않습니다");
+        }
     }
 
     private static final int SOLVER_MAX_TOKENS = 16000;
@@ -140,6 +178,14 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         return backend(model).text(model, system, user, maxTokens, effort);
     }
 
+    /**
+     * 에이전트용: 도구를 달아 한 번 부른다. 도구는 실행하지 않고 모델이 고른 호출 목록만 돌려준다(루프는 부르는 쪽 몫).
+     * messages 에는 앞선 모델 답(도구 호출 포함)과 도구 결과를 그대로 이어 붙여 넘긴다.
+     */
+    public StepResult step(String model, String system, List<StepMessage> messages, List<ToolSpec> tools, int maxTokens, String effort) {
+        return backend(model).step(model, system, messages, tools, maxTokens, effort);
+    }
+
     private Backend backend(String model) {
         return switch (vendorOf(model)) {
             case "anthropic" -> anthropic;
@@ -215,13 +261,19 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
 
     static final class OpenAiBackend implements Backend {
         private final AiKeyProperties keys;
-        private volatile OpenAiChatModel chatModel;
+        private volatile ChatModel chatModel;
 
         OpenAiBackend(AiKeyProperties keys) {
             this.keys = keys;
         }
 
-        private OpenAiChatModel chatModel() {
+        /** 테스트용: 모델을 직접 넘긴다 */
+        OpenAiBackend(ChatModel chatModel) {
+            this.keys = null;
+            this.chatModel = chatModel;
+        }
+
+        private ChatModel chatModel() {
             if (chatModel == null) {
                 synchronized (this) {
                     if (chatModel == null) {
@@ -243,7 +295,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
 
         @Override
         public <T> Result<T> json(String model, String system, String cachedPrefix, String user, Class<T> type, int maxTokens, String effort) {
-            OpenAiChatModel chat = chatModel();
+            ChatModel chat = chatModel();
             BeanOutputConverter<T> converter = new BeanOutputConverter<>(type);
             Prompt prompt = new Prompt(messages(system, cachedPrefix, user), options(model, maxTokens, effort)
                     .responseFormat(new ResponseFormat(ResponseFormat.Type.JSON_SCHEMA, converter.getJsonSchema())).build());
@@ -271,13 +323,27 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
 
         @Override
         public TextResult text(String model, String system, String user, int maxTokens, String effort) {
-            OpenAiChatModel chat = chatModel();
+            ChatModel chat = chatModel();
             Prompt prompt = new Prompt(messages(system, null, user), options(model, maxTokens, effort).build());
             ChatResponse res = SpringAi.call("OpenAI " + model, () -> chat.call(prompt));
             String text = SpringAi.text(res);
             if (text.isBlank()) throw new AiUnavailableException("OpenAI 응답이 비어 있습니다 (finish=" + SpringAi.finishReason(res) + ", model=" + model + ", 한도=" + maxTokens + ", 토큰 " + usageText(res) + ").");
             long[] u = usageOf(res);
             return new TextResult(text, u[0], u[1], u[2]);
+        }
+
+        @Override
+        public StepResult step(String model, String system, List<StepMessage> messages, List<ToolSpec> tools, int maxTokens, String effort) {
+            ChatModel chat = chatModel();
+            // 2026-11-30 실제 호출 확인: Chat Completions 는 도구와 reasoning_effort 를 같이 못 쓴다(400, low 로 확인). 도구를 달 때는 'none' 으로 고정한다.
+            // 추론을 쓰려면 Responses API 로 넘어가야 한다(Spring AI 1.1.8 은 Chat Completions 만 지원)
+            if (!tools.isEmpty() && has(effort) && !"none".equalsIgnoreCase(effort)) {
+                log.debug("OpenAI step: 도구와 추론 강도({})는 함께 못 써 none 으로 보냅니다", effort);
+            }
+            Prompt prompt = new Prompt(stepMessages(system, messages),
+                    options(model, maxTokens, tools.isEmpty() ? effort : "none").toolCallbacks(toolCallbacks(tools)).internalToolExecutionEnabled(false).build());
+            ChatResponse res = SpringAi.call("OpenAI " + model, () -> chat.call(prompt));
+            return stepResult(res, "OpenAI", model);
         }
     }
 
@@ -382,6 +448,18 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             long[] u = usageOf(res);
             return new TextResult(text, u[0], u[1], u[2]);
         }
+
+        @Override
+        public StepResult step(String model, String system, List<StepMessage> messages, List<ToolSpec> tools, int maxTokens, String effort) {
+            ChatModel chat = chatModel(effort);
+            AnthropicChatOptions.Builder options = AnthropicChatOptions.builder().model(model).maxTokens(maxTokens)
+                    .toolCallbacks(toolCallbacks(tools)).internalToolExecutionEnabled(false);
+            // 도구 정의와 시스템 글은 루프 동안 바뀌지 않으므로 캐시한다
+            options.cacheOptions(AnthropicCacheOptions.builder().strategy(AnthropicCacheStrategy.SYSTEM_AND_TOOLS).build());
+            Prompt prompt = new Prompt(stepMessages(system, messages), options.build());
+            ChatResponse res = SpringAi.call("Claude " + model, () -> chat.call(prompt));
+            return stepResult(res, "Claude", model);
+        }
     }
 
     // ── 가짜(부하 테스트) ─────────────────────────────
@@ -419,6 +497,12 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             return new TextResult("(가짜 AI 응답)", 0, 0, 0);
         }
 
+        @Override
+        public StepResult step(String model, String system, List<StepMessage> messages, List<ToolSpec> tools, int maxTokens, String effort) {
+            pause();
+            return new StepResult("(가짜 AI 응답)", List.of(), 0, 0, 0, "stop");
+        }
+
         private void pause() {
             double factor = 1 + (java.util.concurrent.ThreadLocalRandom.current().nextDouble() * 2 - 1) * jitter;
             try {
@@ -428,6 +512,75 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
                 throw new AiUnavailableException("가짜 AI 호출이 중단됐습니다.");
             }
         }
+    }
+
+
+    // ── step 공통 ─────────────────────────────
+
+    /** 도구 정의만 알려 주는 껍데기. Spring AI 가 요청에 도구 목록을 싣는 데만 쓰고, 실행은 하지 않는다(내부 도구 실행을 끈다) */
+    private record SchemaOnlyTool(ToolDefinition definition) implements ToolCallback {
+        @Override
+        public ToolDefinition getToolDefinition() {
+            return definition;
+        }
+
+        @Override
+        public String call(String toolInput) {
+            throw new IllegalStateException("도구는 ModelClient 가 실행하지 않습니다: " + definition.name());
+        }
+    }
+
+    static List<ToolCallback> toolCallbacks(List<ToolSpec> tools) {
+        List<ToolCallback> out = new ArrayList<>();
+        for (ToolSpec t : tools == null ? List.<ToolSpec>of() : tools) {
+            out.add(new SchemaOnlyTool(ToolDefinition.builder().name(t.name()).description(t.description()).inputSchema(t.inputSchema()).build()));
+        }
+        return out;
+    }
+
+    /** system + 대화 → Spring AI 메시지. 모델 답은 글과 도구 호출을, 도구 결과는 한 묶음으로 */
+    static List<Message> stepMessages(String system, List<StepMessage> messages) {
+        List<Message> out = new ArrayList<>();
+        if (has(system)) out.add(new SystemMessage(system));
+        for (StepMessage m : messages) {
+            switch (m.role()) {
+                case "user" -> out.add(new UserMessage(m.text()));
+                case "assistant" -> out.add(AssistantMessage.builder().content(m.text()).properties(Map.of())
+                        .toolCalls(m.toolCalls().stream().map(c -> new AssistantMessage.ToolCall(c.id(), "function", c.name(), c.arguments())).toList())
+                        .build());
+                case "tool" -> out.add(ToolResponseMessage.builder().responses(m.toolResults().stream()
+                        .map(r -> new ToolResponseMessage.ToolResponse(r.callId(), r.name(), r.error() ? "ERROR: " + r.content() : r.content())).toList())
+                        .build());
+                default -> throw new IllegalArgumentException("모르는 대화 역할입니다: " + m.role());
+            }
+        }
+        return out;
+    }
+
+    /** 응답에서 글(생각 블록은 뺀다)과 도구 호출을 모은다. Claude 는 도구 호출을 별도 결과로 돌려주므로 모든 결과를 본다 */
+    static StepResult stepResult(ChatResponse res, String provider, String model) {
+        StringBuilder text = new StringBuilder();
+        List<ToolCall> calls = new ArrayList<>();
+        String finish = "none";
+        for (Generation g : res.getResults() == null ? List.<Generation>of() : res.getResults()) {
+            AssistantMessage a = g.getOutput();
+            if (a == null) continue;
+            if (g.getMetadata() != null && g.getMetadata().getFinishReason() != null) finish = g.getMetadata().getFinishReason().toLowerCase();
+            for (AssistantMessage.ToolCall c : a.getToolCalls()) calls.add(new ToolCall(c.id(), c.name(), c.arguments()));
+            boolean thinking = a.getMetadata() != null && (a.getMetadata().containsKey("signature") || a.getMetadata().containsKey("data"));
+            if (!thinking && a.getText() != null && !a.getText().isBlank()) text.append(text.isEmpty() ? "" : "\n").append(a.getText());
+        }
+        if (finish.contains("refusal")) throw new AiUnavailableException(provider + " 가 요청을 거절했습니다(refusal).");
+        if (text.isEmpty() && calls.isEmpty()) {
+            String msg = provider + " 응답이 비어 있습니다 (finish=" + finish + ", model=" + model + ", 토큰 " + usageText(res) + ").";
+            if (finish.contains("length") || finish.contains("max_tokens")) {
+                long[] u = usageOf(res);
+                throw new OutputLimitException(msg, u[0], u[1], false);
+            }
+            throw new AiUnavailableException(msg);
+        }
+        long[] u = usageOf(res);
+        return new StepResult(text.toString(), calls, u[0], u[1], u[2], finish);
     }
 
     /** 시스템 글(= system + 바뀌지 않는 앞부분)과 사용자 글. system 이 없으면 사용자 글만 */
