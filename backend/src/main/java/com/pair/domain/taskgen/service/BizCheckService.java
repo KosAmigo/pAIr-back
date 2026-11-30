@@ -173,6 +173,7 @@ public final class BizCheckService {
                     if (answers == null) return fail("풀이 모델 답변에서 answers JSON 을 찾지 못했습니다.");
                     List<String> wrong = new ArrayList<>();
                     List<String> trapWorked = new ArrayList<>();
+                    List<String> singleWrong = new ArrayList<>();
                     java.util.Set<Integer> trapQs = trapQuestionNumbers(d);
                     for (int i = 0; i < d.questions().size(); i++) {
                         var q = d.questions().get(i);
@@ -192,9 +193,14 @@ public final class BizCheckService {
                                     ? q.commonWrongAnswers() != null && q.commonWrongAnswers().stream().anyMatch(w -> close(got, BizTableService.num(w.value())))
                                     : trapQs.contains(i + 1);
                             if (trapValue) trapWorked.add("Q" + (i + 1) + "(풀이 " + a + ")");
+                            else if (q.type() == BizDraftDto.Type.SINGLE) singleWrong.add("Q" + (i + 1) + "(풀이 " + a + ")");
                             else wrong.add("Q" + (i + 1) + "(풀이 " + a + ")");
                         }
                     }
+                    // g27: 함정이 둘 이상이면 하나에만 빠진 풀이가 설계도가 예상하지 못한 오답 보기를 고른다(결론 문항 등).
+                    // 다른 문항에서 함정에 빠진 것이 보이면 그 객관식 오답도 함정 경로로 본다. 함정 흔적이 없으면 그대로 실패
+                    if (!trapWorked.isEmpty()) trapWorked.addAll(singleWrong);
+                    else wrong.addAll(singleWrong);
                     String note = trapWorked.isEmpty() ? "" : " (함정 값을 낸 문항 " + String.join(", ", trapWorked) + " 은 함정이 작동한 것으로 봄)";
                     return wrong.isEmpty() ? ok("풀이 모델이 함정이 아닌 문항을 모두 맞혔습니다." + note)
                             : fail("풀이 모델이 함정 값이 아닌 답을 낸 문항: " + String.join(", ", wrong) + ". 자료만으로 정답이 정해지지 않을 수 있습니다(자료 보강 필요)." + note);

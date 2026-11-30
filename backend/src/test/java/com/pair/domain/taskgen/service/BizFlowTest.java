@@ -334,7 +334,7 @@ class BizFlowTest {
     void soloSolvedOnlyRecordedForLive() throws Exception {
         ai.script.add(BizFixtures.good("biz-live-1"));
         ai.script.add(BizFixtures.good("biz-live-never"));
-        ai.soloScript.add(BizFixtures.solo("1", "2", "21080", "2000")); // 필요한 자료만 붙인 풀이(먼저 돎)
+        ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000")); // 필요한 자료만 붙인 풀이(먼저 돎): 함정에 빠짐(다 맞히면 다시 생성)
         ai.soloScript.add(BizFixtures.solo("1", "2", "21080", "2000"));
         var live = new com.pair.domain.taskgen.dto.TaskGenRequest("BIZ", "저가 요금제 출시 여부", "설문 의향을 실제 전환율로 보정하지 않음", "LIVE", 60);
         var o = generator.generate(live, 1L, steps::add);
@@ -362,7 +362,7 @@ class BizFlowTest {
     @DisplayName("SELF 에서 AI 가 함정에 빠져도(지나침) 통과하고 기록만 남는다")
     void soloMissedRecorded() {
         ai.script.add(BizFixtures.good("biz-self-1"));
-        ai.soloScript.add(BizFixtures.solo("1", "2", "21080", "2000")); // 필요한 자료만 붙인 풀이(먼저 돎)
+        ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000")); // 필요한 자료만 붙인 풀이(먼저 돎): 함정에 빠짐(다 맞히면 다시 생성)
         ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000"));
         var o = generate();
 
@@ -375,12 +375,28 @@ class BizFlowTest {
     }
 
     @Test
+    @DisplayName("g27: 필요한 자료만 붙인 풀이가 함정 문항을 모두 맞히면 실패라 다시 만들고, 실패 내용이 프롬프트에 들어간다")
+    void neededSolveDodgedTrapRegenerates() {
+        ai.script.add(BizFixtures.good("biz-dodge-1"));
+        ai.script.add(BizFixtures.good("biz-dodge-2"));
+        ai.soloScript.add(BizFixtures.solo("1", "2", "21080", "2000")); // 1차: 필요한 자료만으로 함정을 다 피함 → 실패
+        ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000")); // 2차: 필요한 자료만 → 함정에 빠짐
+        ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000")); // 2차: 고른 자료
+        var o = generate();
+
+        assertThat(o.attempts()).isEqualTo(2);
+        assertThat(o.passed()).isTrue();
+        assertThat(o.taskCode()).isEqualTo("biz-dodge-2");
+        assertThat(ai.users.get(1)).contains(BizSoloSolveService.TRAP_DODGED_NAME);
+    }
+
+    @Test
     @DisplayName("E2: 판단 지점의 근거 문장이 자료에 없으면 fail 이라 1회 다시 만들고, 실패 내용이 프롬프트에 들어간다")
     void judgmentFailRegenerates() {
         var missing = new com.pair.domain.taskgen.dto.DevDraftDto.JudgmentPoint("정할 것", java.util.List.of("가", "나"), "자료 어디에도 없는 문장입니다 정말로");
         ai.script.add(BizFixtures.edit(BizFixtures.good("biz-e2-1"), b -> b.judgmentPoints(java.util.List.of(missing))));
         ai.script.add(BizFixtures.good("biz-e2-2"));
-        ai.soloScript.add(BizFixtures.solo("1", "2", "21080", "2000")); // 필요한 자료만 붙인 풀이(먼저 돎)
+        ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000")); // 필요한 자료만 붙인 풀이(먼저 돎): 함정에 빠짐(다 맞히면 다시 생성)
         ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000"));
         var o = generate();
 

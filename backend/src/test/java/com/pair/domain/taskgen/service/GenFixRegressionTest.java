@@ -164,7 +164,7 @@ class GenFixRegressionTest {
         assertThat(r.ok()).isFalse();
         assertThat(r.level()).isEqualTo(GenCheckResultDto.WARN);
         assertThat(r.detail()).contains("결재 묶음 3/4");
-        assertThat(TaskPromptService.bizBlueprint(40, "", true)).contains("A past case never shows its own calculation").contains("No single document answers a question alone").contains("the AI would NOT pick by default");
+        assertThat(TaskPromptService.bizBlueprint(40, "", true)).contains("A past case never shows its own calculation").contains("No single document answers a question alone").contains("the AI would NOT pick by default").contains("Link names across documents");
     }
 
     // ── 6. 군더더기 문장 ─────────────────────────────

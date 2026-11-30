@@ -180,6 +180,11 @@ class BizCheckServiceTest {
         var r = run(d);
         assertThat(r.stream().filter(x -> !x.ok()).map(GenCheckResultDto::name)).containsExactly(BizCheckService.SOLVE);
         assertThat(r.get(7).detail()).contains("Q1");
+        // g27: 다른 문항에서 함정에 빠졌으면(Q3 = 흔한 오답 23560) 객관식 오답도 함정 경로로 본다
+        solver.reply = "{\"answers\": [\"2\", \"2\", \"23560\", \"2000\"]}";
+        var trapped = run(d);
+        assertThat(trapped.get(7).ok()).isTrue();
+        assertThat(trapped.get(7).detail()).contains("Q1(풀이 2)").contains("Q3(풀이 23560)");
         solver.reply = "답을 모르겠습니다";
         assertThat(failed(d)).containsExactly(BizCheckService.SOLVE);
         solver.error = new AiUnavailableException("Claude 요청 한도 (429)");

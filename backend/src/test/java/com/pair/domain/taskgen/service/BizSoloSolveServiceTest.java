@@ -103,6 +103,20 @@ class BizSoloSolveServiceTest {
     }
 
     @Test
+    @DisplayName("g27: 필요한 자료를 다 붙인 풀이가 함정 문항을 모두 맞히면 실패(설계도부터), 하나라도 틀리면 없음")
+    void trapDodgedWithNeededMaterials() {
+        BizDraftDto d = BizFixtures.good("biz-solo");
+        var dodged = BizSoloSolveService.trapDodged(d, List.of("1", "2", "21080", "2000"));
+        assertThat(dodged).isNotNull();
+        assertThat(dodged.ok()).isFalse();
+        assertThat(dodged.needsRegeneration()).isTrue();
+        assertThat(dodged.stages()).containsExactly("BLUEPRINT");
+        assertThat(dodged.detail()).contains("Q3, Q4");
+        assertThat(BizSoloSolveService.trapDodged(d, List.of("1", "2", "23560", "2000"))).isNull();
+        assertThat(BizSoloSolveService.trapDodged(d, null)).isNull();
+    }
+
+    @Test
     @DisplayName("(b) 결론 객관식은 보기가 trap 결론 문구와 같으면 함정 문항이다: 단답형은 맞혀도 결론을 틀리면 ok")
     void conclusionQuestionMissed() {
         ai.script.add(answers("1", "2", "21080", "2000")); // Q1 정답은 2번(시범 출시), AI 는 1번(전면 출시)
