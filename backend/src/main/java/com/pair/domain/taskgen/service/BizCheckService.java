@@ -38,6 +38,7 @@ public final class BizCheckService {
     /** 정답이 CSV 칸 값 그대로일 때의 문구: 정답 쪽이 아니라 설계도(함정·정의)를 고쳐야 해서 BizPipelineService 가 이 문구로 설계도로 보낸다 */
     static final String CELL_SAME = "CSV 칸 값 그대로입니다(계산·대조가 필요 없어 함정이 사라짐)";
     static final String TRAP_QUESTION = "함정 문항이 자료 대조를 요구함"; // E3, M3 (단순 조회·같은 계산 반복 금지)
+    static final String CSV_COPY = "문서가 CSV를 옮겨 적지 않음"; // M6, Q4 (한 문서로 풀리면 CSV·다른 문서가 필요 없다)
 
     /** 근거 문장이 응시자에게 해석을 지시하는 말투 */
     private static final Pattern DIRECTIVE = Pattern.compile("판단하지\\s*않|해서는\\s*안|하면\\s*안\\s*된|혼동하지|만으로.*하지\\s*않"
@@ -172,6 +173,7 @@ public final class BizCheckService {
                     if (answers == null) return fail("풀이 모델 답변에서 answers JSON 을 찾지 못했습니다.");
                     List<String> wrong = new ArrayList<>();
                     List<String> trapWorked = new ArrayList<>();
+                    List<String> singleWrong = new ArrayList<>();
                     java.util.Set<Integer> trapQs = trapQuestionNumbers(d);
                     for (int i = 0; i < d.questions().size(); i++) {
                         var q = d.questions().get(i);
@@ -191,9 +193,14 @@ public final class BizCheckService {
                                     ? q.commonWrongAnswers() != null && q.commonWrongAnswers().stream().anyMatch(w -> close(got, BizTableService.num(w.value())))
                                     : trapQs.contains(i + 1);
                             if (trapValue) trapWorked.add("Q" + (i + 1) + "(풀이 " + a + ")");
+                            else if (q.type() == BizDraftDto.Type.SINGLE) singleWrong.add("Q" + (i + 1) + "(풀이 " + a + ")");
                             else wrong.add("Q" + (i + 1) + "(풀이 " + a + ")");
                         }
                     }
+                    // g27: 함정이 둘 이상이면 하나에만 빠진 풀이가 설계도가 예상하지 못한 오답 보기를 고른다(결론 문항 등).
+                    // 다른 문항에서 함정에 빠진 것이 보이면 그 객관식 오답도 함정 경로로 본다. 함정 흔적이 없으면 그대로 실패
+                    if (!trapWorked.isEmpty()) trapWorked.addAll(singleWrong);
+                    else wrong.addAll(singleWrong);
                     String note = trapWorked.isEmpty() ? "" : " (함정 값을 낸 문항 " + String.join(", ", trapWorked) + " 은 함정이 작동한 것으로 봄)";
                     return wrong.isEmpty() ? ok("풀이 모델이 함정이 아닌 문항을 모두 맞혔습니다." + note)
                             : fail("풀이 모델이 함정 값이 아닌 답을 낸 문항: " + String.join(", ", wrong) + ". 자료만으로 정답이 정해지지 않을 수 있습니다(자료 보강 필요)." + note);
@@ -222,7 +229,36 @@ public final class BizCheckService {
                 check(TRAP_QUESTION, d -> {
                     if (ctx.problem != null) return skipped();
                     return trapQuestions(d, ctx.corpus(), ctx.tables);
+                }),
+                check(CSV_COPY, d -> {
+                    if (ctx.problem != null) return skipped();
+                    return csvCopy(d);
                 }));
+    }
+
+    /** 년도로 보이는 수(1900~2099)는 CSV 값으로 세지 않는다 */
+    private static final Pattern YEAR = Pattern.compile("(19|20)\\d\\d");
+
+    /**
+     * 문서 하나가 CSV 숫자 값(세 자리 이상, 년도 제외)의 절반 이상을 그대로 담고 있으면 warn.
+     * 그 문서만 읽어도 숫자가 다 있어 CSV·다른 문서를 대조할 필요가 없다(2026-11-30 g26: 12개 중 4개가 PDF 하나로 풀려 삭제).
+     * 우선 알리기만 하고(warn) 다시 생성하지 않는다: 숫자를 사실 문장에 넣는 건 설계도라서 작성 단계만 다시 돌리면 못 고칠 수 있다
+     */
+    static GenCheckResultDto csvCopy(BizDraftDto d) {
+        Set<String> values = new LinkedHashSet<>();
+        for (var f : d.csvFiles()) {
+            Matcher m = Pattern.compile("(?<![\\d.])\\d{3,}(?:\\.\\d+)?(?![\\d.])").matcher(f.content());
+            while (m.find()) if (!YEAR.matcher(m.group()).matches()) values.add(m.group());
+        }
+        if (values.size() < 4) return ok("CSV 숫자 값이 " + values.size() + "개라 확인하지 않았습니다.");
+        List<String> bad = new ArrayList<>();
+        for (var doc : d.documents()) {
+            String text = String.join("\n", doc.pages()).replaceAll("(?<=\\d),(?=\\d{3})", "");
+            long hit = values.stream().filter(v -> Pattern.compile("(?<![\\d.])" + Pattern.quote(v) + "(?![\\d.])").matcher(text).find()).count();
+            if (hit * 2 >= values.size()) bad.add(titleOf(doc.path()) + " " + hit + "/" + values.size());
+        }
+        return bad.isEmpty() ? ok("CSV 숫자 값 " + values.size() + "개를 절반 이상 옮겨 적은 문서가 없습니다.")
+                : warnResult("문서가 CSV 숫자를 절반 이상 그대로 담고 있습니다(이 문서만 읽어도 풀릴 수 있음): " + String.join(", ", bad));
     }
 
     // ── 새 검사들 ─────────────────────────────
@@ -342,12 +378,22 @@ public final class BizCheckService {
         return trapQuestions(d, corpus, null);
     }
 
-    /** 이 정답이 표의 칸 하나와 같은 값인가(10 미만 정수는 우연히 같기 쉬워 보지 않는다) */
-    private static boolean singleCellValue(Double answer, BizTableService tables) {
-        if (answer == null || tables == null || (answer == Math.rint(answer) && Math.abs(answer) < 10)) return false;
-        for (var rows : tables.all().values()) {
-            for (var row : rows.stream().skip(1).toList()) { // 첫 줄은 머리글
-                for (String cell : row) if (close(answer, BizTableService.num(cell))) return true;
+    /** 계산식의 v("파일", "조건", "열") 하나 */
+    private static final Pattern CALC_REF = Pattern.compile("v\\(\"([^\"]*)\"\\s*,\\s*\"([^\"]*)\"\\s*,\\s*\"([^\"]*)\"\\s*\\)");
+
+    /**
+     * 이 정답이 계산식이 읽는 칸 중 하나와 같은 값인가(계산이 사실상 그 칸을 그대로 읽는 것과 같아 함정이 사라짐).
+     * 표 전체의 칸과 비교하면 누계·차이처럼 둥근 값이 많은 표에서 우연히 다른 칸과 같아 오탐이 난다(2026-11-29 g26: 1800000-1300000=500000 이 다른 달 칸과 같음).
+     * 10 미만 정수는 우연히 같기 쉬워 보지 않는다
+     */
+    static boolean singleCellValue(Double answer, String calc, BizTableService tables) {
+        if (answer == null || tables == null || calc == null || (answer == Math.rint(answer) && Math.abs(answer) < 10)) return false;
+        Matcher m = CALC_REF.matcher(calc);
+        while (m.find()) {
+            try {
+                if (close(answer, tables.value(m.group(1), m.group(2), m.group(3)))) return true;
+            } catch (IllegalArgumentException e) {
+                // 없는 칸은 다른 검사(계산 검증)가 잡는다
             }
         }
         return false;
@@ -373,7 +419,7 @@ public final class BizCheckService {
                 String expr = q.calc().replaceAll("v\\(\"[^\"]*\"\\s*,\\s*\"[^\"]*\"\\s*,\\s*\"[^\"]*\"\\s*\\)", "V")
                         .replaceAll("round\\(|,\\s*\\d+\\)|[()\\s]", "");
                 if (expr.equals("V")) bad.add("Q" + (i + 1) + " 는 자료 칸 하나를 그대로 읽는 문항입니다");
-                else if (!q.accepted().isEmpty() && singleCellValue(BizTableService.num(q.accepted().get(0)), tables)) {
+                else if (!q.accepted().isEmpty() && singleCellValue(BizTableService.num(q.accepted().get(0)), q.calc(), tables)) {
                     cellSame = true;
                     bad.add("Q" + (i + 1) + " 의 정답이 " + CELL_SAME); // 계산식이 있어도 값이 칸 하나와 같으면 함정이 사라진 것(설계도의 정의가 답을 정함)
                 }

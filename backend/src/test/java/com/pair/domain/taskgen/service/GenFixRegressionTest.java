@@ -133,11 +133,38 @@ class GenFixRegressionTest {
         // 칸과 다른 값이면 통과하고, 기존의 다른 실패(칸 하나 읽기)는 그대로 정답 쪽
         assertThat(BizCheckService.trapQuestions(d, "", new BizTableService(d.csvFiles())).ok()).isTrue();
         assertThat(BizPipelineService.owners(new GenCheckResultDto(BizCheckService.TRAP_QUESTION, false, "Q2 는 자료 칸 하나를 그대로 읽는 문항입니다"))).containsExactly(Stage.ANSWER);
+        // g26: 계산한 값이 계산식이 읽지 않는 다른 칸과 우연히 같으면 통과(62000 - 60000 + 7900 = 9900 은 '월 요금' 칸과 같지만 그 칸을 읽지 않음)
+        var q4 = d.questions().get(3);
+        var coincidence = new BizDraftDto.QuestionDraft(q4.type(), q4.content(), List.of(), List.of("9900"), q4.calc() + " + 7900", q4.sources(), q4.commonWrongAnswers());
+        var qs2 = new java.util.ArrayList<>(d.questions());
+        qs2.set(3, coincidence);
+        var other = new BizDraftDto(d.title(), d.summary(), d.code(), d.category(), d.description(), d.requirements(), d.followUps(), d.documents(), d.csvFiles(),
+                d.checklist(), d.trap(), qs2, d.difficulty(), d.competencies(), d.trapKeywords(), d.judgmentPoints(), d.hiddenFlaws());
+        assertThat(BizCheckService.trapQuestions(other, "", new BizTableService(d.csvFiles())).ok()).isTrue();
+        // g26: 필요한 문서만 '결재' 같은 종류 낱말을 갖지 않게, 문서가 CSV 행을 다시 적지 않게
+        assertThat(TaskPromptService.e6Blueprint(true, 40)).contains("Document-type words never separate needed from filler");
+        assertThat(TaskPromptService.writingBizDoc(40, true, 2)).contains("never copy CSV rows");
 
         String leak = TaskPromptService.check("blueprint-leak");
         // g8 결정: 회사 정의를 기록 말투로 한 번 쓰는 것은 허용(함정의 정답 해석을 정해 줘도), 절차·지시로 쓰면 M5
         assertThat(leak).contains("회사 정의 기록은 위반이 아닙니다").contains("함정의 정답 해석").contains("계산 절차");
         assertThat(TaskPromptService.check("leak-biz")).contains("회사 정의 기록").contains("빼서 구한다");
+    }
+
+    @Test
+    @DisplayName("g26: 문서 하나가 CSV 숫자 절반 이상을 옮겨 적으면 경고(쉼표 표기도 같은 값), 설계도는 계산 예시와 한 문서 풀이를 막는다")
+    void documentCopiesCsv() {
+        BizDraftDto d = BizFixtures.good("c");
+        assertThat(BizCheckService.csvCopy(d).ok()).isTrue();
+        var docs = new java.util.ArrayList<>(d.documents());
+        docs.add(new BizDraftDto.DocDraft("자료/결재 묶음.pdf", List.of("10월 베이직 가입자는 62,000명, 9월은 60000명이었다. 월 요금은 9,900원이다.")));
+        var copied = new BizDraftDto(d.title(), d.summary(), d.code(), d.category(), d.description(), d.requirements(), d.followUps(), docs, d.csvFiles(),
+                d.checklist(), d.trap(), d.questions(), d.difficulty(), d.competencies(), d.trapKeywords(), d.judgmentPoints(), d.hiddenFlaws());
+        var r = BizCheckService.csvCopy(copied);
+        assertThat(r.ok()).isFalse();
+        assertThat(r.level()).isEqualTo(GenCheckResultDto.WARN);
+        assertThat(r.detail()).contains("결재 묶음 3/4");
+        assertThat(TaskPromptService.bizBlueprint(40, "", true)).contains("A past case never shows its own calculation").contains("No single document answers a question alone").contains("the AI would NOT pick by default").contains("Link names across documents");
     }
 
     // ── 6. 군더더기 문장 ─────────────────────────────

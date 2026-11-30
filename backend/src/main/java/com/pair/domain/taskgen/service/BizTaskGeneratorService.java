@@ -7,6 +7,7 @@ import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.repository.GeneratedTaskRepository;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import com.pair.global.config.TaskGenProperties;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -125,11 +126,16 @@ public class BizTaskGeneratorService extends TaskGeneratorService<BizDraftDto> {
             solve = new GenCheckResultDto(c.name(), false, "검사 중 오류: " + e.getMessage(), c.level());
         }
         if (!solve.ok() || solo == null || !solo.enabled()) return List.of(solve);
-        // 참고: 응시 화면 모델에 필요한 자료만 붙여 풀게 한다(warn, 막지 않음). 놓침이 자료 고르기 때문인지 함정 때문인지 나눠 본다
+        // 응시 화면 모델에 필요한 자료만 붙여 풀게 한다. 놓침이 자료 고르기 때문인지 함정 때문인지 나눠 보는 참고(warn)이고,
+        // "자료 부족" 답이 있거나(WRITING) 함정 문항을 모두 맞히면(함정이 안 통함, BLUEPRINT) 실패로 다시 만든다
         try {
             BizSoloSolveService.Result r = solo.runNeeded(needed);
+            List<GenCheckResultDto> out = new ArrayList<>(List.of(solve, r.check()));
             GenCheckResultDto noData = BizSoloSolveService.noData(r.answers());
-            return noData == null ? List.of(solve, r.check()) : List.of(solve, r.check(), noData);
+            if (noData != null) out.add(noData);
+            GenCheckResultDto dodged = noData == null ? BizSoloSolveService.trapDodged(needed, r.answers()) : null;
+            if (dodged != null) out.add(dodged);
+            return out;
         } catch (RuntimeException e) {
             return List.of(solve, new GenCheckResultDto(BizSoloSolveService.NEEDED_NAME, true, "AI 단독 풀이를 확인하지 못했어요(호출 실패: " + e.getMessage() + ")", GenCheckResultDto.WARN));
         }
