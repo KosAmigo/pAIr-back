@@ -49,11 +49,13 @@ public class TaskRankingService {
     }
 
     @Transactional(readOnly = true)
-    public TaskRankingResponse page(String taskCode, Long userId, int page, int size) {
+    public TaskRankingResponse page(String taskCode, Long userId, Integer seasonParam, int page, int size) {
         Task task = tasks.findByCode(taskCode)
                 .filter(t -> t.getUsage() == Task.Usage.SELF && t.getStatus() != Task.Status.HIDDEN)
                 .orElseThrow(() -> new NoSuchElementException("없는 과제입니다."));
-        int season = ratings.currentSeason();
+        int current = ratings.currentSeason();
+        int season = seasonParam == null ? current : seasonParam;
+        if (season < 0 || season > current) throw new NoSuchElementException("없는 시즌입니다.");
         Instant from = season <= 0 ? Instant.EPOCH : ratings.seasonStartsAt(season);
         Instant to = ratings.seasonEndsAt(season);
 
