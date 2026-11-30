@@ -116,7 +116,7 @@ class AgentToolServiceTest {
     void listEvents() {
         String all = call(attemptTools, "list_events", "{\"attemptId\":\"7\"}");
         assertThat(all.split("\n")).hasSize(5);
-        assertThat(all).contains("[1] 2026-11-30T09:05:00Z save path=src/A.java length=23 content=<20 chars>").doesNotContain("class A {");
+        assertThat(all).contains("[1] 2026-11-30T09:05:00Z save path=src/A.java content=<20 chars> length=23").doesNotContain("class A {");
         assertThat(all).contains("[4] 2026-11-30T09:11:00Z run passed=true");
 
         String runs = call(attemptTools, "list_events", "{\"attemptId\":\"7\",\"types\":[\"run\"]}");

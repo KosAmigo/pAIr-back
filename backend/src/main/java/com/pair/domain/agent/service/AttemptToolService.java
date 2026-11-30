@@ -178,8 +178,13 @@ public class AttemptToolService implements AgentToolService {
     /** 이벤트 한 줄 요약: 종류·시간 빼고 값들. 긴 글(저장한 파일 내용 등)은 글자 수로 */
     private static String summary(JsonNode e) {
         StringBuilder sb = new StringBuilder();
+        // 값 순서를 고정한다(저장 쪽 Map 순서는 실행마다 다를 수 있음): path 먼저, 나머지는 이름순
+        java.util.TreeMap<String, JsonNode> sorted = new java.util.TreeMap<>((a, b) -> a.equals(b) ? 0 : a.equals("path") ? -1 : b.equals("path") ? 1 : a.compareTo(b));
         for (Iterator<Map.Entry<String, JsonNode>> it = e.fields(); it.hasNext();) {
             var f = it.next();
+            sorted.put(f.getKey(), f.getValue());
+        }
+        for (var f : sorted.entrySet()) {
             if (f.getKey().equals("type") || f.getKey().equals("at")) continue;
             JsonNode v = f.getValue();
             // 저장한 파일 내용 등 긴 글은 글자 수로만 (read_event 로 전체를 본다)
