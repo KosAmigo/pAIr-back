@@ -85,8 +85,23 @@ final class TaskReviewService {
                 : check.resource;
         ReviewResultDto r = calls.call(stage, check.name(), TaskPromptService.check(resource) + OUTPUT, input, ReviewResultDto.class);
         List<Violation> kept = nz(r.violations()).stream().filter(v -> v != null && v.item() != null && (isQ(v) || check.ids.contains(v.item().strip().toUpperCase())))
-                .filter(v -> !(check == Check.LEAK && biz && recordedDefinition(v))).toList(); // g9: 검수 모델이 허용 규칙을 어기고 회사 정의 기록을 걸어 BIZ 8/10이 떨어짐
+                .filter(v -> !(check == Check.LEAK && biz && recordedDefinition(v))) // g9: 검수 모델이 허용 규칙을 어기고 회사 정의 기록을 걸어 BIZ 8/10이 떨어짐
+                .filter(v -> !(check == Check.LEAK && biz && onChoice(v))) // g24: 보기는 코드가 설계도 후보로 넣어 다시 써도 못 고친다
+                .filter(v -> !(biz && selfDenied(v))).toList(); // g24: 정답 키 검수가 "위반이 아닙니다"라고 쓰고 위반으로 냄
         return new Findings(check, kept, nz(r.violations()).size() - kept.size());
+    }
+
+    private static final java.util.regex.Pattern NOT_VIOLATION = java.util.regex.Pattern.compile("위반이?\\s*(아닙니다|아니다|아님|아니므로)");
+
+    /** BIZ 객관식 보기 위치의 위반인가. 보기는 설계도 보기 후보를 코드가 그대로 넣어(정답 보기에 정답 값이 있는 게 당연) 문항 글을 다시 써도 안 바뀐다 */
+    static boolean onChoice(Violation v) {
+        String loc = v.location() == null ? "" : v.location().toLowerCase();
+        return loc.contains("보기") || loc.startsWith("choice");
+    }
+
+    /** 검수 모델이 이유 칸에 위반이 아니라고 스스로 적은 항목 */
+    static boolean selfDenied(Violation v) {
+        return v.fix() != null && NOT_VIOLATION.matcher(v.fix()).find();
     }
 
     private static final java.util.regex.Pattern RECORD_TONE = java.util.regex.Pattern.compile("(적혀|기재|기록|작성되|답변했|남아|표시되|명시되)[가-힣 ]{0,12}[.。]?\s*$");
@@ -115,8 +130,11 @@ final class TaskReviewService {
             sb.append("- 질문: ").append(j.question()).append(" | 근거: ").append(j.basis()).append('\n');
             j.options().forEach(o -> sb.append("  선택지: ").append(o.text()).append(" | 근거 문장: ").append(o.fact()).append('\n'));
         });
-        sb.append("[예(요구사항에 입력 → 기대 출력으로 들어감)]\n");
-        bp.examples().forEach(e -> sb.append("- ").append(e.input()).append(" → ").append(e.expected()).append('\n'));
+        sb.append("[예(입력은 숨은 테스트용 호출이고, 요구사항에는 | 뒤의 표 줄로 들어감)]\n");
+        if (bp.exampleNote() != null && !bp.exampleNote().isBlank()) sb.append("- ").append(ExampleLineService.NOTE).append(' ').append(bp.exampleNote()).append('\n');
+        nz(bp.exampleSetups()).forEach(s -> sb.append("- ").append(ExampleLineService.setupLine(s)).append('\n'));
+        bp.examples().forEach(e -> sb.append("- ").append(e.input()).append(" → ").append(e.expected()).append(" | ")
+                .append(ExampleLineService.shown(bp, e) ? ExampleLineService.line(e) : "(기존 메서드: 요구사항에 안 나옴, 공개 테스트만)").append('\n'));
         sb.append("[숨은 테스트·문항 사례]\n");
         bp.cases().forEach(c -> sb.append("- ").append(c.name()).append(" | ").append(c.situation()).append(" → ").append(c.expected()).append(" | 근거: ").append(c.basis()).append('\n'));
         return run(Check.BLUEPRINT, Stage.REVIEW, sb.toString()).violations().stream().filter(Violation::mustFix)
@@ -241,12 +259,9 @@ final class TaskReviewService {
 
     /** 사례의 근거 문장이 요구사항 예(입력 → 기대 출력)이면 "예", 아니면 "사실" */
     static String basisKind(BlueprintDto bp, BlueprintDto.Case c) {
-        String b = GenTextService.norm(c.basis());
-        for (var e : bp.examples()) {
-            String ex = GenTextService.norm(e.input() + e.expected());
-            if (!b.isBlank() && (ex.equals(b) || b.contains(GenTextService.norm(e.input())) && b.contains(GenTextService.norm(e.expected())))) return "예";
-        }
-        return "사실";
+        var e = ExampleLineService.basisExample(bp, c);
+        if (e == null) return "사실";
+        return ExampleLineService.shown(bp, e) ? "예(요구사항 줄: " + ExampleLineService.line(e) + ")" : "예(기존 메서드라 요구사항에 안 나오고 공개 테스트에만 있음)";
     }
 
     private static String flaws(BlueprintDto bp) {
