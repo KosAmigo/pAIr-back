@@ -7,6 +7,7 @@ import com.pair.domain.task.entity.TaskQuestion;
 import com.pair.domain.task.entity.Task;
 import com.pair.domain.task.service.TaskCatalogService;
 import com.pair.domain.task.dto.AiLimitsDto;
+import com.pair.domain.task.dto.MaterialFileDto;
 import com.pair.domain.task.dto.TaskDefDto;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -104,16 +105,24 @@ public class TaskDefRepository {
     @Transactional(readOnly = true)
     public Map<String, String> materials(String id) {
         Map<String, String> out = new TreeMap<>();
+        for (MaterialFileDto f : materialFiles(id)) out.put(f.path(), f.text());
+        return out;
+    }
+
+    /** materials() 와 같은 자료를 과제 파일 ID 와 함께 (경로 순). 조각 임베딩을 파일 단위로 저장·재사용할 때 쓴다 */
+    @Transactional(readOnly = true)
+    public List<MaterialFileDto> materialFiles(String id) {
+        List<MaterialFileDto> out = new ArrayList<>();
         for (TaskFile f : files.findByTaskIdAndVisibilityOrderByPathAsc(find(id).getId(), TaskFile.VISIBLE)) {
             if (!f.getPath().startsWith("자료/")) continue;
             if (f.getContent() != null) {
-                out.put(f.getPath(), f.getContent());
+                out.add(new MaterialFileDto(f.getId(), f.getPath(), f.getContent()));
             } else if (f.getStorageKey() != null) {
                 StringBuilder sb = new StringBuilder();
                 for (DocumentPage p : pages.findByTaskFileIdOrderByPageNoAsc(f.getId())) {
                     sb.append("--- ").append(p.getPageNo()).append("쪽 ---\n").append(p.getText().strip()).append("\n");
                 }
-                if (!sb.isEmpty()) out.put(f.getPath(), sb.toString());
+                if (!sb.isEmpty()) out.add(new MaterialFileDto(f.getId(), f.getPath(), sb.toString()));
             }
         }
         return out;

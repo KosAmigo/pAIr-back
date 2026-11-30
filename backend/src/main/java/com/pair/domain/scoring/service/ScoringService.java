@@ -41,6 +41,7 @@ import com.pair.infra.sandbox.CodeRunner;
 import com.pair.domain.scoring.service.RubricService.Check;
 import com.pair.domain.scoring.service.RubricService.Method;
 import com.pair.domain.task.dto.TaskDefDto;
+import com.pair.domain.task.dto.MaterialFileDto;
 import com.pair.domain.task.repository.TaskDefRepository;
 
 import jakarta.annotation.PreDestroy;
@@ -458,7 +459,9 @@ public class ScoringService {
         if (!dev) {
             // 제공 자료는 응시 파일이 아니라 과제 원본에서 가져온다(응시자가 고친 자료가 근거가 되지 않게, PDF 도 포함).
             // 제출물은 응시 파일 중 자료/·logs/ 가 아닌 것.
-            Map<String, String> materials = tasks.materials(task.id());
+            List<MaterialFileDto> materialFiles = tasks.materialFiles(task.id());
+            Map<String, String> materials = new java.util.TreeMap<>();
+            materialFiles.forEach(f -> materials.put(f.path(), f.text()));
             StringBuilder submission = new StringBuilder();
             files.forEach((path, content) -> {
                 if (!path.startsWith("자료/") && !path.startsWith("logs/")) submission.append(content).append("\n");
@@ -467,7 +470,7 @@ public class ScoringService {
             String mode = jp == null ? "auto" : jp.referenceMode();
             int maxChars = jp == null ? PairProperties.Judge.DEFAULT_FULL_MAX_CHARS : jp.fullMaxChars();
             boolean rag = ReferenceDocService.useRag(materials, mode, maxChars);
-            ReferenceDocService.Section ref = referenceDocs.build(materials, submission.toString(), rag);
+            ReferenceDocService.Section ref = referenceDocs.build(materialFiles, submission.toString(), rag);
             if (rag) reference = ref.text();
             else prefixReference = ref.text();
             Map<String, Object> info = new LinkedHashMap<>();
@@ -477,6 +480,11 @@ public class ScoringService {
             info.put("chunksUsed", ref.chunksUsed());
             info.put("chunksTotal", ref.chunksTotal());
             info.put("embedTokens", ref.embedTokens());
+            info.put("chunkSource", ref.chunkSource());
+            info.put("queryEmbedTokens", ref.queryEmbedTokens());
+            info.put("chunkEmbedTokens", ref.chunkEmbedTokens());
+            info.put("embedMs", ref.embedMs());
+            info.put("searchMs", ref.searchMs());
             info.put("inCachedPrefix", !rag);
             extras.put("referenceDocs", info);
         }

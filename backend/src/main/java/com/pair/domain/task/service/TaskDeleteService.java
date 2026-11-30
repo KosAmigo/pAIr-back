@@ -11,6 +11,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.pair.domain.task.entity.Task;
+import com.pair.domain.task.repository.DocumentChunkRepository;
 import com.pair.global.error.ConflictException;
 import com.pair.infra.storage.TaskFileStorage;
 
@@ -30,11 +31,13 @@ public class TaskDeleteService {
     private final TaskCatalogService catalog;
     private final JdbcTemplate jdbc;
     private final TaskFileStorage storage;
+    private final DocumentChunkRepository chunks;
 
-    public TaskDeleteService(TaskCatalogService catalog, JdbcTemplate jdbc, TaskFileStorage storage) {
+    public TaskDeleteService(TaskCatalogService catalog, JdbcTemplate jdbc, TaskFileStorage storage, DocumentChunkRepository chunks) {
         this.catalog = catalog;
         this.jdbc = jdbc;
         this.storage = storage;
+        this.chunks = chunks;
     }
 
     @Transactional
@@ -59,10 +62,7 @@ public class TaskDeleteService {
         jdbc.update("delete from question_choices where question_id in (" + QUESTIONS_OF_TASK + ")", id);
         jdbc.update("delete from short_answer_keys where question_id in (" + QUESTIONS_OF_TASK + ")", id);
         jdbc.update("delete from question_sources where question_id in (" + QUESTIONS_OF_TASK + ") or task_file_id in (" + FILES_OF_TASK + ")", id, id);
-        // document_chunks 는 운영(PostgreSQL pgvector)에만 있고 엔티티가 없어 테스트 DB(H2)에는 없다
-        if (count("select count(*) from information_schema.tables where lower(table_name) = 'document_chunks'") > 0) {
-            jdbc.update("delete from document_chunks where task_file_id in (" + FILES_OF_TASK + ")", id);
-        }
+        chunks.deleteByFiles(jdbc.queryForList(FILES_OF_TASK, Long.class, id));
         jdbc.update("delete from document_pages where task_file_id in (" + FILES_OF_TASK + ")", id);
         jdbc.update("delete from task_files where task_id = ?", id);
         jdbc.update("delete from task_questions where task_id = ?", id);

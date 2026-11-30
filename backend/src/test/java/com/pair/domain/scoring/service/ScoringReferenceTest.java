@@ -235,7 +235,8 @@ class ScoringReferenceTest {
         List<Prompt> seen = Collections.synchronizedList(new ArrayList<>());
         Map<String, Object> report = run(id, seen);
 
-        assertThat(ref(report)).containsEntry("mode", "rag").containsEntry("inCachedPrefix", false);
+        assertThat(ref(report)).containsEntry("mode", "rag").containsEntry("inCachedPrefix", false).containsKey("chunkSource");
+        assertThat(ref(report).get("chunkSource")).isIn("filled", "db");
         assertThat((Integer) ref(report).get("chars")).isLessThan(15000);
         assertThat(seen.get(0).prefix()).doesNotContain("# 제공 자료");
         assertThat(seen.get(0).body()).contains("# 제공 자료").contains("가격");
@@ -281,8 +282,8 @@ class ScoringReferenceTest {
             String code = c.get(0);
             Map<String, String> m = tasks.materials(code);
             String sub = "# 기획안\n" + c.get(2);
-            int full = referenceDocs.build(m, sub, false).chars();
-            int rag = referenceDocs.build(m, sub, true).chars();
+            int full = referenceDocs.build(tasks.materialFiles(code), sub, false).chars();
+            int rag = referenceDocs.build(tasks.materialFiles(code), sub, true).chars();
             boolean autoRag = ReferenceDocService.useRag(m, "auto", 12000);
             List<Prompt> seen = Collections.synchronizedList(new ArrayList<>());
             run(newAttempt(code, Long.parseLong(c.get(1)), Map.of("기획안.md", sub)), seen);
