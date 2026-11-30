@@ -184,6 +184,9 @@ pair:
   vision:
     enabled: ${PAIR_SERVER_VISION_ENABLED:false}
     inference-url: ${PAIR_VISION_INFERENCE_URL:}
+    # 추론 서버(RunPod)가 켜질 때 자기 주소를 /internal/vision/register 로 알린다. 켜면 inference-url 보다 등록 주소가 우선이고,
+    # inference-url 이 비어 있어도 실제 클라이언트를 쓴다(등록 전까지 추론 서버 준비 안 됨). Pod 를 새로 만들어도 설정을 고칠 필요가 없다
+    inference-registration: ${PAIR_VISION_INFERENCE_REGISTRATION:false}
     inference-key: ${PAIR_VISION_INFERENCE_KEY:}
     # 이벤트 콜백 서명 비밀. 키 번호 k1, k2 가 동시에 유효하다 (교체용)
     event-hmac-secret: ${PAIR_VISION_EVENT_HMAC_SECRET:}
