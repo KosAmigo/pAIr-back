@@ -75,7 +75,7 @@ class AgentDefinitionServiceTest {
         assertThat(d.verdictSchema().path("additionalProperties").asBoolean(true)).isFalse();
 
         var known = new ArrayList<String>();
-        new AttemptToolService(null, null, new ObjectMapper()).tools().forEach(t -> known.add(t.name()));
+        new AttemptToolService(null, null, new ObjectMapper(), null).tools().forEach(t -> known.add(t.name()));
         new TaskToolService(null, null, null, null, null, null, null).tools().forEach(t -> known.add(t.name()));
         new CalcToolService(null).tools().forEach(t -> known.add(t.name()));
         assertThat(known).containsAll(d.tools());

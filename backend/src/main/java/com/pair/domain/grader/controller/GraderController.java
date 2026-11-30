@@ -85,12 +85,14 @@ public class GraderController {
         return grader.estimate(req);
     }
 
+    /** agent: 채점 에이전트(그림자)를 함께 돌려 기존 판정과 비교, agentModel: 에이전트 모델(비면 설정 값) */
     public record StartRequest(List<GraderService.AttemptRef> attempts, String versionId, int count, int judgeRepeat, String mode,
-                               int batchWaitMinutes) {}
+                               int batchWaitMinutes, boolean agent, String agentModel) {}
 
     @PostMapping("/runs")
     public GraderService.RunMeta start(@RequestBody StartRequest req) {
-        return grader.start(new GraderService.RunRequest(req.attempts(), req.versionId(), req.count(), req.judgeRepeat(), req.mode(), req.batchWaitMinutes()));
+        return grader.start(new GraderService.RunRequest(req.attempts(), req.versionId(), req.count(), req.judgeRepeat(), req.mode(), req.batchWaitMinutes(),
+                req.agent(), req.agentModel()));
     }
 
     @GetMapping("/runs")
@@ -101,6 +103,12 @@ public class GraderController {
     @GetMapping("/runs/{id}")
     public Map<String, Object> run(@PathVariable String id) {
         return Map.of("meta", grader.meta(id), "results", grader.results(id));
+    }
+
+    /** 채점 에이전트 비교: 항목별 기존 판정·사람 정답과의 일치, 반복 흔들림, 응시당 비용·시간 */
+    @GetMapping("/runs/{id}/agent-summary")
+    public GraderService.AgentSummary agentSummary(@PathVariable String id) {
+        return grader.agentSummary(id);
     }
 
     @PostMapping("/runs/{id}/cancel")

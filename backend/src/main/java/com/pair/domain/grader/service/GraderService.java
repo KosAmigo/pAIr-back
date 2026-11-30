@@ -179,7 +179,14 @@ public class GraderService {
     /** mode: api(바로 호출) 또는 batch(배치 API, 비용 절반, 결과는 몇 분~최대 24시간 뒤) */
     /** batchWaitMinutes: 배치 단계마다 기다릴 최대 시간(분). 넘으면 남은 요청을 일반 API 로 보낸다. */
     public record RunRequest(List<AttemptRef> attempts, String versionId, int count, int judgeRepeat, String mode,
-                             int batchWaitMinutes) {}
+                             int batchWaitMinutes, boolean agent, String agentModel) {
+        public RunRequest(List<AttemptRef> attempts, String versionId, int count, int judgeRepeat, String mode, int batchWaitMinutes) {
+            this(attempts, versionId, count, judgeRepeat, mode, batchWaitMinutes, false, null);
+        }
+    }
+
+    /** 채점 에이전트 한 번의 비용 어림(예상 비용에 더함, 짐작). 실제 비용은 실행 뒤 리포트의 토큰으로 센다 */
+    static final double AGENT_ESTIMATE_USD = 0.15;
 
     static final int DEFAULT_BATCH_WAIT = 10;
 
@@ -196,7 +203,8 @@ public class GraderService {
     private RunRequest fixed(RunRequest req) {
         // 채점 모델도 실제 채점처럼 1번씩 (평균은 반복 채점 결과를 보고 팀이 정함)
         return new RunRequest(req.attempts(), req.versionId(), req.count(), 1,
-                isBatch(req.mode()) ? "batch" : "api", req.batchWaitMinutes() <= 0 ? DEFAULT_BATCH_WAIT : req.batchWaitMinutes());
+                isBatch(req.mode()) ? "batch" : "api", req.batchWaitMinutes() <= 0 ? DEFAULT_BATCH_WAIT : req.batchWaitMinutes(),
+                req.agent(), req.agentModel() == null || req.agentModel().isBlank() ? null : req.agentModel());
     }
 
     public Estimate estimate(RunRequest req) {
@@ -209,6 +217,7 @@ public class GraderService {
             per.add(e);
             usd += e.usdPerScoring() * req.count();
         }
+        if (req.agent()) usd += AGENT_ESTIMATE_USD * req.attempts().size() * req.count();
         if (isBatch(req.mode())) {
             usd *= BATCH_DISCOUNT;
             per = per.stream().map(e -> new AttemptEstimate(e.source(), e.id(), round4(e.usdPerScoring() * BATCH_DISCOUNT), e.basis())).toList();
@@ -281,6 +290,11 @@ public class GraderService {
         return usd;
     }
 
+    /** 리포트의 채점 에이전트(그림자) 비용 */
+    double agentCost(Map<String, Object> report) {
+        return json.valueToTree(report).path("agentShadow").path("costUsd").asDouble(0);
+    }
+
     private double cost(String model, long in, long out) {
         PairProperties.Price p = props.pricing() == null ? null : props.pricing().get(model);
         if (p == null) return 0;
@@ -293,12 +307,12 @@ public class GraderService {
     public record RunMeta(String id, Instant createdAt, Instant finishedAt, String versionId, String versionName,
                           List<AttemptRow> attempts, int count, int judgeRepeat, String status,
                           int done, int failed, int total, double estimateUsd, double actualUsd, List<String> errors,
-                          String mode, String phase) {
+                          String mode, String phase, boolean agent, String agentModel) {
 
         /** 상태, 진행 수, 비용 같은 것만 바꾼 사본. */
         RunMeta with(String status, int done, int failed, double actualUsd, List<String> errors, Instant finishedAt, String phase) {
             return new RunMeta(id, createdAt, finishedAt, versionId, versionName, attempts, count, judgeRepeat,
-                    status, done, failed, total, estimateUsd, actualUsd, errors, mode, phase);
+                    status, done, failed, total, estimateUsd, actualUsd, errors, mode, phase, agent, agentModel);
         }
     }
 
@@ -315,6 +329,7 @@ public class GraderService {
     public RunMeta start(RunRequest req) {
         req = fixed(req);
         validate(req, true);
+        if (req.agent() && isBatch(req.mode())) throw new IllegalArgumentException("채점 에이전트는 배치 채점과 함께 쓸 수 없습니다(바로 호출로 채점하세요).");
         PromptVersionStateDto version = prompts.get(req.versionId());
         List<AttemptRow> rows = new ArrayList<>();
         for (AttemptRef ref : req.attempts()) {
@@ -328,11 +343,11 @@ public class GraderService {
         boolean useBatch = isBatch(req.mode());
         RunMeta meta = new RunMeta(id, Instant.now(), null, version.id(), version.name(), rows,
                 req.count(), req.judgeRepeat(), "RUNNING", 0, 0, est.scorings(), est.usd(), 0, List.of(),
-                useBatch ? "batch" : "api", useBatch ? "배치 요청을 만드는 중" : null);
+                useBatch ? "batch" : "api", useBatch ? "배치 요청을 만드는 중" : null, req.agent(), req.agentModel());
         RunState state = new RunState(meta);
         running.put(id, state);
         writeMeta(meta);
-        ScoringService.Options opt = new ScoringService.Options(version, req.judgeRepeat());
+        ScoringService.Options opt = new ScoringService.Options(version, req.judgeRepeat(), req.agent(), req.agentModel());
         if (useBatch) {
             BatchState bs = new BatchState(0, units(rows, req.count()), new LinkedHashMap<>(), new LinkedHashMap<>(), new ArrayList<>(),
                     null, req.batchWaitMinutes(), false);
@@ -369,7 +384,7 @@ public class GraderService {
             Map<String, Object> report = scoring.evaluate(store(r.source()), r.id(), opt);
             report.put("graderRun", Map.of("runId", runId, "source", r.source(), "n", n));
             write(resultsDir(runId).resolve(name + ".json"), report);
-            finishOne(runId, state, actualCost(report), null, true);
+            finishOne(runId, state, actualCost(report) + agentCost(report), null, true);
         } catch (Exception e) {
             log.warn("실험 채점 실패: {} {} #{}: {}", runId, r.id(), n, e.getMessage());
             finishOne(runId, state, 0, r.id() + " #" + n + ": " + (e.getMessage() == null ? e.toString() : e.getMessage()), false);
@@ -392,6 +407,13 @@ public class GraderService {
         if (all) {
             running.remove(runId);
             log.info("실험 채점 끝: {} ({}, 성공 {}, 실패 {}, ${})", runId, status, done, failed, next.actualUsd());
+            if (next.agent()) {
+                try {
+                    write(runDir(runId).resolve("agent-summary.json"), agentSummary(runId));
+                } catch (RuntimeException e) {
+                    log.warn("채점 에이전트 요약을 쓰지 못했습니다: {} {}", runId, e.toString());
+                }
+            }
         }
     }
 
@@ -686,6 +708,122 @@ public class GraderService {
         for (ResultSummary r : results(runId)) reports.add(result(runId, r.file()));
         m.put("results", reports);
         return m;
+    }
+
+    // ── 채점 에이전트 비교 ─────────────────
+
+    /**
+     * 항목 하나의 비교.
+     * compared: 에이전트가 판정한 회차 수, agree: 기존 판정(합친 결과)과 감점 여부가 같은 회차 수.
+     * attempts: 응시 수, agentStable·judgeStable: 같은 응시를 여러 번 채점했을 때 감점 여부가 매번 같았던 응시 수(흔들림이 없는 응시, 회차가 2번 이상인 응시만).
+     * humanN: 사람 정답(grader/samples/expected.json)이 있는 회차 수, agentHumanOk·judgeHumanOk: 그중 정답과 같은 회차 수.
+     * droppedEvidence: 코드가 찾지 못해 뺀 근거 수.
+     */
+    public record AgentCheckStat(String code, int compared, int agree, int agentDeducted, int judgeDeducted, int attempts, int repeatedAttempts,
+                                 int agentStable, int judgeStable, int humanN, int agentHumanOk, int judgeHumanOk, int droppedEvidence) {}
+
+    /** 회차 평균(응시 한 번 채점당): 에이전트 비용·시간·토큰·단계, 기존 판정 비용 */
+    public record AgentSummary(String runId, String model, int scorings, int decided, double agentCostUsd, double agentSeconds,
+                               double agentInputTokens, double agentOutputTokens, double agentSteps, double agentToolCalls,
+                               double judgeCostUsd, List<AgentCheckStat> checks, List<String> failures) {}
+
+    public AgentSummary agentSummary(String runId) {
+        Map<String, JsonNode> expected = loadExpected();
+        Map<String, Map<String, List<Boolean>>> agentVotes = new LinkedHashMap<>();  // code → 응시 → 회차별 감점 여부
+        Map<String, Map<String, List<Boolean>>> judgeVotes = new LinkedHashMap<>();
+        Map<String, int[]> counts = new LinkedHashMap<>();  // code → {compared, agree, agentDed, judgeDed, human, agentOk, judgeOk, dropped}
+        int scorings = 0, decided = 0;
+        double cost = 0, seconds = 0, in = 0, out = 0, steps = 0, tools = 0, judgeCost = 0;
+        String model = null;
+        List<String> failures = new ArrayList<>();
+        Path dir = resultsDir(runId);
+        if (Files.isDirectory(dir)) {
+            try (Stream<Path> files = Files.list(dir)) {
+                for (Path p : files.filter(f -> f.toString().endsWith(".json")).sorted().toList()) {
+                    JsonNode r = json.readTree(p.toFile());
+                    JsonNode ag = r.path("agentShadow");
+                    if (ag.isMissingNode() || ag.isNull()) continue;
+                    String[] parts = p.getFileName().toString().replace(".json", "").split("__");
+                    String attempt = parts.length > 1 ? parts[0] + ":" + parts[1] : p.getFileName().toString();
+                    String rawId = parts.length > 1 ? parts[1] : "";
+                    scorings++;
+                    model = ag.path("model").asText(model);
+                    cost += ag.path("costUsd").asDouble();
+                    seconds += ag.path("millis").asDouble() / 1000;
+                    in += ag.path("inputTokens").asDouble();
+                    out += ag.path("outputTokens").asDouble();
+                    steps += ag.path("steps").asDouble();
+                    tools += ag.path("toolCalls").asDouble();
+                    JsonNode tokens = r.path("tokens");
+                    for (String k : List.of("judge_claude", "judge_openai")) {
+                        judgeCost += cost(tokens.path(k).path("model").asText(), tokens.path(k).path("input").asLong(), tokens.path(k).path("output").asLong());
+                    }
+                    if (!ag.path("decided").asBoolean()) {
+                        failures.add(p.getFileName() + ": " + ag.path("reason").asText("판정 못 함"));
+                        continue;
+                    }
+                    decided++;
+                    Map<String, JsonNode> judged = new LinkedHashMap<>();
+                    for (JsonNode it : r.path("items")) for (JsonNode c : it.path("checks")) judged.put(c.path("code").asText(), c);
+                    for (JsonNode v : ag.path("checks")) {
+                        String code = v.path("code").asText();
+                        if ("MISSING".equals(v.path("status").asText())) continue;
+                        JsonNode j = judged.get(code);
+                        if (j == null) continue;
+                        boolean agentDed = "DEDUCTED".equals(v.path("status").asText());
+                        boolean judgeDed = j.path("deducted").asInt() > 0;
+                        int[] c = counts.computeIfAbsent(code, k -> new int[8]);
+                        c[0]++;
+                        if (agentDed == judgeDed) c[1]++;
+                        if (agentDed) c[2]++;
+                        if (judgeDed) c[3]++;
+                        c[7] += v.path("droppedEvidence").size();
+                        JsonNode human = expected.getOrDefault(rawId, com.fasterxml.jackson.databind.node.MissingNode.getInstance()).path(code);
+                        if (human.isBoolean()) {
+                            c[4]++;
+                            if (agentDed == human.asBoolean()) c[5]++;
+                            if (judgeDed == human.asBoolean()) c[6]++;
+                        }
+                        agentVotes.computeIfAbsent(code, k -> new LinkedHashMap<>()).computeIfAbsent(attempt, k -> new ArrayList<>()).add(agentDed);
+                        judgeVotes.computeIfAbsent(code, k -> new LinkedHashMap<>()).computeIfAbsent(attempt, k -> new ArrayList<>()).add(judgeDed);
+                    }
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        List<AgentCheckStat> stats = new ArrayList<>();
+        for (var e : counts.entrySet()) {
+            String code = e.getKey();
+            int[] c = e.getValue();
+            Map<String, List<Boolean>> av = agentVotes.getOrDefault(code, Map.of());
+            Map<String, List<Boolean>> jv = judgeVotes.getOrDefault(code, Map.of());
+            int repeated = 0, aStable = 0, jStable = 0;
+            for (String attempt : av.keySet()) {
+                if (av.get(attempt).size() < 2) continue;
+                repeated++;
+                if (new java.util.HashSet<>(av.get(attempt)).size() == 1) aStable++;
+                if (new java.util.HashSet<>(jv.get(attempt)).size() == 1) jStable++;
+            }
+            stats.add(new AgentCheckStat(code, c[0], c[1], c[2], c[3], av.size(), repeated, aStable, jStable, c[4], c[5], c[6], c[7]));
+        }
+        double n = Math.max(1, scorings);
+        return new AgentSummary(runId, model, scorings, decided, round4(cost / n), Math.round(seconds / n * 10) / 10.0, Math.round(in / n), Math.round(out / n),
+                Math.round(steps / n * 10) / 10.0, Math.round(tools / n * 10) / 10.0, round4(judgeCost / n), stats, failures);
+    }
+
+    /** 샘플의 사람 정답(grader/samples/expected.json): 응시 ID → 체크 코드 → 걸림 여부 */
+    private Map<String, JsonNode> loadExpected() {
+        Map<String, JsonNode> out = new LinkedHashMap<>();
+        Path f = samplesDir.resolve("expected.json");
+        if (!Files.exists(f)) return out;
+        try {
+            JsonNode root = json.readTree(f.toFile()).path("expected");
+            root.fields().forEachRemaining(e -> out.put(e.getKey(), e.getValue()));
+        } catch (IOException e) {
+            log.warn("사람 정답(expected.json)을 읽지 못했습니다: {}", e.getMessage());
+        }
+        return out;
     }
 
     // ── 내부 ───────────────────────────

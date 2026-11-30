@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -33,6 +34,7 @@ import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
 import com.pair.domain.attempt.dto.ChatTurnStateDto;
 import com.pair.global.config.PairProperties;
+import com.pair.domain.scoring.dto.AgentShadowDto;
 import com.pair.domain.grader.repository.PromptVersionStateRepository;
 import com.pair.domain.grader.dto.PromptVersionStateDto;
 import com.pair.infra.sandbox.CodeRunner;
@@ -122,6 +124,10 @@ public class ScoringService {
      * 예전처럼 8개로 고정하면 동시 채점 수를 늘려도 호출이 이 풀에서 줄을 서서 처리량이 늘지 않았다(부하 테스트 2026-11-26).
      */
     private final ExecutorService judgePool;
+    /** 채점 에이전트(그림자) 실행. 에이전트는 오래 걸려 채점 모델 호출 풀(judgePool)과 섞지 않는다 */
+    private final ExecutorService agentPool = Executors.newVirtualThreadPerTaskExecutor();
+    @Autowired
+    private ObjectProvider<GradeAgentService> gradeAgents;
 
     public ScoringService(AttemptStateRepository store, TaskDefRepository tasks, CodeRunner runner,
                           ModelClient models, PairProperties props,
@@ -173,6 +179,7 @@ public class ScoringService {
         int dropped = drain(executor, shutdownWait);
         if (dropped > 0) log.info("시작하지 않은 채점 {}건은 다음 서버 시작 때 다시 맡깁니다", dropped);
         judgePool.shutdownNow();
+        agentPool.shutdownNow();
     }
 
     /**
@@ -199,8 +206,14 @@ public class ScoringService {
      * 채점 설정.
      * @param version 프롬프트 버전 (판정 기준, 공통 규칙)
      * @param judgeRepeat 채점 툴 실험용 배수. 모델마다 calls × judgeRepeat 번 부른다
+     * @param agent 채점 툴 실험용: 설정(pair.agent.grade-shadow.enabled)과 상관없이 채점 에이전트를 그림자로 돌린다
+     * @param agentModel 채점 툴 실험용: 에이전트 모델(비면 설정, 정의 파일 값 순)
      */
-    public record Options(PromptVersionStateDto version, int judgeRepeat) {}
+    public record Options(PromptVersionStateDto version, int judgeRepeat, boolean agent, String agentModel) {
+        public Options(PromptVersionStateDto version, int judgeRepeat) {
+            this(version, judgeRepeat, false, null);
+        }
+    }
 
     /** 실제 응시 채점 설정: 채점 툴에서 지정한 버전, 채점 모델 1번씩. */
     public Options defaultOptions() {
@@ -341,6 +354,11 @@ public class ScoringService {
      */
     public interface Calls {
         Judge.Result<JudgeResult> judge(Judge base, int repeat, String system, String prefix, String body);
+
+        /** 이 호출 방식이 채점 에이전트(그림자)를 돌려도 되는지. 배치 채점의 요청 모으는 단계처럼 아직 최종 리포트가 아니면 false */
+        default boolean agentAllowed() {
+            return true;
+        }
     }
 
     /** 바로 부르는 방식. */
@@ -466,6 +484,8 @@ public class ScoringService {
         String body = judgeBody(task, judgeChecks, transcript(turns, a.startedAt()), files, reference,
                 a.followUpQuestions() != null && !a.followUpQuestions().isEmpty() ? a.followUpQuestions() : task.followUps(),
                 a.followUpAnswers(), eventSummary(events, a.startedAt()));
+        // 채점 에이전트(그림자): 기존 판정과 나란히 돌리고, 점수에는 쓰지 않는다. 기존 판정이 끝난 뒤 비교만 한다.
+        ShadowRun shadowRun = startShadow(src, attemptId, opt, calls, a, task, judgeChecks, turns, events, files);
         // 두 채점 모델을 동시에 부른다. 한쪽이 실패하면 남은 한쪽으로만 판정한다.
         // 채점 모델마다 calls(설정) × judgeRepeat(채점 툴 실험) 번 부른다. 모든 호출의 판정을 합친다(combine: 홀수면 다수결).
         Map<Judge, CompletableFuture<Judge.Result<JudgeResult>>> judgeCalls = new LinkedHashMap<>();
@@ -501,6 +521,8 @@ public class ScoringService {
         if (byJudge.isEmpty()) throw new AiUnavailableException("채점 모델 두 개가 모두 실패했습니다. " + String.join(" / ", failures));
         if (!failures.isEmpty()) notes.add("채점 모델 한쪽이 실패해 남은 모델로만 판정함 (" + String.join(" / ", failures) + ")");
         for (Check c : judgeChecks) results.put(c.code(), combine(c, byJudge));
+        AgentShadowDto shadow = finishShadow(shadowRun, results);
+        if (shadow != null) notes.add("채점 에이전트 그림자 실행(" + shadow.model() + "): 점수에 반영하지 않고 리포트 agentShadow 에 기존 판정과 비교해 남김");
 
         // ── 항목 점수 ─────────
         List<ItemResult> items = new ArrayList<>();
@@ -557,9 +579,67 @@ public class ScoringService {
         }
         report.put("tokens", tokens);
         report.put("judgeCalls", judgeCallList);
+        if (shadow != null) report.put("agentShadow", shadow);
         report.put("transcript", turns.stream().map(t -> Map.of(
                 "turn", t.turn(), "role", t.role(), "time", clock(a.startedAt(), t.at()), "text", t.text())).toList());
         return report;
+    }
+
+    /** 돌고 있는 그림자 에이전트와, 끝난 뒤 결과를 기존 판정과 맞춰 볼 때 필요한 것 */
+    private record ShadowRun(java.util.concurrent.Future<AgentShadowDto> future, GradeAgentService agent, String model, String effort, int waitSeconds) {}
+
+    /** 에이전트가 이 시간(초) 안에 끝나지 않으면 기다리지 않고 채점을 마친다 (정의 파일의 예산 시간보다 넉넉히) */
+    private static final int AGENT_WAIT_SECONDS = 360;
+
+    /**
+     * 그림자 에이전트를 시작한다. 꺼져 있거나(설정도 실험 옵션도 아님), 배치의 중간 단계이거나, 판정할 항목이 없으면 null.
+     * 시작하는 중에 무엇이 틀려도 채점은 계속한다.
+     */
+    private ShadowRun startShadow(AttemptStateRepository src, String attemptId, Options opt, Calls calls, AttemptStateDto a, TaskDefDto task,
+            List<Check> judgeChecks, List<ChatTurnStateDto> turns, List<JsonNode> events, Map<String, String> files) {
+        GradeAgentService agent = gradeAgents == null ? null : gradeAgents.getIfAvailable();
+        if (agent == null || !calls.agentAllowed() || !(opt.agent() || agent.enabledByConfig())) return null;
+        try {
+            List<String> codes = agent.checkCodes();
+            List<Check> agentChecks = judgeChecks.stream().filter(c -> codes.contains(c.code())).toList();
+            if (agentChecks.isEmpty()) return null;
+            String ref = src instanceof com.pair.domain.attempt.repository.FileAttemptStateRepository ? "sample:" + attemptId : attemptId;
+            // 제공 자료는 프롬프트에 넣지 않고 에이전트가 도구로 찾아 읽게 한다. 과제 설명, 숨은 정답, 체크 항목과 판정 기준만 준다
+            String prefix = judgePrefix(task, agentChecks, null);
+            List<String> questions = a.followUpQuestions() != null && !a.followUpQuestions().isEmpty() ? a.followUpQuestions() : task.followUps();
+            GradeAgentService.EvidenceContext ctx = GradeAgentService.context(turns.stream().map(ChatTurnStateDto::turn).toList(), events.size(),
+                    files.keySet(), questions == null ? 0 : questions.size());
+            String judgeSystem = opt.version().judgeSystem();
+            String model = opt.agentModel();
+            java.util.concurrent.Future<AgentShadowDto> f = agentPool.submit(() -> agent.run(ref, prefix, judgeSystem, agentChecks, ctx, model));
+            return new ShadowRun(f, agent, model, null, AGENT_WAIT_SECONDS);
+        } catch (RuntimeException e) {
+            log.warn("채점 에이전트를 시작하지 못함(채점은 계속): {} {}", attemptId, e.toString());
+            return null;
+        }
+    }
+
+    /** 에이전트 결과를 기다려 기존 판정과 비교한다. 실패해도 예외를 던지지 않는다. 그림자를 안 돌렸으면 null */
+    private AgentShadowDto finishShadow(ShadowRun run, Map<String, CheckOutcome> results) {
+        if (run == null) return null;
+        AgentShadowDto shadow;
+        try {
+            shadow = run.future().get(run.waitSeconds(), TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            shadow = run.agent().failed(run.model(), run.effort(), e);
+        } catch (Exception e) {
+            run.future().cancel(true);
+            Throwable cause = e instanceof java.util.concurrent.ExecutionException && e.getCause() != null ? e.getCause() : e;
+            log.warn("채점 에이전트 결과를 받지 못함(채점은 계속): {}", cause.toString());
+            shadow = run.agent().failed(run.model(), run.effort(), cause);
+        }
+        try {
+            return run.agent().compare(shadow, results);
+        } catch (RuntimeException e) {
+            log.warn("채점 에이전트 결과 비교 실패(채점은 계속): {}", e.toString());
+            return shadow;
+        }
     }
 
     /** 같은 채점 모델을 여러 번 부를 때 호출마다 다른 이름(claude#2)을 붙인다. 토큰은 원래 모델 이름으로 모은다. */
