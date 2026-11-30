@@ -25,6 +25,17 @@ public interface ExamParticipantRepository extends JpaRepository<ExamParticipant
         long getEntered();
     }
 
+    /**
+     * 추론 서버를 쓰는 중인 응시자 수: 서버 추론 감독 회차(진행 중·미취소·미종료)에 입장했고 링크가 아직 만료되지 않은 대상자.
+     * 일찍 제출한 응시자도 회차가 끝날 때까지 세므로 "있는 쪽"으로 틀린다 (끄기 경고·자동 끄기가 더 보수적).
+     */
+    @Query("""
+            select count(p) from ExamParticipant p join p.session s
+            where s.serverVision = true and s.proctoring = true and s.canceledAt is null and s.closedAt is null
+              and s.endsAt > :now and p.enteredAt is not null and p.linkExpiredAt is null
+            """)
+    long countServerVisionActive(@Param("now") Instant now);
+
     @EntityGraph(attributePaths = "session")
     Optional<ExamParticipant> findByInviteTokenHash(String inviteTokenHash);
 
