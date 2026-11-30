@@ -7,6 +7,7 @@ import com.pair.domain.attempt.repository.AttemptReportRepository;
 import com.pair.domain.attempt.repository.AttemptRepository;
 import com.pair.domain.auth.entity.AuthAccount;
 import com.pair.domain.auth.repository.AuthAccountRepository;
+import com.pair.domain.rating.dto.AttemptRatingResponse;
 import com.pair.domain.rating.dto.RatingRebuildResponse;
 import com.pair.domain.rating.entity.RatingEvent;
 import com.pair.domain.rating.entity.TaskRating;
@@ -150,6 +151,31 @@ public class RatingService {
         task.add(score, before, newTaskRating, now);
         events.save(new RatingEvent(attemptId, RatingEvent.Type.FIRST_ATTEMPT, userId, taskId, Math.max(season, user.getSeasonId()),
                 score, expected, k, before, after, taskBefore, scoredAt, now));
+    }
+
+    /** 응시 하나의 MMR 변화(리포트 화면). 반영되지 않았으면 왜 아닌지 */
+    @Transactional(readOnly = true)
+    public AttemptRatingResponse change(long attemptId) {
+        int needed = props.placementCount();
+        RatingEvent e = events.findByAttemptId(attemptId).orElse(null);
+        if (e != null) {
+            List<RatingEvent> mine = events.findByUserIdOrderByScoredAtAscIdAsc(e.getUserId());
+            int order = 0;
+            for (int i = 0; i < mine.size(); i++) if (mine.get(i).getAttemptId().equals(attemptId)) order = i + 1;
+            int before = (int) Math.round(e.getUserMmrBefore());
+            int after = (int) Math.round(e.getUserMmrAfter());
+            return new AttemptRatingResponse("APPLIED", e.getScore(),
+                    Math.round(e.getExpected() * 1000) / 10.0, before, after, after - before, e.getK(), order, needed, e.getSeasonId());
+        }
+        Attempt a = attempts.findById(attemptId).orElse(null);
+        if (a == null || a.getMode() != Attempt.Mode.SELF || a.getUserId() == null
+                || !isRegularUser(accounts.findById(a.getUserId()).orElse(null))) {
+            return AttemptRatingResponse.of("NOT_RATED", needed);
+        }
+        if (a.getForkedFromCheckpointId() != null) return AttemptRatingResponse.of("REVIEW", needed);
+        List<Long> first = attempts.findSelfAttemptIdsInStartOrder(a.getUserId(), a.getTaskId(), PageRequest.of(0, 1));
+        if (!first.isEmpty() && !first.get(0).equals(a.getId())) return AttemptRatingResponse.of("RETAKE", needed);
+        return AttemptRatingResponse.of("PENDING", needed);
     }
 
     // ── 시즌·표시 (랭킹 화면) ─────────────
