@@ -18,14 +18,15 @@ class TrapTypeServiceTest {
     }
 
     @Test
-    @DisplayName("유형 목록은 설계도 결함 유형 파일에서 읽는다: DEV 6개(R1~R6), BIZ 8개")
+    @DisplayName("유형 목록은 설계도 결함 유형 파일에서 읽는다: DEV 6개(R1~R6), BIZ 7개(B1 은 11-30 에 뺌)")
     void readsTypes() {
         List<TrapType> dev = TrapTypeService.types("DEV");
         assertThat(ids(dev)).containsExactly("R1", "R2", "R3", "R4", "R5", "R6");
         assertThat(dev.get(3).label()).isEqualTo("R4 적용 순서");
         assertThat(dev.get(0).description()).isNotBlank();
         List<TrapType> biz = TrapTypeService.types("BIZ");
-        assertThat(biz).hasSize(8);
+        assertThat(biz).hasSize(7);
+        assertThat(ids(biz)).doesNotContain("B1");
         assertThat(ids(biz)).allMatch(i -> i.startsWith("B"));
     }
 

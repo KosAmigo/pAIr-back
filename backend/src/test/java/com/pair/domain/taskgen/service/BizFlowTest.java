@@ -182,7 +182,7 @@ class BizFlowTest {
 
         assertThat(o.passed()).isTrue();
         assertThat(o.attempts()).isEqualTo(1);
-        assertThat(o.checks()).hasSize(17); // 16 + 참고: 필요한 자료만 붙인 단독 풀이
+        assertThat(o.checks()).hasSize(18); // 17 + 참고: 필요한 자료만 붙인 단독 풀이
         assertThat(steps).containsExactly("생성 중", "확인 중", "저장 중");
         assertThat(solver.lastModel).isEqualTo("claude-sonnet-5-5");
 
@@ -244,7 +244,7 @@ class BizFlowTest {
 
         // report.json: 함정, 검사 7개
         var report = json.readTree(writer.report("biz-pass"));
-        assertThat(report.get("checks")).hasSize(17);
+        assertThat(report.get("checks")).hasSize(18);
         assertThat(report.get("details").get("trap").get("evidence").asText()).isEqualTo(BizFixtures.EVIDENCE);
         assertThat(report.get("details").get("solverModel").asText()).isEqualTo("claude-sonnet-5-5");
         assertThat(report.get("form").get("track").asText()).isEqualTo("BIZ");
@@ -375,19 +375,17 @@ class BizFlowTest {
     }
 
     @Test
-    @DisplayName("g27: 필요한 자료만 붙인 풀이가 함정 문항을 모두 맞히면 실패라 다시 만들고, 실패 내용이 프롬프트에 들어간다")
-    void neededSolveDodgedTrapRegenerates() {
+    @DisplayName("g31: 필요한 자료만 붙인 풀이가 함정 문항을 모두 맞혀도 다시 만들지 않고 경고로만 남긴다")
+    void neededSolveDodgedTrapOnlyWarns() {
         ai.script.add(BizFixtures.good("biz-dodge-1"));
-        ai.script.add(BizFixtures.good("biz-dodge-2"));
-        ai.soloScript.add(BizFixtures.solo("1", "2", "21080", "2000")); // 1차: 필요한 자료만으로 함정을 다 피함 → 실패
-        ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000")); // 2차: 필요한 자료만 → 함정에 빠짐
-        ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000")); // 2차: 고른 자료
+        ai.soloScript.add(BizFixtures.solo("1", "2", "21080", "2000")); // 필요한 자료만으로 함정을 다 피함 → 경고
+        ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000")); // 고른 자료
         var o = generate();
 
-        assertThat(o.attempts()).isEqualTo(2);
+        assertThat(o.attempts()).isEqualTo(1);
         assertThat(o.passed()).isTrue();
-        assertThat(o.taskCode()).isEqualTo("biz-dodge-2");
-        assertThat(ai.users.get(1)).contains(BizSoloSolveService.TRAP_DODGED_NAME);
+        assertThat(o.checks()).filteredOn(c -> c.name().equals(BizSoloSolveService.TRAP_DODGED_NAME)).singleElement()
+                .satisfies(c -> assertThat(c.level()).isEqualTo(GenCheckResultDto.WARN));
     }
 
     @Test
@@ -432,7 +430,7 @@ class BizFlowTest {
         var j = json.readTree(done);
         assertThat(j.get("status").asText()).as(done).isEqualTo("DONE");
         assertThat(j.get("taskCode").asText()).isEqualTo("biz-api");
-        assertThat(j.get("checks")).hasSize(17);
+        assertThat(j.get("checks")).hasSize(18);
         assertThat(records.findByCode("biz-api").orElseThrow().getTrack()).isEqualTo("BIZ");
         assertThat(pdfFilesOnDisk()).isPositive();
     }

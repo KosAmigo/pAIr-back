@@ -186,7 +186,7 @@ class TaskAutoServiceTest {
         assertThat(ai.users).hasSize(1);
         List<TaskGenRequest> forms = captureForms(1L, null, null);
         assertThat(forms).extracting(TaskGenRequest::topic).containsExactly("주제 하나", "주제 둘");
-        assertThat(forms.get(0).trap()).startsWith("[B1 심사 지표 정의] "); // BIZ 는 B 유형
+        assertThat(forms.get(0).trap()).matches("(?s)\\[B\\d+ [^]]+\\] .*").doesNotStartWith("[B1 "); // BIZ 는 B 유형(B1 은 11-30 에 뺌)
         assertThat(forms).extracting(TaskGenRequest::usage).containsOnly("LIVE");
     }
 

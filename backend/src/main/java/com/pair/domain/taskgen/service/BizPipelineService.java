@@ -212,6 +212,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         private List<String> blueprintProblems(BlueprintDto b) {
             List<String> problems = new ArrayList<>(BlueprintService.problems(b, true));
             if (e6) problems.addAll(BlueprintService.materialProblems(b, true, form.minutes()));
+            problems.addAll(BizBlueprintService.qualityProblems(b, form.minutes(), form.trap())); // 2026-11-30 감사: 기본 해석 답·근거 숫자·배경 사실·유형
             return problems;
         }
 
@@ -246,7 +247,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         private BizWritingDto write(String feedback) {
             List<String> docInputs = bp.docs().stream().map(d -> TaskWritingService.bizDocInput(bp, d, form.minutes(), feedback, DOC_CALL_MARK)).toList();
             List<BizWritingDto> parts = docInputs.isEmpty() ? List.of()
-                    : calls.callParallel(Stage.WRITING, TaskPromptService.writingBizDoc(form.minutes(), e6, docInputs.size()), docInputs, BizWritingDto.class);
+                    : calls.callParallel(Stage.WRITING, TaskPromptService.writingBizDoc(form.minutes(), e6, docInputs.size(), TaskWritingService.csvChars(bp)), docInputs, BizWritingDto.class);
             BizWritingDto brief = calls.call(Stage.WRITING, TaskPromptService.WRITING_BIZ_BRIEF, TaskWritingService.bizBriefInput(bp, form.minutes(), feedback), BizWritingDto.class);
             List<BizDraftDto.DocDraft> docs = new ArrayList<>();
             for (int i = 0; i < parts.size(); i++) {
@@ -269,7 +270,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             }
             if (idx.isEmpty()) for (int i = 0; i < bp.docs().size(); i++) idx.add(i); // 어느 문서인지 못 찾으면 문서를 모두 다시(요청 글은 그대로)
             List<String> inputs = idx.stream().map(i -> TaskWritingService.bizDocInput(bp, bp.docs().get(i), form.minutes(), feedback, DOC_CALL_MARK)).toList();
-            List<BizWritingDto> parts = calls.callParallel(Stage.WRITING, TaskPromptService.writingBizDoc(form.minutes(), e6, bp.docs().size()), inputs, BizWritingDto.class);
+            List<BizWritingDto> parts = calls.callParallel(Stage.WRITING, TaskPromptService.writingBizDoc(form.minutes(), e6, bp.docs().size(), TaskWritingService.csvChars(bp)), inputs, BizWritingDto.class);
             java.util.Map<String, BizDraftDto.DocDraft> byPath = new java.util.LinkedHashMap<>();
             writing.documents().forEach(d -> byPath.put(d.path(), d));
             for (int k = 0; k < idx.size(); k++) {

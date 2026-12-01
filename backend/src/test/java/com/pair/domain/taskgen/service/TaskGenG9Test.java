@@ -44,12 +44,12 @@ class TaskGenG9Test {
     @DisplayName("비용 상한은 직군·제한시간별(dev 0.6, biz-20 0.6, biz-40 0.8, biz-60 1.0)이고, 키가 없으면 cost-cap")
     void costCapsByTrackAndMinutes() {
         var caps = java.util.Map.of("dev", 0.6, "biz-20", 0.6, "biz-40", 0.8, "biz-60", 1.0);
-        var p = new com.pair.global.config.TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.5, null, null, caps);
+        var p = new com.pair.global.config.TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.5, null, null, caps);
         assertThat(p.costCap(true, 60)).isEqualTo(0.6);
         assertThat(p.costCap(false, 20)).isEqualTo(0.6);
         assertThat(p.costCap(false, 40)).isEqualTo(0.8);
         assertThat(p.costCap(false, 60)).isEqualTo(1.0);
-        var old = new com.pair.global.config.TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.5, null, null);
+        var old = new com.pair.global.config.TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.5, null, null);
         assertThat(old.costCap(false, 60)).isEqualTo(0.5);
     }
 

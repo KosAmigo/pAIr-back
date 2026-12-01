@@ -103,11 +103,18 @@ class GenFixRegressionTest {
         String api = "추가: settings.LayoutParser.encode(): String";
         var examples = List.of(new BlueprintDto.Example("new LayoutParser(\"AUTO\").encode()", "\"\""), new BlueprintDto.Example("new LayoutParser(\"GRID\").encode()", "\"layout=GRID\""));
         var auto = new BlueprintDto.Case("encodesAuto", "new LayoutParser(\"AUTO\").encode()", "\"\"", "new LayoutParser(\"AUTO\").encode() → \"\"");
-        var problems = DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(auto, dev.cases().get(0))));
-        assertThat(problems).hasSize(1);
-        assertThat(problems.get(0)).contains("GRID").contains("사례(cases)가 없습니다");
+        // 예마다 사례를 두게 하지 않는다: 예를 되풀이하는 사례 1개면 통과
+        assertThat(DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(auto, dev.cases().get(0))))).isEmpty();
+        // 2개 이상이면 되풀이로 걸린다
         var grid = new BlueprintDto.Case("encodesGrid", "new LayoutParser(\"GRID\").encode()", "\"layout=GRID\"", "new LayoutParser(\"GRID\").encode() → \"layout=GRID\"");
-        assertThat(DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(auto, grid, dev.cases().get(0))))).isEmpty();
+        var two = DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(auto, grid, dev.cases().get(0))));
+        assertThat(two).hasSize(1);
+        assertThat(two.get(0)).contains("2개").contains("되풀이");
+        // 예를 확인하는 사례가 하나도 없으면 걸린다
+        var other = new BlueprintDto.Case("encodesBlank", "new LayoutParser(\"X\").encode()", "\"\"", "new LayoutParser(\"X\").encode() → \"\"");
+        var none = DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(other, dev.cases().get(0))));
+        assertThat(none).hasSize(1);
+        assertThat(none.get(0)).contains("AUTO").contains("사례(cases)가 없습니다");
         assertThat(TaskPromptService.blueprint(false, 40, "깊이")).contains("behaviour without a case is not checked by hidden tests");
         assertThat(TaskPromptService.answerDev(40)).contains("missing from the visible description·requirements");
     }
@@ -143,12 +150,31 @@ class GenFixRegressionTest {
         assertThat(BizCheckService.trapQuestions(other, "", new BizTableService(d.csvFiles())).ok()).isTrue();
         // g26: 필요한 문서만 '결재' 같은 종류 낱말을 갖지 않게, 문서가 CSV 행을 다시 적지 않게
         assertThat(TaskPromptService.e6Blueprint(true, 40)).contains("Document-type words never separate needed from filler");
-        assertThat(TaskPromptService.writingBizDoc(40, true, 2)).contains("never copy CSV rows");
+        assertThat(TaskPromptService.writingBizDoc(40, true, 2, 0)).contains("never copy CSV rows");
 
         String leak = TaskPromptService.check("blueprint-leak");
         // g8 결정: 회사 정의를 기록 말투로 한 번 쓰는 것은 허용(함정의 정답 해석을 정해 줘도), 절차·지시로 쓰면 M5
         assertThat(leak).contains("회사 정의 기록은 위반이 아닙니다").contains("함정의 정답 해석").contains("계산 절차");
         assertThat(TaskPromptService.check("leak-biz")).contains("회사 정의 기록").contains("빼서 구한다");
+    }
+
+    @Test
+    @DisplayName("g29: CSV 는 짧은 값 표: 30자 넘는 글 칸이나 맥락 한도 20% 를 넘는 CSV 는 설계도부터 다시")
+    void csvMustBeCompactValueTable() {
+        BizDraftDto d = BizFixtures.good("c");
+        assertThat(BizCheckService.csvSize(d, 40).ok()).isTrue();
+        String memo = "월,요금제,가입자 수,확인 기록\n2026-10,베이직,62000,담당자가 원장 대조 자료와 회신 시각을 확인하고 마감했으며 누락 항목은 다시 요청했다\n";
+        var withMemo = BizFixtures.edit(d, b -> b.csvFiles(List.of(new DevDraftDto.FileDraft("자료/매출.csv", memo))));
+        var r = BizCheckService.csvSize(withMemo, 40);
+        assertThat(r.ok()).isFalse();
+        assertThat(r.stages()).containsExactly("BLUEPRINT");
+        assertThat(r.detail()).contains("칸");
+        StringBuilder big = new StringBuilder("월,요금제,가입자 수,월 요금\n");
+        for (int i = 0; i < 200; i++) big.append("2026-10,베이직").append(i).append(",62000,9900\n");
+        var tooBig = BizFixtures.edit(d, b -> b.csvFiles(List.of(new DevDraftDto.FileDraft("자료/매출.csv", big.toString()))));
+        assertThat(BizCheckService.csvSize(tooBig, 40).detail()).contains("CSV 전체");
+        assertThat(TaskPromptService.bizBlueprint(40, "", true)).contains("A CSV is a compact value table").doesNotContain("from the CSV rows and real records");
+        assertThat(TaskPromptService.devBlueprint(60, "", true)).contains("No case checks a judgment option");
     }
 
     @Test
@@ -167,6 +193,18 @@ class GenFixRegressionTest {
         assertThat(TaskPromptService.bizBlueprint(40, "", true)).contains("A past case never shows its own calculation").contains("No single document answers a question alone").contains("the AI would NOT pick by default").contains("Link names across documents");
     }
 
+    @Test
+    @DisplayName("NOTES 형식: 설계도·작성 프롬프트가 코드가 고른 형식을 따르게 하고, 시범 운영 반대 처리 판단을 금지한다")
+    void notesFormatAndJudgmentVariety() {
+        String bp = TaskPromptService.devBlueprint(40, "", true);
+        assertThat(bp).contains("NOTES form:").contains("Never fall back to the").contains("Never build a judgment from")
+                .contains("A쪽 시범 운영에서는 거절했고 B쪽 시범 운영에서는 받아들였다").contains("a question is left undecided in the thread");
+        assertThat(TaskPromptService.WRITING_DEV).contains("record form chosen by code").contains("Not always a title");
+        // 지금 지켜지는 규칙은 그대로
+        assertThat(TaskPromptService.WRITING_DEV).contains("Never add a record of a wrong output").contains("Keep it compact");
+        assertThat(bp).contains("never the input condition that triggers the flaw");
+    }
+
     // ── 6. 군더더기 문장 ─────────────────────────────
 
     private static final String FILLER = "담당자는 접수된 자료를 검토 중이다. 팀은 관련 부서에 의견을 요청한다. 담당자는 처리 경과가 기록되어 있지 않다고 적었다. 담당자는 확인을 마치지 않았다.";
@@ -180,7 +218,7 @@ class GenFixRegressionTest {
         var r = TaskWritingService.fillerCheck(FILLER);
         assertThat(r.ok()).isFalse();
         assertThat(r.needsRegeneration()).isFalse(); // 경고만
-        assertThat(TaskPromptService.writingBizDoc(40, false, 2)).contains("나쁜 예:").contains("좋은 예:").contains("담당자는 자료를 검토 중이다");
+        assertThat(TaskPromptService.writingBizDoc(40, false, 2, 0)).contains("나쁜 예:").contains("좋은 예:").contains("담당자는 자료를 검토 중이다");
     }
 
     @Test
@@ -252,7 +290,7 @@ class GenFixRegressionTest {
     @DisplayName("7: 결함 유형 목록은 단독 풀이가 놓친 유형(D5, B5)을 먼저 두고 나머지는 '쉽게 잡음'으로 표시하며, 설계도 프롬프트에 결함 배치 안내가 있다")
     void flawTypesPutMissedFirstAndPromptGuidesPlacement() {
         String types = TaskPromptService.resource("taskgen/flaw-types-dev.md") + TaskPromptService.resource("taskgen/flaw-types-biz.md");
-        assertThat(types.indexOf("B5 ")).isLessThan(types.indexOf("B1 "));
+        assertThat(types.indexOf("B5 ")).isLessThan(types.indexOf("B9 "));
         // g7(E3 다시 고름): DEV 는 업무 규칙형(R1~R6)만, 일반 버그(정수 넘침·부동소수점·월말·캐시)는 뺐다
         assertThat(types).contains("R1 경계 포함 여부").contains("R4 적용 순서").contains("B9 실적 정의").contains("B8 적용 순서")
                 .doesNotContain("B6 단위 환산").doesNotContain("B4 부가세") // g8: 일반 상식 함정(부가세 1.1, 단위 환산)은 뺐다

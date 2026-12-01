@@ -32,7 +32,7 @@ import com.pair.infra.ai.ModelClient;
 class AgentRunnerLiveTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final TaskGenProperties PROPS = new TaskGenProperties(null, null, "medium", 48000, null, null, null, null, null, null, null, null, null, null, null, "high");
+    private static final TaskGenProperties PROPS = new TaskGenProperties(null, null, "medium", 48000, null, null, null, null, null, null, null, null, null, "high");
 
     private final AgentToolService fixtures = () -> List.of(
             new AgentToolDto("read_transcript", "Read the chat between the candidate and the AI assistant as numbered turns.",

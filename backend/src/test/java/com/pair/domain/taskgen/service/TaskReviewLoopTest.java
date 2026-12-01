@@ -358,7 +358,7 @@ class TaskReviewLoopTest {
     void stopsAtCostCap() {
         var ai = leakyAi(false);
         var run = new FakeRun(List.of(draft(BAD)));
-        var tiny = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.00001, null);
+        var tiny = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.00001, null);
         var h = new Harness(ai, run, null, tiny);
         var o = h.generate(FORM, 1, s -> {});
 
@@ -405,7 +405,7 @@ class TaskReviewLoopTest {
                 return List.of("ANSWER");
             }
         };
-        var cap = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.6, null);
+        var cap = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.6, null);
         var h = new Harness(ai, run, null, cap);
         var o = h.generate(FORM, 1, s -> {});
 

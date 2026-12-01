@@ -46,8 +46,7 @@ class DevCheckServiceTest {
     void allPass() {
         var results = run(TaskGenFixtures.good(), TaskGenFixtures.form());
         assertThat(results).hasSize(13).allMatch(GenCheckResultDto::ok, results.toString());
-        assertThat(results).extracting(GenCheckResultDto::level).containsOnly("fail", "warn");
-        assertThat(results).filteredOn(r -> r.name().equals(DevCheckService.AMOUNT)).extracting(GenCheckResultDto::level).containsExactly("warn");
+        assertThat(results).filteredOn(r -> r.name().equals(DevCheckService.AMOUNT)).extracting(GenCheckResultDto::level).containsExactly("fail"); // 정답 36줄: 60분 목표 35줄 이상
         assertThat(results).filteredOn(r -> !r.name().equals(DevCheckService.AMOUNT)).extracting(GenCheckResultDto::level).containsOnly("fail");
         assertThat(runner.calls.get()).isEqualTo(6);
     }
@@ -230,26 +229,33 @@ class DevCheckServiceTest {
     }
 
     @Test
-    @DisplayName("정답 변경이 시간별 최소치(20분 2줄, 40분 6줄, 60분 12줄)보다 적으면 warn 으로 알리고, 이름만 실패 목록에 들어간다")
+    @DisplayName("정답 변경이 목표(40분 18줄, 60분 35줄)의 80% 미만이면 fail(설계도부터 다시), 80% 이상 목표 미만이면 warn 이다")
     void amountWarning() {
         var small = TaskGenFixtures.withSolution(TaskGenFixtures.good(), CART_START.replace("sum += 1;", "sum += 9; // FIXED"));
         var r60 = result(small, DevCheckService.AMOUNT, TaskGenFixtures.form());
         assertThat(r60.ok()).isFalse();
-        assertThat(r60.level()).isEqualTo("warn");
-        assertThat(r60.needsRegeneration()).isFalse();
-        assertThat(r60.detail()).isEqualTo("정답 변경 2줄, 60분 과제치고 적음. 난이도·시간을 낮추거나 자료를 보강하세요");
+        assertThat(r60.level()).isEqualTo("fail");
+        assertThat(r60.needsRegeneration()).isTrue();
+        assertThat(r60.detail()).isEqualTo("정답 변경 2줄, 60분 과제치고 적음(28줄 미만). 난이도·시간을 낮추거나 자료를 보강하세요");
 
         var form40 = new TaskGenRequest("DEV", "쿠폰 할인 계산", "쿠폰 중복 적용", "SELF", 40);
         var form20 = new TaskGenRequest("DEV", "쿠폰 할인 계산", "쿠폰 중복 적용", "SELF", 20);
         assertThat(result(small, DevCheckService.AMOUNT, form40).detail()).contains("2줄, 40분");
         assertThat(result(small, DevCheckService.AMOUNT, form20).ok()).isTrue(); // 20분은 2줄이면 충분
 
+        // 6줄 고침(12줄 변경)은 40분 실패선(14줄) 미만
         var six = TaskGenFixtures.withSolution(TaskGenFixtures.good(), CART_START.replace("sum += 1;", "sum += 9;").replace("sum += 2;", "sum += 9;")
-                .replace("sum += 3;", "sum += 9; // FIXED"));
-        assertThat(result(six, DevCheckService.AMOUNT, form40).ok()).isTrue(); // 6줄
-        assertThat(result(six, DevCheckService.AMOUNT, TaskGenFixtures.form()).ok()).isFalse(); // 60분은 12줄 필요
-        // warn 이 있어도 fail 검사는 모두 통과한다
-        assertThat(run(small, TaskGenFixtures.form()).stream().filter(GenCheckResultDto::needsRegeneration)).isEmpty();
+                .replace("sum += 3;", "sum += 9; // FIXED").replace("sum += 4;", "sum += 9;").replace("sum += 5;", "sum += 9;").replace("sum += 6;", "sum += 9;"));
+        assertThat(result(six, DevCheckService.AMOUNT, form40).level()).isEqualTo("fail");
+        // 정답 fixture(36줄)는 두 시간 모두 통과
+        assertThat(result(TaskGenFixtures.good(), DevCheckService.AMOUNT, form40).ok()).isTrue();
+        assertThat(result(TaskGenFixtures.good(), DevCheckService.AMOUNT, TaskGenFixtures.form()).ok()).isTrue();
+        // 60분 목표 35줄 미만·실패선 28줄 이상은 warn
+        var mid = TaskGenFixtures.withSolution(TaskGenFixtures.good(), TaskGenFixtures.CART_SOLVED.replace("sum += 44;", "").replace("sum += 43;", "").replace("sum += 42;", "").replace("sum += 41;", "").replace("sum += 40;", ""));
+        var rMid = result(mid, DevCheckService.AMOUNT, TaskGenFixtures.form());
+        assertThat(rMid.level()).isEqualTo("warn");
+        assertThat(rMid.needsRegeneration()).isFalse();
+
     }
 
     // ── 4. 과제 종류별 필수 자료 ─────────────────────
@@ -385,12 +391,12 @@ class DevCheckServiceTest {
                         List.of("음수 입력에서 결과가 틀립니다.", "고친다."))),
                 List.of(new DevDraftDto.HiddenFlaw("음수 입력을 그대로 돌려줌", "공개 테스트는 양수만 확인하므로 숨은 테스트와 대조", "negative")));
         var results = DevCheckService.forDraft(local, d).stream().map(c -> c.run(d)).toList();
-        assertThat(results.stream().filter(GenCheckResultDto::needsRegeneration)).isEmpty();
-        assertThat(results.stream().filter(r -> !r.ok()).map(GenCheckResultDto::name)).containsExactly(DevCheckService.AMOUNT); // 분량 경고만
+        assertThat(results.stream().filter(GenCheckResultDto::needsRegeneration).map(GenCheckResultDto::name)).containsExactly(DevCheckService.AMOUNT); // 한 줄짜리 정답: 분량만 걸린다
+        assertThat(results.stream().filter(r -> !r.ok()).map(GenCheckResultDto::name)).containsExactly(DevCheckService.AMOUNT);
 
         DevDraftDto wrongSolution = TaskGenFixtures.withSolution(d, "package calc;\npublic class Calc { public static int abs(int n) { return n; } }\n");
         assertThat(DevCheckService.forDraft(local, wrongSolution).stream().map(c -> c.run(wrongSolution)).filter(GenCheckResultDto::needsRegeneration).map(GenCheckResultDto::name))
-                .containsExactly(DevCheckService.SOLVED_PASSES);
+                .containsExactly(DevCheckService.SOLVED_PASSES, DevCheckService.AMOUNT); // 정답이 시작 코드와 같아 분량도 걸린다
 
         // 공개 테스트까지 깨지는 오답은 '숨은 테스트가 거른 것'이 아니므로 실패
         DevDraftDto publicOnly = edit(d, b -> b.wrongFixes(List.of(d.wrongFixes().get(0),

@@ -99,15 +99,21 @@ final class DevBlueprintService {
                 bad.add("추가 메서드 " + name + "() 를 부르는 사례(cases)가 1개 이상 있어야 합니다. situation 에 \"" + name + "(...)\" 호출을 그대로 적고(예: \"할인 1.25, 2.25 등록 뒤 payable(\\\"10.00\\\")\"), "
                         + "basis 는 examples 의 같은 입력→기대 출력. api 는 \"추가: 클래스." + name + "(타입 이름): 반환형\" 꼴로 쓰세요(public·static·패키지 없이)");
             }
-            // examples 중 추가 메서드를 부르는 예는 그 입력(따옴표 값·숫자)을 담은 사례가 있어야 한다(없으면 그 동작을 숨은 테스트가 안 본다)
+            // examples 는 메서드마다 하나는 숨은 테스트가 같은 입력으로 확인해야 한다(그래야 예가 검증된다). 예를 되풀이하는 사례는 메서드당 1개까지:
+            // 나머지 사례는 결함·오답·자료가 정한 경계를 봐야 한다(2026-12-01: 예마다 사례를 두게 해 숨은 테스트가 60분 과제에서 예 복제 3개씩 늘었다)
+            List<List<String>> exampleLiterals = new ArrayList<>();
             for (var e : nz(b.examples())) {
-                if (blank(e.input()) || !call.matcher(e.input()).find()) continue;
-                List<String> literals = literals(e.input());
-                boolean covered = nz(b.cases()).stream().anyMatch(c -> {
-                    String t = (c.situation() == null ? "" : c.situation()) + " " + (c.basis() == null ? "" : c.basis());
-                    return call.matcher(t).find() && literals.stream().allMatch(l -> GenTextService.norm(t).contains(GenTextService.norm(l)));
-                });
-                if (!covered) bad.add("예 '" + e.input() + " → " + e.expected() + "' 를 확인하는 사례(cases)가 없습니다. 요구사항에 보이는 예마다 그 입력으로 " + name + "() 를 부르는 사례를 하나씩 두세요");
+                if (!blank(e.input()) && call.matcher(e.input()).find()) exampleLiterals.add(literals(e.input()));
+            }
+            if (!exampleLiterals.isEmpty()) {
+                int mirrors = 0;
+                for (var c : nz(b.cases())) {
+                    String raw = (c.situation() == null ? "" : c.situation()) + " " + (c.basis() == null ? "" : c.basis());
+                    String t = GenTextService.norm(raw);
+                    if (call.matcher(raw).find() && exampleLiterals.stream().anyMatch(lits -> lits.stream().allMatch(l -> t.contains(GenTextService.norm(l))))) mirrors++;
+                }
+                if (mirrors == 0) bad.add("추가 메서드 " + name + "() 의 예 '" + nz(b.examples()).stream().filter(e -> !blank(e.input()) && call.matcher(e.input()).find()).map(e -> e.input() + " → " + e.expected()).findFirst().orElse("") + "' 를 확인하는 사례(cases)가 없습니다. 예 하나와 같은 입력(따옴표 값·숫자)으로 " + name + "() 를 부르는 사례를 1개 두세요");
+                if (mirrors > 1) bad.add("추가 메서드 " + name + "() 의 예를 그대로 되풀이하는 사례가 " + mirrors + "개입니다. 1개까지만 두고 나머지는 결함·흔한 오답·자료가 정한 경계를 보는 사례로 바꾸거나 빼세요");
             }
             for (var f : nz(b.flaws())) {
                 for (String test : java.util.Arrays.asList(f.caughtBy(), f.separatedBy())) {

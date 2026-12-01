@@ -80,7 +80,7 @@ class TaskGenReportGoldenTest {
     }
 
     private static TaskGenProperties cap(double usd) {
-        return new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, usd, null);
+        return new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, usd, null);
     }
 
     /** 시간이 섞이는 값을 지운다. 'because' 안의 Map.of 는 순서가 JVM 마다 달라 키를 정렬한다 */

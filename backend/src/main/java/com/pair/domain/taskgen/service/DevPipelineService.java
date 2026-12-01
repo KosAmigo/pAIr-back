@@ -65,6 +65,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
         Set<Stage> given = StageRouteService.given(c); // 검사를 만든 쪽이 결과에 담은 단계
         if (given != null) return given;
         if (n.equals(TaskPipelineService.MENTION_CHECK) || n.equals(TaskPipelineService.GEN_META_CHECK) || n.equals(TaskPipelineService.FLAW_POINTER_CHECK)) return EnumSet.of(Stage.WRITING);
+        if (n.equals(DevCheckService.AMOUNT)) return EnumSet.of(Stage.BLUEPRINT); // 정답이 목표 줄 수의 80% 미만: 추가 메서드 논리·단계 구조가 얇은 설계도 문제
         if (n.equals(DevCheckService.FAKE_IMPL)) return EnumSet.of(Stage.BLUEPRINT); // 반대 결과 사례가 없다: 사례를 더해야 하는 설계도 문제
         if (n.equals(DevCheckService.NO_HINT) || n.equals(DevCheckService.START_PASSES) || n.equals(TaskPipelineService.STUB_CHECK)) return EnumSet.of(Stage.CODE);
         if (n.equals(DevCheckService.HIDDEN_CATCHES) || n.equals(DevCheckService.SOLVED_PASSES) || n.equals(DevCheckService.WRONG_FIXES)
@@ -87,6 +88,17 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
         return run;
     }
 
+    /** 설계도 호출의 사용자 입력(첫 호출·형식 검사 재시도·다시 만들기 모두 같은 형식 줄을 쓴다) */
+    static String blueprintInput(TaskGenRequest form, String notesFormat, String feedback) {
+        return "제한 시간: " + form.minutes() + "분\n주제: " + form.topic() + "\n함정: " + form.trap() + NotesFormatService.blueprintLine(notesFormat)
+                + (feedback.isEmpty() ? "" : "\n\n" + feedback);
+    }
+
+    /** 작성 호출의 사용자 입력: 설계도 사실 + 같은 NOTES.md 기록 형식 줄 */
+    static String writingInput(BlueprintDto bp, int minutes, String notesFormat, String feedback) {
+        return TaskWritingService.input(bp, false, minutes, feedback) + NotesFormatService.writingLine(notesFormat);
+    }
+
     private static final class DevRun implements Run<DevDraftDto> {
         private final TaskGenRequest form;
         private final StageCallService calls;
@@ -101,6 +113,8 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
         private List<String> redone = List.of();
         private final List<List<String>> blueprintRetries = new ArrayList<>(); // 설계도 형식 검사로 다시 받은 이유(report.json details.blueprintRetries)
         private List<GenCheckResultDto> previous = List.of(); // 바로 앞 다시 만들기 때 실패한 검사(같은 이유의 되풀이를 알아내는 데 쓴다)
+
+        private final String notesFormat = NotesFormatService.pick(new java.util.Random()); // NOTES.md 기록 형식(과제마다 코드가 무작위로 고른다)
 
         DevRun(TaskGenRequest form, StageCallService calls, boolean e6) {
             this.form = form;
@@ -205,7 +219,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
 
         private BlueprintDto blueprint(String feedback) {
             String system = TaskPromptService.blueprint(false, form.minutes(), TaskPromptService.stageDepth(false, form.minutes(), e6), e6);
-            String user = "제한 시간: " + form.minutes() + "분\n주제: " + form.topic() + "\n함정: " + form.trap() + (feedback.isEmpty() ? "" : "\n\n" + feedback);
+            String user = blueprintInput(form, notesFormat, feedback);
             BlueprintDto b = BlueprintService.normalized(calls.call(Stage.BLUEPRINT, system, user, com.pair.domain.taskgen.dto.DevBlueprintDto.class).toBlueprint(), false);
             List<String> problems = blueprintProblems(b);
             if (problems.isEmpty()) problems = earlyReview(b); // 코드 검사를 통과하면 글에 들어갈 문장만 싸게 한 번 더 본다
@@ -236,7 +250,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
         }
 
         private DevWritingDto write(String feedback) {
-            DevWritingDto w = calls.call(Stage.WRITING, TaskPromptService.WRITING_DEV, TaskWritingService.input(bp, false, form.minutes(), feedback), DevWritingDto.class);
+            DevWritingDto w = calls.call(Stage.WRITING, TaskPromptService.WRITING_DEV, writingInput(bp, form.minutes(), notesFormat, feedback), DevWritingDto.class);
             // 예시 줄은 작성 모델이 아니라 코드가 설계도에서 만들어 붙인다(Q7): 모델이 쓴 예 줄은 빼고 함수별 표 줄을 만들 기능 줄 뒤에 넣는다
             List<String> requirements = ExampleLineService.withExamples(bp, nz(w.requirements()));
             List<String> description = ExampleLineService.descriptionWithoutExamples(bp, TaskWritingService.withoutRequirementLines(nz(w.description()), requirements));

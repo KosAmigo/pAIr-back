@@ -32,7 +32,7 @@ class TaskPromptExampleTest {
         assertThat(biz).contains("tables:").contains("figures").contains("questionPlan").contains("B5 ")
                 .doesNotContain("api:").doesNotContain("separatedBy").doesNotContain("추가 method").doesNotContain("R1 ").doesNotContain("NOTES.md");
         assertThat(dev).contains("11. No case basis equals").doesNotContain("15. fillers");
-        assertThat(biz).contains("13. No case's expected value").contains("15. fillers");
+        assertThat(biz).contains("13. No case's expected value").contains("16. fillers");
     }
 
     @Test
@@ -90,9 +90,9 @@ class TaskPromptExampleTest {
         assertThat(dev.indexOf("Checklist")).isGreaterThan(dev.indexOf("Good example"));
         String biz = TaskPromptService.blueprint(true, 20, TaskPromptService.stageDepth(true, 20, true), true);
         assertThat(biz).doesNotContain("1,500~4,000").contains("docs + tables + fillers = 4–6").contains("No case's expected value appears in another case's choices");
-        assertThat(TaskPromptService.writingBizDoc(20, true, 2)).doesNotContain("1,500–4,000").contains("1800–2400");
+        assertThat(TaskPromptService.writingBizDoc(20, true, 2, 0)).doesNotContain("1,500–4,000").contains("1800–2200");
         assertThat(TaskPromptService.code("x", true, 20)).contains("Do not create NOTES.md").doesNotContain("근거 문장");
-        for (String p : List.of(TaskPromptService.WRITING_DEV, TaskPromptService.writingBizDoc(40, true, 2), TaskPromptService.WRITING_BIZ_BRIEF, TaskPromptService.QUESTIONS_BIZ, TaskPromptService.answerDev(40),
+        for (String p : List.of(TaskPromptService.WRITING_DEV, TaskPromptService.writingBizDoc(40, true, 2, 0), TaskPromptService.WRITING_BIZ_BRIEF, TaskPromptService.QUESTIONS_BIZ, TaskPromptService.answerDev(40),
                 TaskPromptService.answerBiz("x"), TaskPromptService.filler(true))) {
             assertThat(p).contains("Never write Chinese characters");
         }

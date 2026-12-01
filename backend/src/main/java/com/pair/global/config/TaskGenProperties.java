@@ -6,7 +6,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * AI 과제 생성 설정 (pair.taskgen.*).
  * model: 생성 모델, solverModel: 비개발 과제를 풀어 보는 다른 회사 모델, maxConcurrent: 동시에 도는 생성 작업 상한, effort: 추론 강도, maxTokens: 출력 토큰 한도.
  * suggestModel/suggestMaxTokens/suggestEffort: 주제·함정 추천(싼 모델, 짧은 출력)용.
- * leakModel/leakMaxTokens: 답 노출 AI 판정(M5)용. leakModel 이 비면 suggestModel 을 쓴다.
  * soloEnabled/soloModel/soloAttempts: 참고 지표 "AI 단독 풀이"(개발 과제, 기본 1회, 기록만). soloModel 이 비면 응시자 AI 모델(pair.assistant.model)과 같다.
  * solverEffort: 풀이 검사(solverModel)의 추론 강도(기본 medium).
  * pipeline: staged(기본, 설계 pAIr-docs 설계/과제_생성_파이프라인.md 의 단계별 생성) 또는 oneshot(옛 방식: 한 번에 과제 전체).
@@ -20,17 +19,17 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "pair.taskgen")
 public record TaskGenProperties(String model, Integer maxConcurrent, String effort, Integer maxTokens, String solverModel,
         String suggestModel, Integer suggestMaxTokens, String suggestEffort,
-        Boolean soloEnabled, String soloModel, Integer soloAttempts, String leakModel, Integer leakMaxTokens,
+        Boolean soloEnabled, String soloModel, Integer soloAttempts,
         String pipeline, Stages stages, String solverEffort, Double costCap, java.util.Map<String, Price> pricing, Boolean materialGate,
         java.util.Map<String, Double> costCaps) {
 
     /** 직군·제한시간별 상한 없이 만든다(테스트·옛 설정용): 모든 과제에 costCap */
     public TaskGenProperties(String model, Integer maxConcurrent, String effort, Integer maxTokens, String solverModel,
             String suggestModel, Integer suggestMaxTokens, String suggestEffort,
-            Boolean soloEnabled, String soloModel, Integer soloAttempts, String leakModel, Integer leakMaxTokens,
+            Boolean soloEnabled, String soloModel, Integer soloAttempts,
             String pipeline, Stages stages, String solverEffort, Double costCap, java.util.Map<String, Price> pricing, Boolean materialGate) {
         this(model, maxConcurrent, effort, maxTokens, solverModel, suggestModel, suggestMaxTokens, suggestEffort, soloEnabled, soloModel, soloAttempts,
-                leakModel, leakMaxTokens, pipeline, stages, solverEffort, costCap, pricing, materialGate, null);
+                pipeline, stages, solverEffort, costCap, pricing, materialGate, null);
     }
 
     /** 이 과제의 비용 상한: costCaps 의 dev 또는 biz-20·biz-40·biz-60(30분 이하 20, 50분 이하 40, 그 위 60). 키가 없으면 costCap */
@@ -102,40 +101,32 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
     /** 단계 설정 없이 만든다(테스트용): 기본값을 쓴다 */
     public TaskGenProperties(String model, Integer maxConcurrent, String effort, Integer maxTokens, String solverModel,
             String suggestModel, Integer suggestMaxTokens, String suggestEffort,
-            Boolean soloEnabled, String soloModel, Integer soloAttempts, String leakModel, Integer leakMaxTokens) {
-        this(model, maxConcurrent, effort, maxTokens, solverModel, suggestModel, suggestMaxTokens, suggestEffort,
-                soloEnabled, soloModel, soloAttempts, leakModel, leakMaxTokens, null, null, null, null, null, null);
-    }
-
-    /** 답 노출 판정 설정 없이 만든다(테스트용): 기본값을 쓴다 */
-    public TaskGenProperties(String model, Integer maxConcurrent, String effort, Integer maxTokens, String solverModel,
-            String suggestModel, Integer suggestMaxTokens, String suggestEffort,
             Boolean soloEnabled, String soloModel, Integer soloAttempts) {
         this(model, maxConcurrent, effort, maxTokens, solverModel, suggestModel, suggestMaxTokens, suggestEffort,
-                soloEnabled, soloModel, soloAttempts, null, null);
+                soloEnabled, soloModel, soloAttempts, null, null, null, null, null, null);
     }
 
     /** 추천 설정 없이 만들 때(테스트용): 추천은 기본값을 쓴다 */
     public TaskGenProperties(String model, Integer maxConcurrent, String effort, Integer maxTokens, String solverModel) {
-        this(model, maxConcurrent, effort, maxTokens, solverModel, null, null, null, null, null, null, null, null);
+        this(model, maxConcurrent, effort, maxTokens, solverModel, null, null, null, null, null, null);
     }
 
     /** 비용 설정 없이 만든다(테스트용) */
     public TaskGenProperties(String model, Integer maxConcurrent, String effort, Integer maxTokens, String solverModel,
             String suggestModel, Integer suggestMaxTokens, String suggestEffort,
-            Boolean soloEnabled, String soloModel, Integer soloAttempts, String leakModel, Integer leakMaxTokens,
+            Boolean soloEnabled, String soloModel, Integer soloAttempts,
             String pipeline, Stages stages, String solverEffort) {
         this(model, maxConcurrent, effort, maxTokens, solverModel, suggestModel, suggestMaxTokens, suggestEffort,
-                soloEnabled, soloModel, soloAttempts, leakModel, leakMaxTokens, pipeline, stages, solverEffort, null, null, null);
+                soloEnabled, soloModel, soloAttempts, pipeline, stages, solverEffort, null, null, null);
     }
 
     /** 관련 적은 자료 관문(materialGate) 없이 만든다(테스트용): 꺼짐 */
     public TaskGenProperties(String model, Integer maxConcurrent, String effort, Integer maxTokens, String solverModel,
             String suggestModel, Integer suggestMaxTokens, String suggestEffort,
-            Boolean soloEnabled, String soloModel, Integer soloAttempts, String leakModel, Integer leakMaxTokens,
+            Boolean soloEnabled, String soloModel, Integer soloAttempts,
             String pipeline, Stages stages, String solverEffort, Double costCap, java.util.Map<String, Price> pricing) {
         this(model, maxConcurrent, effort, maxTokens, solverModel, suggestModel, suggestMaxTokens, suggestEffort,
-                soloEnabled, soloModel, soloAttempts, leakModel, leakMaxTokens, pipeline, stages, solverEffort, costCap, pricing, null);
+                soloEnabled, soloModel, soloAttempts, pipeline, stages, solverEffort, costCap, pricing, null);
     }
 
     @org.springframework.boot.context.properties.bind.ConstructorBinding
@@ -149,8 +140,6 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
         if (suggestMaxTokens == null || suggestMaxTokens < 500) suggestMaxTokens = 2000;
         if (soloEnabled == null) soloEnabled = true;
         if (soloAttempts == null || soloAttempts < 1) soloAttempts = 1;
-        if (leakModel == null || leakModel.isBlank()) leakModel = suggestModel;
-        if (leakMaxTokens == null || leakMaxTokens < 500) leakMaxTokens = 3000;
         if (suggestEffort == null || suggestEffort.isBlank()) suggestEffort = "low"; // luna 는 minimal 을 받지 않는다
         if (pipeline == null || pipeline.isBlank()) pipeline = "staged";
         if (solverEffort == null || solverEffort.isBlank()) solverEffort = "medium";

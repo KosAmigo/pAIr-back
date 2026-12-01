@@ -97,6 +97,16 @@ final class TaskWritingService {
         return sb.toString();
     }
 
+    /** 설계도 CSV 표들이 차지할 글자 수(머리글+행). 문서 분량 목표에서 뺀다 */
+    public static int csvChars(BlueprintDto b) {
+        int n = 0;
+        for (var t : b.tables()) {
+            n += String.join(",", t.columns()).length() + 1;
+            for (var r : t.rows()) n += String.join(",", r).length() + 1;
+        }
+        return n;
+    }
+
     /** place 자리의 사실을 섞어 붙인다(같은 설계도면 같은 순서) */
     private static void appendFacts(StringBuilder sb, BlueprintDto b, String place) {
         List<String> mine = new ArrayList<>(b.facts().stream().filter(f -> place.equals(f.place())).map(BlueprintDto.Fact::text).toList());

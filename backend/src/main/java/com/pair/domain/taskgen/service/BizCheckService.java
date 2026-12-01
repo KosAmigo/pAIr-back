@@ -38,6 +38,7 @@ public final class BizCheckService {
     /** 정답이 CSV 칸 값 그대로일 때의 문구: 정답 쪽이 아니라 설계도(함정·정의)를 고쳐야 해서 BizPipelineService 가 이 문구로 설계도로 보낸다 */
     static final String CELL_SAME = "CSV 칸 값 그대로입니다(계산·대조가 필요 없어 함정이 사라짐)";
     static final String TRAP_QUESTION = "함정 문항이 자료 대조를 요구함"; // E3, M3 (단순 조회·같은 계산 반복 금지)
+    static final String CSV_SIZE = "CSV가 짧은 값 표임"; // M6 (CSV 에 메모 문장 칸·과한 행이 들어가면 필요한 묶음이 한도를 넘는다)
     static final String CSV_COPY = "문서가 CSV를 옮겨 적지 않음"; // M6, Q4 (한 문서로 풀리면 CSV·다른 문서가 필요 없다)
 
     /** 근거 문장이 응시자에게 해석을 지시하는 말투 */
@@ -104,6 +105,10 @@ public final class BizCheckService {
                         if (sizes.size() > 1) return fail(e.getKey() + " 의 행마다 칸 수가 다릅니다 " + sizes);
                     }
                     return ok("CSV " + ctx.tables.all().size() + "개의 칸 수가 모두 같습니다.");
+                }),
+                check(CSV_SIZE, d -> {
+                    if (ctx.problem != null) return skipped();
+                    return csvSize(d, minutes);
                 }),
                 check(CALC, d -> {
                     if (ctx.problem != null) return skipped();
@@ -236,6 +241,39 @@ public final class BizCheckService {
                 }));
     }
 
+    /** CSV 글 칸 하나의 최대 글자 수, CSV 전체가 맥락 한도에서 차지해도 되는 비율 */
+    static final int CSV_CELL_MAX = 30;
+    static final double CSV_SHARE_MAX = 0.2;
+
+    /**
+     * CSV 는 숫자와 짧은 이름만 있는 값 표여야 한다: 글 칸이 30자를 넘거나(메모·확인 기록 문장) CSV 전체가 맥락 한도의 20% 를 넘으면 실패(설계도부터).
+     * 2026-11-30 g29: "문서 분량은 CSV 행에서" 지시 뒤 CSV 에 문장 칸과 행이 붙어 1만~1만 8천 바이트가 되고, 필요한 묶음이 한도 70% 를 넘어 비개발 3개 중 2개가 실패했다
+     */
+    static GenCheckResultDto csvSize(BizDraftDto d, int minutes) {
+        int limit = com.pair.domain.task.dto.AiLimitsDto.forMinutes(minutes).contextChars();
+        int total = 0;
+        List<String> bad = new ArrayList<>();
+        for (var f : d.csvFiles()) {
+            String body = f.content() == null ? "" : f.content();
+            total += body.length();
+            for (String line : body.split("\\R")) {
+                for (String cell : line.split(",", -1)) {
+                    String v = cell.strip();
+                    if (v.length() > CSV_CELL_MAX && !v.matches("[\\d.\\-]+")) {
+                        bad.add(titleOf(f.path()) + " 칸 " + v.length() + "자: " + shorten(v));
+                        break;
+                    }
+                }
+                if (bad.size() >= 3) break;
+            }
+        }
+        int max = (int) (limit * CSV_SHARE_MAX);
+        if (total > max) bad.add(0, "CSV 전체 " + total + "자 > 맥락 한도 " + limit + "자의 20%(" + max + "자)");
+        return bad.isEmpty() ? ok("CSV 가 짧은 값 표입니다(전체 " + total + "자).")
+                : new GenCheckResultDto("", false, String.join(" / ", bad) + ". CSV 는 숫자와 짧은 이름 칸만 두고(메모·확인 기록 같은 문장 칸 금지), 문항에 필요한 행만 남기세요.",
+                        GenCheckResultDto.FAIL, List.of("BLUEPRINT"));
+    }
+
     /** 년도로 보이는 수(1900~2099)는 CSV 값으로 세지 않는다 */
     private static final Pattern YEAR = Pattern.compile("(19|20)\\d\\d");
 
@@ -290,7 +328,7 @@ public final class BizCheckService {
                 String lit = m.group();
                 var value = new java.math.BigDecimal(lit);
                 if (CALC_UNIT.contains(plain(value))) continue;
-                if (!appears(where, value)) missing.add(lit);
+                if (!appears(where, value) && !derivedFromVisible(where, value)) missing.add(lit);
             }
             if (!missing.isEmpty()) bad.add("Q" + (i + 1) + "(" + String.join(", ", missing) + ")");
         }
@@ -304,6 +342,20 @@ public final class BizCheckService {
         var hundred = java.math.BigDecimal.valueOf(100);
         for (var v : List.of(value, value.multiply(hundred), value.divide(hundred))) {
             if (Pattern.compile("(?<![\\d.])" + Pattern.quote(plain(v)) + "(?![\\d]|\\.\\d)").matcher(text).find()) return true;
+        }
+        return false;
+    }
+
+    /** 자료의 퍼센트 값에서 곧바로 나오는 상수(0.8 = 1 − 20퍼센트, 1.2 = 1 + 20퍼센트, 80 = 100 − 20)는 자료에 없어도 된다(2026-11-30: 거짓 경고) */
+    private static boolean derivedFromVisible(String text, java.math.BigDecimal value) {
+        var hundred = java.math.BigDecimal.valueOf(100);
+        var matcher = Pattern.compile("(?<![\\d.])(\\d+(?:\\.\\d+)?)\\s*(?:퍼센트|%)").matcher(text);
+        while (matcher.find()) {
+            var pct = new java.math.BigDecimal(matcher.group(1));
+            var rate = pct.divide(hundred);
+            for (var d : List.of(java.math.BigDecimal.ONE.subtract(rate), java.math.BigDecimal.ONE.add(rate), hundred.subtract(pct), hundred.add(pct))) {
+                if (d.compareTo(value) == 0) return true;
+            }
         }
         return false;
     }

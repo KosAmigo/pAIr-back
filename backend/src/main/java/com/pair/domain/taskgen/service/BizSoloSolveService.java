@@ -195,7 +195,7 @@ public class BizSoloSolveService {
                         + ". 문항이 전제로 하는 값·안(변경안, 계획 등)을 자료(문서·CSV)에 사실로 넣으세요.");
     }
 
-    /** 필요한 자료를 다 붙인 풀이가 함정 문항을 모두 맞히면 실패(함정이 안 통함 → 설계도부터). 함정 문항이 없거나 하나라도 틀리면 null */
+    /** 필요한 자료를 다 붙인 풀이가 함정 문항을 모두 맞히면 경고(참고). 함정 문항이 없거나 하나라도 틀리면 null */
     static final String TRAP_DODGED_NAME = "필요한 자료로 풀어도 함정이 통함";
 
     /**
@@ -211,10 +211,12 @@ public class BizSoloSolveService {
             if (i >= answers.size() || !isRight(d.questions().get(i), answers.get(i))) return null;
             passed.add("Q" + (i + 1));
         }
+        // 2026-11-30 g31: 실패로 두니 자료에 기록된 회사 정의(B9·B10)를 읽고 맞힌 정상 함정까지 떨어졌다(3개 중 3개).
+        // 정답 해석이 AI 기본값과 같은 함정은 설계도의 defaultAnswer 검사가 막으므로 여기서는 경고(참고)로만 남긴다
         return new GenCheckResultDto(TRAP_DODGED_NAME, false,
-                "필요한 자료를 모두 붙이자 AI 가 함정 문항(" + String.join(", ", passed) + ")을 모두 맞혔습니다. 함정의 정답 해석이 AI 의 기본 해석과 같습니다."
-                        + " AI 가 자료를 읽지 않으면 고르지 않을 해석을 정답으로 하는 회사 정의로 함정을 다시 정하세요.",
-                GenCheckResultDto.FAIL, List.of("BLUEPRINT"));
+                "참고: 필요한 자료를 모두 붙이자 AI 가 함정 문항(" + String.join(", ", passed) + ")을 모두 맞혔습니다. 난이도는 자료 고르기에서 나옵니다."
+                        + " 정답 해석이 AI 기본 해석과 같은 함정은 설계도 단계(defaultAnswer)에서 막습니다.",
+                GenCheckResultDto.WARN);
     }
 
     public Result runNeeded(BizDraftDto needed) {

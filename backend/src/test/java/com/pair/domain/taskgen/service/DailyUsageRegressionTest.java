@@ -127,7 +127,7 @@ class DailyUsageRegressionTest {
     }
 
     @Test
-    @DisplayName("daily-usage 와 같은 Draft: 1(핵심어 노출)·2(오답이 숨은 테스트 통과)·4(장애 자료 없음)가 fail 로 걸리고 3(분량)은 warn, 나머지는 통과")
+    @DisplayName("daily-usage 와 같은 Draft: 1(핵심어 노출)·2(오답이 숨은 테스트 통과)·4(장애 자료 없음)가 fail 로 걸리고 3(분량: 목표 80% 미만)도 fail, 나머지는 통과")
     void reviewedCaseIsCaught() {
         var results = run(reviewed());
 
@@ -145,18 +145,18 @@ class DailyUsageRegressionTest {
 
         var amount = named(results, DevCheckService.AMOUNT);
         assertThat(amount.ok()).isFalse();
-        assertThat(amount.level()).isEqualTo("warn");
+        assertThat(amount.level()).isEqualTo("fail");
         assertThat(amount.detail()).contains("정답 변경 2줄, 40분 과제치고 적음");
 
         assertThat(results.stream().filter(GenCheckResultDto::needsRegeneration).map(GenCheckResultDto::name))
-                .containsExactly(DevCheckService.WRONG_FIXES);
+                .containsExactly(DevCheckService.WRONG_FIXES, DevCheckService.AMOUNT);
     }
 
     @Test
-    @DisplayName("보고서의 고칠 것(원인 단어 제거, 접수 메모, 겹치는 자정 숨은 테스트)을 반영하면 fail 검사를 모두 통과하고 분량 warn 만 남는다")
+    @DisplayName("보고서의 고칠 것(원인 단어 제거, 접수 메모, 겹치는 자정 숨은 테스트)을 반영하면 분량(정답 2줄) 말고는 fail 검사를 모두 통과한다")
     void fixedCasePasses() {
         var results = run(fixed());
-        assertThat(results.stream().filter(GenCheckResultDto::needsRegeneration).map(r -> r.name() + ": " + r.detail())).isEmpty();
+        assertThat(results.stream().filter(GenCheckResultDto::needsRegeneration).map(GenCheckResultDto::name)).containsExactly(DevCheckService.AMOUNT);
         assertThat(results.stream().filter(r -> !r.ok()).map(GenCheckResultDto::name))
                 .containsExactly(DevCheckService.AMOUNT, DevCheckService.ALT_SOLUTIONS, DevCheckService.JUDGMENT, DevCheckService.HIDDEN_FLAW); // 이 옛 Draft 에는 다른 풀이·판단 지점·숨은 결함이 없어 모두 warn
         assertThat(named(results, DevCheckService.WRONG_FIXES).detail()).contains("오답 2개 모두");
