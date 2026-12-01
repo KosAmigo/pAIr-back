@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 30
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Qodana
         uses: JetBrains/qodana-action@v2026.3.1
