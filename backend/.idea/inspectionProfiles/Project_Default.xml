@@ -8,7 +8,16 @@
     <inspection_tool class="AutoCloseableResource" enabled="true" level="ERROR" enabled_by_default="true" />
     <inspection_tool class="ThrowablePrintStackTrace" enabled="true" level="ERROR" enabled_by_default="true" />
     <inspection_tool class="SpringTransactionalMethodCallsInspection" enabled="true" level="ERROR" enabled_by_default="true" />
-    <inspection_tool class="unused" enabled="true" level="WARNING" enabled_by_default="true" />
+    <!-- Qodana community 는 Spring·JPA·Jackson 을 몰라서 필드·메서드·클래스 "안 쓰임"이 대부분 오탐이다(entry point 설정으로도 안 없어진다).
+         그래서 지역 변수·매개변수만 검사한다. 안 쓰는 import 는 UNUSED_IMPORT 가 따로 잡는다. 필드·메서드·클래스는 IntelliJ(Spring 플러그인)와 코드 리뷰로 본다. -->
+    <inspection_tool class="unused" enabled="true" level="WARNING" enabled_by_default="true">
+      <option name="LOCAL_VARIABLE" value="true" />
+      <option name="FIELD" value="false" />
+      <option name="METHOD" value="false" />
+      <option name="CLASS" value="false" />
+      <option name="PARAMETER" value="true" />
+      <option name="REPORT_PARAMETER_FOR_PUBLIC_METHODS" value="true" />
+    </inspection_tool>
     <inspection_tool class="UNUSED_IMPORT" enabled="true" level="WARNING" enabled_by_default="true" />
     <inspection_tool class="ConstantValue" enabled="true" level="WARNING" enabled_by_default="true" />
     <inspection_tool class="SameParameterValue" enabled="true" level="WARNING" enabled_by_default="true" />
