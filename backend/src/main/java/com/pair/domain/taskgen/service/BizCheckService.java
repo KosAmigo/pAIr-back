@@ -776,24 +776,63 @@ public final class BizCheckService {
     static final int MAX_SAME_START = 4;
     private static final Pattern LEADING_DATE = Pattern.compile("^(\\d{4}[-.]\\d{1,2}[-.]\\d{1,2}|\\d{1,2}월\\s*\\d{1,2}일)\\s*");
 
-    /** 문서의 문제(긴 문단, 같은 시작 문장 반복), 없으면 null */
+    /** 문서의 문제(긴 문단, 같은 시작 문장 반복, 사람 주어 문장 반복, 모두 같은 기한 표), 없으면 null */
     static String shapeProblem(List<String> pages) {
         List<String> starts = new ArrayList<>();
+        List<String> subjects = new ArrayList<>();
+        int personLed = 0;
         for (String page : pages) {
-            String[] parsed = page.split("\\R");
-            for (String raw : parsed) {
+            for (String raw : page.split("\\R")) {
                 String t = raw.strip().replaceFirst("^-\\s+", "").replace("**", "");
                 if (t.isEmpty() || t.startsWith("#") || t.startsWith("|")) continue;
                 if (t.length() > MAX_PARAGRAPH) return "한 문단이 " + t.length() + "자로 깁니다(" + MAX_PARAGRAPH + "자 이내로 문단을 나누고 하위 항목은 가. 나. 로): " + shorten(t);
-                String body = LEADING_DATE.matcher(t).replaceFirst("");
-                String[] w = body.split("\\s+");
-                if (w.length >= 3 && t.length() >= 20) starts.add(w[0] + " " + w[1]);
+                for (String sentence : t.split("(?<=[.!?])\\s+")) {
+                    String body = LEADING_DATE.matcher(sentence.strip()).replaceFirst("");
+                    String[] w = body.split("\\s+");
+                    if (w.length < 3 || sentence.length() < 20) continue;
+                    starts.add(w[0] + " " + w[1]);
+                    subjects.add(w[0].replaceFirst("(은|는|이|가|을|를|의|도)$", ""));
+                    if (PERSON_SUBJECT.matcher(body).find()) personLed++;
+                }
+            }
+            String same = sameDeadline(page);
+            if (same != null) return same;
+        }
+        if (personLed >= MAX_PERSON_START) return "\"이름 직급이/가 …\"로 시작하는 문장이 " + personLed + "개 되풀이됩니다(사실·수치·항목을 주어로 쓰기: \"집행률 96%, 목표 대비 4%p 미달\")";
+        for (var list : List.of(starts, subjects)) {
+            Map<String, Integer> count = new LinkedHashMap<>();
+            for (String k : list) count.merge(k, 1, Integer::sum);
+            for (var e : count.entrySet()) {
+                if (e.getValue() >= MAX_SAME_START) return "\"" + e.getKey() + " …\"로 시작하는 문장이 " + e.getValue() + "개 되풀이됩니다(날짜·담당·내용 표로 쓰거나 문장 시작을 바꾸기)";
             }
         }
-        Map<String, Integer> count = new LinkedHashMap<>();
-        for (String k : starts) count.merge(k, 1, Integer::sum);
-        for (var e : count.entrySet()) {
-            if (e.getValue() >= MAX_SAME_START) return "\"" + e.getKey() + " …\"로 시작하는 줄이 " + e.getValue() + "개 되풀이됩니다(날짜·담당·내용 표로 쓰기)";
+        return null;
+    }
+
+    /** 이름+직급+이/가·은/는으로 시작하는 문장("윤하늘 주임이 …"). 보고서가 모든 문장을 사람 주어로 쓰는 틀 */
+    private static final Pattern PERSON_SUBJECT = Pattern.compile("^[가-힣]{3}\\s?(사원|주임|대리|과장|차장|부장|팀장|이사)(이|가|은|는)\\s");
+    /** 사람 주어 문장이 이만큼 되풀이되면 틀 반복(문서 하나에 사람은 서넛이라 두세 번은 자연스럽다) */
+    static final int MAX_PERSON_START = 4;
+
+    /** 표의 "기한" 열 값이 3개 이상인데 모두 같으면 문제(표를 채우려고 같은 날짜를 되풀이한 것) */
+    static String sameDeadline(String page) {
+        int col = -1;
+        List<String> values = new ArrayList<>();
+        for (String raw : (page + "\n\n").split("\\R")) {
+            String t = raw.strip();
+            if (!t.startsWith("|")) {
+                if (values.size() >= 3 && new LinkedHashSet<>(values).size() == 1) return "표의 기한이 모두 " + values.getFirst() + "입니다(항목마다 실제 기한이 다르게 쓰기)";
+                col = -1;
+                values.clear();
+                continue;
+            }
+            List<String> cells = PdfMarkdownService.cells(t);
+            if (col == -1) {
+                col = -2;
+                for (int i = 0; i < cells.size(); i++) if (cells.get(i).contains("기한")) col = i;
+                continue;
+            }
+            if (col >= 0 && col < cells.size() && !t.contains("---") && !cells.get(col).isBlank()) values.add(cells.get(col).strip());
         }
         return null;
     }
@@ -801,8 +840,12 @@ public final class BizCheckService {
     private static final Pattern DATE_FIRST = Pattern.compile("^\\d{4}[-.]\\d{1,2}[-.]\\d{1,2}");
     private static final Pattern SPEAKER_DATE = Pattern.compile("^\\S+\\s*\\S*[는은가이]\\s+\\d{4}[-.]\\d{1,2}[-.]\\d{1,2}");
     private static final Pattern H2 = Pattern.compile("^##\\s");
+    /** 회의록 발언 한 줄의 상한: 2~3문장, 200자 */
+    static final int MAX_TALK_SENTENCES = 3;
+    static final int MAX_TALK_CHARS = 200;
+    private static final Pattern ITEM_LINE = Pattern.compile("^(-\\s+|\\d+\\.\\s+|[가-하]\\.\\s+).*");
 
-    /** 종류별 구성 문제(공문은 소제목 없이 번호 문단, 회의록 발언은 굵은 발언자로 시작), 없으면 null */
+    /** 종류별 구성 문제(공문은 소제목 없이 번호 문단, 회의록 발언은 굵은 발언자로 시작하고 짧게)와 분량 상한, 없으면 null */
     static String kindProblem(String kind, List<String> pages) {
         if (kind == null || pages == null) return null;
         boolean inTalk = false;
@@ -819,23 +862,54 @@ public final class BizCheckService {
                     String body = t.substring(2).strip();
                     if (DATE_FIRST.matcher(body).find() || SPEAKER_DATE.matcher(body).find()) return "발언이 날짜나 \"부서 이름은 날짜\"로 시작합니다(발언자를 **굵게** 한 번만 쓰고 날짜는 빼기): " + shorten(body);
                     if (!body.startsWith("**")) return "논의 내용 줄이 굵은 발언자로 시작하지 않습니다(- **부서 이름**: 내용): " + shorten(body);
+                    String talk = body.replace("**", "");
+                    int sentences = talk.split("(?<=[.!?])\\s+").length;
+                    if (talk.length() > MAX_TALK_CHARS || sentences > MAX_TALK_SENTENCES) {
+                        return "발언 하나가 " + talk.length() + "자·" + sentences + "문장으로 깁니다(발언 하나는 " + MAX_TALK_SENTENCES + "문장·" + MAX_TALK_CHARS + "자 이내, 주제가 바뀌면 같은 발언자도 줄을 나누기): " + shorten(body);
+                    }
                 }
             }
         }
-        return kind.equals("공문") && numbered < 2 ? "공문 본문에 \"1. \", \"2. \" 번호 문단이 2개 이상 있어야 합니다" : null;
+        if (kind.equals("공문") && numbered < 2) return "공문 본문에 \"1. \", \"2. \" 번호 문단이 2개 이상 있어야 합니다";
+        return sizeProblem(kind, pages);
     }
 
-    /** 긴 문단, 같은 시작 문장 반복, 종류별 구성을 어긴 문서가 있으면 실패(작성 다시) */
+    /** 문서 종류별 분량 상한(DocKindService.limitOf)을 넘으면 문제, 아니면 null */
+    static String sizeProblem(String kind, List<String> pages) {
+        DocKindService.Limit limit = DocKindService.limitOf(kind);
+        if (limit == null || pages == null) return null;
+        int chars = 0, items = 0, rows = 0;
+        for (String page : pages) {
+            chars += PdfMarkdownService.plain(page).length();
+            for (String raw : page.split("\\R")) {
+                String t = raw.strip();
+                if (ITEM_LINE.matcher(t).matches()) items++;
+                else if (t.startsWith("|") && !t.contains("---")) rows++;
+            }
+        }
+        String hint = "(" + kind + "은 약 " + limit.pages() + "쪽: 항목·문단을 줄이고 같은 말을 되풀이하지 않기)";
+        if (chars > limit.chars()) return "분량이 " + chars + "자로 깁니다(" + kind + " 최대 " + limit.chars() + "자) " + hint;
+        if (items > limit.items()) return "번호·목록 항목이 " + items + "개로 많습니다(" + kind + " 최대 " + limit.items() + "개) " + hint;
+        if (rows > DocKindService.MAX_TABLE_ROWS) return "표 줄이 " + rows + "개로 많습니다(머리줄 포함 최대 " + DocKindService.MAX_TABLE_ROWS + "줄) " + hint;
+        return null;
+    }
+
+    /** 긴 문단, 같은 시작 문장 반복, 종류별 구성·분량을 어긴 문서가 있으면 실패(작성 다시) */
     public static GenCheckResultDto shapeCheck(BlueprintDto bp, List<BizDraftDto.DocDraft> docs) {
         Map<String, String> assigned = DocKindService.assign(bp.docs());
+        return shapeCheck(docs, assigned::get);
+    }
+
+    /** kindOf: 문서 경로 → 문서 종류(필요한 문서와 관련 적은 문서는 종류를 정하는 목록이 다르다) */
+    public static GenCheckResultDto shapeCheck(List<BizDraftDto.DocDraft> docs, Function<String, String> kindOf) {
         List<String> bad = new ArrayList<>();
         for (var d : docs == null ? List.<BizDraftDto.DocDraft>of() : docs) {
             if (d.pages() == null) continue;
             String problem = shapeProblem(d.pages());
-            if (problem == null) problem = kindProblem(assigned.get(d.path()), d.pages());
+            if (problem == null) problem = kindProblem(kindOf.apply(d.path()), d.pages());
             if (problem != null) bad.add(titleOf(d.path()) + ": " + problem);
         }
-        return bad.isEmpty() ? new GenCheckResultDto(SHAPE, true, "문단이 짧고 반복되는 줄이 없고 종류별 구성이 맞습니다.")
+        return bad.isEmpty() ? new GenCheckResultDto(SHAPE, true, "문단이 짧고 반복되는 줄이 없고 종류별 구성·분량이 맞습니다.")
                 : new GenCheckResultDto(SHAPE, false, String.join(" / ", bad));
     }
 

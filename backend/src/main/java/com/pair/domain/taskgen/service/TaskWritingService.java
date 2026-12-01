@@ -214,7 +214,7 @@ final class TaskWritingService {
         if (check.equals(TaskPipelineService.FLAW_POINTER_CHECK)) return "설명은 상황과 '추가:' 기능, 정할 것만 쓴다. 기존 계산·동작·결과를 기록·대장과 대조·검토·점검하라는 문장은 배경으로도 쓰지 않고, api 밖 클래스 이름은 쓰지 않는다.";
         if (check.equals(TaskPipelineService.GEN_META_CHECK)) return "파일 수, 글자 수, 맥락·첨부 한도, 필요한 자료 같은 과제 생성 정보는 쓰지 않는다.";
         if (check.equals(DocKindService.CHECK)) return "문서마다 첫 쪽 맨 앞에 머리 정보 줄(문서 종류, 문서번호, 작성일, 작성 부서 …)을 쓰고, 문서 종류 틀의 ## 소제목(번호 붙임)을 그대로 따른다. 소제목 아래는 그 소제목의 실제 내용만 쓴다.";
-        if (check.equals(BizCheckService.SHAPE)) return "한 문단은 300자 이내 한 주제로 나눈다. 같은 문장 시작(날짜·이름으로 시작하는 줄)을 되풀이하지 말고 날짜·담당·내용 표로 쓴다. 공문은 소제목 없이 1. 2. 번호 문단과 가. 나. 하위 항목으로, 회의록 논의 내용은 줄마다 **굵은 발언자**로만 시작하고 날짜는 쓰지 않는다.";
+        if (check.equals(BizCheckService.SHAPE)) return "문서 종류별 분량 상한(공문 4000자·번호 줄 12개, 메일 3500자, 정산·대조서 5500자, 보고서·회의록 6000자)을 넘기지 않고 넘치는 줄은 줄인다. 회의록 발언은 한 줄 2~3문장 200자 이내로 주제가 바뀌면 줄을 나눈다. 한 문단은 300자 이내 한 주제로 나눈다. 문장을 \"이름 직급이 …\"로 시작하지 말고 사실·수치를 주어로 쓰며 표의 기한을 행마다 다르게 쓴다. 같은 문장 시작(날짜·이름으로 시작하는 줄)을 되풀이하지 말고 날짜·담당·내용 표로 쓴다. 공문은 소제목 없이 1. 2. 번호 문단과 가. 나. 하위 항목으로, 회의록 논의 내용은 줄마다 **굵은 발언자**로만 시작하고 날짜는 쓰지 않는다.";
         if (check.equals(CIRCULAR_CHECK)) return "'안건으로 다뤘다·범위에 포함됐다·항목으로 구성됐다' 꼴로 항목 이름만 되풀이하지 않는다. 모든 사실을 구체적 사건(날짜, 사람, 숫자, 무엇을 했는지) 안에 넣어 쓴다.";
         if (check.equals(TaskPipelineService.DUPLICATE_CHECK)) return "같은 문장은 한 번만 쓴다. 각 사실은 가장 자연스러운 한 곳에 둔다.";
         if (check.equals(TaskPipelineService.HAN_CHECK)) return "한자(漢字)와 중국어 글자 없이 한글로만 쓴다.";

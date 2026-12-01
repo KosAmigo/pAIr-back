@@ -220,7 +220,7 @@ public final class PdfMarkdownService {
         return sb.toString();
     }
 
-    private static List<String> cells(String row) {
+    static List<String> cells(String row) {
         String r = row.strip();
         if (r.startsWith("|")) r = r.substring(1);
         if (r.endsWith("|")) r = r.substring(0, r.length() - 1);

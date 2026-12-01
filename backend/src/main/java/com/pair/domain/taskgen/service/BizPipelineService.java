@@ -290,6 +290,8 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             if (filler != null) {
                 List<String> fillerTexts = FillerService.bizDocs(filler, bp).stream()
                         .map(doc -> doc.pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList();
+                var fillerDocs = FillerService.bizDocs(filler, bp);
+                if (!fillerDocs.isEmpty()) out.add(forFiller(BizCheckService.shapeCheck(fillerDocs, p -> FillerService.kindOf(bp, p))));
                 if (!fillerTexts.isEmpty()) {
                     out.add(forFiller(TaskWritingService.fillerCheck(String.join("\n", fillerTexts))));
                     out.add(forFiller(TaskWritingService.circularCheck(fillerTexts)));

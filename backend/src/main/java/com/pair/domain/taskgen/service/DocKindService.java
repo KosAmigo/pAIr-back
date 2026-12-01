@@ -28,6 +28,27 @@ public final class DocKindService {
 
     public static final String CHECK = "문서 머리 정보와 종류별 소제목";
 
+    /**
+     * 문서 종류별 분량 상한. chars 는 머리 정보를 뺀 본문 글자 수, items 는 번호·가나·목록 줄 수, pages 는 PDF 로 찍었을 때 대략의 쪽 수(쪽당 약 1,600~2,000자).
+     * 60분 과제는 자료 전체가 맥락 한도 16,000자의 2.0~2.3배(32,000~36,800자)여야 하고 파일이 7~9개(CSV 포함)라, 상한 평균이 한 파일 4,000자 안팎보다 낮아지면 M6 하한을 못 맞춘다
+     * (공문·메일은 짧은 종류라 낮게, 보고서·회의록은 3쪽 안팎으로 높게 잡았다)
+     */
+    public record Limit(int chars, int items, String pages) {}
+
+    private static final Map<String, Limit> LIMITS = Map.of(
+            "공문", new Limit(4000, 12, "1~2"),
+            "메일", new Limit(3500, 10, "1~2"),
+            "정산·대조서", new Limit(5500, 12, "3"),
+            "보고서", new Limit(6000, 14, "3"),
+            "회의록", new Limit(6000, 16, "3"));
+    /** 한 문서의 표 줄 수(머리줄 포함) 상한: 표 하나는 8행 이하, 표는 둘까지 */
+    public static final int MAX_TABLE_ROWS = 20;
+
+    /** 이 종류의 분량 상한, 모르는 종류면 null */
+    public static Limit limitOf(String kind) {
+        return kind == null ? null : LIMITS.get(kind);
+    }
+
     /** 종류 하나의 틀: 소제목 키워드, 최소 개수, 프롬프트에 넣을 글 */
     public record Kind(String name, List<String> headings, int min, List<String> required, String guide) {}
 

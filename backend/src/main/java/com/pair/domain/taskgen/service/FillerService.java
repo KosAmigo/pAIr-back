@@ -37,8 +37,41 @@ final class FillerService {
         return inputs(bp, chars, feedback);
     }
 
+
+    /**
+     * 문서 종류별 분량 상한(DocKindService.limitOf)을 넘는 파일의 글자 수를 상한으로 줄이고, 줄인 만큼을 상한에 여유가 있는 파일에 나눈다
+     * (자료 전체가 맥락 한도의 2배를 못 채우지 않게). 여유가 모자라면 그대로 둔다: 자료 전체 검사가 알린다
+     */
+    static Map<String, Integer> capByKind(BlueprintDto bp, Map<String, Integer> chars) {
+        Map<String, Integer> out = new LinkedHashMap<>(chars);
+        Map<String, Integer> cap = new LinkedHashMap<>();
+        for (String path : chars.keySet()) {
+            DocKindService.Limit l = path.endsWith(".pdf") ? DocKindService.limitOf(kindOf(bp, path)) : null;
+            cap.put(path, l == null ? Integer.MAX_VALUE : (int) (l.chars() * FILLER_CAP_MARGIN));
+        }
+        int excess = 0;
+        for (var e : out.entrySet()) {
+            int over = e.getValue() - cap.get(e.getKey());
+            if (over > 0) { excess += over; e.setValue(cap.get(e.getKey())); }
+        }
+        for (int round = 0; excess > 0 && round < 5; round++) {
+            List<String> room = out.entrySet().stream().filter(e -> cap.get(e.getKey()) - e.getValue() >= 100).map(Map.Entry::getKey).toList();
+            if (room.isEmpty()) break;
+            int share = (int) Math.ceil(excess / (double) room.size() / 100.0) * 100;
+            for (String p : room) {
+                int add = Math.min(share, Math.min(excess, cap.get(p) - out.get(p)));
+                out.put(p, out.get(p) + add);
+                excess -= add;
+            }
+        }
+        return out;
+    }
+
+    /** 파일 분량을 상한의 이 비율까지만 잡는다(모델이 목표보다 길게 쓰는 만큼의 여유) */
+    private static final double FILLER_CAP_MARGIN = 0.9;
     /** 파일마다 분량이 다른 입력들(BIZ: MaterialGateService.bizFillerChars) */
-    static List<String> inputs(BlueprintDto bp, Map<String, Integer> charsByPath, String feedback) {
+    static List<String> inputs(BlueprintDto bp, Map<String, Integer> requested, String feedback) {
+        Map<String, Integer> charsByPath = capByKind(bp, requested);
         List<String> out = new ArrayList<>();
         for (var f : bp.fillers()) {
             StringBuilder sb = new StringBuilder("[상황]\n").append(bp.scenario()).append("\n\n[만들 파일: 이 파일 하나만 만든다]\n");
