@@ -199,7 +199,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 String path = bp.docs().get(i).path();
                 List<BizDraftDto.DocDraft> got = parts.get(i) == null ? List.of() : nz(parts.get(i).documents());
                 got.stream().filter(d -> d != null && path.equals(d.path())).findFirst().or(() -> got.stream().filter(Objects::nonNull).findFirst())
-                        .ifPresent(d -> docs.add(new BizDraftDto.DocDraft(path, DocKindService.withHead(DocKindService.assign(bp.docs()).get(path), path, nz(d.pages()), DocKindService.company(bp)))));
+                        .ifPresent(d -> docs.add(new BizDraftDto.DocDraft(path, DocKindService.withHead(DocKindService.assign(bp.docs()).get(path), path, nz(d.pages()), DocKindService.cast(bp)))));
             }
             return new BizWritingDto(nz(brief.description()), nz(brief.requirements()), docs, brief.taskFollowUp() == null ? "" : brief.taskFollowUp());
         }
@@ -221,7 +221,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 String path = bp.docs().get(idx.get(k)).path();
                 List<BizDraftDto.DocDraft> got = parts.get(k) == null ? List.of() : nz(parts.get(k).documents());
                 got.stream().filter(d -> d != null && path.equals(d.path())).findFirst().or(() -> got.stream().filter(Objects::nonNull).findFirst())
-                        .ifPresent(d -> byPath.put(path, new BizDraftDto.DocDraft(path, DocKindService.withHead(DocKindService.assign(bp.docs()).get(path), path, nz(d.pages()), DocKindService.company(bp)))));
+                        .ifPresent(d -> byPath.put(path, new BizDraftDto.DocDraft(path, DocKindService.withHead(DocKindService.assign(bp.docs()).get(path), path, nz(d.pages()), DocKindService.cast(bp)))));
             }
             return new BizWritingDto(writing.description(), writing.requirements(), new ArrayList<>(byPath.values()), writing.taskFollowUp());
         }

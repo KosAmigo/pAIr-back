@@ -24,6 +24,9 @@ public final class CompanyRosterService {
 
     private CompanyRosterService() {}
 
+    /** 머리 정보에 코드가 넣어 두는 작성 부서 팀장 이름(결재란용, PDF 머리 표에는 나오지 않는다) */
+    public static final String LEAD_KEY = "결재 팀장";
+
     public static final String CHECK = "문서 속 사람이 회사 인물 목록과 맞음";
 
     /** 인물 한 명. role 은 EXEC(임원)·LEAD(팀장)·MEMBER(팀원) */
@@ -43,17 +46,79 @@ public final class CompanyRosterService {
     private static final String SEOUL = "서울특별시 중구 ";
     private static final List<String> STREETS = List.of("청계로", "을지로", "세종대로", "남대문로", "퇴계로", "충무로");
 
-    /** 회사 이름으로 정한 인물 7~8명(순서: 임원, 팀장 3, 팀원) */
+    private static final Pattern DEPT_WORD = Pattern.compile("(?<![가-힣])([가-힣]{2,8}(?:팀|센터|본부|파트|실|부))(?![가-힣])");
+    /** 부서 이름이 아닌데 끝말이 같은 말 */
+    private static final Set<String> NOT_DEPT = Set.of("회의실", "사무실", "상황실", "강의실", "연구실", "교실", "대기실", "휴게실", "일부", "전부", "대부", "지부", "분실", "현실", "진실", "내부", "외부");
+    private static final int MAX_DEPTS = 5;
+
+    /** 글에 나온 부서 이름("배차팀 순회 업무 보고" → 배차팀). 3글자 이상 "~팀·~실·~센터·~본부·~파트·~부"만 본다 */
+    public static List<String> deptsIn(String text) {
+        List<String> out = new ArrayList<>();
+        if (text == null) return out;
+        Matcher m = DEPT_WORD.matcher(text);
+        while (m.find()) {
+            String d = m.group(1);
+            if (d.length() >= 3 && !NOT_DEPT.contains(d) && !out.contains(d)) out.add(d);
+        }
+        return out;
+    }
+
+    /**
+     * 과제 하나의 인물 설정: 회사 이름, 부서 목록(설계도 문서 이름·역할에 나온 부서 먼저, 모자라면 기본 부서), 문서별로 정해진 작성 부서.
+     * 같은 입력이면 늘 같은 목록이다
+     */
+    public record Cast(String company, List<String> depts, Map<String, String> wantByPath) {
+
+        public static Cast of(String company) {
+            return new Cast(company, List.of(), Map.of());
+        }
+
+        /** 이 문서를 쓴 부서(문서 이름에 부서가 있으면 그 부서). 없으면 null */
+        String want(String path) {
+            return wantByPath.get(path);
+        }
+    }
+
+    /** 설계도의 문서 이름·역할에 나온 부서로 만든 설정. 문서 이름의 부서가 그 문서의 작성 부서다(이름에 없으면 역할의 부서). docs 는 {경로, 역할} */
+    public static Cast cast(String company, List<String[]> docs) {
+        List<String> depts = new ArrayList<>();
+        Map<String, String> want = new java.util.HashMap<>();
+        for (String[] d : docs) {
+            List<String> inTitle = deptsIn(BizCheckService.titleOf(d[0]));
+            for (String x : inTitle) if (!depts.contains(x)) depts.add(x);
+            if (!inTitle.isEmpty()) want.put(d[0], inTitle.getFirst());
+        }
+        for (String[] d : docs) {
+            List<String> inRole = deptsIn(d.length > 1 ? d[1] : "");
+            for (String x : inRole) if (!depts.contains(x) && depts.size() < MAX_DEPTS) depts.add(x);
+            if (!want.containsKey(d[0]) && !inRole.isEmpty()) want.put(d[0], inRole.getFirst());
+        }
+        if (depts.size() > MAX_DEPTS) depts = new ArrayList<>(depts.subList(0, MAX_DEPTS));
+        List<String> kept = depts;
+        want.values().removeIf(w -> !kept.contains(w));
+        return new Cast(company, depts, want);
+    }
+
+    /** 회사 이름으로 정한 인물(기본 부서만) */
     public static List<Person> roster(String company) {
-        Random rnd = new Random(String.valueOf(company).hashCode());
-        List<String> depts = new ArrayList<>(DEPTS);
-        Collections.shuffle(depts, rnd);
-        depts = depts.subList(0, 3);
+        return roster(Cast.of(company));
+    }
+
+    /** 인물: 임원 1, 부서마다 팀장 1(3~5개), 팀원 3~5명(부서마다 한 명 이상). 같은 설정이면 늘 같은 목록 */
+    public static List<Person> roster(Cast cast) {
+        Random rnd = new Random(String.valueOf(cast.company()).hashCode());
+        List<String> depts = new ArrayList<>(cast.depts());
+        List<String> rest = new ArrayList<>(DEPTS);
+        Collections.shuffle(rest, rnd);
+        for (String d : rest) {
+            if (depts.size() >= 3) break;
+            if (!depts.contains(d)) depts.add(d);
+        }
         Set<String> used = new LinkedHashSet<>(Set.of("김서연")); // 프롬프트 예시에 자주 나와 문서마다 똑같이 쓰이는 이름
         List<Person> out = new ArrayList<>();
         out.add(new Person(newName(rnd, used), EXEC_DEPT, "이사", "EXEC"));
         for (String d : depts) out.add(new Person(newName(rnd, used), d, "팀장", "LEAD"));
-        int members = 3 + rnd.nextInt(2);
+        int members = Math.max(3 + rnd.nextInt(2), depts.size());
         for (int i = 0; i < members; i++) {
             out.add(new Person(newName(rnd, used), depts.get(i % depts.size()), MEMBER_RANKS.get(rnd.nextInt(MEMBER_RANKS.size())), "MEMBER"));
         }
@@ -68,45 +133,71 @@ public final class CompanyRosterService {
         }
     }
 
-    private static List<Person> members(String company) {
-        return roster(company).stream().filter(p -> p.role().equals("MEMBER")).toList();
+    private static List<Person> members(Cast cast) {
+        return roster(cast).stream().filter(p -> p.role().equals("MEMBER")).toList();
     }
 
-    /** 문서마다 정해 주는 작성자(보낸 사람): 팀원 중 경로로 고른다. 같은 문서는 늘 같은 사람, 문서마다 다른 사람이 된다 */
     public static Person authorOf(String company, String path) {
-        List<Person> m = members(company);
+        return authorOf(Cast.of(company), path);
+    }
+
+    /** 문서마다 정해 주는 작성자(보낸 사람): 문서 이름의 부서가 있으면 그 부서 팀원, 없으면 팀원 중 경로로 고른다. 같은 문서는 늘 같은 사람 */
+    public static Person authorOf(Cast cast, String path) {
+        List<Person> m = members(cast);
+        String want = cast.want(path);
+        if (want != null) {
+            List<Person> inDept = m.stream().filter(p -> p.dept().equals(want)).toList();
+            if (!inDept.isEmpty()) return inDept.get(Math.floorMod(path.hashCode(), inDept.size()));
+        }
         return m.get(Math.floorMod(path.hashCode(), m.size()));
     }
 
-    /** 이름이 목록에 있으면 그 사람, 없으면 null */
     public static Person find(String company, String text) {
+        return find(Cast.of(company), text);
+    }
+
+    /** 이름이 목록에 있으면 그 사람, 없으면 null */
+    public static Person find(Cast cast, String text) {
         if (text == null) return null;
-        for (Person p : roster(company)) if (text.contains(p.name())) return p;
+        for (Person p : roster(cast)) if (text.contains(p.name())) return p;
         return null;
     }
 
-    /** 값에 목록의 사람이 있으면 그 사람의 이름·직급, 없으면 seed 로 고른 팀원(작성자·보낸 사람 칸용) */
     public static Person pick(String company, String value, String seed) {
-        Person p = find(company, value);
-        return p != null ? p : authorOf(company, seed);
+        return pick(Cast.of(company), value, seed);
+    }
+
+    /** 값에 목록의 사람이 있고 문서 이름의 부서와 맞으면 그 사람, 아니면 문서 이름 부서의 팀원(작성자·보낸 사람 칸용) */
+    public static Person pick(Cast cast, String value, String seed) {
+        Person p = find(cast, value);
+        String want = cast.want(seed);
+        return p != null && (want == null || p.dept().equals(want)) ? p : authorOf(cast, seed);
+    }
+
+    public static Person other(String company, String value, String seed, Person not) {
+        return other(Cast.of(company), value, seed, not);
     }
 
     /** 받는 사람·참조 칸: 목록의 사람이면 그 사람, 아니면 seed 로 고른 다른 사람(보낸 사람 제외) */
-    public static Person other(String company, String value, String seed, Person not) {
-        Person p = find(company, value);
+    public static Person other(Cast cast, String value, String seed, Person not) {
+        Person p = find(cast, value);
         if (p != null && !p.equals(not)) return p;
-        List<Person> all = roster(company).stream().filter(x -> !x.equals(not) && !x.role().equals("EXEC")).toList();
+        List<Person> all = roster(cast).stream().filter(x -> !x.equals(not) && !x.role().equals("EXEC")).toList();
         return all.get(Math.floorMod(seed.hashCode(), all.size()));
     }
 
-    /** 참석자 칸: 목록의 사람만("이름 부서", 쉼표로 이음). 목록 밖 이름은 버리고 2명 아래면 작성자 외 팀원·팀장을 채운다 */
     public static String attendees(String company, String value, Person author, String seed) {
+        return attendees(Cast.of(company), value, author, seed);
+    }
+
+    /** 참석자 칸: 목록의 사람만("이름 부서", 쉼표로 이음). 목록 밖 이름은 버리고 2명 아래면 작성자 외 팀원·팀장을 채운다 */
+    public static String attendees(Cast cast, String value, Person author, String seed) {
         List<Person> out = new ArrayList<>();
         out.add(author);
-        for (Person p : roster(company)) {
+        for (Person p : roster(cast)) {
             if (value != null && value.contains(p.name()) && !out.contains(p) && !p.role().equals("EXEC")) out.add(p);
         }
-        List<Person> rest = roster(company).stream().filter(p -> !out.contains(p) && !p.role().equals("EXEC")).toList();
+        List<Person> rest = roster(cast).stream().filter(p -> !out.contains(p) && !p.role().equals("EXEC")).toList();
         int h = Math.floorMod(seed.hashCode(), 1000);
         for (int i = 0; out.size() < 3 && i < rest.size(); i++) {
             Person p = rest.get((h + i) % rest.size());
@@ -117,8 +208,12 @@ public final class CompanyRosterService {
 
     /** 작성 프롬프트에 넣는 인물 목록 */
     public static String promptBlock(String company) {
+        return promptBlock(Cast.of(company));
+    }
+
+    public static String promptBlock(Cast cast) {
         StringBuilder sb = new StringBuilder("이 회사의 사람(이 과제의 모든 문서가 이 목록의 사람만 쓰고, 이름·부서·직급을 바꾸거나 목록 밖 사람을 지어내지 않는다. 같은 사람은 어느 문서에서나 같은 부서·직급이다):\n");
-        for (Person p : roster(company)) sb.append("- ").append(p.name()).append(" / ").append(p.dept()).append(" / ").append(p.rank()).append('\n');
+        for (Person p : roster(cast)) sb.append("- ").append(p.name()).append(" / ").append(p.dept()).append(" / ").append(p.rank()).append('\n');
         return sb.toString();
     }
 
@@ -154,6 +249,7 @@ public final class CompanyRosterService {
         List<Person> all = roster(company);
         Person lead = all.stream().filter(p -> p.role().equals("LEAD") && p.dept().equals(dept)).findFirst()
                 .orElse(all.stream().filter(p -> p.role().equals("LEAD")).findFirst().orElse(all.getFirst()));
+        String leadName = meta.getOrDefault(LEAD_KEY, lead.name());
         Person exec = all.stream().filter(p -> p.role().equals("EXEC")).findFirst().orElse(all.getFirst());
         LocalDate date = dateOf(meta.get("작성일"));
         int h = Math.floorMod(meta.getOrDefault("문서번호", authorText).hashCode(), 10);
@@ -161,7 +257,7 @@ public final class CompanyRosterService {
         LocalDate execDate = leadDate == null ? null : leadDate.plusDays(1 + h % 2);
         List<Stamp> out = new ArrayList<>();
         out.add(new Stamp("담당", authorName, md(date), false));
-        out.add(h == 0 ? new Stamp("팀장", null, null, false) : new Stamp("팀장", lead.name(), md(leadDate), false));
+        out.add(h == 0 ? new Stamp("팀장", null, null, false) : new Stamp("팀장", leadName, md(leadDate), false));
         if (h <= 2) out.add(new Stamp("임원", null, null, false));
         else if (h <= 4) out.add(new Stamp("임원", null, null, true));
         else out.add(new Stamp("임원", exec.name(), md(execDate), false));
@@ -188,7 +284,11 @@ public final class CompanyRosterService {
 
     /** 글 속 사람 문제: 목록에 없는 "이름 직급", 목록 사람의 부서·직급이 다른 경우 */
     static List<String> problems(String company, String text) {
-        List<Person> all = roster(company);
+        return problems(Cast.of(company), text);
+    }
+
+    static List<String> problems(Cast cast, String text) {
+        List<Person> all = roster(cast);
         Set<String> out = new LinkedHashSet<>();
         Matcher m = NAME_RANK.matcher(text);
         while (m.find()) {
@@ -211,12 +311,12 @@ public final class CompanyRosterService {
 
     /** 경고만: 문서가 목록에 없는 사람이나 다른 부서·직급을 쓰면 알린다(머리 정보는 코드가 맞춰 두므로 본문을 본다) */
     public static GenCheckResultDto check(BlueprintDto bp, List<BizDraftDto.DocDraft> docs) {
-        String company = DocKindService.company(bp);
+        Cast cast = DocKindService.cast(bp);
         List<String> bad = new ArrayList<>();
         for (var d : docs == null ? List.<BizDraftDto.DocDraft>of() : docs) {
             if (d.pages() == null || !d.path().endsWith(".pdf")) continue;
             Set<String> ps = new LinkedHashSet<>();
-            for (String p : d.pages()) ps.addAll(problems(company, PdfMarkdownService.plain(p)));
+            for (String p : d.pages()) ps.addAll(problems(cast, PdfMarkdownService.plain(p)));
             if (!ps.isEmpty()) bad.add(BizCheckService.titleOf(d.path()) + ": " + String.join(", ", ps));
         }
         return bad.isEmpty() ? new GenCheckResultDto(CHECK, true, "문서에 쓰인 사람이 모두 회사 인물 목록과 맞습니다.")

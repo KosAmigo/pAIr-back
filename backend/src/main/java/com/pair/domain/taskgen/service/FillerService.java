@@ -47,7 +47,7 @@ final class FillerService {
                 sb.append("\n[헷갈리는 자료] 이 파일은 과제와 같은 영역의 이름·내용으로 실제처럼 그럴듯하게 쓴다(예: 옛 정책, 지난 버전, 비슷한 기능의 다른 클래스). ")
                         .append("다만 어떤 규칙이 맞는지 결론짓지 않고, 필요한 파일의 로직을 대신 설명하거나 정답·판단 근거로 읽힐 문장·값은 쓰지 않는다.\n");
             }
-            if (f.path().endsWith(".pdf")) sb.append('\n').append(DocKindService.promptFor(kindOf(bp, f.path()), DocKindService.company(bp), f.path()));
+            if (f.path().endsWith(".pdf")) sb.append('\n').append(DocKindService.promptFor(kindOf(bp, f.path()), DocKindService.cast(bp), f.path()));
             sb.append("\n[함께 있는 다른 파일의 이름(내용은 모름, 이 파일들을 부르거나 인용하지 않는다)]\n");
             for (String n : bp.neededFiles()) sb.append("- ").append(n).append('\n');
             for (var o : bp.fillers()) if (!o.path().equals(f.path())) sb.append("- ").append(o.path()).append('\n');
@@ -100,7 +100,7 @@ final class FillerService {
         List<BizDraftDto.DocDraft> docs = new ArrayList<>();
         for (var x : devFiles(f)) {
             if (!x.path().endsWith(".pdf")) continue;
-            docs.add(new BizDraftDto.DocDraft(x.path(), DocKindService.withHead(kindOf(bp, x.path()), x.path(), sections(x.content()), DocKindService.company(bp))));
+            docs.add(new BizDraftDto.DocDraft(x.path(), DocKindService.withHead(kindOf(bp, x.path()), x.path(), sections(x.content()), DocKindService.cast(bp))));
         }
         return docs;
     }

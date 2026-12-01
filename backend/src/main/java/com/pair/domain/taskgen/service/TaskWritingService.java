@@ -85,7 +85,7 @@ final class TaskWritingService {
     static String bizDocInput(BlueprintDto b, BlueprintDto.Doc doc, int minutes, String feedback, String mark) {
         StringBuilder sb = new StringBuilder(mark).append("\n제한 시간: ").append(minutes).append("분\n상황: ").append(b.scenario()).append('\n');
         sb.append("이 문서: ").append(doc.path()).append(" (").append(doc.role()).append(")\n");
-        sb.append(DocKindService.promptFor(DocKindService.assign(b.docs()).get(doc.path()), DocKindService.company(b), doc.path()));
+        sb.append(DocKindService.promptFor(DocKindService.assign(b.docs()).get(doc.path()), DocKindService.cast(b), doc.path()));
         List<String> others = new ArrayList<>();
         b.docs().stream().filter(d -> !d.path().equals(doc.path())).forEach(d -> others.add(d.path()));
         b.tables().forEach(t -> others.add(t.path()));
