@@ -4,6 +4,7 @@ import java.util.List;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.ai.document.MetadataMode;
+import org.springframework.ai.embedding.Embedding;
 import org.springframework.ai.embedding.EmbeddingRequest;
 import org.springframework.ai.embedding.EmbeddingResponse;
 import org.springframework.ai.openai.OpenAiEmbeddingModel;
@@ -28,10 +29,11 @@ public class EmbeddingClient {
 
     public record Result(List<float[]> vectors, long tokens) {}
 
+    @SuppressWarnings("ConstantValue") // Spring AI 응답의 null 검사는 외부 라이브러리 방어로 남긴다
     public Result embed(List<String> texts) {
         try {
             EmbeddingResponse res = model().call(new EmbeddingRequest(texts, null));
-            List<float[]> vectors = res.getResults().stream().map(r -> r.getOutput()).toList();
+            List<float[]> vectors = res.getResults().stream().map(Embedding::getOutput).toList();
             long tokens = res.getMetadata() != null && res.getMetadata().getUsage() != null
                     ? SpringAi.n(res.getMetadata().getUsage().getPromptTokens()) : 0;
             return new Result(vectors, tokens);

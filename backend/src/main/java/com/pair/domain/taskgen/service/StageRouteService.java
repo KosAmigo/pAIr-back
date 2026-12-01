@@ -89,7 +89,7 @@ final class StageRouteService {
     }
 
     private static final java.util.regex.Pattern MARK = java.util.regex.Pattern.compile("\\[단계:([A-Z]+)]");
-    private static final java.util.regex.Pattern LOC = java.util.regex.Pattern.compile("^\\S+\\s*\\[([^\\]]*)]");
+    private static final java.util.regex.Pattern LOC = java.util.regex.Pattern.compile("^\\S+\\s*\\[([^]]*)]");
 
     /** 관문 상세 끝의 [단계:XXX] 표시들 */
     static Set<Stage> markedStages(String detail) {

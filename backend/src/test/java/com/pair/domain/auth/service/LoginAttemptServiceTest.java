@@ -119,7 +119,7 @@ class LoginAttemptServiceTest {
     }
 
     @Test
-    void 동시에_보내도_한도만큼만_비밀번호를_확인한다() throws Exception {
+    void 동시에_보내도_한도만큼만_비밀번호를_확인한다() {
         var checked = new AtomicInteger();
         var start = new CountDownLatch(1);
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {

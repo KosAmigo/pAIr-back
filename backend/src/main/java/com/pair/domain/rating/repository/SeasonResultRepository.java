@@ -17,6 +17,7 @@ public interface SeasonResultRepository extends JpaRepository<SeasonResult, Seas
     List<SeasonResult> findBySeason(@Param("season") int season);
 
     /** 시즌별 참여자 수(지난 시즌 목록) */
+    @SuppressWarnings("unused") // 스프링 데이터가 구현하는 조회 결과 인터페이스
     interface SeasonCount {
         int getSeasonId();
         long getParticipants();

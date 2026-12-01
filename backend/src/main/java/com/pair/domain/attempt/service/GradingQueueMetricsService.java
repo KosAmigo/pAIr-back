@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Service;
 
 import com.pair.domain.attempt.dto.AttemptStateDto;
@@ -30,7 +31,7 @@ public class GradingQueueMetricsService implements MeterBinder {
     private volatile long readAtNanos = System.nanoTime() - CACHE.toNanos() - 1;
 
     @Override
-    public void bindTo(MeterRegistry registry) {
+    public void bindTo(@NonNull MeterRegistry registry) {
         Gauge.builder("pair_grading_pending", this, GradingQueueMetricsService::pending)
                 .description("채점 단계(SCORING)에서 기다리거나 채점 중인 응시 수")
                 .register(registry);

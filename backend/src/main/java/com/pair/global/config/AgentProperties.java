@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * AI 에이전트 설정(pair.agent). 에이전트 정의의 모델·강도는 resources/agent/*.md 에 기본값이 있고, 여기서 덮어쓴다(모델 교체는 설정 변경으로).
- *
+ * <p>
  * gradeShadow: 채점 에이전트 그림자 실행. 켜면 실제 채점 때 에이전트도 돌려 리포트 agentShadow 에 남기고, 점수에는 쓰지 않는다.
  */
 @ConfigurationProperties(prefix = "pair.agent")

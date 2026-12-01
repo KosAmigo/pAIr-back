@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.domain.agent.dto.AgentToolDto;
 import com.pair.domain.agent.entity.AgentRun;
+import com.pair.domain.agent.entity.AgentStep;
 import com.pair.domain.agent.repository.AgentRunRepository;
 import com.pair.domain.agent.repository.AgentStepRepository;
 import com.pair.domain.agent.service.AgentDefinitionService;
@@ -105,7 +106,7 @@ class AgentRuntimeIntegrationTest extends ExamIntegrationTest {
         assertThat(saved.getInputTokens()).isEqualTo(250);
         assertThat(saved.getVerdict()).contains("락 순서");
         var rows = steps.findByRunIdOrderByIdAsc(result.runId());
-        assertThat(rows).extracting(s -> s.getToolName()).containsExactly("read_transcript", "list_events", "submit_verdict");
+        assertThat(rows).extracting(AgentStep::getToolName).containsExactly("read_transcript", "list_events", "submit_verdict");
         assertThat(rows.get(0).getOutputSummary()).contains("#T01 user").contains("락 순서가 왜 문제야?");
         assertThat(rows.get(0).isError()).isFalse();
         assertThat(rows.get(1).getOutputSummary()).contains("save path=src/A.java");

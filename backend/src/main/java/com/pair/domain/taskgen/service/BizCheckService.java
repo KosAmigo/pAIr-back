@@ -9,7 +9,6 @@ import static com.pair.domain.taskgen.service.GenCheckService.warnResult;
 import static com.pair.domain.taskgen.service.GenTextService.blank;
 import com.pair.domain.taskgen.dto.BizDraftDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
-import com.pair.domain.taskgen.dto.TaskGenRequest;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -49,21 +48,6 @@ public final class BizCheckService {
     static final String TRAP_REPEAT = "같은 함정 단답이 많지 않음"; // M3, Q3 (같은 함정 계산을 반복하는 단답: 하나를 알면 다 맞힘, g33)
     static final String ROUND_WORDING = "단답 자릿수 지시가 정답과 맞음"; // M1, M2 (문항이 소수 N째 자리를 요구하는데 정답은 정수: 모순, g33 B11)
 
-    /** 지표·용어 정의나 문항이 값을 합치는 방법(차이, 곱, 가중, 비율의 금액)을 알려 주는 말 */
-    private static final Pattern PROCEDURE = Pattern.compile("(차이|곱|합산|가중\\s*(평균|합))(을|를|이|가)?\\s*(뜻|의미|말합|가리킵|해당)"
-            + "|비율에\\s*해당하는\\s*(금액|값|수)|각각\\s*곱해|(를|을)\\s*(빼서|빼고|나누어|나눠|곱해|곱하여)\\s*(구|계산)"
-            + "|(뺀|나눈|곱한|더한)\\s*(값|것)(을|이|으로)?\\s*(뜻|의미|말합|합니다)");
-
-    // M5: 정의에 계산 방법("A 대비 B의 상대적 증가 정도를 뜻한다", "A를 B로 나눈 값")
-    private static final Pattern DEFINITION_CALC = Pattern.compile("[은는][^.\\n]{0,80}(기준으로\\s*(본|하여|해)|대비)[^.\\n]{0,60}(뜻|의미|말합|가리킵)"
-            + "|(을|를)[^.\\n]{0,30}(으로|로)\\s*나눈\\s*(값|비율|몫)");
-    // M5: 두 대상의 차이를 직접 말하는 문장("A와 B는 (서로) 다르다")
-    private static final Pattern DIFFERENCE = Pattern.compile("(과|와)[^.\\n]{1,40}(은|는|이|가)\\s*(서로\\s*)?(다릅니다|다르다|다르며|다르지만)");
-    // M5: 원인 표지, 지시 말투. 결과물 쓰기 안내("작성해야 한다")는 제외
-    private static final Pattern CAUSE_LABEL = Pattern.compile("원인\\s*[:：]");
-    private static final Pattern MUST = Pattern.compile("해야\\s*(한다|합니다)");
-    private static final Pattern MUST_OK = Pattern.compile("(제출|작성|포함|기재|표시|명시|선택|설명|구분|담|답|입력|기록|정리)(해야|하여야)");
-
     private static final Pattern NAME = Pattern.compile("자료/[\\p{L}\\p{N}_ ()\\-]+\\.(csv|pdf)");
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -76,22 +60,17 @@ public final class BizCheckService {
 
     /** minutes: 제한 시간(20/40/60). 문항 개수 기준이 시간에 따라 다르다 */
     static List<GenCheckService<BizDraftDto>> forDraft(PdfService pdf, TaskGenSolverService solver, String solverModel, BizDraftDto draft, int minutes) {
-        return forDraft(pdf, solver, solverModel, draft, minutes, null);
-    }
-
-    /** form: 폼의 함정 문장에서 핵심어를 더 뽑는 데 쓴다. null 이면 모델이 정한 핵심어만 본다 */
-    static List<GenCheckService<BizDraftDto>> forDraft(PdfService pdf, TaskGenSolverService solver, String solverModel, BizDraftDto draft, int minutes, TaskGenRequest form) {
-        return forDraft(pdf, solver, solverModel, draft, minutes, form, true);
+        return forDraft(pdf, solver, solverModel, draft, minutes, true);
     }
 
     /** withSolve=false 면 다른 회사 모델이 풀기(SOLVE, 가장 비싼 검사)를 빼고 돌린다. 생성기는 관문을 다 통과한 뒤 solveOnly 로 따로 부른다(2026-11-27) */
-    static List<GenCheckService<BizDraftDto>> forDraft(PdfService pdf, TaskGenSolverService solver, String solverModel, BizDraftDto draft, int minutes, TaskGenRequest form, boolean withSolve) {
+    static List<GenCheckService<BizDraftDto>> forDraft(PdfService pdf, TaskGenSolverService solver, String solverModel, BizDraftDto draft, int minutes, boolean withSolve) {
         List<GenCheckService<BizDraftDto>> all = allChecks(pdf, solver, solverModel, draft, minutes);
         return withSolve ? all : all.stream().filter(c -> !c.name().equals(SOLVE)).toList();
     }
 
     /** 다른 회사 모델이 풀기 하나만(관련 적은 자료를 뺀 draft 를 넘기면 필요한 자료만으로 풀린다는 M1·M6 확인도 된다) */
-    static GenCheckService<BizDraftDto> solveOnly(PdfService pdf, TaskGenSolverService solver, String solverModel, BizDraftDto draft, int minutes, TaskGenRequest form) {
+    static GenCheckService<BizDraftDto> solveOnly(PdfService pdf, TaskGenSolverService solver, String solverModel, BizDraftDto draft, int minutes) {
         return allChecks(pdf, solver, solverModel, draft, minutes).stream().filter(c -> c.name().equals(SOLVE)).findFirst().orElseThrow();
     }
 
@@ -182,7 +161,7 @@ public final class BizCheckService {
                     List<String> wrong = new ArrayList<>();
                     List<String> trapWorked = new ArrayList<>();
                     List<String> singleWrong = new ArrayList<>();
-                    java.util.Set<Integer> trapQs = trapQuestionNumbers(d);
+                    Set<Integer> trapQs = trapQuestionNumbers(d);
                     for (int i = 0; i < d.questions().size(); i++) {
                         var q = d.questions().get(i);
                         String a = i < answers.size() ? answers.get(i) : null;
@@ -368,7 +347,7 @@ public final class BizCheckService {
                 : fail(String.join(" / ", bad) + ". 같은 함정을 묻는 단답은 " + MAX_SAME_TRAP_SHORTS + "개까지, 나머지는 다른 계산이나 판단 문항으로 바꾸세요.").withStages("BLUEPRINT");
     }
 
-    private static final Pattern DECIMAL_WORDING = Pattern.compile("소수\\s*(첫|둘|셋)\\s*째\\s*자리");
+    private static final Pattern DECIMAL_WORDING = Pattern.compile("소수\\s*([첫둘셋])\\s*째\\s*자리");
     private static final Pattern CALC_ROUND = Pattern.compile("round\\(.*,\\s*(-?\\d)\\s*\\)\\s*$");
 
     /**
@@ -444,7 +423,7 @@ public final class BizCheckService {
     private static boolean appears(String text, java.math.BigDecimal value) {
         var hundred = java.math.BigDecimal.valueOf(100);
         for (var v : List.of(value, value.multiply(hundred), value.movePointLeft(2))) {
-            if (Pattern.compile("(?<![\\d.])" + Pattern.quote(plain(v)) + "(?![\\d]|\\.\\d)").matcher(text).find()) return true;
+            if (Pattern.compile("(?<![\\d.])" + Pattern.quote(plain(v)) + "(?!\\d|\\.\\d)").matcher(text).find()) return true;
         }
         return false;
     }
@@ -468,13 +447,16 @@ public final class BizCheckService {
         return v.stripTrailingZeros().toPlainString();
     }
 
+    /** 숨은 결함의 caughtBy 속 문항 번호("Q2", "문항 3") */
+    private static final Pattern QUESTION_REF = Pattern.compile("(?:Q|문항\\s*)(\\d+)", Pattern.CASE_INSENSITIVE);
+
     /** 숨은 결함이 잡힌다고 한 문항 번호들(Q2 → 2) */
-    private static java.util.Set<Integer> trapQuestionNumbers(BizDraftDto d) {
-        java.util.Set<Integer> trap = new java.util.HashSet<>();
+    private static Set<Integer> trapQuestionNumbers(BizDraftDto d) {
+        Set<Integer> trap = new LinkedHashSet<>();
         if (d.hiddenFlaws() != null) {
             for (var f : d.hiddenFlaws()) {
                 if (f == null || f.caughtBy() == null) continue;
-                Matcher m = Pattern.compile("(?:Q|문항" + "\\s*)(\\d+)", Pattern.CASE_INSENSITIVE).matcher(f.caughtBy());
+                Matcher m = QUESTION_REF.matcher(f.caughtBy());
                 while (m.find()) trap.add(Integer.parseInt(m.group(1)));
             }
         }
@@ -527,14 +509,7 @@ public final class BizCheckService {
     }
 
     static GenCheckResultDto trapQuestions(BizDraftDto d, String corpus, BizTableService tables) {
-        Set<Integer> trap = new LinkedHashSet<>();
-        if (d.hiddenFlaws() != null) {
-            for (var f : d.hiddenFlaws()) {
-                if (f == null || f.caughtBy() == null) continue;
-                Matcher m = Pattern.compile("(?:Q|문항\\s*)(\\d+)", Pattern.CASE_INSENSITIVE).matcher(f.caughtBy());
-                while (m.find()) trap.add(Integer.parseInt(m.group(1)));
-            }
-        }
+        Set<Integer> trap = trapQuestionNumbers(d);
         String all = squashKeepCase(corpus);
         List<String> bad = new ArrayList<>();
         boolean cellSame = false; // 정답이 칸 값 그대로인 문제가 있는가(설계도의 정의 탓)
@@ -543,7 +518,7 @@ public final class BizCheckService {
             boolean isTrap = trap.contains(i + 1) || (q.type() == BizDraftDto.Type.SHORT && q.commonWrongAnswers() != null && !q.commonWrongAnswers().isEmpty());
             if (!isTrap) continue;
             if (q.type() == BizDraftDto.Type.SHORT) {
-                String expr = q.calc().replaceAll("v\\(\"[^\"]*\"\\s*,\\s*\"[^\"]*\"\\s*,\\s*\"[^\"]*\"\\s*\\)", "V")
+                String expr = CALC_LOOKUP.matcher(q.calc()).replaceAll("V")
                         .replaceAll("round\\(|,\\s*\\d+\\)|[()\\s]", "");
                 if (expr.equals("V")) bad.add("Q" + (i + 1) + " 는 자료 칸 하나를 그대로 읽는 문항입니다");
                 else if (!q.accepted().isEmpty() && singleCellValue(BizTableService.num(q.accepted().getFirst()), q.calc(), tables)) {
@@ -616,7 +591,7 @@ public final class BizCheckService {
             if (blank(f.verifyWith())) { bad.add("숨은 결함 " + i + "에 대조 방법(verifyWith)이 없습니다"); continue; }
             String by = f.caughtBy() == null ? "" : f.caughtBy();
             boolean effect = false, anyRef = false;
-            Matcher m = Pattern.compile("(?:Q|문항\\s*)(\\d+)", Pattern.CASE_INSENSITIVE).matcher(by);
+            Matcher m = QUESTION_REF.matcher(by);
             while (m.find()) {
                 int n = Integer.parseInt(m.group(1));
                 if (n < 1 || n > d.questions().size()) continue;
@@ -751,7 +726,7 @@ public final class BizCheckService {
 
     /** 답변 글 속 마지막 {"answers": [...]} 를 읽는다. 못 찾으면 null */
     static List<String> parseAnswers(String text) {
-        Matcher m = Pattern.compile("\\{[^{}]*\"answers\"[^{}]*\\}").matcher(text);
+        Matcher m = Pattern.compile("\\{[^{}]*\"answers\"[^{}]*}").matcher(text);
         String last = null;
         while (m.find()) last = m.group();
         if (last == null) return null;

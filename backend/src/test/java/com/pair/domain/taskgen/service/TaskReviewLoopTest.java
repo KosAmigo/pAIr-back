@@ -95,12 +95,7 @@ class TaskReviewLoopTest {
         }
 
         Harness(TaskPipelineServiceTest.StageAi ai, FakeRun run, String execFailText, TaskGenProperties props) {
-            super(ai, props, new TaskPipelineService<DevDraftDto>() {
-                @Override
-                public Run<DevDraftDto> start(TaskGenRequest form) {
-                    return run;
-                }
-            });
+            super(ai, props, form -> run);
             this.execFailText = execFailText;
         }
 
@@ -255,7 +250,7 @@ class TaskReviewLoopTest {
         assertThat(run.redos).isNotEmpty();
         var failed = run.redos.getFirst();
         assertThat(failed).extracting(GenCheckResultDto::name).containsExactly(TaskPipelineService.LEAK_B_GATE);
-        assertThat(DevPipelineService.owners(failed.getFirst(), List.of())).containsExactly(Stage.WRITING);
+        assertThat(DevPipelineService.owners(failed.getFirst())).containsExactly(Stage.WRITING);
         assertThat(failed.getFirst().detail()).contains("M5").contains("description");
     }
 
@@ -272,16 +267,16 @@ class TaskReviewLoopTest {
         assertThat(BizPipelineService.owners(leakQuestion)).containsExactly(Stage.QUESTIONS);
         assertThat(BizPipelineService.owners(leakChoice)).containsExactly(Stage.QUESTIONS);
         assertThat(BizPipelineService.owners(leakDoc)).containsExactly(Stage.WRITING);
-        assertThat(DevPipelineService.owners(leakDesc, List.of())).containsExactly(Stage.WRITING);
-        assertThat(DevPipelineService.owners(leakCode, List.of())).containsExactly(Stage.CODE);
+        assertThat(DevPipelineService.owners(leakDesc)).containsExactly(Stage.WRITING);
+        assertThat(DevPipelineService.owners(leakCode)).containsExactly(Stage.CODE);
 
         // 관문이 단계를 적지 않았을 때의 기본: 정답 키는 정답 쪽, 테스트 근거는 작성(자료 보강), 다른 풀이는 설계도(사례가 너무 엄격)
         var key = new GenCheckResultDto(TaskPipelineService.KEY_GATE, false, "M2 [question:1] 정답이 둘");
         assertThat(BizPipelineService.owners(key)).containsExactly(Stage.ANSWER);
         var backing = new GenCheckResultDto(TaskPipelineService.BACKING_GATE, false, "M2 [hiddenTest:H x] 단정 → 예를 더한다");
-        assertThat(DevPipelineService.owners(backing, List.of())).containsExactly(Stage.WRITING);
+        assertThat(DevPipelineService.owners(backing)).containsExactly(Stage.WRITING);
         var alt = new GenCheckResultDto(TaskPipelineService.ALT_GATE, false, "M2 [hiddenTest:x] 실패 → 완화");
-        assertThat(DevPipelineService.owners(alt, List.of())).containsExactly(Stage.BLUEPRINT);
+        assertThat(DevPipelineService.owners(alt)).containsExactly(Stage.BLUEPRINT);
         // 계획: 문항 글만 다시 돌면 정답 쪽은 그대로, 작성이 다시 돌면 BIZ 는 정답 쪽도 다시
         var onlyQuestions = StageRouteService.plan(List.of(leakQuestion), BizPipelineService::owners, java.util.EnumSet.of(Stage.BLUEPRINT, Stage.WRITING, Stage.QUESTIONS, Stage.ANSWER),
                 java.util.EnumSet.of(Stage.WRITING));
@@ -350,7 +345,7 @@ class TaskReviewLoopTest {
         assertThat(StageRouteService.kinds(List.of(han), BizPipelineService::owners)).containsExactly("test"); // 정답 쪽도 걸림
         assertThat(StageRouteService.kinds(List.of(hanText), BizPipelineService::owners)).containsExactly("text");
         assertThat(BizPipelineService.owners(han)).containsExactlyInAnyOrder(Stage.WRITING, Stage.ANSWER);
-        assertThat(DevPipelineService.owners(new GenCheckResultDto(TaskPipelineService.ADDED_CALLED_CHECK, false, "x"), List.of())).containsExactly(Stage.ANSWER);
+        assertThat(DevPipelineService.owners(new GenCheckResultDto(TaskPipelineService.ADDED_CALLED_CHECK, false, "x"))).containsExactly(Stage.ANSWER);
     }
 
     @Test
@@ -503,7 +498,7 @@ class TaskReviewLoopTest {
 
         assertThat(run.redos).hasSize(1);
         assertThat(run.redos.getFirst()).extracting(GenCheckResultDto::name).containsExactly(TaskPipelineService.ALT_GATE);
-        assertThat(DevPipelineService.owners(run.redos.getFirst().getFirst(), List.of())).containsExactly(Stage.BLUEPRINT); // 사례가 너무 엄격: 설계도
+        assertThat(DevPipelineService.owners(run.redos.getFirst().getFirst())).containsExactly(Stage.BLUEPRINT); // 사례가 너무 엄격: 설계도
         assertThat(o.passed()).isTrue();
     }
 
@@ -589,7 +584,7 @@ class TaskReviewLoopTest {
         assertThat(TaskPromptService.check("answer-key")).contains("판단 지점을 객관식으로 물음").contains("계산 검증은 코드가 합니다");
         assertThat(TaskPromptService.check("consistency")).contains("의도한 결함").contains("경고용");
         assertThat(TaskPromptService.check("alt-solution")).contains("서버가 이 풀이를 숨은 테스트로 실제로 돌립니다");
-        assertThat(TaskPromptService.blueprint(false, 20, "깊이")).contains("[Flaw types]").contains("R3 회사 반올림").doesNotContain("B4 부가세");
+        assertThat(TaskPromptService.blueprint(false, 20, "깊이", false)).contains("[Flaw types]").contains("R3 회사 반올림").doesNotContain("B4 부가세");
         assertThat(java.util.Arrays.stream(TaskPipelineService.Stage.values()).map(Enum::name)).doesNotContain("FIX");
     }
 
@@ -650,7 +645,6 @@ class TaskReviewLoopTest {
     @Test
     @DisplayName("보기에 다른 문항의 정답이 있는지 단위를 맞춰 비교한다: 다른 문항 정답이 50퍼센트이면 보기 0.5 도 걸린다")
     void choiceLeaksAreComparedByValue() {
-        BlueprintDto b = TaskPipelineServiceTest.bizBlueprint();
         var shortQ = new BizDraftDto.QuestionDraft(BizDraftDto.Type.SHORT, "Q1. 비율은?", List.of(), List.of("50%"), "1", List.of());
         var single = new BizDraftDto.QuestionDraft(BizDraftDto.Type.SINGLE, "Q2. 어느 것?",
                 List.of(new BizDraftDto.Choice("0.5", true), new BizDraftDto.Choice("0.7", false), new BizDraftDto.Choice("0.9", false), new BizDraftDto.Choice("0.1", false)), List.of(), "", List.of());

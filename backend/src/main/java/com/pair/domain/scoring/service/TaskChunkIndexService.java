@@ -40,21 +40,20 @@ public class TaskChunkIndexService {
         }
     }
 
-    /** 채운 조각 수를 돌려준다(채우지 않았으면 0). 실패하면 예외 */
-    public int index(String taskCode) {
+    /** 자료 조각을 채운다(채울 게 없으면 아무것도 안 함). 실패하면 예외 */
+    public void index(String taskCode) {
         Task t = catalog.require(taskCode);
         String def = catalog.definitionCode(t);
-        if (!tasks.has(def) || !"BIZ".equalsIgnoreCase(t.getTrack())) return 0;
+        if (!tasks.has(def) || !"BIZ".equalsIgnoreCase(t.getTrack())) return;
         List<MaterialFileDto> all = tasks.materialFiles(def);
         Map<String, String> byPath = new TreeMap<>();
         all.forEach(f -> byPath.put(f.path(), f.text()));
         PairProperties.Judge jp = props.judge();
         String mode = jp == null ? "auto" : jp.referenceMode();
         int maxChars = jp == null ? PairProperties.Judge.DEFAULT_FULL_MAX_CHARS : jp.fullMaxChars();
-        if (!ReferenceDocService.useRag(byPath, mode, maxChars)) return 0;
+        if (!ReferenceDocService.useRag(byPath, mode, maxChars)) return;
         List<MaterialFileDto> docs = all.stream().filter(f -> !f.path().toLowerCase().endsWith(".csv")).toList();
         ReferenceDocService.Prepared p = referenceDocs.prepare(docs);
         log.info("과제 {} 자료 조각 {}개 준비({}), 임베딩 토큰 {}", taskCode, p.entries().size(), p.source(), p.chunkEmbedTokens());
-        return p.entries().size();
     }
 }

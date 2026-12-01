@@ -67,7 +67,7 @@ class ScoringResultRepositoryTest extends ExamIntegrationTest {
         assertThat(checks.count()).isEqualTo(RubricService.CHECKS.size());
         assertThat(checks.findByCodeAndTrack("D1", "DEV")).isPresent();
         assertThat(checks.findByCodeAndTrack("D1", "BIZ")).isPresent();
-        assertThat(checks.findByCodeAndTrack("U1", "ALL").get().getMethod()).isEqualTo("JUDGE");
+        assertThat(checks.findByCodeAndTrack("U1", "ALL").orElseThrow().getMethod()).isEqualTo("JUDGE");
     }
 
     @Test

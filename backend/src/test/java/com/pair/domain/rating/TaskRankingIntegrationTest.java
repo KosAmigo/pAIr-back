@@ -23,6 +23,7 @@ import com.pair.domain.task.repository.TaskRepository;
 import com.pair.global.config.BearerIntegrationTest;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -66,12 +67,12 @@ class TaskRankingIntegrationTest extends BearerIntegrationTest {
         scored(e, 100, null, ratings.seasonStartsAt(ratings.currentSeason()).minus(Duration.ofDays(1))); // 지난 시즌
 
         JsonNode body = ranking(a.token());
-        JsonNode ea = entry(body, "a" + tag);
-        JsonNode eb = entry(body, "b" + tag);
+        JsonNode ea = Objects.requireNonNull(entry(body, "a" + tag));
+        JsonNode eb = Objects.requireNonNull(entry(body, "b" + tag));
         assertThat(ea.get("best").asDouble()).isEqualTo(90.0);
         assertThat(ea.get("rank").asInt()).isEqualTo(eb.get("rank").asInt());   // 동점은 공동 순위
         assertThat(ea.get("me").asBoolean()).isTrue();
-        assertThat(entry(body, "d" + tag).get("reviews").asInt()).isEqualTo(1);
+        assertThat(Objects.requireNonNull(entry(body, "d" + tag)).get("reviews").asInt()).isEqualTo(1);
         assertThat(entry(body, "c" + tag)).isNull();
         assertThat(entry(body, "e" + tag)).isNull();
         JsonNode me = body.get("me");

@@ -15,6 +15,7 @@ public interface UserRatingRepository extends JpaRepository<UserRating, Long> {
     Optional<UserRating> lockById(@Param("userId") Long userId);
 
     /** 랭킹·티어 계산용: 일반 회원이면서 탈퇴하지 않은 사람의 MMR 과 닉네임·공개 여부 */
+    @SuppressWarnings("unused") // 스프링 데이터가 구현하는 조회 결과 인터페이스
     interface RankRow {
         Long getUserId();
         double getMmr();

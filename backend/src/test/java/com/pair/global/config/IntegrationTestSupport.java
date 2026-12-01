@@ -27,6 +27,7 @@ final class IntegrationTestSupport {
         }
     }
 
+    @SuppressWarnings("ResultOfMethodCallIgnored") // 임시 폴더 정리라 파일을 못 지워도 괜찮다
     private static void delete(Path dir) {
         try (Stream<Path> s = Files.walk(dir)) {
             s.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());

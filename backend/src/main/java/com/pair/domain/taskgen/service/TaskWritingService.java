@@ -81,6 +81,7 @@ final class TaskWritingService {
     }
 
     /** BIZ 작성 ② 문서 하나의 입력: 이 문서 경로·역할, 다른 자료 이름, CSV 표, 이 문서 자리의 사실만. mark 는 문서 호출 표시(가짜 AI 가 가른다) */
+    @SuppressWarnings("SameParameterValue") // 표시 값은 호출하는 쪽(BizPipelineService)이 정한다
     static String bizDocInput(BlueprintDto b, BlueprintDto.Doc doc, int minutes, String feedback, String mark) {
         StringBuilder sb = new StringBuilder(mark).append("\n제한 시간: ").append(minutes).append("분\n상황: ").append(b.scenario()).append('\n');
         sb.append("이 문서: ").append(doc.path()).append(" (").append(doc.role()).append(")\n");
@@ -188,6 +189,7 @@ final class TaskWritingService {
      * 추가 메서드마다 요구사항에 "만들 기능: `시그니처` — …" 줄이 있는지(2026-11-27: 예시만 있으면 숫자 뜻을 알 수 없었다).
      * 새 검사라 경고로만 알린다(다시 만들지 않는다)
      */
+    @SuppressWarnings("ConstantValue") // 모델 JSON 배열에 null 원소가 올 수 있어 남긴다
     static GenCheckResultDto featureLinesCheck(BlueprintDto bp, List<String> requirements) {
         List<String> missing = new ArrayList<>();
         List<String> lines = requirements == null ? List.of() : requirements.stream().flatMap(r -> java.util.Arrays.stream(r.split("\n"))).toList();
@@ -195,7 +197,7 @@ final class TaskWritingService {
             if (api == null || !api.strip().startsWith("추가:")) continue;
             var m = Pattern.compile("([A-Za-z_]\\w*)\\s*\\(").matcher(api);
             if (!m.find()) continue;
-            Pattern call = Pattern.compile("(?<![\\w])" + Pattern.quote(m.group(1)) + "\\s*\\(");
+            Pattern call = Pattern.compile("(?<!\\w)" + Pattern.quote(m.group(1)) + "\\s*\\(");
             if (lines.stream().noneMatch(l -> FEATURE_LINE.matcher(l).find() && call.matcher(l).find())) missing.add(m.group(1));
         }
         return missing.isEmpty() ? new GenCheckResultDto(FEATURE_LINES_CHECK, true, "추가 메서드마다 만들 기능 줄이 있습니다")
@@ -335,11 +337,12 @@ final class TaskWritingService {
      * ① 결함 클래스 이름(flaws.where), ② 기존 메서드를 검토·대조 대상으로 지목하는 설명 문장("기존 X.f 의 결과를 기록과 대조하세요"),
      * ③ 결함 사례(caughtBy·separatedBy)의 따옴표 입력값이 설명에 그대로 있음. 요구사항의 예 줄("→" 가 있는 줄)은 ②에서 뺀다
      */
+    @SuppressWarnings("ConstantValue") // 모델 JSON 배열에 null 원소가 올 수 있어 남긴다
     static GenCheckResultDto flawPointerCheck(BlueprintDto bp, List<String> description, List<String> requirements) {
         List<String> hits = new ArrayList<>();
         String all = String.join("\n", description) + "\n" + String.join("\n", requirements);
         for (String cls : DevBlueprintService.flawClasses(bp)) {
-            if (Pattern.compile("(?<![\\w])" + Pattern.quote(cls) + "(?![\\w])").matcher(all).find()) hits.add("결함 클래스 " + cls + " 이름");
+            if (Pattern.compile("(?<!\\w)" + Pattern.quote(cls) + "(?!\\w)").matcher(all).find()) hits.add("결함 클래스 " + cls + " 이름");
         }
         List<String> existing = new ArrayList<>();
         for (String a : bp.api() == null ? List.<String>of() : bp.api()) {
@@ -350,7 +353,7 @@ final class TaskWritingService {
         for (String s : sentences(String.join("\n", description))) {
             if (s.contains("→")) continue;
             for (String name : existing) {
-                if (Pattern.compile("(?<![\\w])" + Pattern.quote(name) + "(?![\\w])").matcher(s).find() && REVIEW_VERB.matcher(s).find()) {
+                if (Pattern.compile("(?<!\\w)" + Pattern.quote(name) + "(?!\\w)").matcher(s).find() && REVIEW_VERB.matcher(s).find()) {
                     hits.add("기존 메서드 " + name + " 를 검토 대상으로 지목: " + s);
                     break;
                 }
@@ -453,7 +456,7 @@ final class TaskWritingService {
                 + " (보이는 파일: " + visiblePaths + "). 없는 파일을 가리키지 말고 실제 있는 자료 이름만 쓰세요.");
     }
 
-    private static final Pattern FILLER = Pattern.compile("(펼쳤|펼쳐 (놓|두)|정돈했|정리해 (놓|두)|묶어 (두|놓)|옮겨 (적|놓)|옮겼|꺼내 (놓|두)|훑어보았|넘겨 보았|올려 (놓|두))[가-힣 ]{0,6}[.]?$");
+    private static final Pattern FILLER = Pattern.compile("(펼쳤|펼쳐 [놓두]|정돈했|정리해 [놓두]|묶어 [두놓]|옮겨 [적놓]|옮겼|꺼내 [놓두]|훑어보았|넘겨 보았|올려 [놓두])[가-힣 ]{0,6}[.]?$");
 
     private static final Pattern PERSON_SUBJECT = Pattern.compile("(담당자|팀장|[가-힣]{0,6}팀)(은|는|이|가|에서는)\\s");
     private static final Pattern STATUS_END = Pattern.compile("(중이다|중입니다|요청한다|요청했다|요청하였다|요청합니다|않다|않았다|않습니다|했다|하였다|했습니다|한다|합니다)[.]?$");
@@ -487,7 +490,7 @@ final class TaskWritingService {
     /** 사실 몇 개를 부풀리는 메타·순환 문장("X팀은 Y를 안건으로 다뤘다", "범위에 포함됐다", "항목으로 구성됐다"). 날짜·숫자가 든 문장(사건)은 세지 않는다 */
     private static final Pattern CIRCULAR = Pattern.compile("(안건|논의\\s*사항|검토\\s*항목|점검\\s*항목|확인\\s*항목)(으로|에)\\s*(다뤘|다루었|다뤄|다룬|올렸|올라|포함|상정|들어)"
             + "|(범위|대상|목록|항목)에\\s*(포함|들어|해당)|항목으로\\s*(구성|이루어|정리|나뉘)|(구성|포함)(됐|되었|되어\\s*있|돼\\s*있)"
-            + "|(을|를)\\s*(다루는|다룬|담은|정리한)\\s*(문서|자료|표|항목)(이다|입니다)");
+            + "|[을를]\\s*(다루는|다룬|담은|정리한)\\s*(문서|자료|표|항목)(이다|입니다)");
     /** 항목 이름을 가리키는 말: 한 문장에 서로 다른 것이 둘 이상 있으면(숫자·날짜 없이) 사건이 아니라 문서 설명이다 */
     private static final Pattern META_NOUN = Pattern.compile("안건|의제|범위|대상|항목|구성|바탕|배경|흐름|연결 관계|논의|담는|다뤘|다루");
     /**
@@ -513,7 +516,7 @@ final class TaskWritingService {
             }
             if (hits.size() >= CIRCULAR_MIN && hits.size() * 100 >= all.size() * CIRCULAR_RATIO_PERCENT) {
                 bad.add("문서 " + (d + 1) + ": 문장 " + all.size() + "개 중 " + hits.size() + "개");
-                samples.addAll(hits.subList(0, Math.min(3, hits.size())));
+                samples.addAll(hits.subList(0, CIRCULAR_MIN));
             }
         }
         if (bad.isEmpty()) return new GenCheckResultDto(CIRCULAR_CHECK, true, "항목만 나열하는 순환 문장이 많지 않습니다.");

@@ -21,6 +21,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
  *       최근에 푼 직군을 조금 앞에 두고(다른 직군도 섞임), 같으면 응시자가 많은(평균을 믿을 만한) 과제를 앞에 둔다.</li>
  *   <li>안 푼 과제가 없으면 "다시 도전": 내 최고점이 그 과제 평균보다 가장 낮은 과제(과제별 최고점 랭킹을 올릴 기회).</li>
  * </ol>
+ * 언어를 골라 푸는 과제는 기준 과제만 권하고, 어느 언어로 풀었든 그 과제를 푼 것으로 본다.
  * 요청마다 계산한다(과제 수·내 응시 수만큼만 읽는다).
  */
 @Service
@@ -56,7 +58,8 @@ public class TaskRecommendationService {
     @Transactional(readOnly = true)
     public List<TaskRecommendationResponse> recommend(Long userId, int limit) {
         int max = Math.clamp(limit, 1, 10);
-        List<Task> open = tasks.findByUsageAndStatusInOrderByIdAsc(Task.Usage.SELF, List.of(Task.Status.OPEN));
+        List<Task> open = tasks.findByUsageAndStatusInOrderByIdAsc(Task.Usage.SELF, List.of(Task.Status.OPEN)).stream()
+                .filter(t -> t.getBaseTaskId() == null).toList();
         if (open.isEmpty()) return List.of();
         Map<Long, TaskRating> stats = new HashMap<>();
         taskRatings.findAllById(open.stream().map(Task::getId).toList()).forEach(r -> stats.put(r.getTaskId(), r));
@@ -65,7 +68,10 @@ public class TaskRecommendationService {
 
         List<Attempt> mine = attempts.findByUserIdAndModeOrderByStartedAtDesc(userId, Attempt.Mode.SELF);
         Set<Long> started = new HashSet<>();
-        mine.forEach(a -> started.add(a.getTaskId()));
+        Map<Long, Long> baseOf = new HashMap<>();
+        tasks.findByBaseTaskIdNotNull().forEach(t -> baseOf.put(t.getId(), t.getBaseTaskId()));
+        Function<Attempt, Long> groupOf = a -> baseOf.getOrDefault(a.getTaskId(), a.getTaskId());
+        mine.forEach(a -> started.add(groupOf.apply(a)));
         Map<Long, Task> byId = new HashMap<>();
         open.forEach(t -> byId.put(t.getId(), t));
 
@@ -73,13 +79,13 @@ public class TaskRecommendationService {
         // 1. 풀던 응시(가장 최근 것 하나)
         mine.stream()
                 .filter(a -> a.getDeletedAt() == null && a.getSubmittedAt() == null && a.getStatus() == AttemptStateDto.Status.SOLVING)
-                .filter(a -> byId.containsKey(a.getTaskId()))
+                .filter(a -> byId.containsKey(groupOf.apply(a)))
                 .findFirst()
-                .ifPresent(a -> out.add(view(candidate(byId.get(a.getTaskId()), stats, fallbackRating, myMmr), "RESUME",
+                .ifPresent(a -> out.add(view(candidate(byId.get(groupOf.apply(a)), stats, fallbackRating, myMmr), "RESUME",
                         String.valueOf(a.getId()), null)));
 
         // 2. 처음 풀 과제
-        String recentTrack = mine.stream().map(a -> byId.get(a.getTaskId())).filter(java.util.Objects::nonNull)
+        String recentTrack = mine.stream().map(a -> byId.get(groupOf.apply(a))).filter(java.util.Objects::nonNull)
                 .map(Task::getTrack).findFirst().orElse(null);
         double target = ratings.recommendTarget();
         List<Candidate> fresh = open.stream().filter(t -> !started.contains(t.getId()))
@@ -95,7 +101,7 @@ public class TaskRecommendationService {
 
         // 3. 다 풀었으면 다시 도전: 내 최고점이 평균보다 가장 낮은 과제
         if (fresh.isEmpty() && out.size() < max) {
-            Map<Long, Double> best = bestScores(mine);
+            Map<Long, Double> best = bestScores(mine, groupOf);
             open.stream().filter(t -> best.containsKey(t.getId()) && best.get(t.getId()) < 100)
                     .map(t -> candidate(t, stats, fallbackRating, myMmr))
                     .sorted(Comparator.comparingDouble((Candidate c) -> best.get(c.task().getId()) - (c.average() == null ? 0 : c.average()))
@@ -127,9 +133,9 @@ public class TaskRecommendationService {
     }
 
     /** 과제별 내 최고 점수(채점된 자가진단 응시, 복기 포함) */
-    private Map<Long, Double> bestScores(List<Attempt> mine) {
+    private Map<Long, Double> bestScores(List<Attempt> mine, Function<Attempt, Long> groupOf) {
         Map<Long, Long> taskOf = new HashMap<>();
-        mine.stream().filter(a -> a.getDeletedAt() == null).forEach(a -> taskOf.put(a.getId(), a.getTaskId()));
+        mine.stream().filter(a -> a.getDeletedAt() == null).forEach(a -> taskOf.put(a.getId(), groupOf.apply(a)));
         Map<Long, Double> best = new HashMap<>();
         for (AttemptReport r : reports.findAllById(taskOf.keySet())) {
             Double s = AdminStatsService.scoreOf(json, r.getReport());

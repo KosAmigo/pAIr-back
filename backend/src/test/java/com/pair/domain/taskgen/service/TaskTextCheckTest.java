@@ -70,7 +70,7 @@ class TaskTextCheckTest {
         var ok = new BlueprintDto.Flaw(flaw.what(), flaw.where(), flaw.evidence(), flaw.caughtBy(), "반올림으로 때운다", "roundingDiffers");
         assertThat(BlueprintService.problems(withFlaw(b, ok, cases), false)).noneMatch(p -> p.contains("가르는 사례"));
 
-        assertThat(TaskPromptService.blueprint(false, 40, "깊이")).contains("flaws.wrongAnswer").contains("separatedBy");
+        assertThat(TaskPromptService.blueprint(false, 40, "깊이", false)).contains("flaws.wrongAnswer").contains("separatedBy");
         assertThat(TaskPromptService.answerDev(40)).contains("flaws.wrongAnswer").contains("separatedBy").contains("call the api's \"추가:\" methods directly");
         // 정답 쪽 입력의 설계도에 오답 방식이 그대로 실린다
         assertThat(StageCallService.json(BlueprintService.withoutFacts(withFlaw(b, ok, cases)))).contains("반올림으로 때운다").contains("roundingDiffers");
@@ -89,7 +89,7 @@ class TaskTextCheckTest {
         var bad = CaseCheckService.addedCalled(bp, without);
         assertThat(bad.ok()).isFalse();
         assertThat(bad.detail()).contains("overdueDays()").doesNotContain("elapsedDays");
-        assertThat(DevPipelineService.owners(bad, List.of())).containsExactly(TaskPipelineService.Stage.ANSWER);
+        assertThat(DevPipelineService.owners(bad)).containsExactly(TaskPipelineService.Stage.ANSWER);
         assertThat(CaseCheckService.addedCalled(bp, with).ok()).isTrue();
     }
 
@@ -128,7 +128,7 @@ class TaskTextCheckTest {
         var missing = CaseCheckService.stubs(bp, src("public int pages(int t, int s) { return t / s; }"));
         assertThat(missing.ok()).isFalse();
         assertThat(missing.detail()).contains("rangeLabel(int, int, int) 가 시작 코드에 없습니다");
-        assertThat(DevPipelineService.owners(missing, List.of())).containsExactly(TaskPipelineService.Stage.CODE);
+        assertThat(DevPipelineService.owners(missing)).containsExactly(TaskPipelineService.Stage.CODE);
         var wrongType = CaseCheckService.stubs(bp, src("public String rangeLabel(long page, int size, int total) { throw new UnsupportedOperationException(\"TODO\"); }"));
         assertThat(wrongType.detail()).contains("매개변수 타입이 다릅니다");
         var implemented = CaseCheckService.stubs(bp, src("public String rangeLabel(int page, int size, int total) { return page + \"-\" + size; }"));
@@ -177,7 +177,7 @@ class TaskTextCheckTest {
         assertThat(routed.name()).isEqualTo(TaskPipelineService.BLUEPRINT_SENTENCE_CHECK);
         assertThat(routed.stages()).containsExactly("BLUEPRINT");
         assertThat(routed.detail()).contains("기록이나 관측").contains(TaskPipelineService.LEAK_A_GATE).contains(TaskPipelineServiceTest.F_SETTLE);
-        assertThat(DevPipelineService.owners(routed, List.of())).containsExactly(TaskPipelineService.Stage.BLUEPRINT);
+        assertThat(DevPipelineService.owners(routed)).containsExactly(TaskPipelineService.Stage.BLUEPRINT);
         assertThat(BizPipelineService.owners(routed)).containsExactly(TaskPipelineService.Stage.BLUEPRINT);
         // 설계도에 없는 문장은 글 단계 탓
         var own = leak("원인을 찾아 고치세요 라고 작성자가 직접 쓴 문장");
@@ -318,7 +318,7 @@ class TaskTextCheckTest {
                 ok.judgments(), ok.trapKeywords(), ok.conclusion(), ok.tables(), ok.figures(), ok.docs(), ok.questionPlan(), List.of(flawCase, payableCase));
         assertThat(DevBlueprintService.addedMethodCases(bad)).anyMatch(p -> p.contains("결함을 잡는 사례"));
         // 프롬프트의 좋은 예
-        String example = TaskPromptService.blueprint(false, 40, "깊이");
+        String example = TaskPromptService.blueprint(false, 40, "깊이", false);
         assertThat(example).contains("payableAfterPoints").contains("추가:").contains("Each 추가 method needs at least 1 case");
     }
 
@@ -331,22 +331,22 @@ class TaskTextCheckTest {
         assertThat(TaskReviewService.basisKind(b, example)).startsWith("예(");
         assertThat(TaskReviewService.basisKind(b, fact)).isEqualTo("사실");
         assertThat(TaskPromptService.check("backing-cases")).contains("근거 종류가 \"사실\"").contains("끌어낼 수 있으면 충분").contains("stage");
-        assertThat(TaskPromptService.blueprint(false, 40, "깊이")).contains("a fact from which the expected result can be derived").contains("the flaw would leak");
+        assertThat(TaskPromptService.blueprint(false, 40, "깊이", false)).contains("a fact from which the expected result can be derived").contains("the flaw would leak");
     }
 
     @Test
     @DisplayName("C-4: 관문이 적은 단계(WRITING·BLUEPRINT·ANSWER·QUESTIONS)로 보낸다. 안 적으면 테스트 근거 WRITING, 정답 키 ANSWER, 다른 풀이 BLUEPRINT")
     void c4_gateRoutingByStage() {
         var backingMarked = new com.pair.domain.taskgen.dto.GenCheckResultDto(TaskPipelineService.BACKING_GATE, false, "M2 [hiddenTest:H x] 단정 줄 → 사례를 바꾼다 [단계:BLUEPRINT]");
-        assertThat(DevPipelineService.owners(backingMarked, List.of())).containsExactly(TaskPipelineService.Stage.BLUEPRINT);
+        assertThat(DevPipelineService.owners(backingMarked)).containsExactly(TaskPipelineService.Stage.BLUEPRINT);
         var backingDefault = new com.pair.domain.taskgen.dto.GenCheckResultDto(TaskPipelineService.BACKING_GATE, false, "M2 [hiddenTest:H x] 단정 줄 → 예를 더한다");
-        assertThat(DevPipelineService.owners(backingDefault, List.of())).containsExactly(TaskPipelineService.Stage.WRITING);
+        assertThat(DevPipelineService.owners(backingDefault)).containsExactly(TaskPipelineService.Stage.WRITING);
         var key = new com.pair.domain.taskgen.dto.GenCheckResultDto(TaskPipelineService.KEY_GATE, false, "M2 [question:2] 문구 → 정답 표시");
         assertThat(BizPipelineService.owners(key)).containsExactly(TaskPipelineService.Stage.ANSWER);
         var keyQuestions = new com.pair.domain.taskgen.dto.GenCheckResultDto(TaskPipelineService.KEY_GATE, false, "M2 [question:2] 문구 → 판단 지점 객관식 [단계:QUESTIONS]");
         assertThat(BizPipelineService.owners(keyQuestions)).containsExactly(TaskPipelineService.Stage.QUESTIONS);
         var alt = new com.pair.domain.taskgen.dto.GenCheckResultDto(TaskPipelineService.ALT_GATE, false, "M2 [hiddenTest:x] 실패 → 완화");
-        assertThat(DevPipelineService.owners(alt, List.of())).containsExactly(TaskPipelineService.Stage.BLUEPRINT);
+        assertThat(DevPipelineService.owners(alt)).containsExactly(TaskPipelineService.Stage.BLUEPRINT);
         // 점검 결과의 stage 가 상세에 [단계:..] 로 남는다
         var v = new com.pair.domain.taskgen.dto.ReviewResultDto.Violation("M2", "q", "hiddenTest:H x", "fix", "writing");
         assertThat(TaskReviewService.describe(List.of(v))).endsWith("[단계:WRITING]");
@@ -403,12 +403,12 @@ class TaskTextCheckTest {
         var shortQ = good.questions().stream().filter(q -> q.type() == BizDraftDto.Type.SHORT).findFirst().orElseThrow();
         var small = new BizDraftDto.QuestionDraft(BizDraftDto.Type.SHORT, shortQ.content(), shortQ.choices(), List.of("3"), shortQ.calc(), shortQ.sources(), shortQ.commonWrongAnswers());
         var withSmall = BizFixtures.edit(good, b -> b.requirements(List.of("결론과 자료 수치를 인용한 근거 3개 이상", "1페이지 기획안")).questions(replaceShort(good, small)));
-        var leak = checkByName(withSmall, BizCheckService.LEAK);
+        var leak = checkLeak(withSmall);
         assertThat(leak.ok()).as(leak.detail()).isTrue();
         // 11 이상의 값이 일반 문장에 그대로 있으면 걸린다
         var big = new BizDraftDto.QuestionDraft(BizDraftDto.Type.SHORT, shortQ.content(), shortQ.choices(), List.of("4400000"), shortQ.calc(), shortQ.sources(), shortQ.commonWrongAnswers());
         var leaked = BizFixtures.edit(good, b -> b.requirements(List.of("잔여현금은 4400000 이다")).questions(replaceShort(good, big)));
-        assertThat(checkByName(leaked, BizCheckService.LEAK).ok()).isFalse();
+        assertThat(checkLeak(leaked).ok()).isFalse();
     }
 
     private static List<BizDraftDto.QuestionDraft> replaceShort(BizDraftDto d, BizDraftDto.QuestionDraft with) {
@@ -422,9 +422,9 @@ class TaskTextCheckTest {
         }).toList();
     }
 
-    private static com.pair.domain.taskgen.dto.GenCheckResultDto checkByName(BizDraftDto d, String name) {
+    private static com.pair.domain.taskgen.dto.GenCheckResultDto checkLeak(BizDraftDto d) {
         return BizCheckService.forDraft(new PdfService(), new BizFixtures.FakeSolver(), "claude-sonnet-5-5", d).stream()
-                .filter(c -> c.name().equals(name)).findFirst().orElseThrow().run(d);
+                .filter(c -> c.name().equals(BizCheckService.LEAK)).findFirst().orElseThrow().run(d);
     }
 
     @Test
@@ -496,17 +496,17 @@ class TaskTextCheckTest {
         };
         assertThat(FakeImplService.problems(passAll, d)).hasSize(2).anyMatch(p -> p.contains("isExpired()") && p.contains("return true;"));
         assertThat(FakeImplService.problems(failing("shop.HiddenResTest.a"), d)).isEmpty();
-        assertThat(DevPipelineService.owners(new com.pair.domain.taskgen.dto.GenCheckResultDto(DevCheckService.FAKE_IMPL, false, "x"), List.of()))
+        assertThat(DevPipelineService.owners(new com.pair.domain.taskgen.dto.GenCheckResultDto(DevCheckService.FAKE_IMPL, false, "x")))
                 .containsExactly(TaskPipelineService.Stage.BLUEPRINT);
         // 틀이 없는 과제(기존 코드만)는 확인할 가짜가 없어 영향 없음
         assertThat(FakeImplService.fakes(TaskGenFixtures.good())).isEmpty();
-        assertThat(TaskPromptService.blueprint(false, 40, "깊이")).contains("one true and one false case");
+        assertThat(TaskPromptService.blueprint(false, 40, "깊이", false)).contains("one true and one false case");
     }
 
     @Test
     @DisplayName("g1-3: 설계도 프롬프트는 여러 조건 기준의 결합 방식을 사실로 적게 하고, 정답 키 관문은 자료(문서·CSV)를 받아 결합 방식이 적혀 있는지 본다")
     void g1_combinationWording() {
-        assertThat(TaskPromptService.blueprint(true, 40, "깊이")).contains("모두 충족해야 통과한다").contains("how they combine");
+        assertThat(TaskPromptService.blueprint(true, 40, "깊이", false)).contains("모두 충족해야 통과한다").contains("how they combine");
         assertThat(TaskPromptService.check("answer-key")).contains("여러 조건 기준의 결합 방식이 자료에 없음").contains("모두 충족해야");
         var d = BizFixtures.good("g1");
         String in = TaskReviewService.bizInput(TaskReviewService.Check.ANSWER_KEY, TaskGenFixtures.form(), TaskPipelineServiceTest.bizBlueprint(), d);
@@ -521,7 +521,7 @@ class TaskTextCheckTest {
         var bad = TaskWritingService.mentionedFilesCheck("NOTES.md 와 PublicChecks.java 를 확인하세요. 작업표와 검토 요청서도 봅니다. 버전 1.5 입니다.", visible);
         assertThat(bad.ok()).isFalse();
         assertThat(bad.detail()).contains("NOTES.md").contains("PublicChecks.java").doesNotContain("작업표").doesNotContain("1.5");
-        assertThat(DevPipelineService.owners(bad, List.of())).containsExactly(TaskPipelineService.Stage.WRITING);
+        assertThat(DevPipelineService.owners(bad)).containsExactly(TaskPipelineService.Stage.WRITING);
         assertThat(BizPipelineService.owners(bad)).containsExactly(TaskPipelineService.Stage.WRITING);
     }
 

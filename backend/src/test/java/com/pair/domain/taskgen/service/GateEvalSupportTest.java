@@ -2,6 +2,7 @@ package com.pair.domain.taskgen.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.dto.ReviewResultDto.Violation;
 import com.pair.domain.taskgen.service.GateEvalSupport.EvalGate;
 import com.pair.domain.taskgen.service.GateEvalSupport.GoldItem;
@@ -79,9 +80,9 @@ class GateEvalSupportTest {
 
         assertThat(loaded.track()).isEqualTo("DEV");
         assertThat(loaded.dev().description()).containsExactly("첫 줄", "둘째 줄"); // 줄 번호가 정답 세트의 '줄 N' 과 같다
-        assertThat(loaded.dev().files()).extracting(f -> f.path()).containsExactly("src/shop/Cart.java");
-        assertThat(loaded.dev().hiddenTests()).extracting(f -> f.path()).containsExactly("test/shop/CartHiddenTest.java");
-        assertThat(loaded.dev().solution()).extracting(f -> f.path()).containsExactly("src/shop/Cart.java");
+        assertThat(loaded.dev().files()).extracting(DevDraftDto.FileDraft::path).containsExactly("src/shop/Cart.java");
+        assertThat(loaded.dev().hiddenTests()).extracting(DevDraftDto.FileDraft::path).containsExactly("test/shop/CartHiddenTest.java");
+        assertThat(loaded.dev().solution()).extracting(DevDraftDto.FileDraft::path).containsExactly("src/shop/Cart.java");
         assertThat(loaded.dev().taskFollowUp()).isEqualTo("맞춤 후속 질문");
         assertThat(loaded.bp().flaws()).singleElement().satisfies(f -> assertThat(f.what()).isEqualTo("합계가 어긋난다"));
 

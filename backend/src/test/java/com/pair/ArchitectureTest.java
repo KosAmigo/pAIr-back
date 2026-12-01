@@ -58,6 +58,8 @@ class ArchitectureTest {
         for (Class<?> k = c; k != null; k = k.getSuperclass()) {
             if (AnnotatedElementUtils.getMergedRepeatableAnnotations(k, Tag.class).stream().anyMatch(t -> "slow".equals(t.value()))) return true;
         }
-        return c.getEnclosingClass() != null && hasSlowTag(c.getEnclosingClass());
+        @SuppressWarnings("DataFlowIssue") // c 는 null 이 아니다(위 반복문의 null 검사는 상위 클래스를 따라가는 것)
+        Class<?> outer = c.getEnclosingClass();
+        return outer != null && hasSlowTag(outer);
     }
 }

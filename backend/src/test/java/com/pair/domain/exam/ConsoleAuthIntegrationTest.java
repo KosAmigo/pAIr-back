@@ -4,6 +4,7 @@ import com.pair.global.config.ExamIntegrationTest;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -131,5 +132,26 @@ class ConsoleAuthIntegrationTest extends ExamIntegrationTest {
         String res = mvc.perform(as(post("/api/console/sessions"), 4, "MANAGER", 1L).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         org.assertj.core.api.Assertions.assertThat(json.readTree(res).path("serverVision").asBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("채점 방식: 비우면 BATCH, IMMEDIATE 로 만들고 시작 전에 바꿀 수 있고, 잘못된 값은 400")
+    void scoringModeCreateAndUpdate() throws Exception {
+        Instant start = Instant.now().plusSeconds(3600);
+        String base = """
+                {"companyId": 999, "title": "mode", "startsAt": "%s", "endsAt": "%s", "proctoring": true, "taskIds": ["order-deadlock-live"]%s}
+                """;
+        String res = mvc.perform(as(post("/api/console/sessions"), 4, "MANAGER", 1L).contentType(MediaType.APPLICATION_JSON)
+                .content(base.formatted(start, start.plusSeconds(3600), ""))).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(json.readTree(res).path("scoringMode").asText()).isEqualTo("BATCH");
+        long id = json.readTree(res).path("id").asLong();
+
+        mvc.perform(as(put("/api/console/sessions/" + id), 4, "MANAGER", 1L).contentType(MediaType.APPLICATION_JSON)
+                .content(base.formatted(start, start.plusSeconds(3600), ", \"scoringMode\": \"IMMEDIATE\"")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.scoringMode").value("IMMEDIATE"));
+
+        mvc.perform(as(post("/api/console/sessions"), 4, "MANAGER", 1L).contentType(MediaType.APPLICATION_JSON)
+                .content(base.formatted(start, start.plusSeconds(3600), ", \"scoringMode\": \"SOON\"")))
+                .andExpect(status().isBadRequest());
     }
 }

@@ -21,6 +21,7 @@ public interface AttemptReportRepository extends JpaRepository<AttemptReport, Lo
     java.util.List<ModeReport> findReportsBetween(@org.springframework.data.repository.query.Param("from") java.time.Instant from, @org.springframework.data.repository.query.Param("to") java.time.Instant to);
 
     /** 관리자 회원 목록: 회원의 자가진단 리포트 (지운 응시 제외) */
+    @SuppressWarnings("unused") // 스프링 데이터가 구현하는 조회 결과 인터페이스
     interface UserReport {
         Long getUserId();
         String getReport();
@@ -48,7 +49,8 @@ public interface AttemptReportRepository extends JpaRepository<AttemptReport, Lo
             select a.userId as userId, a.id as attemptId, a.forkedFromCheckpointId as forkedFrom, r.report as report,
                    r.updatedAt as scoredAt, u.nickname as nickname, u.rankingPublic as rankingPublic
             from AttemptReport r, com.pair.domain.attempt.entity.Attempt a, com.pair.domain.auth.entity.AuthAccount u
-            where r.attemptId = a.id and u.id = a.userId and a.taskId = :taskId
+            where r.attemptId = a.id and u.id = a.userId
+              and a.taskId in (select t.id from com.pair.domain.task.entity.Task t where t.id = :taskId or t.baseTaskId = :taskId)
               and a.mode = com.pair.domain.attempt.entity.Attempt.Mode.SELF and a.deletedAt is null
               and u.role = com.pair.global.security.CurrentUser.Role.USER and u.memberStatus = 'ACTIVE'
               and r.updatedAt >= :from and r.updatedAt < :to

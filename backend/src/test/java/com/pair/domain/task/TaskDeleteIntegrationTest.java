@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
+import java.util.Objects;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -56,12 +57,12 @@ class TaskDeleteIntegrationTest extends ExamIntegrationTest {
                 .header(HeaderCurrentUserResolver.COMPANY_ID, 601);
     }
 
-    private Task task(long id, Task.Usage usage, Task.Status status, Long parent) {
-        return tasks.save(new Task(id, "del-" + id, "삭제 시험", "DEV", 60, usage, status, parent, 1L, AT));
+    private void task(long id, Task.Usage usage, Task.Status status, Long parent) {
+        tasks.save(new Task(id, "del-" + id, "삭제 시험", "DEV", 60, usage, status, parent, 1L, AT));
     }
 
     private long count(String sql, Object... args) {
-        return jdbc.queryForObject(sql, Long.class, args);
+        return Objects.requireNonNull(jdbc.queryForObject(sql, Long.class, args));
     }
 
     @Test
@@ -144,6 +145,18 @@ class TaskDeleteIntegrationTest extends ExamIntegrationTest {
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("복사본")));
         mvc.perform(admin(delete("/api/console/tasks/del-9106"))).andExpect(status().isNoContent());
         mvc.perform(admin(delete("/api/console/tasks/del-9105"))).andExpect(status().isNoContent());
+    }
+
+    @Test
+    @DisplayName("다른 언어판이 있는 기준 과제는 409")
+    void baseIs409() throws Exception {
+        task(9108, Task.Usage.SELF, Task.Status.HIDDEN, null);
+        task(9109, Task.Usage.SELF, Task.Status.HIDDEN, null);
+        jdbc.update("update tasks set base_task_id = 9108 where task_id = 9109");
+        mvc.perform(admin(delete("/api/console/tasks/del-9108"))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("언어판")));
+        mvc.perform(admin(delete("/api/console/tasks/del-9109"))).andExpect(status().isNoContent());
+        mvc.perform(admin(delete("/api/console/tasks/del-9108"))).andExpect(status().isNoContent());
     }
 
     @Test

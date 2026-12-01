@@ -82,6 +82,10 @@ public class Task {
     @Column(name = "parent_task_id")
     private Long parentTaskId;
 
+    /** 다른 언어판이면 기준 과제. 목록에는 기준 과제만 나오고, 시작할 때 언어판을 고른다 */
+    @Column(name = "base_task_id")
+    private Long baseTaskId;
+
     @Column(name = "created_by", nullable = false)
     private Long createdBy;
 
@@ -123,6 +127,16 @@ public class Task {
         this.description = description;
         this.requirements = requirements;
         this.settings = settingsJson;
+    }
+
+    /** MMR·랭킹·추천에서 이 과제를 세는 과제 ID: 언어판이면 기준 과제 */
+    public Long groupId() {
+        return baseTaskId != null ? baseTaskId : id;
+    }
+
+    /** 테스트·시드용: 기준 과제의 다른 언어판으로 묶기 */
+    public void setBaseTaskId(Long baseTaskId) {
+        this.baseTaskId = baseTaskId;
     }
 
     /** 용도 바꾸기. 공개 전(HIDDEN) 원본 과제만 허용하는 검사는 서비스가 한다 */

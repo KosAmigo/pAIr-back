@@ -95,9 +95,9 @@ public interface AttemptStateRepository {
     }
 
     /** AI 수정 제안으로 새로 만들 수 있는 경로: 소스(Java·Python·C++), .md 만, logs/·자료/ 아래와 상위 경로(..)는 안 됨 */
-    static boolean creatable(String path) {
-        return path != null && (SourceLanguage.isAnySource(path) || path.endsWith(".md"))
-                && !path.startsWith("/") && !path.contains("\\")
-                && !path.startsWith("logs/") && !path.startsWith("자료/") && !path.contains("..");
+    static boolean notCreatable(String path) {
+        return path == null || !(SourceLanguage.isAnySource(path) || path.endsWith(".md"))
+                || path.startsWith("/") || path.contains("\\")
+                || path.startsWith("logs/") || path.startsWith("자료/") || path.contains("..");
     }
 }

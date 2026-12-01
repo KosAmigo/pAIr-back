@@ -45,13 +45,15 @@ public class TaskRankingService {
 
     @Transactional(readOnly = true)
     public TaskRankingResponse page(String taskCode, Long userId, Integer seasonParam, int page, int size) {
+        // 언어판으로 물으면 기준 과제의 랭킹(언어를 합친 것)을 준다
         Task task = tasks.findByCode(taskCode)
+                .map(t -> t.getBaseTaskId() == null ? t : tasks.findById(t.getBaseTaskId()).orElseThrow())
                 .filter(t -> t.getUsage() == Task.Usage.SELF && t.getStatus() != Task.Status.HIDDEN)
                 .orElseThrow(() -> new NoSuchElementException("없는 과제입니다."));
         int current = ratings.currentSeason();
         int season = seasonParam == null ? current : seasonParam;
         if (season < 0 || season > current) throw new NoSuchElementException("없는 시즌입니다.");
-        Instant from = season <= 0 ? Instant.EPOCH : ratings.seasonStartsAt(season);
+        Instant from = season == 0 ? Instant.EPOCH : ratings.seasonStartsAt(season);
         Instant to = ratings.seasonEndsAt(season);
 
         List<Best> bests = bests(reports.findTaskReports(task.getId(), from, to));

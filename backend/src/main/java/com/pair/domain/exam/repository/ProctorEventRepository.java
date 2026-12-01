@@ -43,7 +43,7 @@ public interface ProctorEventRepository extends JpaRepository<ProctorEvent, Long
      */
     @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update ProctorEvent e set e.snapshotKey = :key, e.snapshotBytes = :bytes where e.id = :id and e.snapshotKey is null")
-    int attachSnapshot(@Param("id") Long id, @Param("key") String key, @Param("bytes") int bytes);
+    void attachSnapshot(@Param("id") Long id, @Param("key") String key, @Param("bytes") int bytes);
 
     /** 회차 전체 이벤트 (콘솔 실시간·감독 화면, 대상자마다 따로 부르지 않게 한 번에) */
     @Query("""
@@ -71,6 +71,7 @@ public interface ProctorEventRepository extends JpaRepository<ProctorEvent, Long
     }
 
     /** 대상자·유형별 건수 (회차 결과 화면용, 대상자 전원을 한 번에) */
+    @SuppressWarnings("unused") // 스프링 데이터가 구현하는 조회 결과 인터페이스
     interface TypeCount {
         Long getParticipantId();
         ProctorEvent.Type getType();

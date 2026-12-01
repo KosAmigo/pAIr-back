@@ -68,6 +68,7 @@ public class EvidenceClipService {
 
     /** 응시자 PC 가 이벤트(clientId)에 증거 사진을 올린다. 같은 (출처, 시점)은 한 장만 있고 다시 보내면 건너뛴다 */
     @Transactional
+    @SuppressWarnings("ConstantValue") // 요청 DTO 의 @Min/@Max 와 같은 검사지만 서비스를 직접 부르는 곳도 막으려고 남긴다
     public void upload(String token, String clientId, ClipUploadRequest req) {
         ExamParticipant p = participants.requireByInviteToken(token);
         ExamSession s = p.getSession();

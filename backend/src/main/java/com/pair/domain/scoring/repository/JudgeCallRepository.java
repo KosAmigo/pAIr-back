@@ -9,6 +9,7 @@ public interface JudgeCallRepository extends JpaRepository<JudgeCall, Long> {
     List<JudgeCall> findByScoringId(Long scoringId);
 
     /** 모델별 토큰 합계 (회차 AI 비용). 실패·재채점 호출도 비용이 들었으므로 모두 센다 */
+    @SuppressWarnings("unused") // 스프링 데이터가 구현하는 조회 결과 인터페이스
     interface ModelUsage {
         String getModel();
         long getCalls();

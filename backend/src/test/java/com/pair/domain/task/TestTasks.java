@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 
@@ -115,7 +116,7 @@ public final class TestTasks {
 
     private static Path dir(String code) {
         try {
-            return Path.of(TestTasks.class.getResource("/task-fixtures/" + code).toURI());
+            return Path.of(Objects.requireNonNull(TestTasks.class.getResource("/task-fixtures/" + code)).toURI());
         } catch (URISyntaxException e) {
             throw new IllegalStateException(e);
         }

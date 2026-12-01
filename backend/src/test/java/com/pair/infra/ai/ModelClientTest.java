@@ -7,6 +7,7 @@ import com.pair.global.config.AiKeyProperties;
 import com.pair.global.config.TaskGenProperties;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -15,6 +16,7 @@ import org.springframework.ai.chat.metadata.ChatResponseMetadata;
 import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
+import org.springframework.lang.NonNull;
 
 /** 모델 호출 단일 입구: 모델 이름으로 회사 고르기, 추론 강도·출력 한도 전달, 토큰, 키 없음 오류를 가짜 구현으로 확인한다(실제 호출 없음) */
 class ModelClientTest {
@@ -126,20 +128,22 @@ class ModelClientTest {
         }
 
         @Override
-        public ChatResponse call(org.springframework.ai.chat.prompt.Prompt prompt) {
+        @NonNull
+        public ChatResponse call(@NonNull org.springframework.ai.chat.prompt.Prompt prompt) {
             prompts.add(prompt);
             Object next = script.poll();
             if (next instanceof RuntimeException e) throw e;
-            return new ChatResponse(List.of(new Generation(new AssistantMessage((String) next))),
+            return new ChatResponse(List.of(new Generation(new AssistantMessage((String) Objects.requireNonNull(next)))),
                     ChatResponseMetadata.builder().usage(new DefaultUsage(10, 5, 15)).build());
         }
 
+        @SuppressWarnings("ConstantValue") // Spring AI 는 outputSchema 가 없으면 null 을 주는데 주석이 없어 항상 non-null 로 보인다
         boolean strict(int i) {
-            return ((org.springframework.ai.anthropic.AnthropicChatOptions) prompts.get(i).getOptions()).getOutputSchema() != null;
+            return ((org.springframework.ai.anthropic.AnthropicChatOptions) Objects.requireNonNull(prompts.get(i).getOptions())).getOutputSchema() != null;
         }
 
-        String system(int i) {
-            return prompts.get(i).getSystemMessage().getText();
+        String system() {
+            return prompts.getFirst().getSystemMessage().getText();
         }
     }
 
@@ -165,7 +169,7 @@ class ModelClientTest {
 
         assertThat(r.value().title()).isEqualTo("설계도");
         assertThat(chat.strict(0)).isFalse();
-        assertThat(chat.system(0)).contains("시스템").contains("scenario");
+        assertThat(chat.system()).contains("시스템").contains("scenario");
     }
 
     @Test

@@ -24,7 +24,7 @@ public interface CreditPurchaseRepository extends JpaRepository<CreditPurchase, 
     @Modifying
     @Query("update CreditPurchase p set p.status = com.pair.domain.credit.entity.CreditPurchase.Status.CANCELED "
             + "where p.status = com.pair.domain.credit.entity.CreditPurchase.Status.READY and p.createdAt < :before")
-    int expireReady(@Param("before") Instant before);
+    void expireReady(@Param("before") Instant before);
 
     /** 관리자 통계: 건수와 금액 합계 */
     interface AmountSum {

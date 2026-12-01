@@ -91,7 +91,7 @@ class TaskPromptExampleTest {
         String biz = TaskPromptService.blueprint(true, 20, TaskPromptService.stageDepth(true, 20, true), true);
         assertThat(biz).doesNotContain("1,500~4,000").contains("docs + tables + fillers = 4–6").contains("No case's expected value appears in another case's choices");
         assertThat(TaskPromptService.writingBizDoc(20, true, 2, 0)).doesNotContain("1,500–4,000").contains("1800–2200");
-        assertThat(TaskPromptService.code("x", true, 20)).contains("Do not create NOTES.md").doesNotContain("근거 문장");
+        assertThat(TaskPromptService.code("x", true, 20, TaskPromptService.ASSUMED_NOTES_CHARS)).contains("Do not create NOTES.md").doesNotContain("근거 문장");
         for (String p : List.of(TaskPromptService.WRITING_DEV, TaskPromptService.writingBizDoc(40, true, 2, 0), TaskPromptService.WRITING_BIZ_BRIEF, TaskPromptService.QUESTIONS_BIZ, TaskPromptService.answerDev(40),
                 TaskPromptService.answerBiz("x"), TaskPromptService.filler(true))) {
             assertThat(p).contains("Never write Chinese characters");
@@ -143,7 +143,7 @@ class TaskPromptExampleTest {
         assertThat(TaskPromptService.srcRange(20, 2500)).containsExactly(1500, 2800);
         assertThat(TaskPromptService.srcRange(20, 5000)).containsExactly(1500, 1500); // NOTES 가 너무 크면 코드는 최소로(작성이 줄여야 함)
         assertThat(TaskPromptService.code("x", true, 20, 2500)).contains("1500–2800 characters");
-        assertThat(TaskPromptService.code("x", true, 20)).contains("2200–4300 characters"); // NOTES 를 모르면 1000자로 가정(예전과 같음)
+        assertThat(TaskPromptService.code("x", true, 20, TaskPromptService.ASSUMED_NOTES_CHARS)).contains("2200–4300 characters"); // NOTES 를 모르면 1000자로 가정(예전과 같음)
 
         // 실제 필요한 묶음 검사가 단계를 정한다(글을 다시 읽지 않는다). 20분: 상한 5600자, NOTES.md 한도 2240자(40%)
         var limits = AiLimitsDto.forMinutes(20);
@@ -154,8 +154,8 @@ class TaskPromptExampleTest {
         assertThat(fail.ok()).isFalse();
         assertThat(fail.stages()).containsExactly("WRITING", "CODE");
         assertThat(failCode.stages()).containsExactly("CODE");
-        assertThat(DevPipelineService.owners(fail, List.of(), List.of())).containsExactlyInAnyOrder(TaskPipelineService.Stage.WRITING, TaskPipelineService.Stage.CODE);
-        assertThat(DevPipelineService.owners(failCode, List.of(), List.of())).containsExactly(TaskPipelineService.Stage.CODE);
+        assertThat(DevPipelineService.owners(fail, List.of())).containsExactlyInAnyOrder(TaskPipelineService.Stage.WRITING, TaskPipelineService.Stage.CODE);
+        assertThat(DevPipelineService.owners(failCode, List.of())).containsExactly(TaskPipelineService.Stage.CODE);
         assertThat(TaskWritingService.writerFeedback(List.of(fail), "")).contains("notes 가 너무 길다").doesNotContain("5600"); // 작성 단계에 글자 수 같은 생성기 정보는 안 준다
         assertThat(TaskPromptService.WRITING_DEV).contains("Keep it compact");
     }

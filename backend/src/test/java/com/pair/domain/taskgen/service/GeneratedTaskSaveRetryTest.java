@@ -110,16 +110,13 @@ class GeneratedTaskSaveRetryTest {
             return r;
         }).when(records).findByCode(eq("retry-race"));
 
-        ExecutorService pool = Executors.newFixedThreadPool(2);
-        try {
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
             Future<String> a = pool.submit(() -> writer.saveDev(TaskGenFixtures.form(), draft("retry-race"), report(), 1L));
             Future<String> b = pool.submit(() -> writer.saveDev(TaskGenFixtures.form(), draft("retry-race"), report(), 2L));
             List<String> codes = List.of(a.get(30, TimeUnit.SECONDS), b.get(30, TimeUnit.SECONDS));
             assertThat(codes).doesNotHaveDuplicates().contains("retry-race");
             assertThat(records.findByCode("retry-race")).isPresent();
             assertThat(records.findByCode(codes.stream().filter(c -> !c.equals("retry-race")).findFirst().orElseThrow())).isPresent();
-        } finally {
-            pool.shutdownNow();
         }
     }
 }

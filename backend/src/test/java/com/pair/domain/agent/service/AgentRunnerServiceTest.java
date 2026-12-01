@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -71,7 +72,7 @@ class AgentRunnerServiceTest {
             return i.getArgument(0);
         });
         when(model.step(any(), any(), any(), any(), anyInt(), any())).thenAnswer(i -> {
-            seenMessages.add(new ArrayList<>((List<ModelClient.StepMessage>) i.getArgument(2)));
+            seenMessages.add(new ArrayList<>(i.<List<ModelClient.StepMessage>>getArgument(2)));
             seenTools.add(i.getArgument(3));
             var next = script.poll();
             if (next == null) throw new IllegalStateException("script is empty");
@@ -330,7 +331,7 @@ class AgentRunnerServiceTest {
         var captured = new ArrayList<String>();
         org.mockito.Mockito.doAnswer(i -> {
             captured.add(i.getArgument(1));
-            return script.poll().apply(1);
+            return Objects.requireNonNull(script.poll()).apply(1);
         }).when(model).step(any(), any(), any(), any(), anyInt(), any());
 
         runner().run(def(BIG), "x");

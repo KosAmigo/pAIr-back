@@ -1,5 +1,6 @@
 package com.pair.domain.taskgen.service;
 
+import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Tag;
 
 import java.nio.charset.StandardCharsets;
@@ -43,6 +44,7 @@ import com.pair.infra.storage.TaskFileStorage;
 @ActiveProfiles("examtest")
 @EnabledIfEnvironmentVariable(named = "PAIR_TASKGEN_LIVE", matches = "1")
 @Tag("slow")
+@Slf4j
 class TaskGenBatchLiveTest {
 
     static final int CONCURRENT = Integer.parseInt(System.getenv().getOrDefault("PAIR_TASKGEN_PARALLEL", "10")); // 라이브 배치만: 한 번에 도는 작업 수(운영 max-concurrent 와 무관)
@@ -83,12 +85,12 @@ class TaskGenBatchLiveTest {
     static final int DEADLINE_HOURS = Integer.parseInt(System.getenv().getOrDefault("PAIR_TASKGEN_DEADLINE_HOURS", "3"));
     static final int[] MINUTES = {20, 40, 60};
     /** 구성 고르기: PAIR_TASKGEN_TRACKS=DEV,BIZ PAIR_TASKGEN_MINUTES=40 이면 직군마다 40분 과제 1개씩. 둘 다 없으면 위 기본(COUNT 개) */
-    static final String TRACKS_ENV = System.getenv("PAIR_TASKGEN_TRACKS"), MINUTES_ENV = System.getenv("PAIR_TASKGEN_MINUTES");
+    static final String TRACKS_ENV = System.getenv().get("PAIR_TASKGEN_TRACKS"), MINUTES_ENV = System.getenv().get("PAIR_TASKGEN_MINUTES");
 
     /** 직군과 제한 시간 목록(직군마다 시간마다 1개). 환경변수를 안 쓰면 null */
     static List<String> customTracks() {
         return TRACKS_ENV == null || TRACKS_ENV.isBlank() && (MINUTES_ENV == null || MINUTES_ENV.isBlank()) ? null
-                : List.of((TRACKS_ENV == null || TRACKS_ENV.isBlank() ? "DEV,BIZ" : TRACKS_ENV).trim().split("\\s*,\\s*"));
+                : List.of((TRACKS_ENV.isBlank() ? "DEV,BIZ" : TRACKS_ENV).trim().split("\\s*,\\s*"));
     }
 
     /** DEV, BIZ 를 번갈아 COUNT 개(홀수면 DEV 가 하나 더), 시간은 20·40·60 순환. 주제는 직군마다 한 번에 필요한 만큼 추천받는다 */
@@ -208,12 +210,11 @@ class TaskGenBatchLiveTest {
             runs += t.path("runCount").asDouble();
             t.path("modelSecondsByStage").properties().forEach(e -> stage.merge(e.getKey(), e.getValue().asDouble(), Double::sum));
         }
-        StringBuilder sb = new StringBuilder(String.format(java.util.Locale.ROOT,
-                "\n단계별 평균 시간(과제 %d개, 과제당 초): 모델 호출 %.0f, 코드 실행 줄서기 %.1f, 코드 실행 %.1f (실행 %.1f번)", n, model / n, wait / n, run / n, runs / n));
+        String head = String.format(java.util.Locale.ROOT,
+                "\n단계별 평균 시간(과제 %d개, 과제당 초): 모델 호출 %.0f, 코드 실행 줄서기 %.1f, 코드 실행 %.1f (실행 %.1f번)", n, model / n, wait / n, run / n, runs / n);
         final int cnt = n;
-        sb.append(" | 모델 단계별: ").append(stage.entrySet().stream()
-                .map(e -> String.format(java.util.Locale.ROOT, "%s %.0f", e.getKey(), e.getValue() / cnt)).collect(Collectors.joining(", ")));
-        return sb.toString();
+        return head + " | 모델 단계별: " + stage.entrySet().stream()
+                .map(e -> String.format(java.util.Locale.ROOT, "%s %.0f", e.getKey(), e.getValue() / cnt)).collect(Collectors.joining(", "));
     }
 
     /** 난이도 목표(AI 단독 풀이가 결함을 놓친 비율 50% 이상, 참고)를 보는 한 줄. 놓침 / 돌린 것(놓침+잡음), 안 돌았거나 확인 못 한 것은 따로 센다 */
@@ -254,12 +255,13 @@ class TaskGenBatchLiveTest {
     }
 
     /** 한 과제를 만든다. 한 과제가 실패해도 예외를 밖으로 내보내지 않고 summary 한 줄로 남긴다 */
+    @SuppressWarnings("BusyWait") // 작업이 끝날 때까지 2초 간격으로 상태를 확인한다
     private String runOne(int i, TaskGenRequest form) {
         String nn = String.format("%02d", i + 1);
         long t = System.nanoTime();
         String code = null;
         try {
-            String jobId = startWhenFree(form, nn);
+            String jobId = startWhenFree(form);
             t = System.nanoTime(); // 자리가 나서 실제로 시작한 때부터 잰다
             TaskGenJobService.JobStatus st;
             String lastStep = "";
@@ -293,7 +295,7 @@ class TaskGenBatchLiveTest {
                     + " | cost=" + cost + " | solo=" + solo + " | needed=" + neededSolo(st.checks()) + " | fail=" + names(st.checks(), false) + " | warn=" + names(st.checks(), true) + "\n";
         } catch (Throwable e) {
             long sec = Math.round((System.nanoTime() - t) / 1e9);
-            e.printStackTrace();
+            log.error("[batch {}] 생성 실패", nn, e);
             try {
                 Path dir = OUT.resolve(nn + "-" + (code == null ? "error" : code));
                 Files.createDirectories(dir);
@@ -306,7 +308,7 @@ class TaskGenBatchLiveTest {
     }
 
     /** 대기열에 넣는다(상한을 넘으면 서비스가 알아서 기다리게 한다) */
-    private String startWhenFree(TaskGenRequest form, String nn) {
+    private String startWhenFree(TaskGenRequest form) {
         return jobs.start(form, ADMIN_ID, MODE, MODE.equals("BATCH") ? DEADLINE_HOURS : null, null);
     }
 

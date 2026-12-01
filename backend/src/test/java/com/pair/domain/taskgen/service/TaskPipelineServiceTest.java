@@ -538,7 +538,6 @@ class TaskPipelineServiceTest {
     @Test
     @DisplayName("정답 쪽 보기 확인: 보기에 다른 문항의 정답 값이 있으면 fail, 정상 문항은 통과")
     void answerChoiceCheck() {
-        BlueprintDto b = bizBlueprint();
         var shortQ = new BizDraftDto.QuestionDraft(BizDraftDto.Type.SHORT, "Q1. 값은?", List.of(), List.of("12100000"), "1", List.of());
         BizDraftDto.QuestionDraft single = choiceQuestion("Q2. 어느 것?", "새봄만 후보로 정한다.", "모두 보류한다.", "후보 없음", "추가 검토");
         assertThat(AnswerChoiceService.check(List.of(shortQ, single)).ok()).isTrue();
@@ -563,9 +562,9 @@ class TaskPipelineServiceTest {
     @Test
     @DisplayName("프롬프트: 설계도는 기록·관측만 쓰게 하고 사실 아님/사실임 예를 보이며, 작성은 배경만, 정답 쪽은 보기·판단 지점·결과 예를 막는다")
     void promptsCarryTheRules() {
-        String bp = TaskPromptService.blueprint(true, 20, "깊이");
+        String bp = TaskPromptService.blueprint(true, 20, "깊이", false);
         assertThat(bp).contains("records and observations").contains("Not a fact").contains("Fact: \"견적서").contains("one raw record line");
-        assertThat(TaskPromptService.blueprint(false, 20, "깊이")).contains("must already pass on the flawed starter code");
+        assertThat(TaskPromptService.blueprint(false, 20, "깊이", false)).contains("must already pass on the flawed starter code");
         assertThat(TaskPromptService.WRITING_DEV).contains("write only background").contains("문자 그대로 취급한다");
         assertThat(TaskPromptService.writingBizDoc(20, false, 2, 0)).contains("write only background");
         assertThat(TaskPromptService.QUESTIONS_BIZ).contains("Do not put another question's value").contains("copy the given candidates exactly");
@@ -654,7 +653,7 @@ class TaskPipelineServiceTest {
 
         var missing = List.of(new DevDraftDto.FileDraft("test/shop/H.java", "class H {\n    @Test\n    void other() {}\n}"));
         assertThat(CaseCheckService.dev(b, missing).detail()).contains("totalsExactly");
-        assertThat(DevPipelineService.owners(r1, List.of())).containsExactly(TaskPipelineService.Stage.ANSWER);
+        assertThat(DevPipelineService.owners(r1)).containsExactly(TaskPipelineService.Stage.ANSWER);
 
         BlueprintDto bb = bizBlueprint();
         assertThat(BizQuestionService.check(bb, bizQuestions()).ok()).isTrue(); // 문항 3개, 사례 3개
@@ -672,7 +671,7 @@ class TaskPipelineServiceTest {
         run.create(s -> {});
         assertThat(run.checks()).anyMatch(c -> c.name().equals(TaskPipelineService.CASES_CHECK) && c.ok());
         assertThat(TaskPromptService.answerDev(20)).contains("implementing only the blueprint cases").contains("null fallback values");
-        assertThat(TaskPromptService.blueprint(false, 20, "깊이")).contains("cases:").contains("flaws.caughtBy is that case's name");
+        assertThat(TaskPromptService.blueprint(false, 20, "깊이", false)).contains("cases:").contains("flaws.caughtBy is that case's name");
     }
 
     @Test

@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -59,7 +60,7 @@ abstract class CodeRunnerContractTest {
     void hiddenTests_allPassOnSolution() throws IOException {
         Map<String, String> files = new HashMap<>(TestTasks.fixtureFiles("order-deadlock", "files"));
         try (InputStream in = getClass().getResourceAsStream("/solutions/order-deadlock/OrderService.java")) {
-            files.put("src/shop/OrderService.java", new String(in.readAllBytes(), StandardCharsets.UTF_8));
+            files.put("src/shop/OrderService.java", new String(Objects.requireNonNull(in).readAllBytes(), StandardCharsets.UTF_8));
         }
         CodeRunner.RunResult r = runner.run(srcPlusHidden(files));
         r.tests().forEach(t -> System.out.println(t.passed() + " " + t.name() + " " + t.message()));

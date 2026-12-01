@@ -91,7 +91,6 @@ public class PdfHtmlService {
         try {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             PdfRendererBuilder b = new PdfRendererBuilder();
-            b.useFastMode();
             b.useFont(() -> new ByteArrayInputStream(fontBytes("Regular")), "Pretendard", 400, BaseRendererBuilder.FontStyle.NORMAL, true);
             b.useFont(() -> new ByteArrayInputStream(fontBytes("Bold")), "Pretendard", 700, BaseRendererBuilder.FontStyle.NORMAL, true);
             b.withHtmlContent(html, null);
@@ -258,7 +257,7 @@ public class PdfHtmlService {
         if (s == null || s.isEmpty()) return;
         try (PDDocument d = new PDDocument()) {
             PDType0Font f = PDType0Font.load(d, new ByteArrayInputStream(fontBytes("Regular")));
-            f.encode(s.replaceAll("[\\p{Cntrl}]", " ")); // 글꼴에 없는 글자면 IllegalArgumentException
+            f.encode(s.replaceAll("\\p{Cntrl}", " ")); // 글꼴에 없는 글자면 IllegalArgumentException
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

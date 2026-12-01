@@ -21,6 +21,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.domain.exam.entity.ExamSession;
 import com.pair.domain.exam.repository.ExamSessionRepository;
+import com.pair.domain.exam.dto.VisionServerRequestResponse;
 import com.pair.domain.exam.repository.VisionServerRequestRepository;
 import com.pair.domain.exam.service.VisionServerRequestService;
 import com.pair.global.config.ExamIntegrationTest;
@@ -138,7 +139,7 @@ class VisionServerRequestIntegrationTest extends ExamIntegrationTest {
         ExamSession saved = sessionRecords.save(ended);
         requests.sync(saved);
         assertThat(requestRecords.existsBySessionId(saved.getId())).isTrue();
-        assertThat(requests.listForAdmin()).extracting(r -> r.sessionId()).doesNotContain(saved.getId());
+        assertThat(requests.listForAdmin()).extracting(VisionServerRequestResponse::sessionId).doesNotContain(saved.getId());
 
         requests.purgeEnded();
 

@@ -48,8 +48,8 @@ class ChatRateLimitIntegrationTest extends BearerIntegrationTest {
         return AuthTestSupport.signup(auth, mail, "Test", UUID.randomUUID() + "@example.com");
     }
 
-    private org.springframework.test.web.servlet.ResultActions chat(String path, String id, AuthResponse user) throws Exception {
-        return mvc.perform(post(path, id).header("Authorization", "Bearer " + user.token())
+    private org.springframework.test.web.servlet.ResultActions chat(String id, AuthResponse user) throws Exception {
+        return mvc.perform(post("/api/attempts/{id}/chat", id).header("Authorization", "Bearer " + user.token())
                 .contentType(MediaType.APPLICATION_JSON).content("{\"message\":\"hello\"}"));
     }
 
@@ -64,7 +64,7 @@ class ChatRateLimitIntegrationTest extends BearerIntegrationTest {
     void eleventhChatInAMinuteIsRefusedBeforeTheStreamOpens() throws Exception {
         var user = signup();
         String id = attempts.startSelf(TestTasks.SELF_DEV, user.user().id()).id();
-        for (int i = 0; i < 10; i++) chat("/api/attempts/{id}/chat", id, user).andExpect(status().isOk());
+        for (int i = 0; i < 10; i++) chat(id, user).andExpect(status().isOk());
 
         var refused = chatStream(id, user)
                 .andExpect(status().isTooManyRequests())
@@ -73,14 +73,14 @@ class ChatRateLimitIntegrationTest extends BearerIntegrationTest {
                 .andExpect(jsonPath("$.message", Matchers.containsString("1분에 10번")))
                 .andReturn();
         assertThat(refused.getResponse().getContentType()).startsWith(MediaType.APPLICATION_JSON_VALUE);
-        chat("/api/attempts/{id}/chat", id, user).andExpect(status().isTooManyRequests());
+        chat(id, user).andExpect(status().isTooManyRequests());
         verify(assistant, never()).stream(any(), any());
         assertThat(store.turns(id)).hasSize(20);
 
         // 다른 회원은 따로 센다
         var other = signup();
         String otherId = attempts.startSelf(TestTasks.SELF_DEV, other.user().id()).id();
-        chat("/api/attempts/{id}/chat", otherId, other).andExpect(status().isOk());
+        chat(otherId, other).andExpect(status().isOk());
     }
 
     /** 스트림 주소의 다른 오류도 브라우저 Accept(text/event-stream)에서 본문 없는 500 이 아니라 JSON 안내로 나간다 */

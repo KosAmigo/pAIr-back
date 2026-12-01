@@ -73,6 +73,7 @@ class XlsxRosterServiceTest {
     }
 
     @Test
+    @SuppressWarnings("ConstantValue") // null 입력을 막는지 확인하는 시험이라 일부러 null 을 넘긴다
     void isXlsxChecksZipMagic() {
         assertThat(XlsxRosterService.isXlsx(new byte[] {'P', 'K', 3})).isTrue();
         assertThat(XlsxRosterService.isXlsx("a,b".getBytes())).isFalse();

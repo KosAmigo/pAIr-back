@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.lang.NonNull;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.BinaryMessage;
@@ -164,7 +165,7 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
     }
 
     @Override
-    protected void handleTextMessage(WebSocketSession raw, TextMessage message) {
+    protected void handleTextMessage(@NonNull WebSocketSession raw, @NonNull TextMessage message) {
         if (message.getPayloadLength() > MAX_TEXT_BYTES) return;
         JsonNode msg;
         try {
@@ -289,7 +290,7 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
     // ── 프레임 ──
 
     @Override
-    protected void handleBinaryMessage(WebSocketSession raw, BinaryMessage message) {
+    protected void handleBinaryMessage(@NonNull WebSocketSession raw, @NonNull BinaryMessage message) {
         Room room = (Room) raw.getAttributes().get(ROOM);
         String role = (String) raw.getAttributes().get(ROLE);
         if (room == null || role == null) return;
@@ -496,7 +497,7 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
 
     private void sweepRoom(Room room, long now) {
         if (now > room.endsAtMs + LATE_GRACE_MS) { // 회차 종료 30분 뒤
-            closeRoom(room, 4401, "UNAUTHORIZED", "시험이 끝났습니다.");
+            closeRoomEnded(room);
             return;
         }
         boolean empty = room.webcam == null && room.phone == null;
@@ -562,11 +563,12 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
         }
     }
 
-    private void closeRoom(Room room, int code, String errCode, String message) {
+    /** 시험이 끝나 방의 두 연결을 닫는다 */
+    private void closeRoomEnded(Room room) {
         WebSocketSession webcam = room.webcam;
         WebSocketSession phone = room.phone;
-        if (webcam != null) closeWith(webcam, code, errCode, message);
-        if (phone != null) closeWith(phone, code, errCode, message);
+        if (webcam != null) closeWith(webcam, 4401, "UNAUTHORIZED", "시험이 끝났습니다.");
+        if (phone != null) closeWith(phone, 4401, "UNAUTHORIZED", "시험이 끝났습니다.");
         removeRoom(room);
     }
 
@@ -595,7 +597,7 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
     }
 
     @Override
-    public void afterConnectionClosed(WebSocketSession raw, CloseStatus status) {
+    public void afterConnectionClosed(@NonNull WebSocketSession raw, @NonNull CloseStatus status) {
         unauthenticated.remove(raw);
         if (raw.getAttributes().remove(COUNTED) != null) connections.decrementAndGet();
         Room room = (Room) raw.getAttributes().get(ROOM);

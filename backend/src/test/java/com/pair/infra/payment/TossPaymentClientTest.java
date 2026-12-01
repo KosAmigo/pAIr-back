@@ -13,6 +13,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
@@ -72,7 +73,7 @@ class TossPaymentClientTest {
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("Idempotency-Key", "refund-key"))
                 // cancelAmount 를 보내지 않으면 전액 취소
-                .andExpect(content().json("{\"cancelReason\":\"고객 요청 환불\"}", true))
+                .andExpect(content().json("{\"cancelReason\":\"고객 요청 환불\"}", JsonCompareMode.STRICT))
                 .andRespond(withSuccess("{\"paymentKey\":\"pay\",\"orderId\":\"order-123\",\"totalAmount\":4990,"
                         + "\"status\":\"CANCELED\",\"balanceAmount\":0}", MediaType.APPLICATION_JSON));
         assertThat(client.cancel("pay", "고객 요청 환불", "refund-key").status()).isEqualTo("CANCELED");

@@ -34,8 +34,8 @@ class TaskGenContentServiceTest {
 
     private int seq;
 
-    private TaskGenCall call(String stage, String label, Object result, int minute) {
-        return call(stage, label, text(result), minute);
+    private TaskGenCall call(String stage, Object result, int minute) {
+        return call(stage, null, text(result), minute);
     }
 
     private TaskGenCall call(String stage, String label, String result, int minute) {
@@ -71,12 +71,12 @@ class TaskGenContentServiceTest {
     void dev() {
         String test = "class T {\n  @Test\n  void first() {}\n  @Test @DisplayName(\"x\")\n  public void second() {}\n  @Test(timeout = 5)\n  static void third() {}\n  void helper() {}\n}";
         List<TaskGenCall> calls = List.of(
-                call("BLUEPRINT", null, devBlueprint("쿠폰 계산"), 1),
-                call("WRITING", null, new DevWritingDto(List.of("설명"), List.of("요구"), "n".repeat(2500), "후속"), 2),
-                call("CODE", null, new DevCodeDto(List.of(file("src/Foo.java", "12345"))), 3),
-                call("ANSWER", null, new DevAnswerDto("답", List.of(file("test/HiddenTest.java", test)), List.of(),
+                call("BLUEPRINT", devBlueprint("쿠폰 계산"), 1),
+                call("WRITING", new DevWritingDto(List.of("설명"), List.of("요구"), "n".repeat(2500), "후속"), 2),
+                call("CODE", new DevCodeDto(List.of(file("src/Foo.java", "12345"))), 3),
+                call("ANSWER", new DevAnswerDto("답", List.of(file("test/HiddenTest.java", test)), List.of(),
                         List.of(new DevDraftDto.AltSolution("다른", List.of())), List.of(new DevDraftDto.WrongFix("틀림", List.of()), new DevDraftDto.WrongFix("틀림2", List.of()))), 4),
-                call("FILLER", null, new FillerDto(List.of(file("src/Bar.java", "abc"))), 5),
+                call("FILLER", new FillerDto(List.of(file("src/Bar.java", "abc"))), 5),
                 call("REVIEW", "LEAK", "{\"not\":\"used\"}", 6));
 
         TaskGenContentResponse r = service.summarize(job("DEV"), calls);
@@ -106,14 +106,14 @@ class TaskGenContentServiceTest {
                 List.of(), List.of(), null, List.of(), List.of(), List.of(new BlueprintDto.Doc("자료/a.pdf", "보고서")), List.of("Q1 객관식", "Q2 단답형"),
                 List.of(), List.of("자료/a.pdf"), List.of());
         List<TaskGenCall> calls = List.of(
-                call("BLUEPRINT", null, bp, 1),
-                call("WRITING", null, new BizWritingDto(List.of(), List.of(), List.of(new BizDraftDto.DocDraft("자료/a.pdf", List.of("1234", "56")))), 2),
-                call("WRITING", null, new BizWritingDto(List.of("요청"), List.of("요구"), List.of(), "후속"), 3),
-                call("QUESTIONS", null, new BizQuestionsDto(List.of(new BizQuestionsDto.Question("Q1", "결론은?", List.of("가", "나")),
+                call("BLUEPRINT", bp, 1),
+                call("WRITING", new BizWritingDto(List.of(), List.of(), List.of(new BizDraftDto.DocDraft("자료/a.pdf", List.of("1234", "56")))), 2),
+                call("WRITING", new BizWritingDto(List.of("요청"), List.of("요구"), List.of(), "후속"), 3),
+                call("QUESTIONS", new BizQuestionsDto(List.of(new BizQuestionsDto.Question("Q1", "결론은?", List.of("가", "나")),
                         new BizQuestionsDto.Question("Q2", "얼마?", List.of()))), 4),
-                call("ANSWER", null, new BizAnswerDto("채점", List.of(new BizAnswerDto.Key("Q1", List.of(), "", List.of(), List.of()),
+                call("ANSWER", new BizAnswerDto("채점", List.of(new BizAnswerDto.Key("Q1", List.of(), "", List.of(), List.of()),
                         new BizAnswerDto.Key("Q2", List.of("10"), "", List.of(), List.of()))), 5),
-                call("FILLER", null, new FillerDto(List.of(file("자료/b.csv", "a,b"))), 6));
+                call("FILLER", new FillerDto(List.of(file("자료/b.csv", "a,b"))), 6));
 
         TaskGenContentResponse r = service.summarize(job("BIZ"), calls);
 
@@ -122,7 +122,7 @@ class TaskGenContentServiceTest {
         assertThat(r.writing().description()).containsExactly("요청");
         assertThat(r.writing().documents()).hasSize(1);
         assertThat(r.writing().documents().getFirst().chars()).isEqualTo(6);
-        assertThat(r.questions()).extracting(q -> q.type()).containsExactly("객관식", "단답형");
+        assertThat(r.questions()).extracting(TaskGenContentResponse.Question::type).containsExactly("객관식", "단답형");
         assertThat(r.questions().get(1).seq()).isEqualTo(2);
         assertThat(r.answer().keys()).containsExactly("Q1", "Q2");
         assertThat(r.code()).isNull();
@@ -133,13 +133,13 @@ class TaskGenContentServiceTest {
     @DisplayName("다시 만들기 뒤에는 단계마다 가장 최근 결과만 보이고, 아직 없는 단계는 null")
     void latestWins() {
         List<TaskGenCall> calls = new ArrayList<>(List.of(
-                call("BLUEPRINT", null, devBlueprint("옛 제목"), 1),
-                call("BLUEPRINT", null, devBlueprint("새 제목"), 5),
-                call("CODE", null, new DevCodeDto(List.of(file("src/Old.java", "x"))), 2),
-                call("CODE", null, new DevCodeDto(List.of(file("src/New.java", "xy"))), 6)));
+                call("BLUEPRINT", devBlueprint("옛 제목"), 1),
+                call("BLUEPRINT", devBlueprint("새 제목"), 5),
+                call("CODE", new DevCodeDto(List.of(file("src/Old.java", "x"))), 2),
+                call("CODE", new DevCodeDto(List.of(file("src/New.java", "xy"))), 6)));
         TaskGenContentResponse r = service.summarize(job("DEV"), calls);
         assertThat(r.blueprint().title()).isEqualTo("새 제목");
-        assertThat(r.code().files()).extracting(f -> f.path()).containsExactly("src/New.java");
+        assertThat(r.code().files()).extracting(TaskGenContentResponse.FileInfo::path).containsExactly("src/New.java");
         assertThat(r.writing()).isNull();
         assertThat(r.answer()).isNull();
         assertThat(r.fillers()).isNull();
@@ -150,10 +150,10 @@ class TaskGenContentServiceTest {
     void brokenJson() {
         TaskGenCall pending = TaskGenCall.pendingBatch("p1", "j1", "hp", 0, "WRITING", null, "openai", "b1", T0.plusSeconds(600));
         List<TaskGenCall> calls = List.of(
-                call("BLUEPRINT", null, "{깨짐", 1),
-                call("CODE", null, new DevCodeDto(List.of(file("src/Ok.java", "x"))), 2),
-                call("CODE", null, "[1,2", 3),
-                call("ANSWER", null, "not json", 4),
+                call("BLUEPRINT", "{깨짐", 1),
+                call("CODE", new DevCodeDto(List.of(file("src/Ok.java", "x"))), 2),
+                call("CODE", "[1,2", 3),
+                call("ANSWER", "not json", 4),
                 pending);
         TaskGenContentResponse r = service.summarize(job("DEV"), calls);
         assertThat(r.blueprint()).isNull();

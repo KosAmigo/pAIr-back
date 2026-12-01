@@ -120,7 +120,7 @@ public class DbAttemptStateRepository implements AttemptStateRepository {
     @Override
     @Transactional
     public void createWorkspaceFile(String id, String path) {
-        if (!AttemptStateRepository.creatable(path)) throw new IllegalArgumentException("이 경로에는 파일을 만들 수 없습니다: " + path);
+        if (AttemptStateRepository.notCreatable(path)) throw new IllegalArgumentException("이 경로에는 파일을 만들 수 없습니다: " + path);
         Long attemptId = key(id);
         if (files.existsByAttemptIdAndPath(attemptId, path)) return;
         files.save(new AttemptFile(attemptId, path, "", Instant.now()));
