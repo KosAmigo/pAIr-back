@@ -46,6 +46,8 @@ com.pair
 ### Code hygiene
 Rules for IntelliJ warnings. The shared profile is `backend/.idea/inspectionProfiles/Project_Default.xml`; CI Qodana reports new warnings.
 - Leave no unused import, parameter, field or method in code you changed. When you remove a feature, remove its callers and test helpers too.
+- Before writing a new helper, look for an existing one that does the same job (start with the same feature's `service/`) and use it.
+- Don't write the same code (more than 3 lines) twice; extract it into a method the second time.
 - No parameter that always gets the same value. No defensive code for cases that cannot happen (always-true/false conditions).
 - Always pass a `RoundingMode` to `BigDecimal` `divide`/`setScale`. Divide by 100 with `movePointLeft(2)`.
 - Check values that may be null (`peekFirst`, `Map.get`, external responses) before use. Never call `Optional.get()` without a check.
