@@ -16,6 +16,7 @@ import com.pair.domain.taskgen.service.TaskGenJobService;
 import com.pair.domain.taskgen.service.TaskSuggestionService;
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,6 +32,7 @@ import com.pair.global.security.CurrentUser;
 /** AI 과제 생성 API. 모두 관리자(ADMIN)만 쓴다 */
 @RestController
 @RequestMapping("/api/admin")
+@RequiredArgsConstructor
 public class TaskGenController {
 
     private final TaskGenJobService jobs;
@@ -39,16 +41,6 @@ public class TaskGenController {
     private final TaskAutoService auto;
     private final TaskGenContentService content;
     private final TaskGenCostService cost;
-
-    public TaskGenController(TaskGenJobService jobs, GeneratedTaskRepository writer, TaskSuggestionService suggestions, TaskAutoService auto, TaskGenContentService content,
-            TaskGenCostService cost) {
-        this.cost = cost;
-        this.content = content;
-        this.auto = auto;
-        this.suggestions = suggestions;
-        this.jobs = jobs;
-        this.writer = writer;
-    }
 
     /** 폼(+ mode, batchDeadlineHours)을 받아 생성 작업을 대기열에 넣는다. 202 {jobId}. 입력이 잘못되면 400. 동시 상한을 넘어도 거절하지 않고 대기한다 */
     @PostMapping("/task-gen")

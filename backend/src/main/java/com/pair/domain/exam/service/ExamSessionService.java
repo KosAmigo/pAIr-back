@@ -16,6 +16,7 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,6 +40,7 @@ import com.pair.global.error.UnauthorizedException;
 
 /** 기업 콘솔: 회차 생성·수정·취소와 대상자 등록. */
 @Service
+@RequiredArgsConstructor
 public class ExamSessionService {
 
     /** CSV 는 Bean Validation 을 거치지 않으므로 같은 기준으로 한 번 더 본다 */
@@ -60,27 +62,6 @@ public class ExamSessionService {
     private final AuthAccountRepository accounts;
     private final com.pair.domain.company.repository.CompanyRepository companies;
     private final VisionServerRequestService visionRequests;
-
-    public ExamSessionService(ExamSessionRepository sessions, ExamParticipantRepository participants, TaskCatalogService tasks,
-            ApplicationEventPublisher events, SnapshotStorage storage, TaskConsoleService publications,
-            com.pair.domain.exam.repository.ProctorEventRepository proctorEvents, com.pair.domain.attempt.repository.AttemptRepository attemptRecords,
-            ParticipantProgressService progress, ExamProperties props, Clock clock, AuthAccountRepository accounts,
-            com.pair.domain.company.repository.CompanyRepository companies, VisionServerRequestService visionRequests) {
-        this.companies = companies;
-        this.visionRequests = visionRequests;
-        this.sessions = sessions;
-        this.participants = participants;
-        this.tasks = tasks;
-        this.attemptRecords = attemptRecords;
-        this.progress = progress;
-        this.events = events;
-        this.storage = storage;
-        this.publications = publications;
-        this.proctorEvents = proctorEvents;
-        this.props = props;
-        this.clock = clock;
-        this.accounts = accounts;
-    }
 
     /** createdBy: 만든 회원 (같은 회사 MANAGER 또는 관리자) */
     /** 서버 추론 감독(serverVision)은 회차를 만드는 매니저가 고른다 (2026-11-30, 관리자 전용에서 변경) */

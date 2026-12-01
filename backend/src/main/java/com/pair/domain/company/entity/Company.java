@@ -8,9 +8,14 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "companies")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Company {
 
     @Id
@@ -34,8 +39,6 @@ public class Company {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
-    protected Company() {}
-
     public Company(String name, String businessNo, String contact, Instant createdAt) {
         this.name = name;
         this.businessNo = businessNo;
@@ -43,12 +46,6 @@ public class Company {
         this.createdAt = createdAt;
     }
 
-    public Long getId() { return id; }
-    public String getName() { return name; }
-    public String getBusinessNo() { return businessNo; }
-    public String getContact() { return contact; }
-    public Instant getCreatedAt() { return createdAt; }
-    public Instant getDeletedAt() { return deletedAt; }
     public boolean isDeleted() { return deletedAt != null; }
 
     public void delete(Instant at) {

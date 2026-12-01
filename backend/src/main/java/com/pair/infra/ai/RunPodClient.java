@@ -10,8 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -29,8 +28,8 @@ import com.pair.global.config.RunPodProperties;
  * 인증은 Bearer API 키. 키는 요청 헤더에만 쓰고 로그·예외 메시지·응답에는 절대 남기지 않는다(오류 본문의 detail 도 키를 지워서 쓴다).
  */
 @Component
+@Slf4j
 public class RunPodClient {
-    private static final Logger log = LoggerFactory.getLogger(RunPodClient.class);
     private static final int DETAIL_MAX = 200;
     /** 추론 서버 코드 저장소(공개, 토큰 불필요). 켤 때마다 최신을 받는다 */
     static final String CODE_REPO_URL = "https://github.com/KosAmigo/pAIr-vision";

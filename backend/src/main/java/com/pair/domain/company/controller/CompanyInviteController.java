@@ -3,6 +3,7 @@ package com.pair.domain.company.controller;
 import com.pair.domain.company.dto.InviteAcceptRequest;
 import com.pair.domain.company.dto.InviteInfoResponse;
 import com.pair.domain.company.service.CompanyInviteService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
@@ -20,13 +21,10 @@ import jakarta.validation.Valid;
 @RestController
 @RequestMapping("/api/company-invites")
 @Validated
+@RequiredArgsConstructor
 public class CompanyInviteController {
 
     private final CompanyInviteService invites;
-
-    public CompanyInviteController(CompanyInviteService invites) {
-        this.invites = invites;
-    }
 
     @GetMapping("/{token}")
     public ResponseEntity<InviteInfoResponse> inspect(@PathVariable String token) {

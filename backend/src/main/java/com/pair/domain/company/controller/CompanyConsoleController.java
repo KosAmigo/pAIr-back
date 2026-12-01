@@ -6,6 +6,7 @@ import com.pair.domain.company.dto.InviteSentResponse;
 import com.pair.domain.company.dto.MemberListResponse;
 import com.pair.domain.company.service.CompanyInviteService;
 import com.pair.domain.company.service.CompanyMemberService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,15 +23,11 @@ import jakarta.validation.Valid;
 @RestController
 @RequestMapping("/api/console/company")
 @Validated
+@RequiredArgsConstructor
 public class CompanyConsoleController {
 
     private final CompanyMemberService members;
     private final CompanyInviteService invites;
-
-    public CompanyConsoleController(CompanyMemberService members, CompanyInviteService invites) {
-        this.members = members;
-        this.invites = invites;
-    }
 
     @GetMapping("/members")
     public MemberListResponse members(CurrentUser user) {

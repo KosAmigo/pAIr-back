@@ -10,9 +10,14 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "company_inquiry_members")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class CompanyInquiryMember {
 
     @Id
@@ -33,8 +38,6 @@ public class CompanyInquiryMember {
     @Column(nullable = false, length = 10)
     private CurrentUser.Role role;
 
-    protected CompanyInquiryMember() {}
-
     public CompanyInquiryMember(Long inquiryId, String name, String email, CurrentUser.Role role) {
         this.inquiryId = inquiryId;
         this.name = name;
@@ -42,9 +45,4 @@ public class CompanyInquiryMember {
         this.role = role;
     }
 
-    public Long getId() { return id; }
-    public Long getInquiryId() { return inquiryId; }
-    public String getName() { return name; }
-    public String getEmail() { return email; }
-    public CurrentUser.Role getRole() { return role; }
 }

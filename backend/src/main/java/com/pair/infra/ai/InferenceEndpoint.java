@@ -6,8 +6,7 @@ import java.time.Instant;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -21,9 +20,9 @@ import com.pair.global.config.VisionProperties;
  * 다시 알리지 않으면 {@link #REGISTRATION_TTL} 뒤에 만료되어 설정값으로 돌아간다(잘못 등록된 주소가 계속 남지 않게).
  */
 @Component
+@Slf4j
 public class InferenceEndpoint {
 
-    private static final Logger log = LoggerFactory.getLogger(InferenceEndpoint.class);
     static final Pattern RUNPOD_PROXY = Pattern.compile("^https://[a-z0-9]{6,40}-[0-9]{2,5}\\.proxy\\.runpod\\.net$");
     /** 추론 서버 재등록 주기(60초)의 3배. 이 시간 동안 다시 알리지 않으면 등록을 버린다 */
     static final Duration REGISTRATION_TTL = Duration.ofSeconds(180);

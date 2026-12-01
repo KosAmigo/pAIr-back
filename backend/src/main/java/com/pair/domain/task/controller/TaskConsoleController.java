@@ -5,6 +5,7 @@ import com.pair.domain.task.service.TaskReviewService;
 import com.pair.domain.task.service.TaskDeleteService;
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,6 +31,7 @@ import com.pair.global.error.ForbiddenException;
  */
 @RestController
 @RequestMapping("/api/console/tasks")
+@RequiredArgsConstructor
 public class TaskConsoleController {
 
     public record TaskDetail(TaskSummary summary, TaskDefDto definition) {}
@@ -39,15 +41,6 @@ public class TaskConsoleController {
     private final TaskMaterialService materials;
     private final TaskReviewService review;
     private final TaskDeleteService deleter;
-
-    public TaskConsoleController(TaskConsoleService console, TaskCatalogService tasks, TaskMaterialService materials,
-            TaskReviewService review, TaskDeleteService deleter) {
-        this.deleter = deleter;
-        this.console = console;
-        this.tasks = tasks;
-        this.materials = materials;
-        this.review = review;
-    }
 
     /** 관리자: 모든 과제. 매니저: 공개한 실전(LIVE) 과제만 (회차 만들 때 고르는 목록) */
     @GetMapping

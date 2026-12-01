@@ -2,6 +2,7 @@ package com.pair.global.config;
 
 import com.pair.domain.exam.service.ProctorRelayService;
 import com.pair.domain.exam.service.VisionRelayService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.socket.config.annotation.EnableWebSocket;
 import org.springframework.web.socket.config.annotation.WebSocketConfigurer;
@@ -13,6 +14,7 @@ import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry
  */
 @Configuration
 @EnableWebSocket
+@RequiredArgsConstructor
 public class RelayWebSocketConfig implements WebSocketConfigurer {
 
     public static final String PATH = "/ws/proctor";
@@ -21,11 +23,6 @@ public class RelayWebSocketConfig implements WebSocketConfigurer {
 
     private final ProctorRelayService handler;
     private final VisionRelayService visionHandler;
-
-    public RelayWebSocketConfig(ProctorRelayService handler, VisionRelayService visionHandler) {
-        this.handler = handler;
-        this.visionHandler = visionHandler;
-    }
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {

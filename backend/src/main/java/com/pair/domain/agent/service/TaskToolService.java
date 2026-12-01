@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -33,6 +34,7 @@ import com.pair.domain.task.repository.TaskRepository;
  * taskCode 는 과제 원본 code 다(응시 기록의 taskId 가 그 값이다).
  */
 @Service
+@RequiredArgsConstructor
 public class TaskToolService implements AgentToolService {
 
     private final TaskRepository taskRepo;
@@ -42,17 +44,6 @@ public class TaskToolService implements AgentToolService {
     private final QuestionChoiceRepository choices;
     private final ShortAnswerKeyRepository shortKeys;
     private final TaskDefRepository defs;
-
-    public TaskToolService(TaskRepository taskRepo, TaskFileRepository files, DocumentPageRepository pages,
-            TaskQuestionRepository questions, QuestionChoiceRepository choices, ShortAnswerKeyRepository shortKeys, TaskDefRepository defs) {
-        this.taskRepo = taskRepo;
-        this.files = files;
-        this.pages = pages;
-        this.questions = questions;
-        this.choices = choices;
-        this.shortKeys = shortKeys;
-        this.defs = defs;
-    }
 
     @Override
     public List<AgentToolDto> tools() {

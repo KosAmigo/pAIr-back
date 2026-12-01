@@ -12,8 +12,8 @@ import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,17 +22,12 @@ import org.springframework.transaction.annotation.Transactional;
  * 응시 상태·작업 파일·대화 등 나머지는 DbAttemptStateRepository 가 같은 행과 하위 테이블에 저장한다.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor
 public class AttemptRegistryService {
-
-    private static final Logger log = LoggerFactory.getLogger(AttemptRegistryService.class);
 
     private final AttemptRepository records;
     private final CheckpointRepository checkpoints;
-
-    public AttemptRegistryService(AttemptRepository records, CheckpointRepository checkpoints) {
-        this.records = records;
-        this.checkpoints = checkpoints;
-    }
 
     /**
      * 복기에서 지우기: 제출하지 않은 자가진단 응시만. 주인 확인은 AttemptOwnerInterceptor 가 한다.

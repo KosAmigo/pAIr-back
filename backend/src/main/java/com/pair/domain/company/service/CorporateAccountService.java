@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -26,6 +27,7 @@ import com.pair.domain.company.dto.InquiryMemberDto;
 import com.pair.domain.auth.repository.RefreshSessionRepository;
 
 @Service
+@RequiredArgsConstructor
 public class CorporateAccountService {
 
     private static final PasswordEncoder PASSWORD_ENCODER = new BCryptPasswordEncoder(12);
@@ -35,16 +37,6 @@ public class CorporateAccountService {
     private final EmailVerificationService emailVerification;
     private final ApplicationEventPublisher events;
     private final WithdrawnEmailHashService withdrawnEmailHasher;
-
-    public CorporateAccountService(AuthAccountRepository accounts, RefreshSessionRepository sessions,
-            EmailVerificationService emailVerification, ApplicationEventPublisher events,
-            WithdrawnEmailHashService withdrawnEmailHasher) {
-        this.accounts = accounts;
-        this.sessions = sessions;
-        this.emailVerification = emailVerification;
-        this.events = events;
-        this.withdrawnEmailHasher = withdrawnEmailHasher;
-    }
 
     @Transactional
     public AuthAccount create(String email, String name, CurrentUser.Role role, Long companyId) {

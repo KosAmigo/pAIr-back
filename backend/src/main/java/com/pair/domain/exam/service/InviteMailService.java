@@ -10,8 +10,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.mail.MailException;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
@@ -32,8 +32,9 @@ import com.pair.domain.exam.repository.ExamParticipantRepository;
  * 입장 토큰 원문은 DB 에 없어서 초대 메일에만 링크가 들어간다. 안내·알림 메일은 "초대 메일의 링크"를 가리킨다.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor
 public class InviteMailService {
-    private static final Logger log = LoggerFactory.getLogger(InviteMailService.class);
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(KST);
 
@@ -41,14 +42,6 @@ public class InviteMailService {
     private final ExamParticipantRepository participants;
     private final TransactionTemplate tx;
     private final ExamProperties props;
-
-    public InviteMailService(MailClient mail, ExamParticipantRepository participants, TransactionTemplate tx,
-            ExamProperties props) {
-        this.mail = mail;
-        this.participants = participants;
-        this.tx = tx;
-        this.props = props;
-    }
 
     @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)

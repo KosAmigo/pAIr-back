@@ -17,6 +17,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -27,8 +29,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.pair.global.error.ConflictException;
 
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class CreditPurchaseService {
-    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(CreditPurchaseService.class);
     /** 결제 승인 후 환불할 수 있는 기간 (7일을 시각으로 센다) */
     public static final Duration REFUND_WINDOW = Duration.ofHours(168);
     private static final String REFUND_REASON = "고객 요청 환불";
@@ -42,14 +45,6 @@ public class CreditPurchaseService {
     private final CreditService credits;
     private final TossPaymentClient toss;
     private final TransactionTemplate transactions;
-
-    public CreditPurchaseService(CreditPurchaseRepository purchases, CreditService credits,
-                                 TossPaymentClient toss, TransactionTemplate transactions) {
-        this.purchases = purchases;
-        this.credits = credits;
-        this.toss = toss;
-        this.transactions = transactions;
-    }
 
     public List<ProductResponse> products() { return PRODUCTS; }
 

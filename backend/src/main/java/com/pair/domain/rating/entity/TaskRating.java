@@ -5,6 +5,9 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 /**
  * 과제 하나의 첫 응시 누적값 (task_ratings). 평균 점수 = scoreSum / scoredCount, 사람 수 = scoredCount.
@@ -12,6 +15,8 @@ import java.time.Instant;
  */
 @Entity
 @Table(name = "task_ratings")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class TaskRating {
 
     @Id
@@ -35,19 +40,11 @@ public class TaskRating {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    protected TaskRating() {}
-
     public TaskRating(Long taskId, double rating, Instant at) {
         this.taskId = taskId;
         this.rating = rating;
         this.updatedAt = at;
     }
-
-    public Long getTaskId() { return taskId; }
-    public int getScoredCount() { return scoredCount; }
-    public double getScoreSum() { return scoreSum; }
-    public double getTakerMmrSum() { return takerMmrSum; }
-    public double getRating() { return rating; }
 
     /** 평균 점수(0~100). 아직 없으면 null */
     public Double averageScore() {

@@ -23,8 +23,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -58,9 +57,9 @@ import com.fasterxml.jackson.databind.JsonNode;
  * 결과는 report.json 과 콘솔 요약으로 남긴다.
  */
 @Service
+@Slf4j
 public class ScoringService {
 
-    private static final Logger log = LoggerFactory.getLogger(ScoringService.class);
     /**
      * 숨은 테스트 집계(개발 과제 D1, D2).
      * 이름에 required_ 또는 optional_ 표시가 하나라도 있는 과제는 표시 규칙대로 센다: required_ 실패 1개당 D1 감점, optional_ 실패는 D2.

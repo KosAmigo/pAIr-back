@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -31,6 +32,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  * - OpenAI: POST /v1/files (purpose=batch, JSONL) → POST /v1/batches → GET /v1/batches/{id} → GET /v1/files/{output_file_id}/content
  */
 @Component
+@RequiredArgsConstructor
 public class BatchClient {
 
     /** Spring AI 1.1 이 Anthropic 에 보내는 값과 같게 맞춘다 (AnthropicApi.DEFAULT_ANTHROPIC_VERSION, 구조화 출력 베타). */
@@ -40,12 +42,6 @@ public class BatchClient {
     private final AiKeyProperties keys;
     private final PairProperties props;
     private final ObjectMapper json;
-
-    public BatchClient(AiKeyProperties keys, PairProperties props, ObjectMapper json) {
-        this.keys = keys;
-        this.props = props;
-        this.json = json;
-    }
 
     public record Req(String customId, ObjectNode body) {}
 

@@ -16,8 +16,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,9 +34,10 @@ import com.pair.domain.task.repository.TaskRepository;
  * 이미 있는 과제·앞서 받은 주제와 겹치지 않게 하고, 3개가 안 되거나 유형이 겹치면 1번만 다시 요청한다.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor
 public class TaskSuggestionService {
 
-    private static final Logger log = LoggerFactory.getLogger(TaskSuggestionService.class);
     static final int COUNT = 3;
     static final int MAX_EXCLUDE = 20;
     static final int MAX_TOPIC = 100;
@@ -90,13 +91,6 @@ public class TaskSuggestionService {
     private final TaskRepository records;
     private final Clock clock;
     private final Map<Long, Deque<Instant>> calls = new HashMap<>();
-
-    public TaskSuggestionService(TaskGenAiService ai, TaskGenProperties props, TaskRepository records, Clock clock) {
-        this.ai = ai;
-        this.props = props;
-        this.records = records;
-        this.clock = clock;
-    }
 
     /** 요청 검사. 잘못되면 IllegalArgumentException(400). track 은 대문자로 맞춘 새 요청을 돌려준다 */
     static Request validated(Request r) {

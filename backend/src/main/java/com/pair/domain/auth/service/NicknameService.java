@@ -5,6 +5,7 @@ import com.pair.domain.auth.repository.AuthAccountRepository;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,16 +14,13 @@ import org.springframework.transaction.annotation.Transactional;
  * 중복은 대소문자를 무시해 검사한다(key = 소문자). 운영자로 오해할 이름은 막는다.
  */
 @Service
+@RequiredArgsConstructor
 public class NicknameService {
 
     private static final Pattern ALLOWED = Pattern.compile("[가-힣A-Za-z0-9_]{2,12}");
     private static final Set<String> RESERVED = Set.of("admin", "administrator", "관리자", "운영자", "운영진", "pair", "페어", "system", "시스템");
 
     private final AuthAccountRepository accounts;
-
-    public NicknameService(AuthAccountRepository accounts) {
-        this.accounts = accounts;
-    }
 
     /** 앞뒤 공백을 지운다 */
     public static String normalize(String nickname) {

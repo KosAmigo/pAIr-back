@@ -4,9 +4,14 @@ import java.time.Instant;
 
 import com.pair.global.error.ConflictException;
 import jakarta.persistence.*;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "credit_purchases")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class CreditPurchase {
     /** REFUNDING: 크레딧을 빼고 토스 결제 취소를 요청한 중간 상태 */
     public enum Status {
@@ -55,8 +60,6 @@ public class CreditPurchase {
     @Column(name = "refund_started_at")
     private Instant refundStartedAt;
 
-    protected CreditPurchase() {}
-
     public CreditPurchase(Long userId, int credits, int amountKrw, String orderId) {
         this.userId = userId;
         this.credits = credits;
@@ -93,18 +96,4 @@ public class CreditPurchase {
     public void refunded() { move(Status.REFUNDED); refundedAt = Instant.now(); }
     /** 토스가 취소를 거절했다: 결제는 그대로 완료 상태다 */
     public void refundRejected() { move(Status.PAID); }
-    public Long getId() { return id; }
-    public Long getUserId() { return userId; }
-    public int getCredits() { return credits; }
-    public int getAmountKrw() { return amountKrw; }
-    public Status getStatus() { return status; }
-    public String getOrderId() { return orderId; }
-    public String getPaymentKey() { return paymentKey; }
-    public String getConfirmationKey() { return confirmationKey; }
-    public Instant getConfirmationStartedAt() { return confirmationStartedAt; }
-    public Instant getCreatedAt() { return createdAt; }
-    public Instant getPaidAt() { return paidAt; }
-    public Instant getRefundedAt() { return refundedAt; }
-    public String getRefundKey() { return refundKey; }
-    public Instant getRefundStartedAt() { return refundStartedAt; }
 }

@@ -7,8 +7,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -23,9 +22,8 @@ import com.pair.domain.exam.repository.ProctorEventRepository;
  * 이 기록이 있는 구간의 사진(상시 저장분)은 콘솔에서 시각 범위로 열 수 있다.
  */
 @Service
+@Slf4j
 public class SupervisionPauseService {
-    private static final Logger log = LoggerFactory.getLogger(SupervisionPauseService.class);
-
     /** 진행 중인 중단: 이벤트 번호와 시작 시각 */
     private record Open(Long eventId, Instant startedAt) {}
 

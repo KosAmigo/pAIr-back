@@ -6,9 +6,14 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "auth_refresh_sessions")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class RefreshSession {
     @Id
     @Column(name = "session_id", length = 43)
@@ -25,8 +30,6 @@ public class RefreshSession {
 
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
-
-    protected RefreshSession() {}
 
     public RefreshSession(String sessionId, long userId, String tokenHash, Instant createdAt, Instant expiresAt) {
         this.sessionId = sessionId;

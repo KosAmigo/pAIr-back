@@ -2,6 +2,9 @@ package com.pair.domain.exam.entity;
 
 import java.time.Instant;
 
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -23,10 +26,11 @@ import jakarta.persistence.Table;
  */
 @Entity
 @Table(name = "exam_participants")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ExamParticipant {
 
     public enum InviteStatus { PENDING, SENT, FAILED }
-
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -77,9 +81,6 @@ public class ExamParticipant {
     @Column(name = "link_expired_at")
     private Instant linkExpiredAt;
 
-
-    protected ExamParticipant() {}
-
     public ExamParticipant(ExamSession session, String email, String name, String inviteTokenHash, Instant invitedAt) {
         this.session = session;
         this.email = email;
@@ -95,7 +96,6 @@ public class ExamParticipant {
         this.inviteStatus = InviteStatus.PENDING;
         this.inviteError = null;
     }
-
 
     /** 처음 입장한 시각만 남긴다 (새로 고침해도 바뀌지 않음) */
     public void markEntered(Instant at) {
@@ -121,21 +121,7 @@ public class ExamParticipant {
         return error == null ? null : error.substring(0, Math.min(255, error.length()));
     }
 
-    public Long getId() { return id; }
-    public ExamSession getSession() { return session; }
-    public String getEmail() { return email; }
-    public String getName() { return name; }
-    public String getInviteTokenHash() { return inviteTokenHash; }
-    public InviteStatus getInviteStatus() { return inviteStatus; }
-    public String getInviteError() { return inviteError; }
-    public Instant getInvitedAt() { return invitedAt; }
-    public Instant getRemindedAt() { return remindedAt; }
-    public Instant getEnteredAt() { return enteredAt; }
-    public Instant getLastSeenAt() { return lastSeenAt; }
-    public String getVisionKey() { return visionKey; }
-
     public void assignVisionKey(String key) {
         this.visionKey = key;
     }
-    public Instant getLinkExpiredAt() { return linkExpiredAt; }
 }

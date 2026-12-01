@@ -3,6 +3,7 @@ package com.pair.domain.attempt.service;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import com.pair.domain.attempt.dto.AttemptStateDto;
@@ -11,12 +12,15 @@ import com.pair.domain.attempt.repository.AttemptRepository;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.MeterBinder;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * 모니터링용 "채점 대기 건수". 채점 큐가 따로 없어서, 제출을 마치고 채점 단계(SCORING)에 있는 응시 수를 센다.
  * Prometheus 가 15초마다 읽을 때마다 DB 를 치지 않도록 결과를 잠깐(10초) 들고 있는다.
  */
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class GradingQueueMetricsService implements MeterBinder {
 
     static final Duration CACHE = Duration.ofSeconds(10);
@@ -24,10 +28,6 @@ public class GradingQueueMetricsService implements MeterBinder {
     private final AttemptRepository attempts;
     private final AtomicLong cached = new AtomicLong();
     private volatile long readAtNanos = System.nanoTime() - CACHE.toNanos() - 1;
-
-    public GradingQueueMetricsService(AttemptRepository attempts) {
-        this.attempts = attempts;
-    }
 
     @Override
     public void bindTo(MeterRegistry registry) {
@@ -43,8 +43,7 @@ public class GradingQueueMetricsService implements MeterBinder {
             try {
                 cached.set(attempts.countByStatus(AttemptStateDto.Status.SCORING));
             } catch (RuntimeException e) {
-                org.slf4j.LoggerFactory.getLogger(GradingQueueMetricsService.class)
-                        .warn("채점 대기 건수를 읽지 못했습니다: {}", e.getMessage());
+                log.warn("채점 대기 건수를 읽지 못했습니다: {}", e.getMessage());
             }
             readAtNanos = now;
         }

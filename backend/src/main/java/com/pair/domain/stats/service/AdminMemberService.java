@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -27,6 +28,7 @@ import com.pair.global.security.CurrentUser.Role;
  * 회원별 값은 페이지의 회원 ID 로 한 번씩만 모아 읽는다 (회원마다 따로 조회하지 않는다).
  */
 @Service
+@RequiredArgsConstructor
 public class AdminMemberService {
 
     static final int DEFAULT_SIZE = 20;
@@ -52,16 +54,6 @@ public class AdminMemberService {
     private final CreditLedgerRepository ledger;
     private final CompanyRepository companies;
     private final ObjectMapper json;
-
-    public AdminMemberService(AuthAccountRepository accounts, AttemptRepository attempts, AttemptReportRepository reports,
-            CreditLedgerRepository ledger, CompanyRepository companies, ObjectMapper json) {
-        this.accounts = accounts;
-        this.attempts = attempts;
-        this.reports = reports;
-        this.ledger = ledger;
-        this.companies = companies;
-        this.json = json;
-    }
 
     @Transactional(readOnly = true)
     public AdminMemberPageResponse members(RoleFilter role, String query, int page, int size) {

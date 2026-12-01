@@ -16,8 +16,7 @@ import jakarta.annotation.PreDestroy;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.Metrics;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
@@ -32,9 +31,9 @@ import com.pair.global.config.ScoringQueueProperties;
  */
 @Service
 @ConditionalOnProperty(prefix = "pair.scoring-queue", name = "enabled", havingValue = "true")
+@Slf4j
 public class ScoringWorkerService {
 
-    private static final Logger log = LoggerFactory.getLogger(ScoringWorkerService.class);
     private static final Duration POLL = Duration.ofSeconds(2);
     private static final Duration REDIS_DOWN_PAUSE = Duration.ofSeconds(5);
 

@@ -11,6 +11,9 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 /**
  * 사진 상시 저장 묶음 1개 (한 채널의 10초 정렬 구간, 초당 1장). 파일은 파일 저장소(exam-stream/...)에 있고 DB 에는 색인만 둔다.
@@ -19,6 +22,8 @@ import jakarta.persistence.UniqueConstraint;
 @Entity
 @Table(name = "proctor_stream_packs",
         uniqueConstraints = @UniqueConstraint(name = "uq_stream_pack", columnNames = {"participant_id", "channel", "start_at"}))
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ProctorStreamPack {
 
     /** 사진을 보낸 채널. 이벤트의 출처(source)와 WEBCAM=PC_CAM, PHONE=PHONE_CAM 으로 대응한다 */
@@ -87,8 +92,6 @@ public class ProctorStreamPack {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
-    protected ProctorStreamPack() {}
-
     public ProctorStreamPack(Long sessionId, Long participantId, Channel channel, Instant startAt, Instant endAt, int frameCount,
             int sizeBytes, String storageKey, Instant createdAt) {
         this.sessionId = sessionId;
@@ -112,15 +115,6 @@ public class ProctorStreamPack {
         this.deletedAt = at;
     }
 
-    public Long getId() { return id; }
-    public Long getSessionId() { return sessionId; }
-    public Long getParticipantId() { return participantId; }
-    public Channel getChannel() { return channel; }
-    public Instant getStartAt() { return startAt; }
-    public Instant getEndAt() { return endAt; }
+    /** 필드는 short 이지만 호출하는 쪽은 int 로 쓴다 */
     public int getFrameCount() { return frameCount; }
-    public int getSizeBytes() { return sizeBytes; }
-    public String getStorageKey() { return storageKey; }
-    public Instant getCreatedAt() { return createdAt; }
-    public Instant getDeletedAt() { return deletedAt; }
 }

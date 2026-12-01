@@ -7,6 +7,7 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.HandlerMapping;
@@ -26,6 +27,7 @@ import jakarta.servlet.http.HttpServletResponse;
  * - 없는 응시는 404
  */
 @Component
+@RequiredArgsConstructor
 public class AttemptOwnerInterceptor implements HandlerInterceptor {
 
     public static final String INVITE = "X-Pair-Invite";
@@ -44,12 +46,6 @@ public class AttemptOwnerInterceptor implements HandlerInterceptor {
     private final AttemptRepository records;
     private final CurrentUserResolver currentUser;
     private final LiveAttemptAccessService live;
-
-    public AttemptOwnerInterceptor(AttemptRepository records, CurrentUserResolver currentUser, LiveAttemptAccessService live) {
-        this.records = records;
-        this.currentUser = currentUser;
-        this.live = live;
-    }
 
     @Override
     @SuppressWarnings("unchecked")

@@ -45,6 +45,7 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -53,6 +54,7 @@ import org.springframework.transaction.annotation.Transactional;
  * (다시 만들기를 했으면 최신 시도가 보인다). label 이 있는 호출(관문 REVIEW 계열)은 제외한다. json 을 못 읽은 칸은 null.
  */
 @Component
+@RequiredArgsConstructor
 public class TaskGenContentService {
 
     static final int NOTES_MAX = 2000;
@@ -62,12 +64,6 @@ public class TaskGenContentService {
     private final TaskGenJobRepository jobs;
     private final TaskGenCallRepository calls;
     private final ObjectMapper json;
-
-    public TaskGenContentService(TaskGenJobRepository jobs, TaskGenCallRepository calls, ObjectMapper json) {
-        this.jobs = jobs;
-        this.calls = calls;
-        this.json = json;
-    }
 
     /** 없는 작업이면 NoSuchElementException(404). 다른 env 의 작업도 읽는다 */
     @Transactional(readOnly = true)

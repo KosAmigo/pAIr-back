@@ -8,10 +8,15 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 /** 콘솔이 응시자에게 보낸 안내 메시지 1건 (일방향). 응시자가 확인하면 readAt 이 찍힌다. */
 @Entity
 @Table(name = "proctor_notices")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ProctorNotice {
 
     @Id
@@ -34,8 +39,6 @@ public class ProctorNotice {
     @Column(name = "read_at")
     private Instant readAt;
 
-    protected ProctorNotice() {}
-
     public ProctorNotice(Long participantId, String message, Long sentBy, Instant sentAt) {
         this.participantId = participantId;
         this.message = message;
@@ -48,10 +51,4 @@ public class ProctorNotice {
         if (readAt == null) readAt = at;
     }
 
-    public Long getId() { return id; }
-    public Long getParticipantId() { return participantId; }
-    public String getMessage() { return message; }
-    public Long getSentBy() { return sentBy; }
-    public Instant getSentAt() { return sentAt; }
-    public Instant getReadAt() { return readAt; }
 }

@@ -2,6 +2,7 @@ package com.pair.infra.ai;
 
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.document.MetadataMode;
 import org.springframework.ai.embedding.EmbeddingRequest;
 import org.springframework.ai.embedding.EmbeddingResponse;
@@ -17,16 +18,13 @@ import com.pair.global.config.AiKeyProperties;
  * 모델 선택 근거: pAIr-docs 기획/기술검증_보고서_정현.md 12번.
  */
 @Component
+@RequiredArgsConstructor
 public class EmbeddingClient {
 
     public static final String MODEL = "text-embedding-3-small";
 
     private final AiKeyProperties keys;
     private volatile OpenAiEmbeddingModel model;
-
-    public EmbeddingClient(AiKeyProperties keys) {
-        this.keys = keys;
-    }
 
     public record Result(List<float[]> vectors, long tokens) {}
 

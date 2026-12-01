@@ -7,8 +7,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.Range;
@@ -42,9 +41,9 @@ import com.pair.global.config.ScoringQueueProperties;
  */
 @Service
 @ConditionalOnProperty(prefix = "pair.scoring-queue", name = "enabled", havingValue = "true")
+@Slf4j
 public class RedisScoringQueueService implements ScoringQueueService {
 
-    private static final Logger log = LoggerFactory.getLogger(RedisScoringQueueService.class);
     private static final String GROUP = "scoring";
     private static final long DEAD_KEEP = 1000;
     private static final Duration ACTIVE_TTL = Duration.ofHours(6);

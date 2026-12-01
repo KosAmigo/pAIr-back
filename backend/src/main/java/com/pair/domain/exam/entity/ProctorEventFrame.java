@@ -11,6 +11,9 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 /**
  * 이벤트 증거 구간의 사진 1장 (이벤트 앞 8초·뒤 4초 중 한 시점, PC 웹캠 또는 휴대폰).
@@ -19,6 +22,8 @@ import jakarta.persistence.UniqueConstraint;
 @Entity
 @Table(name = "proctor_event_frames",
         uniqueConstraints = @UniqueConstraint(name = "uq_event_frame", columnNames = {"event_id", "source", "offset_ms"}))
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ProctorEventFrame {
 
     @Id
@@ -52,8 +57,6 @@ public class ProctorEventFrame {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
-    protected ProctorEventFrame() {}
-
     public ProctorEventFrame(Long sessionId, Long eventId, ProctorEvent.Source source, int offsetMs, String storageKey, int sizeBytes, Instant createdAt) {
         this.sessionId = sessionId;
         this.eventId = eventId;
@@ -74,12 +77,4 @@ public class ProctorEventFrame {
     }
 
     public Long getId() { return id; }
-    public Long getSessionId() { return sessionId; }
-    public Long getEventId() { return eventId; }
-    public ProctorEvent.Source getSource() { return source; }
-    public int getOffsetMs() { return offsetMs; }
-    public String getStorageKey() { return storageKey; }
-    public int getSizeBytes() { return sizeBytes; }
-    public Instant getCreatedAt() { return createdAt; }
-    public Instant getDeletedAt() { return deletedAt; }
 }

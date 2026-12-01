@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.NoSuchElementException;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 실전 시험은 회차 종료 시각으로 따로 세므로 건드리지 않는다.
  */
 @Service
+@RequiredArgsConstructor
 public class AttemptActiveTimeService {
 
     /** 신호 간격(30초)의 세 배. 이보다 오래 끊기면 자리를 비운 것으로 본다 */
@@ -22,11 +24,6 @@ public class AttemptActiveTimeService {
 
     private final AttemptRepository attempts;
     private final Clock clock;
-
-    public AttemptActiveTimeService(AttemptRepository attempts, Clock clock) {
-        this.attempts = attempts;
-        this.clock = clock;
-    }
 
     /** 화면 신호를 받고 지금까지 푼 시간을 돌려준다. 풀고 있는 자가진단 응시가 아니면 세지 않고 지금 값만 돌려준다 */
     @Transactional

@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,6 +31,7 @@ import com.pair.domain.scoring.entity.Scoring;
  * 아직 채점 표에 기록이 없는 옛 응시는 JSON 을 그대로 쓴다.
  */
 @Component
+@RequiredArgsConstructor
 public class ScoringReportRepository {
 
     private final ScoringRepository scorings;
@@ -40,20 +42,6 @@ public class ScoringReportRepository {
     private final RubricCheckRepository checks;
     private final PromptVersionRepository versions;
     private final ObjectMapper json;
-
-    public ScoringReportRepository(ScoringRepository scorings, CheckResultRepository results,
-                               JudgeCallRepository calls, JudgeVerdictRepository verdicts,
-                               RubricItemRepository items, RubricCheckRepository checks,
-                               PromptVersionRepository versions, ObjectMapper json) {
-        this.scorings = scorings;
-        this.results = results;
-        this.calls = calls;
-        this.verdicts = verdicts;
-        this.items = items;
-        this.checks = checks;
-        this.versions = versions;
-        this.json = json;
-    }
 
     /** @param stored attempt_reports 의 JSON (없으면 null) */
     @Transactional(readOnly = true)

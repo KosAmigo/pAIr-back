@@ -28,6 +28,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 원장(rating_events)이 attempt_id 로 유일해 같은 응시는 한 번만 반영된다.
  */
 @Service
+@RequiredArgsConstructor
 public class RatingService {
 
     public enum Outcome { APPLIED, ALREADY, NOT_ELIGIBLE }
@@ -56,20 +58,6 @@ public class RatingService {
     private final AuthAccountRepository accounts;
     private final ObjectMapper json;
     private final EntityManager em;
-
-    public RatingService(RatingProperties props, UserRatingRepository users, TaskRatingRepository tasks, RatingEventRepository events,
-                         AttemptRepository attempts, AttemptReportRepository reports, AuthAccountRepository accounts,
-                         ObjectMapper json, EntityManager em) {
-        this.props = props;
-        this.users = users;
-        this.tasks = tasks;
-        this.events = events;
-        this.attempts = attempts;
-        this.reports = reports;
-        this.accounts = accounts;
-        this.json = json;
-        this.em = em;
-    }
 
     /** 채점이 끝난 응시를 MMR 에 반영한다. 첫 응시가 아니거나 대상이 아니면 아무것도 하지 않는다 */
     @Transactional

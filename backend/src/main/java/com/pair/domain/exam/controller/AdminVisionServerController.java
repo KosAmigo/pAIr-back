@@ -1,5 +1,6 @@
 package com.pair.domain.exam.controller;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -18,13 +19,10 @@ import com.pair.global.security.CurrentUser;
 /** 관리자(ADMIN) 전용: 추론 서버(RunPod Pod)의 상태를 보고 켜고 끈다. 기업 담당자·감독관은 403 */
 @RestController
 @RequestMapping("/api/admin/vision-server")
+@RequiredArgsConstructor
 public class AdminVisionServerController {
 
     private final VisionServerService server;
-
-    public AdminVisionServerController(VisionServerService server) {
-        this.server = server;
-    }
 
     @GetMapping
     public VisionServerStatusResponse status(CurrentUser user) {

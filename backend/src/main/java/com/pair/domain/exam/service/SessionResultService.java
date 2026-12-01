@@ -12,8 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,9 +31,9 @@ import com.pair.domain.exam.repository.ProctorEventRepository;
  * DB 조회는 대상자 1번 + 이벤트 집계 1번 + 사진 용량 합 1번 (대상자 수만큼 반복 조회하지 않는다).
  */
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class SessionResultService {
-    private static final Logger log = LoggerFactory.getLogger(SessionResultService.class);
-
     /** 영상 스트리밍으로 감독했다면 보냈을 양 (cam-proctor 전송량 패널과 같은 가정) */
     static final long VIDEO_BITS_PER_SECOND = 1_500_000;
     private static final int BUCKET = 10;
@@ -67,16 +67,6 @@ public class SessionResultService {
     private final AttemptStateRepository attempts;
     private final ParticipantProgressService progress;
     private final Clock clock;
-
-    public SessionResultService(ExamSessionService sessions, ExamParticipantRepository participants,
-            ProctorEventRepository events, AttemptStateRepository attempts, ParticipantProgressService progress, Clock clock) {
-        this.sessions = sessions;
-        this.participants = participants;
-        this.events = events;
-        this.attempts = attempts;
-        this.progress = progress;
-        this.clock = clock;
-    }
 
     @Transactional(readOnly = true)
     public Result result(Long sessionId) {

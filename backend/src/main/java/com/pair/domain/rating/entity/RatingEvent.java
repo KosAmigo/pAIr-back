@@ -9,6 +9,9 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 /**
  * MMR 에 반영한 응시 하나 (rating_events, 추가만 한다). 그때의 입력(점수·기대 점수·K·과제 MMR)을 남겨
@@ -16,6 +19,8 @@ import java.time.Instant;
  */
 @Entity
 @Table(name = "rating_events")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class RatingEvent {
 
     /** 지금은 첫 응시만. 나중에 복기 보너스 등을 더한다(기획안 §10) */
@@ -68,8 +73,6 @@ public class RatingEvent {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
-    protected RatingEvent() {}
-
     public RatingEvent(Long attemptId, Type type, Long userId, Long taskId, int seasonId, double score, double expected, double k,
                        double userMmrBefore, double userMmrAfter, double taskRatingBefore, Instant scoredAt, Instant createdAt) {
         this.attemptId = attemptId;
@@ -87,16 +90,4 @@ public class RatingEvent {
         this.createdAt = createdAt;
     }
 
-    public Long getAttemptId() { return attemptId; }
-    public Type getType() { return type; }
-    public Long getUserId() { return userId; }
-    public Long getTaskId() { return taskId; }
-    public int getSeasonId() { return seasonId; }
-    public double getScore() { return score; }
-    public double getExpected() { return expected; }
-    public double getK() { return k; }
-    public double getUserMmrBefore() { return userMmrBefore; }
-    public double getUserMmrAfter() { return userMmrAfter; }
-    public double getTaskRatingBefore() { return taskRatingBefore; }
-    public Instant getScoredAt() { return scoredAt; }
 }

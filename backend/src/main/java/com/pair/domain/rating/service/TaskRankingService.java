@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 지금은 리포트에서 바로 계산한다. 응시가 많아지면 집계 테이블로 옮긴다.
  */
 @Service
+@RequiredArgsConstructor
 public class TaskRankingService {
 
     private static final int MAX_SIZE = 100;
@@ -35,13 +37,6 @@ public class TaskRankingService {
     private final AttemptReportRepository reports;
     private final RatingService ratings;
     private final ObjectMapper json;
-
-    public TaskRankingService(TaskRepository tasks, AttemptReportRepository reports, RatingService ratings, ObjectMapper json) {
-        this.tasks = tasks;
-        this.reports = reports;
-        this.ratings = ratings;
-        this.json = json;
-    }
 
     /** 한 사람의 이번 시즌 기록 */
     record Best(long userId, String nickname, boolean rankingPublic, double best, Instant achievedAt, int attempts, int reviews) {

@@ -12,6 +12,7 @@ import java.util.NoSuchElementException;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +25,7 @@ import com.pair.domain.attempt.repository.CheckpointRepository;
  * 응시 하나를 주면 그 응시가 속한 트리 전체(뿌리부터 모든 갈래)를 평평한 목록으로 돌려준다. 화면이 parent 로 트리를 세운다.
  */
 @Service
+@RequiredArgsConstructor
 public class ReplayTreeService {
 
     /** 항목 하나의 점수 (리포트의 items) */
@@ -42,12 +44,6 @@ public class ReplayTreeService {
     private final AttemptRepository records;
     private final CheckpointRepository checkpoints;
     private final ReplayReportService reports;
-
-    public ReplayTreeService(AttemptRepository records, CheckpointRepository checkpoints, ReplayReportService reports) {
-        this.records = records;
-        this.checkpoints = checkpoints;
-        this.reports = reports;
-    }
 
     @Transactional(readOnly = true)
     public List<Node> tree(Long userId, String attemptId) {

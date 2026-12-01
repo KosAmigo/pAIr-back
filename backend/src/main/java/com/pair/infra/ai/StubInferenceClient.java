@@ -4,6 +4,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.context.annotation.Conditional;
@@ -19,16 +20,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  */
 @Component
 @Conditional(InferenceUrlMissing.class)
+@RequiredArgsConstructor
 public class StubInferenceClient implements InferenceClient {
 
     private final ObjectMapper json;
     private final Map<String, Mode> sessions = new ConcurrentHashMap<>();
     private final AtomicLong received = new AtomicLong();
     private volatile Listener listener;
-
-    public StubInferenceClient(ObjectMapper json) {
-        this.json = json;
-    }
 
     @Override
     public StartResult start(String sessionKey, Mode mode, long startedAtMs, boolean recalibrate) {

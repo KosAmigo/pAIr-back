@@ -9,8 +9,8 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -36,11 +36,11 @@ import com.pair.infra.ai.Judge;
  * 근거(evidence)는 코드가 실제로 있는 것인지 확인하고, 없는 근거만 대고 걸렸다고 한 판정은 기존 규칙대로 NO_EVIDENCE 가 된다.
  */
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class GradeAgentService {
 
     public static final String AGENT = "grade-judge";
-
-    private static final Logger log = LoggerFactory.getLogger(GradeAgentService.class);
 
     /** 에이전트가 낸 판정을 기존 판정과 같은 규칙(ScoringService.combine)으로 처리하려고 쓰는 가짜 채점 모델 */
     private record AgentJudge(String model) implements Judge {
@@ -64,14 +64,6 @@ public class GradeAgentService {
     private final AgentProperties props;
     private final PairProperties pair;
     private final ObjectMapper json;
-
-    public GradeAgentService(AgentRunnerService runner, AgentDefinitionService definitions, AgentProperties props, PairProperties pair, ObjectMapper json) {
-        this.runner = runner;
-        this.definitions = definitions;
-        this.props = props;
-        this.pair = pair;
-        this.json = json;
-    }
 
     /** 에이전트가 판정할 항목 코드(설정, 비면 C1 C2 J3 P3) */
     public List<String> checkCodes() {

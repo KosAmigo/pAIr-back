@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,6 +33,7 @@ import com.pair.domain.exam.repository.ProctorNoticeRepository;
  * 동의와 함께 저장된 결과(ProctorConsent.envCheck)와 비교해 더 최근 것을 보여 준다.
  */
 @Service
+@RequiredArgsConstructor
 public class EnvCheckService {
 
     /** 진행 상태 JSON 최대 길이 */
@@ -43,16 +45,6 @@ public class EnvCheckService {
     private final ProctorNoticeRepository notices;
     private final ObjectMapper json;
     private final Clock clock;
-
-    public EnvCheckService(ExamParticipantRepository participants, EnvCheckProgressRepository progress,
-            ProctorConsentRepository consents, ProctorNoticeRepository notices, ObjectMapper json, Clock clock) {
-        this.participants = participants;
-        this.progress = progress;
-        this.consents = consents;
-        this.notices = notices;
-        this.json = json;
-        this.clock = clock;
-    }
 
     /** 응시자 브라우저가 올리는 점검 진행 상태. 대상자당 최신 1건을 덮어쓴다 */
     @Transactional

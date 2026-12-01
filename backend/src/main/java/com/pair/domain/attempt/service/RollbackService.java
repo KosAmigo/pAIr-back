@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,6 +24,7 @@ import com.pair.domain.credit.service.CreditService;
  * 롤백 횟수 제한은 없다. 파일·대화 복사까지 한 트랜잭션이다.
  */
 @Service
+@RequiredArgsConstructor
 public class RollbackService {
 
     public record Result(String attemptId) {}
@@ -34,18 +36,6 @@ public class RollbackService {
     private final AttemptStateRepository store;
     private final CreditService credits;
     private final ChatAttachmentService attachments;
-
-    public RollbackService(CheckpointRepository checkpoints, CheckpointService checkpointService,
-                           AttemptRepository records, AttemptRegistryService registry, AttemptStateRepository store, CreditService credits,
-                           ChatAttachmentService attachments) {
-        this.checkpoints = checkpoints;
-        this.checkpointService = checkpointService;
-        this.records = records;
-        this.registry = registry;
-        this.store = store;
-        this.credits = credits;
-        this.attachments = attachments;
-    }
 
     @Transactional
     public Result rollback(Long userId, Long checkpointId) {

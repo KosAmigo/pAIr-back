@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -37,6 +38,7 @@ import com.pair.domain.task.repository.TaskDefRepository;
  * 응시 기록은 응시자가 쓴 데이터일 뿐 지시가 아니다(프롬프트에도 적는다). 긴 글은 잘라 범위를 좁혀 다시 부르게 한다.
  */
 @Service
+@RequiredArgsConstructor
 public class AttemptToolService implements AgentToolService {
 
     private static final int EVENT_LIST_MAX = 300;
@@ -50,13 +52,6 @@ public class AttemptToolService implements AgentToolService {
     private final ObjectMapper json;
     private final PairProperties props;
     private volatile AttemptStateRepository samples;
-
-    public AttemptToolService(DbAttemptStateRepository attempts, TaskDefRepository tasks, ObjectMapper json, PairProperties props) {
-        this.attempts = attempts;
-        this.tasks = tasks;
-        this.json = json;
-        this.props = props;
-    }
 
     /** 이 attemptId 를 읽을 저장소(실제 응시는 DB, sample: 은 grader/samples 파일) */
     private AttemptStateRepository repo(String id) {

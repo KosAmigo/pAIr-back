@@ -12,6 +12,7 @@ import com.pair.domain.company.service.CompanyInquiryService;
 import com.pair.domain.company.service.CompanyMemberService;
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.validation.annotation.Validated;
@@ -32,18 +33,12 @@ import jakarta.validation.Valid;
 @RestController
 @RequestMapping("/api/admin")
 @Validated
+@RequiredArgsConstructor
 public class AdminCompanyController {
 
     private final CompanyInquiryService inquiries;
     private final CompanyMemberService members;
     private final CompanyDeletionService deletion;
-
-    public AdminCompanyController(CompanyInquiryService inquiries, CompanyMemberService members,
-            CompanyDeletionService deletion) {
-        this.inquiries = inquiries;
-        this.members = members;
-        this.deletion = deletion;
-    }
 
     @GetMapping("/company-inquiries")
     public List<InquiryResponse> inquiries(CurrentUser user) {

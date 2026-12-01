@@ -1,5 +1,6 @@
 package com.pair.global.security;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
@@ -14,13 +15,10 @@ import jakarta.servlet.http.HttpServletResponse;
  * 컨트롤러 메서드마다 검사를 빠뜨려도 새지 않게 한곳에서 막는다. 막을 경로는 AuthWebConfig 에서 정한다.
  */
 @Component
+@RequiredArgsConstructor
 public class AdminAccessInterceptor implements HandlerInterceptor {
 
     private final CurrentUserResolver users;
-
-    public AdminAccessInterceptor(CurrentUserResolver users) {
-        this.users = users;
-    }
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {

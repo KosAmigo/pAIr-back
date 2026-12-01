@@ -15,6 +15,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
  * </ul>
  */
 @Service
+@RequiredArgsConstructor
 public class RankingService {
 
     private static final Duration CUTOFF_TTL = Duration.ofDays(1);
@@ -38,13 +40,6 @@ public class RankingService {
     private final UserRatingRepository userRatings;
     private final TierCutoffRepository cutoffs;
     private final ObjectMapper json;
-
-    public RankingService(RatingService ratings, UserRatingRepository userRatings, TierCutoffRepository cutoffs, ObjectMapper json) {
-        this.ratings = ratings;
-        this.userRatings = userRatings;
-        this.cutoffs = cutoffs;
-        this.json = json;
-    }
 
     /** 한 사람의 지금 상태 */
     record Row(long userId, String nickname, boolean rankingPublic, double mmr, int ratedCount, int seasonRatedCount) {

@@ -20,8 +20,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
@@ -39,9 +38,9 @@ import jakarta.annotation.PreDestroy;
  * 상한은 줍는 순간 세는 값이라 서버 여러 대가 동시에 줍는 순간에는 잠깐 넘을 수 있다.
  */
 @Component
+@Slf4j
 public class TaskGenJobService {
 
-    private static final Logger log = LoggerFactory.getLogger(TaskGenJobService.class);
     static final Duration STALE_AFTER = Duration.ofMinutes(2);
     /** 끝났는데 확인하지 않은 작업을 목록에 남겨 두는 기간. 확인하면 바로 빠진다(이 기간은 오래된 기록이 한꺼번에 쌓이지 않게 하는 안전장치) */
     static final Duration RECENT_FINISHED = Duration.ofDays(7);

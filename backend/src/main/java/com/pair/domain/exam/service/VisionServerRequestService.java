@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,17 +22,12 @@ import com.pair.domain.exam.repository.VisionServerRequestRepository;
  * 회차 취소·감독 해제·시험 종료 시각 경과 때 요청은 사라진다. 서버를 켜고 끄는 일은 VisionServerService 가 그대로 맡는다.
  */
 @Service
+@RequiredArgsConstructor
 public class VisionServerRequestService {
 
     private final VisionServerRequestRepository requests;
     private final CompanyRepository companies;
     private final Clock clock;
-
-    public VisionServerRequestService(VisionServerRequestRepository requests, CompanyRepository companies, Clock clock) {
-        this.requests = requests;
-        this.companies = companies;
-        this.clock = clock;
-    }
 
     /** 회차를 만들거나 고치거나 취소한 뒤 부른다 (회차 저장과 같은 트랜잭션). 요청이 있어야 하는 회차면 만들고, 아니면 지운다 */
     @Transactional

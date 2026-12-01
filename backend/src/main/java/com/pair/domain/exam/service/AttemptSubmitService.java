@@ -3,8 +3,8 @@ package com.pair.domain.exam.service;
 import java.util.Collection;
 import java.util.List;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import com.pair.domain.attempt.dto.AttemptStateDto;
@@ -19,16 +19,11 @@ import com.pair.domain.attempt.repository.AttemptStateRepository;
  * finishAll 은 시험 종료 시각에 쓴다. 후속 질문 단계에서 멈춘 응시를 빈 답으로 마무리해 채점까지 보낸다.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor
 public class AttemptSubmitService {
-    private static final Logger log = LoggerFactory.getLogger(AttemptSubmitService.class);
-
     private final AttemptService attempts;
     private final AttemptStateRepository store;
-
-    public AttemptSubmitService(AttemptService attempts, AttemptStateRepository store) {
-        this.attempts = attempts;
-        this.store = store;
-    }
 
     /** 응시 행에 작업 파일을 만든다. definitionCode: 과제 내용이 있는 원본 code */
     public void prepare(Attempt r, String definitionCode) {

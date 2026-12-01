@@ -24,6 +24,7 @@ import io.micrometer.core.instrument.Metrics;
 import io.micrometer.core.instrument.Timer;
 import jakarta.annotation.PostConstruct;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -40,6 +41,7 @@ import com.pair.global.config.PairProperties;
  */
 @Component
 @ConditionalOnProperty(prefix = "pair.run", name = "mode", havingValue = "docker")
+@Slf4j
 public class SandboxRunner implements CodeRunner {
 
     /** 컨테이너 시작·컴파일에 드는 시간. 테스트 제한시간({@code timeoutSeconds})과 별도로 더 기다려 준다. */
@@ -48,7 +50,6 @@ public class SandboxRunner implements CodeRunner {
     private static final int CONTAINER_DEADLINE_MARGIN_SECONDS = 5;
     /** 실행 컨테이너 이름 앞부분. 남은 컨테이너를 찾을 때 쓴다 */
     static final String CONTAINER_PREFIX = "pair-run-";
-    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(SandboxRunner.class);
     private static final int MAX_LINES = 400;
     private static final int MAX_REPORT_CHARS = 2_000_000;
     private static final Pattern DIAGNOSTIC = Pattern.compile("^/workspace/src/(.+?\\.(?:java|py|cpp|h|hpp)):(\\d+):(?:(\\d+):)? (?:fatal )?(error|warning): (.*)$");

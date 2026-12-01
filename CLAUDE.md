@@ -53,6 +53,9 @@ Rules for IntelliJ warnings. The shared profile is `backend/.idea/inspectionProf
 - Check values that may be null (`peekFirst`, `Map.get`, external responses) before use. Never call `Optional.get()` without a check.
 - Close resources with try-with-resources. No `System.out` or `printStackTrace` in production code; use a logger.
 - Use Java 21 style: `getFirst()`/`getLast()`, `isEmpty()`, method references, `<>`.
+- Logging: `@Slf4j`.
+- Constructor injection: `private final` fields + `@RequiredArgsConstructor` (keep a hand-written constructor only when it does more than assign).
+- Entities: `@Getter` + `@NoArgsConstructor(access = PROTECTED)` only; never `@Data`/`@Setter`/`@EqualsAndHashCode`/`@ToString` on entities.
 - Don't call a `@Transactional` method from the same class (the transaction won't apply).
 - Before you finish, changed files must have no new warnings under the shared profile.
 

@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +29,7 @@ import com.pair.domain.scoring.entity.Scoring;
 
 /** 실제 응시 채점 결과를 채점 테이블(scorings, judge_calls, check_results, judge_verdicts)에 남긴다. */
 @Component
+@RequiredArgsConstructor
 public class ScoringResultRepository {
 
     static final int REF_MAX = 50;
@@ -41,18 +43,6 @@ public class ScoringResultRepository {
     private final JudgeVerdictRepository verdicts;
     private final AttemptRepository attempts;
     private final ScoringBatchRepository batches;
-
-    public ScoringResultRepository(ScoringCatalogService catalog, ScoringRepository scorings, JudgeCallRepository calls,
-                          CheckResultRepository results, JudgeVerdictRepository verdicts, AttemptRepository attempts,
-                          ScoringBatchRepository batches) {
-        this.attempts = attempts;
-        this.batches = batches;
-        this.catalog = catalog;
-        this.scorings = scorings;
-        this.calls = calls;
-        this.results = results;
-        this.verdicts = verdicts;
-    }
 
     /**
      * 채점을 시작했다고 남기고 scoring_id 를 돌려준다.

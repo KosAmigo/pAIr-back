@@ -12,9 +12,14 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "company_invites")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class CompanyInvite {
 
     @Id
@@ -53,8 +58,6 @@ public class CompanyInvite {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
-    protected CompanyInvite() {}
-
     public CompanyInvite(Long companyId, String email, CurrentUser.Role role, String tokenHash,
             Long invitedBy, Instant expiresAt, Instant createdAt) {
         this.companyId = companyId;
@@ -80,14 +83,4 @@ public class CompanyInvite {
         acceptedAt = now;
     }
 
-    public Long getId() { return id; }
-    public Long getCompanyId() { return companyId; }
-    public String getEmail() { return email; }
-    public CurrentUser.Role getRole() { return role; }
-    public String getTokenHash() { return tokenHash; }
-    public Long getInvitedBy() { return invitedBy; }
-    public Instant getExpiresAt() { return expiresAt; }
-    public Long getAcceptedUserId() { return acceptedUserId; }
-    public Instant getAcceptedAt() { return acceptedAt; }
-    public Instant getCreatedAt() { return createdAt; }
 }

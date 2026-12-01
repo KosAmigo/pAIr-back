@@ -15,6 +15,7 @@ import java.util.NoSuchElementException;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,18 +24,13 @@ import org.springframework.transaction.annotation.Transactional;
  * 실전 복사본(order-deadlock-live)은 내용 행이 따로 없어 원본(parent) code 로 내용을 찾는다.
  */
 @Component
+@RequiredArgsConstructor
 public class TaskCatalogService {
 
     private final TaskRepository records;
     private final TaskDefRepository definitions;
 
     private final TaskRatingRepository ratings;
-
-    public TaskCatalogService(TaskRepository records, TaskDefRepository definitions, TaskRatingRepository ratings) {
-        this.records = records;
-        this.definitions = definitions;
-        this.ratings = ratings;
-    }
 
     @Transactional(readOnly = true)
     public Task require(String code) {

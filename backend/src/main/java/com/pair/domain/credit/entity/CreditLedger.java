@@ -8,9 +8,14 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "credit_ledger")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class CreditLedger {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -45,8 +50,6 @@ public class CreditLedger {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
-    protected CreditLedger() {}
-
     public CreditLedger(Long userId, int amount, int balanceAfter, String reason, Long attemptId, Long turnId) {
         this.userId = userId;
         this.amount = amount;
@@ -70,13 +73,4 @@ public class CreditLedger {
         return entry;
     }
 
-    public Long getId() { return id; }
-    public Integer getSeasonId() { return seasonId; }
-    public int getBalanceAfter() { return balanceAfter; }
-    public int getAmount() { return amount; }
-    public String getReason() { return reason; }
-    public Long getAttemptId() { return attemptId; }
-    public Long getTurnId() { return turnId; }
-    public Long getPurchaseId() { return purchaseId; }
-    public Instant getCreatedAt() { return createdAt; }
 }

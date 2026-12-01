@@ -1,5 +1,6 @@
 package com.pair.global.security;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
@@ -15,15 +16,12 @@ import jakarta.servlet.http.HttpServletResponse;
  * /api/attempts/{id}/** 는 실전 응시(로그인 없음)도 쓰는 경로라 여기서 막지 않고 {@link AttemptOwnerInterceptor} 가 자가진단 응시에서만 막는다.
  */
 @Component
+@RequiredArgsConstructor
 public class CompanyAccountAccessInterceptor implements HandlerInterceptor {
 
     public static final String DENIED_MESSAGE = "기업 계정은 자가진단과 크레딧을 이용할 수 없습니다. 기존 기록은 조회만 할 수 있습니다.";
 
     private final CurrentUserResolver users;
-
-    public CompanyAccountAccessInterceptor(CurrentUserResolver users) {
-        this.users = users;
-    }
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {

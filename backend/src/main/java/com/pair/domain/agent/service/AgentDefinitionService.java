@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.stereotype.Service;
@@ -37,14 +38,11 @@ import com.pair.domain.agent.exception.AgentDefinitionException;
  * </pre>
  */
 @Service
+@RequiredArgsConstructor
 public class AgentDefinitionService {
 
     private final ObjectMapper json;
     private volatile Map<String, AgentDefinitionDto> all;
-
-    public AgentDefinitionService(ObjectMapper json) {
-        this.json = json;
-    }
 
     public AgentDefinitionDto get(String name) {
         AgentDefinitionDto d = all().get(name);

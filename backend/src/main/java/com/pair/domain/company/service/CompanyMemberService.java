@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.NoSuchElementException;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +30,7 @@ import com.pair.global.error.ForbiddenException;
 import com.pair.domain.auth.repository.RefreshSessionRepository;
 
 @Service
+@RequiredArgsConstructor
 public class CompanyMemberService {
 
     private final CompanyRepository companies;
@@ -37,17 +39,6 @@ public class CompanyMemberService {
     private final CorporateAccountService corporateAccounts;
     private final CompanyAccountEventRepository events;
     private final EmailVerificationService emailVerification;
-
-    public CompanyMemberService(CompanyRepository companies, AuthAccountRepository accounts,
-            RefreshSessionRepository sessions, CorporateAccountService corporateAccounts,
-            CompanyAccountEventRepository events, EmailVerificationService emailVerification) {
-        this.companies = companies;
-        this.accounts = accounts;
-        this.sessions = sessions;
-        this.corporateAccounts = corporateAccounts;
-        this.events = events;
-        this.emailVerification = emailVerification;
-    }
 
     @Transactional(readOnly = true)
     public MemberListResponse membersForManager(CurrentUser user) {

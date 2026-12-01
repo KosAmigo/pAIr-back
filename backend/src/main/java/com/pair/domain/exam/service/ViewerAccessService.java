@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,6 +24,7 @@ import com.pair.global.security.WebSocketUserResolver;
  *  - 시작 전이거나 아직 입장 전이면 OFFLINE (곧 가능하다), 끝났거나 취소됐거나 제출했으면 ERROR
  */
 @Service
+@RequiredArgsConstructor
 public class ViewerAccessService {
 
     private final WebSocketUserResolver users;
@@ -30,15 +32,6 @@ public class ViewerAccessService {
     private final ExamParticipantRepository participants;
     private final ParticipantProgressService progress;
     private final Clock clock;
-
-    public ViewerAccessService(WebSocketUserResolver users, ConsoleAccessService access, ExamParticipantRepository participants,
-            ParticipantProgressService progress, Clock clock) {
-        this.users = users;
-        this.access = access;
-        this.participants = participants;
-        this.progress = progress;
-        this.clock = clock;
-    }
 
     @Transactional(readOnly = true)
     public ViewerAccessDto check(Map<String, String> auth, Long sessionId, Long participantId) {

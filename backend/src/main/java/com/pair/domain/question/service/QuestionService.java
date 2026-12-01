@@ -18,6 +18,7 @@ import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,6 +42,7 @@ import com.pair.global.error.ConflictException;
  * 정답·인정 답안·근거 문서는 풀이 중에는 절대 내보내지 않는다(리포트의 correctAnswer 만 제출 뒤에 나간다).
  */
 @Service
+@RequiredArgsConstructor
 public class QuestionService {
 
     static final String TASK = "TASK";
@@ -55,21 +57,6 @@ public class QuestionService {
     private final TextAnswerRepository textAnswers;
     private final QuestionResultRepository results;
     private final ScoringRepository scorings;
-
-    public QuestionService(AttemptRepository attempts, AttemptStateRepository store, TaskQuestionRepository questions,
-                           QuestionChoiceRepository choices, ShortAnswerKeyRepository keys,
-                           ChoiceAnswerRepository choiceAnswers, TextAnswerRepository textAnswers,
-                           QuestionResultRepository results, ScoringRepository scorings) {
-        this.attempts = attempts;
-        this.store = store;
-        this.questions = questions;
-        this.choices = choices;
-        this.keys = keys;
-        this.choiceAnswers = choiceAnswers;
-        this.textAnswers = textAnswers;
-        this.results = results;
-        this.scorings = scorings;
-    }
 
     // ── 응답 모양 ─────────────────
 
