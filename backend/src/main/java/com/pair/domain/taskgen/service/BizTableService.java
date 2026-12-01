@@ -29,7 +29,7 @@ public final class BizTableService implements CalcParserService.Tables {
      * AI 가 만든 자료라 따옴표가 안 닫혀도 오류 대신 끝까지를 한 칸으로 읽는다
      */
     public static List<List<String>> parseCsv(String text) {
-        return XlsxRosterService.parseCsv(text.strip(), true).stream().filter(r -> !XlsxRosterService.isBlankRecord(r)).toList();
+        return XlsxRosterService.parseCsv(text.strip(), true).stream().filter(XlsxRosterService::hasContent).toList();
     }
 
     /** "8,430", "34%", "62000명" 같은 칸을 숫자로. 숫자가 아니면 null */

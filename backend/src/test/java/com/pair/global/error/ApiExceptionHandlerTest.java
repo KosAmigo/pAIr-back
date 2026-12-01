@@ -29,7 +29,7 @@ class ApiExceptionHandlerTest {
         }
 
         @PostMapping(value = "/sample", consumes = MediaType.APPLICATION_JSON_VALUE)
-        void post(@RequestBody Map<String, String> body) {
+        void post(@SuppressWarnings("unused") @RequestBody Map<String, String> body) {
         }
     }
 

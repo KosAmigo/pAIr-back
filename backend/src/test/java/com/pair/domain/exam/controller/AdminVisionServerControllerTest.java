@@ -47,6 +47,13 @@ class AdminVisionServerControllerTest {
     }
 
     @Test
+    @DisplayName("상태 조회는 서비스의 상태를 그대로 돌려준다")
+    void statusPassthrough() {
+        when(service.status()).thenReturn(off);
+        assertThat(controller.status(admin)).isSameAs(off);
+    }
+
+    @Test
     @DisplayName("관리자가 아니면 서비스를 부르지 않고 거절")
     void nonAdmin() {
         CurrentUser manager = new CurrentUser(2L, Role.MANAGER, 10L);

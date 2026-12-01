@@ -22,7 +22,7 @@ import com.pair.infra.ai.AiUnavailableException;
 public class ApiExceptionHandler {
 
     @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
-    ResponseEntity<Map<String, String>> noResource(Exception e) {
+    ResponseEntity<Map<String, String>> noResource() {
         return body(HttpStatus.NOT_FOUND, "없는 경로입니다. 화면은 https://localhost:5173 에서 여세요.");
     }
 
@@ -140,12 +140,12 @@ public class ApiExceptionHandler {
 
     /** 요청 본문 형식이 다름 (예: JSON 자리에 form, 파일 업로드 자리에 JSON) */
     @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
-    ResponseEntity<Map<String, String>> unsupportedMediaType(Exception e) {
+    ResponseEntity<Map<String, String>> unsupportedMediaType() {
         return body(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "요청 본문 형식이 올바르지 않습니다.");
     }
 
     @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
-    ResponseEntity<Map<String, String>> tooLarge(Exception e) {
+    ResponseEntity<Map<String, String>> tooLarge() {
         return body(HttpStatus.PAYLOAD_TOO_LARGE, "파일이 너무 큽니다 (최대 2MB).");
     }
 

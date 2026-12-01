@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
-  <!-- Qodana community 린터는 Spring/JPA 를 몰라서 아래 어노테이션이 붙은 것을 "안 쓰임"으로 잡는다. 쓰이는 것으로 인정시킨다. -->
+  <!-- Qodana community 린터는 Spring/JPA 를 몰라서 아래 어노테이션이 붙은 것을 "안 쓰임"으로 잡는다. 쓰이는 것으로 인정시킨다.
+       CI 에서만 backend/.idea/misc.xml 로 복사해 쓴다(.github/workflows/qodana.yml). IntelliJ 가 공유하는 misc.xml 은 PC마다 다른 JDK 설정이라 커밋하지 않는다. -->
   <component name="EntryPointsManager">
     <entry_points version="2.0" />
     <list size="69">

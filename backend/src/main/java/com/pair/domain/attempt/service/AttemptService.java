@@ -29,6 +29,7 @@ import com.pair.domain.attempt.service.ChatAttachmentService.Resolved;
 import com.pair.domain.attempt.repository.ChatTurnRepository;
 import com.pair.infra.sandbox.CodeRunner;
 import com.pair.infra.sandbox.JavaDiagnostics;
+import com.pair.infra.sandbox.OutputCases;
 import com.pair.infra.sandbox.SourceLanguage;
 import com.pair.domain.task.service.TaskMaterialService;
 import com.pair.domain.scoring.service.ScoringService;
@@ -115,6 +116,8 @@ public class AttemptService {
         Map<String, String> original = tasks.visibleFiles(a.taskId());
         Map<String, String> sources = runSources(id, original);
         CodeRunner.RunResult r = runner.run(sources);
+        // 출력 비교형: 공개 예시의 기대 출력은 과제 원본에서 읽는다
+        if (OutputCases.isOutputTask(original.keySet())) r = OutputCases.judge(r, original, sources, true);
         Map<String, Object> ev = new HashMap<>(CodeRunner.summary(r));
         store.appendEvent(id, "run", ev);
         // 첫 유효 결과: src 코드를 원본에서 고친 뒤 테스트가 전부 통과한 첫 실행.
@@ -125,12 +128,14 @@ public class AttemptService {
         return r;
     }
 
-    /** 실행할 파일: 작업 폴더의 src/, test/ 중 과제 언어의 소스 */
+    /** 실행할 파일: 작업 폴더의 src/, test/ 중 과제 언어의 소스. 출력 비교형은 비어 있지 않은 cases/*.in 도 */
     private Map<String, String> runSources(String id, Map<String, String> original) {
         SourceLanguage language = SourceLanguage.of(original.keySet());
         Map<String, String> sources = new HashMap<>();
+        boolean outputTask = OutputCases.isOutputTask(original.keySet());
         store.readFiles(id).forEach((k, v) -> {
-            if ((k.startsWith("src/") || k.startsWith("test/")) && language.isSource(k)) sources.put(k, v);
+            if ((k.startsWith("src/") || k.startsWith("test/")) && language.isSource(k)
+                    || outputTask && OutputCases.isInput(k) && !v.isBlank()) sources.put(k, v);
         });
         return sources;
     }

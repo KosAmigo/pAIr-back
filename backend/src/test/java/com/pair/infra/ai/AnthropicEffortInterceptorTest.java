@@ -39,10 +39,12 @@ class AnthropicEffortInterceptorTest {
     private JsonNode send(String body) throws Exception {
         var req = new MockClientHttpRequest(HttpMethod.POST, URI.create("https://api.anthropic.com/v1/messages"));
         AtomicReference<byte[]> sent = new AtomicReference<>();
-        new AnthropicEffortInterceptor("medium").intercept(req, body.getBytes(StandardCharsets.UTF_8), (r, b) -> {
+        try (var res = new AnthropicEffortInterceptor("medium").intercept(req, body.getBytes(StandardCharsets.UTF_8), (r, b) -> {
             sent.set(b);
             return new MockClientHttpResponse(new byte[0], HttpStatus.OK);
-        });
+        })) {
+            assertEquals(HttpStatus.OK, res.getStatusCode());
+        }
         return new ObjectMapper().readTree(sent.get());
     }
 

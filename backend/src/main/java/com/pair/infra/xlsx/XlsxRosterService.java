@@ -90,9 +90,9 @@ public final class XlsxRosterService {
         return out;
     }
 
-    /** 칸이 모두 비어 있는 레코드인가(빈 줄, 엑셀이 끝에 붙이는 ",,") */
-    public static boolean isBlankRecord(List<String> record) {
-        return record.stream().allMatch(String::isBlank);
+    /** 칸 중 하나라도 글이 있는 레코드인가(빈 줄, 엑셀이 끝에 붙이는 ",,"는 false) */
+    public static boolean hasContent(List<String> record) {
+        return !record.stream().allMatch(String::isBlank);
     }
 
     /**
