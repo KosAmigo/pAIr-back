@@ -33,7 +33,6 @@ import com.pair.global.config.ExamIntegrationTest;
 import com.pair.global.security.HeaderCurrentUserResolver;
 import com.pair.infra.storage.TaskFileStorage;
 
-/** 관리자 과제 삭제: 숨김 과제만 지워지고 딸린 행도 함께 사라진다. 공개·응시 기록·회차·복사본이 있으면 409 */
 class TaskDeleteIntegrationTest extends ExamIntegrationTest {
 
     @Autowired MockMvc mvc;

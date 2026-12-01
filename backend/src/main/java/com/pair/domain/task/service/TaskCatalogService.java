@@ -22,10 +22,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * 과제 code(화면·API 에서 쓰는 이름) ↔ tasks.task_id(DB 외래 키) 변환과, 과제 행 → 과제 내용(TaskDefDto) 연결.
- * 실전 복사본(order-deadlock-live)은 내용 행이 따로 없어 원본(parent) code 로 내용을 찾는다.
- */
+/** 실전 복사본(order-deadlock-live)은 내용 행이 없어 원본(parent) code 로 내용을 찾는다. */
 @Component
 @RequiredArgsConstructor
 public class TaskCatalogService {
@@ -45,7 +42,7 @@ public class TaskCatalogService {
         return records.findById(id).orElseThrow(() -> new NoSuchElementException("없는 과제입니다: " + id));
     }
 
-    /** 과제 내용(설명·파일)이 있는 code. 복사본이면 원본 code */
+    /** 복사본이면 원본 code */
     @Transactional(readOnly = true)
     public String definitionCode(Task t) {
         if (definitions.has(t.getCode()) || t.getParentTaskId() == null) return t.getCode();
@@ -57,7 +54,6 @@ public class TaskCatalogService {
         return definitions.get(definitionCode(require(code)));
     }
 
-    /* 응시자에게 보이는 과제 한 줄 (목록용). id 는 과제 code, type 은 dev | biz */
     /**
      * people: 응시하고 채점까지 받은 사람 수(사람마다 첫 응시 하나), averageScore: 그 평균 점수(0~100, 소수 한 자리, 없으면 null).
      * 과제 MMR 은 보여 주지 않는다.
@@ -103,7 +99,7 @@ public class TaskCatalogService {
         return new Variant(t.getCode(), SourceLanguage.of(definitions.visibleFiles(t.getCode()).keySet()).name().toLowerCase(Locale.ROOT));
     }
 
-    /** 관리자 미리보기용: 상태(검수 대기 포함)와 관계없이 이 과제가 속한 묶음의 모든 언어판. 기준 과제가 먼저, 언어판이 없으면 자기 하나 */
+    /** 상태(검수 대기 포함)와 관계없이 묶음의 모든 언어판. 기준 과제가 먼저, 언어판이 없으면 자기 하나 */
     @Transactional(readOnly = true)
     public List<Variant> allVariants(String code) {
         Task base = require(require(code).groupId());
@@ -120,7 +116,7 @@ public class TaskCatalogService {
         return definition(code);
     }
 
-    /** code 목록 → 행 (순서 유지). 없는 code 면 NoSuchElementException */
+    /** 순서 유지. 없는 code 면 NoSuchElementException */
     @Transactional(readOnly = true)
     public List<Task> requireAll(List<String> codes) {
         Map<String, Task> byCode = records.findByCodeIn(codes).stream()
@@ -134,14 +130,12 @@ public class TaskCatalogService {
         return out;
     }
 
-    /** task_id → code (여러 개를 한 번에) */
     @Transactional(readOnly = true)
     public Map<Long, String> codes(Collection<Long> ids) {
         if (ids.isEmpty()) return Map.of();
         return records.findAllById(ids).stream().collect(Collectors.toMap(Task::getId, Task::getCode));
     }
 
-    /** 순서를 지킨 code 목록 */
     @Transactional(readOnly = true)
     public List<String> codesInOrder(List<Long> ids) {
         Map<Long, String> m = codes(ids);

@@ -9,7 +9,7 @@ import java.util.TreeMap;
 
 import com.pair.domain.task.dto.DocumentChunkDto;
 
-/** 메모리에 두는 구현(H2 테스트용, 그리고 DB 에 못 쓸 때 이번 채점만 계산하는 용도). 검색은 Java 코사인 유사도. */
+/** H2 테스트용, 그리고 DB 에 못 쓸 때 이번 채점만 계산하는 용도. 검색은 Java 코사인 유사도. */
 public class MemoryDocumentChunkRepository implements DocumentChunkRepository {
 
     private final Map<Long, List<DocumentChunkDto>> byFile = new HashMap<>();

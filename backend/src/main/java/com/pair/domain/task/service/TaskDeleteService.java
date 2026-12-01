@@ -14,11 +14,7 @@ import com.pair.domain.task.repository.DocumentChunkRepository;
 import com.pair.global.error.ConflictException;
 import com.pair.infra.storage.TaskFileStorage;
 
-/**
- * 관리자 과제 삭제. 공개 중이거나, 응시 기록·회차·복사본이 있는 과제는 못 지운다(409).
- * 딸린 행은 한 트랜잭션에서 모두 지우고, 저장소의 PDF 는 커밋 뒤에 지운다(실패해도 삭제는 성공, 경고 로그만).
- * 생성 작업(task_gen_jobs)은 기록이라 행은 두고 task_code 만 비운다.
- */
+/** 공개 중이거나 응시 기록·회차·복사본이 있으면 못 지운다(409). 딸린 행은 한 트랜잭션에서 지우고 저장소의 PDF 는 커밋 뒤에 지운다(실패해도 삭제는 성공, 경고 로그만). 생성 작업(task_gen_jobs)은 기록이라 행은 두고 task_code 만 비운다. */
 @Service
 @Slf4j
 @RequiredArgsConstructor
@@ -34,7 +30,7 @@ public class TaskDeleteService {
 
     @Transactional
     public void delete(String code) {
-        Task t = catalog.require(code); // 없는 과제면 404
+        Task t = catalog.require(code);
         long id = t.getId();
         if (t.getStatus() != Task.Status.HIDDEN) {
             throw new ConflictException("공개 중인 과제는 지울 수 없어요. 먼저 숨기세요");

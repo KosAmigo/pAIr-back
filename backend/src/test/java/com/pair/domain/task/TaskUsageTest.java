@@ -29,7 +29,6 @@ import com.pair.domain.task.entity.Task;
 import com.pair.domain.task.repository.TaskRepository;
 import com.pair.global.security.HeaderCurrentUserResolver;
 
-/** 검수 전 과제 용도 바꾸기와, 목록 응답의 탭·배지용 필드 */
 class TaskUsageTest extends ExamIntegrationTest {
 
     @Autowired MockMvc mvc;

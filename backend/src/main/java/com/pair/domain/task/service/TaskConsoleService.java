@@ -30,12 +30,7 @@ import com.pair.domain.task.repository.TaskRepository;
 @RequiredArgsConstructor
 public class TaskConsoleService {
 
-    /**
-     * id: 과제 code. type: dev | biz (응시 화면 TaskDefDto.type 과 같은 값).
-     * track: DEV/BIZ. generated: AI 가 만든 과제(_gen/report.json 있음). checksOk: 그 확인 검사가 모두 통과했는지(report 가 없으면 null).
-     * competencies: 이 과제가 특히 보는 역량 key(settings.competencies, 없으면 빈 목록).
-     * usage: SELF 자가진단 / LIVE 기업 실전(회차에 거는 과제). parentId: 실전 복사본이면 원본 code
-     */
+    /** generated: AI 가 만든 과제(_gen/report.json 있음). checksOk: 확인 검사가 모두 통과했는지(report 가 없으면 null). competencies: settings.competencies, 없으면 빈 목록. usage: SELF 자가진단 / LIVE 기업 실전. parentId: 실전 복사본이면 원본 code */
     public record TaskSummary(String id, String type, String title, int minutes, Task.Usage usage, String parentId,
             Task.Status status, Instant publishedAt, Instant updatedAt, String track, String difficulty, String category,
             String summary, Instant createdAt, boolean generated, Boolean checksOk, List<String> competencies) {}
@@ -51,15 +46,15 @@ public class TaskConsoleService {
     public List<TaskSummary> list() {
         List<Task> all = records.findAllByOrderByIdAsc();
         var codes = catalog.codes(all.stream().map(Task::getParentTaskId).filter(java.util.Objects::nonNull).toList());
-        Map<Long, Boolean> reports = new HashMap<>(); // 과제 id → checksOk. 키가 있으면 AI 생성 과제(값은 null 일 수 있음)
+        Map<Long, Boolean> reports = new HashMap<>();  // 키가 있으면 AI 생성 과제(값은 null 일 수 있음)
         for (TaskFile f : files.findByPath(GeneratedTaskRepository.REPORT_PATH)) reports.put(f.getTaskId(), checksOk(f.getContent()));
         return all.stream().map(t -> summary(t, t.getParentTaskId() == null ? null : codes.get(t.getParentTaskId()), reports, competenciesOf(t))).toList();
     }
 
-    /** 검수 전(HIDDEN)인 원본 과제만 용도를 바꿀 수 있다. 공개 뒤에는 응시 기록이 용도에 묶인다 */
+    /** 공개 뒤에는 응시 기록이 용도에 묶이므로 검수 전(HIDDEN) 원본 과제만 바꿀 수 있다 */
     @Transactional
     public TaskSummary changeUsage(String code, Task.Usage usage) {
-        Task t = catalog.require(code); // 없는 과제면 404
+        Task t = catalog.require(code);
         if (t.getParentTaskId() != null) throw new ConflictException("실전 복사본은 용도를 바꿀 수 없습니다.");
         if (t.getStatus() != Task.Status.HIDDEN) {
             throw new ConflictException("공개한 과제는 용도를 바꿀 수 없습니다. 복제해서 새로 만드세요.");
@@ -85,13 +80,10 @@ public class TaskConsoleService {
         return summary(catalog.require(code));
     }
 
-    /**
-     * 공개(OPEN)·숨김(HIDDEN)을 바꾼다. 기준 과제를 바꾸면 같은 base_task_id 로 묶인 언어판도 같이 바뀐다(공개 묶음).
-     * 언어판만 따로 숨기는 것은 언제나 되고, 언어판을 공개하는 것은 기준 과제가 공개일 때만 된다
-     */
+    /** 기준 과제를 바꾸면 같은 base_task_id 의 언어판도 같이 바뀐다. 언어판만 숨기는 것은 언제나 되고, 공개하는 것은 기준 과제가 공개일 때만 된다 */
     @Transactional
     public TaskSummary changeStatus(String code, Task.Status status) {
-        Task t = catalog.require(code); // 없는 과제면 404
+        Task t = catalog.require(code);
         if (t.getBaseTaskId() != null && status == Task.Status.OPEN && catalog.require(t.getBaseTaskId()).getStatus() != Task.Status.OPEN) {
             throw new ConflictException("기준 과제가 공개일 때만 다른 언어판을 공개할 수 있어요. 기준 과제를 먼저 공개하세요.");
         }
@@ -102,13 +94,13 @@ public class TaskConsoleService {
 
     private void apply(Task t, Task.Status status) {
         t.changeStatus(status, clock.instant());
-        if (status == Task.Status.OPEN) afterCommit(() -> chunkIndex.indexAsync(t.getCode())); // 자료 조각 임베딩 미리 채우기(실패해도 공개는 그대로)
+        if (status == Task.Status.OPEN) afterCommit(() -> chunkIndex.indexAsync(t.getCode()));  // 자료 조각 임베딩 미리 채우기(실패해도 공개는 그대로)
     }
 
-    /** 회차에 걸 수 있는 과제: 기업 실전(LIVE)용이고 공개(OPEN)여야 한다. 아니면 IllegalArgumentException */
+    /** 기업 실전(LIVE)용이고 공개(OPEN)여야 한다. 아니면 IllegalArgumentException */
     @Transactional(readOnly = true)
     public List<Task> requireOpenLive(List<String> codes) {
-        List<Task> rows = catalog.requireAll(codes); // 없는 과제면 404
+        List<Task> rows = catalog.requireAll(codes);
         for (Task t : rows) {
             if (t.getUsage() != Task.Usage.LIVE) {
                 throw new IllegalArgumentException("기업 실전용(LIVE) 과제만 회차에 넣을 수 있습니다: " + t.getCode());
