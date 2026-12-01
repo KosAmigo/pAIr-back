@@ -3,7 +3,7 @@
   <!-- Qodana community 린터는 Spring/JPA 를 몰라서 아래 어노테이션이 붙은 것을 "안 쓰임"으로 잡는다. 쓰이는 것으로 인정시킨다. -->
   <component name="EntryPointsManager">
     <entry_points version="2.0" />
-    <list size="36">
+    <list size="69">
       <item index="0" class="java.lang.String" itemvalue="org.springframework.web.bind.annotation.RestController" />
       <item index="1" class="java.lang.String" itemvalue="org.springframework.stereotype.Controller" />
       <item index="2" class="java.lang.String" itemvalue="org.springframework.web.bind.annotation.RequestMapping" />
@@ -40,6 +40,39 @@
       <item index="33" class="java.lang.String" itemvalue="jakarta.persistence.PostPersist" />
       <item index="34" class="java.lang.String" itemvalue="com.fasterxml.jackson.annotation.JsonProperty" />
       <item index="35" class="java.lang.String" itemvalue="com.fasterxml.jackson.annotation.JsonCreator" />
+      <item index="36" class="java.lang.String" itemvalue="org.springframework.beans.factory.annotation.Autowired" />
+      <item index="37" class="java.lang.String" itemvalue="org.springframework.beans.factory.annotation.Value" />
+      <item index="38" class="java.lang.String" itemvalue="jakarta.annotation.Resource" />
+      <item index="39" class="java.lang.String" itemvalue="jakarta.inject.Inject" />
+      <item index="40" class="java.lang.String" itemvalue="jakarta.persistence.PersistenceContext" />
+      <item index="41" class="java.lang.String" itemvalue="org.springframework.test.context.bean.override.mockito.MockitoBean" />
+      <item index="42" class="java.lang.String" itemvalue="org.springframework.test.context.bean.override.mockito.MockitoSpyBean" />
+      <item index="43" class="java.lang.String" itemvalue="org.springframework.boot.test.mock.mockito.MockBean" />
+      <item index="44" class="java.lang.String" itemvalue="org.springframework.boot.test.mock.mockito.SpyBean" />
+      <item index="45" class="java.lang.String" itemvalue="org.springframework.boot.test.web.server.LocalServerPort" />
+      <item index="46" class="java.lang.String" itemvalue="org.mockito.Mock" />
+      <item index="47" class="java.lang.String" itemvalue="org.mockito.Spy" />
+      <item index="48" class="java.lang.String" itemvalue="org.mockito.InjectMocks" />
+      <item index="49" class="java.lang.String" itemvalue="org.mockito.Captor" />
+      <item index="50" class="java.lang.String" itemvalue="org.junit.jupiter.api.io.TempDir" />
+      <item index="51" class="java.lang.String" itemvalue="jakarta.persistence.Id" />
+      <item index="52" class="java.lang.String" itemvalue="jakarta.persistence.EmbeddedId" />
+      <item index="53" class="java.lang.String" itemvalue="jakarta.persistence.Column" />
+      <item index="54" class="java.lang.String" itemvalue="jakarta.persistence.JoinColumn" />
+      <item index="55" class="java.lang.String" itemvalue="jakarta.persistence.ManyToOne" />
+      <item index="56" class="java.lang.String" itemvalue="jakarta.persistence.OneToMany" />
+      <item index="57" class="java.lang.String" itemvalue="jakarta.persistence.OneToOne" />
+      <item index="58" class="java.lang.String" itemvalue="jakarta.persistence.ManyToMany" />
+      <item index="59" class="java.lang.String" itemvalue="jakarta.persistence.Enumerated" />
+      <item index="60" class="java.lang.String" itemvalue="jakarta.persistence.Embedded" />
+      <item index="61" class="java.lang.String" itemvalue="jakarta.persistence.ElementCollection" />
+      <item index="62" class="java.lang.String" itemvalue="jakarta.persistence.GeneratedValue" />
+      <item index="63" class="java.lang.String" itemvalue="jakarta.persistence.Version" />
+      <item index="64" class="java.lang.String" itemvalue="jakarta.persistence.Lob" />
+      <item index="65" class="java.lang.String" itemvalue="jakarta.persistence.Basic" />
+      <item index="66" class="java.lang.String" itemvalue="org.hibernate.annotations.CreationTimestamp" />
+      <item index="67" class="java.lang.String" itemvalue="org.hibernate.annotations.UpdateTimestamp" />
+      <item index="68" class="java.lang.String" itemvalue="org.hibernate.annotations.JdbcTypeCode" />
     </list>
     <writeAnnotations>
       <writeAnnotation name="org.springframework.beans.factory.annotation.Autowired" />
