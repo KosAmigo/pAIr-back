@@ -133,6 +133,8 @@ public class StreamRecorderService {
     }
 
     /** @param finish true 면 올린 뒤 구간을 비운다. false 면 구간을 그대로 두고(이어서 더 모일 수 있음) 지금까지 모인 것만 올린다 */
+    // slot 은 slots 맵의 공유 객체라 offer()·flushIdle() 이 같은 인스턴스를 잠근다
+    @SuppressWarnings("SynchronizationOnLocalVariableOrMethodParameter")
     private void flushSlot(Slot slot, boolean finish) {
         Batch batch = null;
         synchronized (slot) {
@@ -148,6 +150,8 @@ public class StreamRecorderService {
         if (batch != null) persist(batch);
     }
 
+    // BusyWait: 올리기 재시도 간격이다(전용 가상 스레드에서 돌아 다른 일을 막지 않는다)
+    @SuppressWarnings("BusyWait")
     private void persist(Batch batch) {
         Slot slot = batch.slot();
         String key = SnapshotStorage.streamKeyOf(slot.sessionId, slot.participantId, slot.channel.wire(), batch.windowStart());

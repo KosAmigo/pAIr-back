@@ -5,11 +5,9 @@ import com.pair.domain.taskgen.dto.BizAnswerDto;
 import com.pair.domain.taskgen.dto.BizDraftDto;
 import com.pair.domain.taskgen.dto.BizQuestionsDto;
 import com.pair.domain.taskgen.dto.BizWritingDto;
-import com.pair.domain.task.dto.AiLimitsDto;
 import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.FillerDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
-import com.pair.domain.taskgen.dto.StageUsageDto;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import com.pair.global.config.TaskGenProperties;
 import java.util.Objects;
@@ -18,6 +16,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import org.springframework.stereotype.Component;
 
@@ -82,75 +81,36 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         return text.toString().strip();
     }
 
-    private static final class BizRun implements Run<BizDraftDto> {
-        private final TaskGenRequest form;
-        private final StageCallService calls;
-        private BlueprintDto bp;
+    private static final class BizRun extends StagedRunService<BizDraftDto> {
         private BizWritingDto writing;
         private BizQuestionsDto questions;
         private BizAnswerDto answer;
         private FillerDto filler;
-        private final boolean e6;
-        private final AiLimitsDto limits;
-        private List<GenCheckResultDto> checks = List.of();
-        private List<String> redone = List.of();
-        private final List<List<String>> blueprintRetries = new ArrayList<>(); // 설계도 형식 검사로 다시 받은 이유(report.json details.blueprintRetries)
-        private List<GenCheckResultDto> previous = List.of(); // 바로 앞 다시 만들기 때 실패한 검사
         private boolean fillerSent; // 군더더기 반복으로 작성 단계에 되돌린 적이 있는가(한 번만)
 
         BizRun(TaskGenRequest form, StageCallService calls, boolean e6) {
-            this.form = form;
-            this.calls = calls;
-            this.e6 = e6;
-            this.limits = AiLimitsDto.forMinutes(form.minutes());
+            super(form, calls, e6);
         }
 
         @Override
-        public BizDraftDto create(Consumer<String> onStep) {
-            return execute(null, onStep);
-        }
-
-        private StageRouteService.Plan plan(List<GenCheckResultDto> failed) {
-            return StageRouteService.plan(routed(failed), BizPipelineService::owners, e6 ? ALL_E6 : ALL, EnumSet.of(Stage.WRITING));
-        }
-
-        private List<GenCheckResultDto> routed(List<GenCheckResultDto> failed) {
-            return failed.stream().map(c -> StageRouteService.reroute(bp, c, previous)).toList();
+        Set<Stage> allStages() {
+            return e6 ? ALL_E6 : ALL;
         }
 
         @Override
-        public Set<String> kinds(List<GenCheckResultDto> failed) {
-            return StageRouteService.kinds(routed(failed), BizPipelineService::owners);
+        Function<GenCheckResultDto, Set<Stage>> owners() {
+            return BizPipelineService::owners;
         }
 
         @Override
-        public List<String> plannedStages(List<GenCheckResultDto> failed) {
-            return plan(failed).stages().stream().map(Enum::name).toList();
+        Stage answerFollows() {
+            return Stage.WRITING;
         }
 
         @Override
-        public boolean restartsFrom(List<GenCheckResultDto> failed) {
-            return plan(failed).fromBlueprint();
-        }
-
-        @Override
-        public BizDraftDto resumeFrom(Stage stage, Consumer<String> onStep) {
-            StageRouteService.Plan plan = StageRouteService.from(stage, e6 ? ALL_E6 : ALL);
-            redone = plan.stages().stream().map(Enum::name).toList();
-            return execute(plan, onStep);
-        }
-
-        @Override
-        public BizDraftDto redo(List<GenCheckResultDto> failed, Consumer<String> onStep) {
-            StageRouteService.Plan plan = plan(failed);
-            redone = plan.stages().stream().map(Enum::name).toList();
-            previous = failed;
-            return execute(plan, onStep);
-        }
-
-        private BizDraftDto execute(StageRouteService.Plan plan, Consumer<String> onStep) {
-            Set<Stage> st = plan == null ? (e6 ? ALL_E6 : ALL) : plan.stages();
-            boolean restart = plan == null || plan.fromBlueprint();
+        BizDraftDto execute(StageRouteService.Plan plan, Consumer<String> onStep) {
+            Set<Stage> st = stagesOf(plan);
+            boolean restart = restarts(plan);
             if (st.contains(Stage.BLUEPRINT)) {
                 onStep.accept(STEP_BLUEPRINT);
                 bp = blueprint(plan == null ? "" : StageRouteService.feedback(plan.all()));
@@ -216,7 +176,8 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         }
 
         /** 설계도 코드 검사 + (E6·M6 켜짐) 필요한 묶음·관련 적은 자료 목록 검사 */
-        private List<String> blueprintProblems(BlueprintDto b) {
+        @Override
+        List<String> blueprintProblems(BlueprintDto b) {
             List<String> problems = new ArrayList<>(BlueprintService.problems(b, true));
             if (e6) problems.addAll(BlueprintService.materialProblems(b, true, form.minutes()));
             problems.addAll(BizBlueprintService.qualityProblems(b, form.minutes(), form.trap())); // 2026-11-30 감사: 기본 해석 답·근거 숫자·배경 사실·유형
@@ -226,25 +187,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         private BlueprintDto blueprint(String feedback) {
             String system = TaskPromptService.blueprint(true, form.minutes(), TaskPromptService.stageDepth(true, form.minutes(), e6), e6);
             String user = "제한 시간: " + form.minutes() + "분\n주제: " + form.topic() + "\n함정: " + form.trap() + (feedback.isEmpty() ? "" : "\n\n" + feedback);
-            BlueprintDto b = BlueprintService.normalized(calls.call(Stage.BLUEPRINT, system, user, com.pair.domain.taskgen.dto.BizBlueprintDto.class).toBlueprint(), true);
-            List<String> problems = blueprintProblems(b);
-            if (problems.isEmpty()) problems = earlyReview(b); // 코드 검사를 통과하면 글에 들어갈 문장만 싸게 한 번 더 본다
-            for (int retry = 0; !problems.isEmpty() && retry < 2; retry++) { // 코드 검사에 걸리면 최대 2번, 다시 받은 것도 검사한다
-                blueprintRetries.add(List.copyOf(problems));
-                b = BlueprintService.normalized(calls.call(Stage.BLUEPRINT, system,
-                        user + "\n\n설계도가 아래 문제로 걸렸습니다. 고쳐서 다시 내세요:\n- " + String.join("\n- ", problems), com.pair.domain.taskgen.dto.BizBlueprintDto.class).toBlueprint(), true);
-                problems = blueprintProblems(b);
-            }
-            if (!problems.isEmpty()) blueprintRetries.add(List.copyOf(problems)); // 재시도를 다 쓰고도 남은 문제
-            return b;
-        }
-
-        private List<String> earlyReview(BlueprintDto b) {
-            try {
-                return new TaskReviewService(calls).blueprintProblems(b);
-            } catch (RuntimeException e) {
-                return List.of(); // 이 점검이 실패해도 과제를 버리지 않는다(관문이 다시 본다)
-            }
+            return blueprintWithRetries(system, user, com.pair.domain.taskgen.dto.BizBlueprintDto.class, com.pair.domain.taskgen.dto.BizBlueprintDto::toBlueprint, true);
         }
 
         /**
@@ -379,31 +322,6 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 out.add(MaterialGateService.total(bp, mats, limits));
             }
             return out;
-        }
-
-        @Override
-        public BlueprintDto blueprint() {
-            return bp;
-        }
-
-        @Override
-        public List<GenCheckResultDto> checks() {
-            return checks;
-        }
-
-        @Override
-        public List<StageUsageDto> usage() {
-            return calls.usage();
-        }
-
-        @Override
-        public List<String> redone() {
-            return redone;
-        }
-
-        @Override
-        public List<List<String>> blueprintRetries() {
-            return List.copyOf(blueprintRetries);
         }
     }
 

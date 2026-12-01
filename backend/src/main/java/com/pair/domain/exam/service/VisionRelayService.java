@@ -259,6 +259,8 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
         log.info("서버 추론: 웹캠 연결 (대상자 {}, {})", room.participantId, room.exam ? "exam" : "check");
     }
 
+    // 잠그는 room 은 byCode 맵에서 꺼낸 공유 객체라 모두 같은 인스턴스다. removed 플래그로 정리와의 경합도 막는다
+    @SuppressWarnings("SynchronizationOnLocalVariableOrMethodParameter")
     private void helloPhone(WebSocketSession raw, String code) {
         Room room = PAIR_CODE.matcher(code).matches() ? byCode.get(code) : null;
         if (room == null) {

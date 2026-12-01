@@ -54,6 +54,8 @@ import jakarta.annotation.PreDestroy;
  *  감독관·응시자 PC ↔ view-rtc {channel, signal[, viewer]}  (형식 검사 뒤 반대편으로 그대로 전달, 서버가 viewer 를 정한다)
  *  감독관 → unwatch (연결이 끊겨도 같다). 응시자 1명당 동시에 MAX_VIEWERS_PER_PARTICIPANT 명까지.
  */
+// resource: WebSocketSession 은 서버가 연결 시작부터 끝까지 따로 관리한다(afterConnectionClosed). 여기서는 맵에서 꺼낸 것을 쓸 뿐이라 닫을 책임이 없다
+@SuppressWarnings("resource")
 @Component
 public class ProctorRelayService extends AbstractWebSocketHandler {
     private static final Logger log = LoggerFactory.getLogger(ProctorRelayService.class);
@@ -296,6 +298,8 @@ public class ProctorRelayService extends AbstractWebSocketHandler {
         });
     }
 
+    // 잠그는 pair 는 byCode/byInvite 맵에서 꺼낸 공유 객체라 모두 같은 인스턴스다. removed 플래그로 정리와의 경합도 막는다
+    @SuppressWarnings("SynchronizationOnLocalVariableOrMethodParameter")
     private void helloPhone(WebSocketSession raw, WebSocketSession session, JsonNode msg) {
         String code = msg.path("pairCode").asText("");
         Pair pair = PAIR_CODE.matcher(code).matches() ? byCode.get(code) : null;
@@ -331,6 +335,8 @@ public class ProctorRelayService extends AbstractWebSocketHandler {
         log.info("중계: 휴대폰 연결 (짝 {})", mask(pair.code));
     }
 
+    // 잠그는 pair 는 byCode/byInvite 맵에서 꺼낸 공유 객체라 모두 같은 인스턴스다. removed 플래그로 정리와의 경합도 막는다
+    @SuppressWarnings("SynchronizationOnLocalVariableOrMethodParameter")
     @Override
     public void afterConnectionClosed(WebSocketSession raw, CloseStatus status) {
         unauthenticated.remove(raw);
@@ -358,6 +364,8 @@ public class ProctorRelayService extends AbstractWebSocketHandler {
     }
 
     /** 휴대폰이 감시 중인데 신호가 끊기면 PC 에 알린다. hello 를 안 보낸 연결을 닫고, 둘 다 없는 짝은 일정 시간 뒤 지운다 */
+    // 잠그는 pair 는 byCode/byInvite 맵에서 꺼낸 공유 객체라 모두 같은 인스턴스다. removed 플래그로 정리와의 경합도 막는다
+    @SuppressWarnings("SynchronizationOnLocalVariableOrMethodParameter")
     @Scheduled(fixedDelay = 2_000)
     void checkStale() {
         long now = clock.millis();

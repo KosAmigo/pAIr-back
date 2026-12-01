@@ -136,7 +136,7 @@ public final class JobCallService {
      */
     void save(String hash, int nth, String stage, String label, String model, Object value, long inputTokens, long outputTokens, String via, long waitedMs) {
         try {
-            String vendor = vendorOf(model);
+            String vendor = vendorOrEmpty(model);
             String result = json.writeValueAsString(value);
             var existing = repo.findByJobIdAndInputHashAndNth(jobId, hash, nth);
             if (existing.isPresent()) {
@@ -153,7 +153,8 @@ public final class JobCallService {
         }
     }
 
-    static String vendorOf(String model) {
+    /** 모르는 모델이면 빈 글(ModelClient.vendorOf 는 예외를 던진다) */
+    static String vendorOrEmpty(String model) {
         return model == null ? "" : model.startsWith("claude") ? "anthropic" : model.startsWith("gpt") ? "openai" : "";
     }
 

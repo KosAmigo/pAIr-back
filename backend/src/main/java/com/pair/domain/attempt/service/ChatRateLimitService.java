@@ -1,7 +1,6 @@
 package com.pair.domain.attempt.service;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -22,7 +21,6 @@ import com.pair.domain.attempt.exception.TooManyChatsException;
 @Service
 public class ChatRateLimitService {
 
-    private static final Duration WINDOW = Duration.ofMinutes(1);
     /** 키가 이만큼 쌓이면 1분이 지나 비어 있는 키를 한 번 쓸어 낸다 */
     private static final int SWEEP_AT = 1000;
 
@@ -47,15 +45,15 @@ public class ChatRateLimitService {
         synchronized (calls) {
             if (calls.size() >= SWEEP_AT) sweep(now);
             Deque<Instant> mine = calls.computeIfAbsent(key, k -> new ArrayDeque<>());
-            prune(mine, now);
-            prune(all, now);
+            RateWindowService.prune(mine, now);
+            RateWindowService.prune(all, now);
             if (!mine.isEmpty() && mine.size() >= perUser) {
-                long wait = waitSeconds(mine, now);
+                long wait = RateWindowService.waitSeconds(mine, now);
                 throw new TooManyChatsException("AI 질문을 너무 자주 보냈습니다. 1분에 " + perUser + "번까지 보낼 수 있습니다. "
                         + wait + "초 뒤에 다시 보내 주세요.", wait);
             }
             if (!all.isEmpty() && all.size() >= total) {
-                long wait = waitSeconds(all, now);
+                long wait = RateWindowService.waitSeconds(all, now);
                 throw new TooManyChatsException("지금 AI 질문이 몰려 잠시 받을 수 없습니다. " + wait + "초 뒤에 다시 보내 주세요.", wait);
             }
             mine.addLast(now);
@@ -63,16 +61,8 @@ public class ChatRateLimitService {
         }
     }
 
-    private static long waitSeconds(Deque<Instant> q, Instant now) {
-        return Math.max(1, Duration.between(now, q.peekFirst().plus(WINDOW)).toSeconds() + 1);
-    }
-
-    private static void prune(Deque<Instant> q, Instant now) {
-        while (!q.isEmpty() && Duration.between(q.peekFirst(), now).compareTo(WINDOW) >= 0) q.pollFirst();
-    }
-
     private void sweep(Instant now) {
-        calls.values().forEach(q -> prune(q, now));
+        calls.values().forEach(q -> RateWindowService.prune(q, now));
         calls.values().removeIf(Deque::isEmpty);
     }
 }

@@ -1,5 +1,7 @@
 package com.pair.global.security;
 
+import com.pair.global.error.ForbiddenException;
+
 /**
  * 로그인한 콘솔 사용자. 컨트롤러 메서드 파라미터로 받는다 ({@link CurrentUserArgumentResolver}).
  * companyId 는 기업 회원(MANAGER·PROCTOR)만 있고 관리자(ADMIN)는 null 이다.
@@ -26,6 +28,11 @@ public record CurrentUser(Long userId, Role role, Long companyId, boolean emailV
 
     public boolean isAdmin() {
         return role == Role.ADMIN;
+    }
+
+    /** 관리자가 아니면 403(ForbiddenException). 관리자 전용 API 의 첫 줄에서 부른다 */
+    public void requireAdmin() {
+        if (!isAdmin()) throw new ForbiddenException("관리자 권한이 필요합니다.");
     }
 
     /** 이 회사의 데이터를 볼 수 있는지 (관리자는 모든 회사) */

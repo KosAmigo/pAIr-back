@@ -253,17 +253,13 @@ public class TaskSuggestionService {
 
     /** 두 글이 같은 주제로 볼 만큼 겹치는가: 공백·기호를 뺀 글이 서로 들어 있거나, 두 글자 조각의 겹침이 0.6 이상 */
     static boolean overlaps(String a, String b) {
-        String x = norm(a), y = norm(b);
+        String x = GenTextService.norm(a), y = GenTextService.norm(b);
         if (x.length() < 2 || y.length() < 2) return false;
         if (x.contains(y) || y.contains(x)) return true;
         Set<String> gx = bigrams(x), gy = bigrams(y);
         long common = gx.stream().filter(gy::contains).count();
         double union = gx.size() + gy.size() - common;
         return union > 0 && common / union >= 0.6;
-    }
-
-    private static String norm(String s) {
-        return s == null ? "" : s.toLowerCase().replaceAll("[^\\p{L}\\p{N}]", "");
     }
 
     private static Set<String> bigrams(String s) {
