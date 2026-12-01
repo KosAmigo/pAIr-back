@@ -42,7 +42,22 @@ com.pair
 - Java 21, Spring Boot. API requests and responses use `dto/` types.
 - Put transactions on service methods. Watch for N+1 queries.
 - AI model calls go through `infra/ai/ModelClient` (`json(...)` for structured output, `text(...)` for plain text). Pass the model name, prompt, max tokens and effort; it picks the vendor from the name (`claude-*` → Anthropic, `gpt-*` → OpenAI) and returns token counts. Keep model names in settings, not code, so switching models is a config change. Don't add new per-vendor clients or call Spring AI chat models directly. Exceptions: streaming (`AssistantClient`) and the OpenAI Batch API (`BatchClient`). Need a new vendor or call type? Extend `ModelClient`.
-- DB migrations (Flyway): local servers share the RDS and apply migrations on startup. Before running a branch with a new migration against the RDS, test it on a Docker `pgvector/pgvector:pg16` (`*PostgresTest`) and push it, so the RDS never gets a migration that isn't in git. Number = highest on develop + 1; never edit or renumber a migration that RDS already has.
+
+## DB migrations (Flyway) (MUST)
+Summary for people: pAIr-docs `설계/DB_마이그레이션_규칙.md`.
+
+Old code always runs on the new schema for a while: the auto-rollback image after a failed deploy, and teammates' local servers on older branches (local servers share the RDS and apply migrations on startup). JPA uses `ddl-auto: validate`, so an entity column missing from the DB stops the server. Rule: **right after a migration, the schema must work with both the previous code and the new code.**
+- Safe in one migration: new table, new column that is nullable or has a default, new index, adding a value to a CHECK, filling data.
+- Never in one step. Split into separate deploys (each step reaches develop → main → production before the next):
+  - Drop column: (1) code stops reading/writing it, and `DROP NOT NULL` if it has no default → (2) `DROP COLUMN`.
+  - Add NOT NULL: (1) add nullable column, code always writes it, backfill old rows → (2) `SET NOT NULL`.
+  - Rename column: (1) add the new column, write both, read new with fallback to old, backfill, `DROP NOT NULL` on old → (2) code uses only the new column → (3) `DROP COLUMN` old. Never merge (2) and (3).
+  - Remove a CHECK value: (1) code stops using it, update old rows → (2) recreate the CHECK without it.
+  - Don't rename tables or narrow a column type in place (copy to a new table/column as in rename). No DOWN migrations; fix with a new migration.
+- At the top of a step-1 migration, write a comment naming the next step (e.g. `-- 2차: V?? 에서 category DROP 예정`). If a change needs splitting, tell the user before writing it.
+- Number = highest on develop + 1; check again right before merging into develop. A lower number must reach develop before a higher one, or Flyway marks it `ignored` and every server fails validation. Never edit or renumber a migration that RDS already has.
+- Before running a branch with a new migration against the RDS, apply V1..latest on a fresh Docker `pgvector/pgvector:pg16` and pass `*PostgresTest`, then push it, so the RDS never gets a migration that isn't in git. H2 tests don't run Flyway, so they don't check migrations.
+- Big tables (`chat_turns`, `proctor_events`, …): a plain `CREATE INDEX` blocks writes. Ask the user before adding one.
 
 ## Tests (keep the build fast)
 Summary for people: pAIr-docs `설계/백엔드_테스트와_빌드.md`.
