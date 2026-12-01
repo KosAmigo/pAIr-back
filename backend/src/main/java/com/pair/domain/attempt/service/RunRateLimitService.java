@@ -41,7 +41,7 @@ public class RunRateLimitService {
             if (calls.size() >= SWEEP_AT) sweep(now);
             Deque<Instant> q = calls.computeIfAbsent(key, k -> new ArrayDeque<>());
             prune(q, now);
-            if (q.size() >= perMinute) {
+            if (!q.isEmpty() && q.size() >= perMinute) {
                 long wait = Math.max(1, Duration.between(now, q.peekFirst().plus(WINDOW)).toSeconds() + 1);
                 throw new TooManyRunsException("빌드·실행을 너무 자주 눌렀습니다. 1분에 " + perMinute + "번까지 할 수 있습니다. "
                         + wait + "초 뒤에 다시 시도해 주세요.");

@@ -75,7 +75,7 @@ public class LoginAttemptService {
                 Deque<Instant> times = failures.get(key.getKey());
                 if (times == null) continue;
                 prune(times, now);
-                if (times.size() >= key.getValue()) {
+                if (!times.isEmpty() && times.size() >= key.getValue()) {
                     wait = Math.max(wait, Math.max(1, Duration.between(now, times.peekFirst().plus(limits.window())).toSeconds() + 1));
                 }
             }
