@@ -46,7 +46,7 @@ public class CreditController {
     }
 
     @GetMapping("/products")
-    public List<ProductResponse> products(CurrentUser user) {
+    public List<ProductResponse> products(@SuppressWarnings("unused") /* 로그인 필수(401)용 */ CurrentUser user) {
         return purchases.products();
     }
 
