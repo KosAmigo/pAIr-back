@@ -157,10 +157,6 @@ final class StageCallService {
         return props.cost(u.model(), u.inputTokens(), u.outputTokens()) * u.priceFactor();
     }
 
-    void record(StageUsageDto u) {
-        usage.add(u);
-    }
-
     List<StageUsageDto> usage() {
         synchronized (usage) {
             return List.copyOf(usage);

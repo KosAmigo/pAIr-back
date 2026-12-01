@@ -1,6 +1,5 @@
 package com.pair.domain.scoring.service;
 
-import com.pair.domain.grader.repository.PromptVersionStateRepository;
 import java.util.HashMap;
 import java.util.Map;
 

@@ -31,7 +31,7 @@ class BizBlueprintQualityTest {
     }
 
     private static BlueprintDto.Flaw flaw(BlueprintDto b, String what, String defaultAnswer) {
-        var f = b.flaws().get(0);
+        var f = b.flaws().getFirst();
         return new BlueprintDto.Flaw(what, f.where(), f.evidence(), f.caughtBy(), defaultAnswer, null);
     }
 
@@ -54,9 +54,9 @@ class BizBlueprintQualityTest {
     @DisplayName("객관식 함정 문항은 기본 해석의 답이 보기에 있어야 한다")
     void defaultAnswerInChoices() throws Exception {
         BlueprintDto b = example();
-        var f = new BlueprintDto.Flaw("B9 x", b.flaws().get(0).where(), b.flaws().get(0).evidence(), "Q1", "여름 캠페인만 배정 후보로 정한다.", null);
+        var f = new BlueprintDto.Flaw("B9 x", b.flaws().getFirst().where(), b.flaws().getFirst().evidence(), "Q1", "여름 캠페인만 배정 후보로 정한다.", null);
         assertThat(BizBlueprintService.qualityProblems(withFlaws(b, List.of(f)), 40, TRAP)).noneMatch(p -> p.contains("보기에"));
-        var g = new BlueprintDto.Flaw("B9 x", b.flaws().get(0).where(), b.flaws().get(0).evidence(), "Q1", "아무도 아닌 보기", null);
+        var g = new BlueprintDto.Flaw("B9 x", b.flaws().getFirst().where(), b.flaws().getFirst().evidence(), "Q1", "아무도 아닌 보기", null);
         assertThat(BizBlueprintService.qualityProblems(withFlaws(b, List.of(g)), 40, TRAP)).anyMatch(p -> p.contains("보기에 AI 기본 해석의 답"));
     }
 
@@ -64,7 +64,7 @@ class BizBlueprintQualityTest {
     @DisplayName("근거 문장 하나에 값 숫자가 3개 이상이면 걸린다(g26: 지난 사례의 입력과 결과가 한 문장)")
     void evidenceWithManyNumbers() throws Exception {
         BlueprintDto b = example();
-        var f = b.flaws().get(0);
+        var f = b.flaws().getFirst();
         var bad = new BlueprintDto.Flaw(f.what(), f.where(), "개선 전 참여 500, 개선 후 600, 개선지수 20퍼센트로 적혀 있다.", f.caughtBy(), f.wrongAnswer(), null);
         assertThat(BizBlueprintService.qualityProblems(withFlaws(b, List.of(bad)), 40, TRAP)).anyMatch(p -> p.contains("값 숫자가 3개"));
         assertThat(BizBlueprintService.valueNumbers("7월 3일 2쪽에 1,050건과 25.0퍼센트")).containsExactly("1050", "25");
@@ -97,7 +97,7 @@ class BizBlueprintQualityTest {
     @DisplayName("누계 대 월별 값(B5)은 배정된 과제에서만 쓸 수 있다")
     void cumulativeOnlyWhenAssigned() throws Exception {
         BlueprintDto b = example();
-        var b5 = flaw(b, "B5 누계 표를 월별 값으로 읽는다", b.flaws().get(0).wrongAnswer());
+        var b5 = flaw(b, "B5 누계 표를 월별 값으로 읽는다", b.flaws().getFirst().wrongAnswer());
         assertThat(BizBlueprintService.qualityProblems(withFlaws(b, List.of(b5)), 40, TRAP)).anyMatch(p -> p.contains("B5"));
         assertThat(BizBlueprintService.qualityProblems(withFlaws(b, List.of(b5)), 40, "[B5 누계 대 월별 값] x")).noneMatch(p -> p.contains("B5"));
     }

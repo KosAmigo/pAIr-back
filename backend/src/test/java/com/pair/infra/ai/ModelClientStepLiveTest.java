@@ -33,11 +33,11 @@ class ModelClientStepLiveTest {
         msgs.add(ModelClient.StepMessage.user("What is the secret code of item A7? Use the tool, then answer with the code only."));
         var first = client.step(model, "You are a careful assistant.", msgs, TOOLS, 2000, effort);
         assertThat(first.toolCalls()).as("도구 호출을 받아야 한다").hasSize(1);
-        assertThat(first.toolCalls().get(0).name()).isEqualTo("get_code");
-        assertThat(first.toolCalls().get(0).arguments()).contains("A7");
+        assertThat(first.toolCalls().getFirst().name()).isEqualTo("get_code");
+        assertThat(first.toolCalls().getFirst().arguments()).contains("A7");
         assertThat(first.inputTokens()).isPositive();
         msgs.add(ModelClient.StepMessage.assistant(first));
-        msgs.add(ModelClient.StepMessage.tools(List.of(new ModelClient.ToolResult(first.toolCalls().get(0).id(), "get_code", "ZX-4471", false))));
+        msgs.add(ModelClient.StepMessage.tools(List.of(new ModelClient.ToolResult(first.toolCalls().getFirst().id(), "get_code", "ZX-4471", false))));
         var second = client.step(model, "You are a careful assistant.", msgs, TOOLS, 2000, effort);
         assertThat(second.text()).contains("ZX-4471");
         System.out.println("[live] " + model + " 1st in/out/cached=" + first.inputTokens() + "/" + first.outputTokens() + "/" + first.cachedInputTokens()

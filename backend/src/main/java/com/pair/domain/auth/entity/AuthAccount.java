@@ -25,7 +25,7 @@ public class AuthAccount {
     @Column(name = "user_id")
     private Long id;
 
-    @Column(nullable = false, unique = true, length = 255)
+    @Column(nullable = false, unique = true)
     private String email;
 
     @Column(nullable = false, length = 50)

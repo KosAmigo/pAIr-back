@@ -17,7 +17,7 @@ import com.pair.global.config.VisionProperties;
  * 추론 서버 주소. RunPod Pod 를 새로 만들면 프록시 주소가 바뀌므로, 추론 서버가 켜질 때 서명한 요청으로 자기 주소를 알린다
  * (POST /internal/vision/register). 등록된 주소가 설정값(pair.vision.inference-url)보다 우선한다.
  * 주소는 서버 메모리에만 있다: 백엔드가 다시 시작하면 추론 서버가 다음 주기(기본 60초)에 다시 알린다.
- * 다른 곳으로 사진이 새지 않도록 RunPod 프록시 주소 형태(https://&lt;pod id&gt;-&lt;port&gt;.proxy.runpod.net)만 받고,
+ * 다른 곳으로 사진이 새지 않도록 RunPod 프록시 주소 형태({@code https://<pod id>-<port>.proxy.runpod.net})만 받고,
  * 다시 알리지 않으면 {@link #REGISTRATION_TTL} 뒤에 만료되어 설정값으로 돌아간다(잘못 등록된 주소가 계속 남지 않게).
  */
 @Component

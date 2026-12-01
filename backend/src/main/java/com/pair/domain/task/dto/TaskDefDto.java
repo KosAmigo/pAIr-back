@@ -1,6 +1,5 @@
 package com.pair.domain.task.dto;
 
-import com.pair.domain.task.repository.TaskDefRepository;
 import java.util.List;
 
 /**

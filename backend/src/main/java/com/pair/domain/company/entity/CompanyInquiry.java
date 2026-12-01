@@ -31,7 +31,7 @@ public class CompanyInquiry {
     @Column(name = "contact_name", nullable = false, length = 50)
     private String contactName;
 
-    @Column(name = "contact_email", nullable = false, length = 255)
+    @Column(name = "contact_email", nullable = false)
     private String contactEmail;
 
     @Column(columnDefinition = "text")

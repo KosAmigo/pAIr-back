@@ -134,6 +134,17 @@ final class StageRouteService {
         return out;
     }
 
+    /** 관문 상세에서 인용한 글 원문들(10자 이상). 글 단계에 "이 문구를 또 쓰지 말라"고 알릴 때 쓴다(2026-12-01 g33: 점검이 지적한 문구가 다시 만든 글에도 그대로 나옴) */
+    static List<String> rawQuotes(String detail) {
+        List<String> out = new ArrayList<>();
+        if (detail == null) return out;
+        for (String seg : detail.split(" / ")) {
+            var m = QUOTE.matcher(seg);
+            if (m.find() && GenTextService.norm(m.group(1)).length() >= MIN_QUOTE) out.add(m.group(1).strip());
+        }
+        return out;
+    }
+
     /** 설계도가 응시자 글에 그대로 넣게 하는 문장들(정규화): 사실, 판단 근거·선택지 문장, 예, 사례 근거, 결함 근거 */
     static List<String> blueprintSentences(com.pair.domain.taskgen.dto.BlueprintDto bp) {
         List<String> raw = new ArrayList<>();

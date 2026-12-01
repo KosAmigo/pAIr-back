@@ -28,7 +28,7 @@ class TaskGenE3Test {
         BlueprintDto b = devExample();
         assertThat(DevBlueprintService.flawClasses(b)).containsExactly("RewardPolicy");
         assertThat(DevBlueprintService.flawHidden(b)).isEmpty();
-        assertThat(b.flaws().get(0).what()).startsWith("R3 ");
+        assertThat(b.flaws().getFirst().what()).startsWith("R3 ");
         assertThat(TaskPromptService.DEV_EXAMPLE).doesNotContain("0.30000000000000004").doesNotContain("PaymentDiscount");
     }
 

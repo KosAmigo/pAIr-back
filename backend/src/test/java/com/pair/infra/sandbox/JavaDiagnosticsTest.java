@@ -30,10 +30,10 @@ class JavaDiagnosticsTest {
         String bad = "package app;\npublic class A {\n    public int one() { return \"x\"; }\n}\n";
         List<CompileDiagnostic> d = diagnostics.check(Map.of("src/app/A.java", bad));
         assertThat(d).hasSize(1);
-        assertThat(d.get(0).file()).isEqualTo("src/app/A.java");
-        assertThat(d.get(0).severity()).isEqualTo("error");
-        assertThat(d.get(0).line()).isEqualTo(3);
-        assertThat(d.get(0).column()).isEqualTo(31); // return 뒤 "x" 의 따옴표 위치
+        assertThat(d.getFirst().file()).isEqualTo("src/app/A.java");
+        assertThat(d.getFirst().severity()).isEqualTo("error");
+        assertThat(d.getFirst().line()).isEqualTo(3);
+        assertThat(d.getFirst().column()).isEqualTo(31); // return 뒤 "x" 의 따옴표 위치
     }
 
     @Test
@@ -42,7 +42,7 @@ class JavaDiagnosticsTest {
         List<CompileDiagnostic> d = diagnostics.check(Map.of("src/app/A.java", bad));
         assertThat(d).hasSize(1);
         // 탭 두 개 뒤 "int x = " 8글자 다음이 "s" 이다: 글자 기준 11열 (javac 의 탭 8칸 열이 아니다)
-        assertThat(d.get(0).column()).isEqualTo(11);
+        assertThat(d.getFirst().column()).isEqualTo(11);
     }
 
     @Test
@@ -199,7 +199,7 @@ class JavaDiagnosticsTest {
     void nameCompletionIsCaseInsensitiveAndListsVariablesFirst() {
         var items = names("T;", "T", Map.of());
         assertThat(items).extracting(JavaDiagnostics.Completion::name).contains("total", "title");
-        assertThat(items.get(0).kind()).isEqualTo("variable");
+        assertThat(items.getFirst().kind()).isEqualTo("variable");
         // 아직 선언되지 않은 이름이나 다른 메서드의 지역 변수는 나오지 않는다
         assertThat(names("zz;", "zz", Map.of())).isEmpty();
     }

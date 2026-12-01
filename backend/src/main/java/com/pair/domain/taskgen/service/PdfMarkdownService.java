@@ -31,7 +31,7 @@ public final class PdfMarkdownService {
     /** 마크다운 표시가 하나라도 있는지 (없으면 옛 방식으로 찍는다) */
     public static boolean isMarkdown(List<String> pages) {
         if (pages.isEmpty()) return false;
-        if (!metaOf(lines(pages.get(0))).isEmpty()) return true;
+        if (!metaOf(lines(pages.getFirst())).isEmpty()) return true;
         for (String p : pages) {
             for (String l : lines(p)) {
                 String t = l.strip();
@@ -42,14 +42,14 @@ public final class PdfMarkdownService {
     }
 
     public static Parsed parse(List<String> pages) {
-        Map<String, String> meta = metaOf(lines(pages.get(0)));
+        Map<String, String> meta = metaOf(lines(pages.getFirst()));
         List<String> html = new ArrayList<>();
         boolean title = false;
         for (int i = 0; i < pages.size(); i++) {
             List<String> ls = lines(pages.get(i));
             if (i == 0) {
                 ls = ls.subList(metaLineCount(ls), ls.size());
-                for (String l : ls) if (l.strip().matches("^#\\s+.+")) title = true;
+                for (String l : ls) if (l.strip().matches("^#\\s+.+")) { title = true; break; }
             }
             html.add(toHtml(ls));
         }
@@ -118,7 +118,7 @@ public final class PdfMarkdownService {
 
     private static int metaLineCount(List<String> ls) {
         int n = 0;
-        while (n < ls.size() && !ls.get(n).strip().isEmpty() && keyOf(ls.get(n)) != null) n++;
+        while (n < ls.size() && !ls.get(n).isBlank() && keyOf(ls.get(n)) != null) n++;
         return n;
     }
 

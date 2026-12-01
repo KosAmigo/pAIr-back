@@ -184,7 +184,7 @@ class BizSoloSolveServiceTest {
         var r = service().run(BizFixtures.good("biz-solo"));
 
         assertThat(r.check().ok()).isTrue();
-        assertThat(r.check().level()).isNotEqualTo(GenCheckResultDto.FAIL);
+        assertThat(r.check().level()).isEqualTo(GenCheckResultDto.INFO); // 함정이 통한 것은 경고가 아니라 정보(g33)
         assertThat(r.check().detail()).contains("함정 문항에서 틀렸어요", "Q3(AI 답 23560, 정답 21080)");
     }
 
@@ -244,7 +244,7 @@ class BizSoloSolveServiceTest {
         assertThat(ai.models).containsExactly("gpt-6-luna");
         assertThat(ai.efforts).containsExactly("low");
         assertThat(ai.systems).containsExactly("시스템 문구");
-        String u = ai.users.get(0);
+        String u = ai.users.getFirst();
         assertThat(u).contains("영상 구독 서비스의 이탈률이 올랐습니다.", "결론과 근거 3개를 쓴다.", "[자료 자료/설문 요약.pdf 1쪽]", "[자료 자료/매출.csv]",
                 "2026-10,베이직,62000,9900", "Q3. (단답형)", "Q1. (객관식)", "  2) 38%", BizSoloSolveService.REQUEST);
         assertThat(u).doesNotContain("round(v(", "참고 계산", "체크리스트", "commonWrongAnswers", "23560", "설문 의향 38%를 그대로 곱함",
@@ -318,7 +318,7 @@ class BizSoloSolveServiceTest {
         var extra = generator(props).afterChecks(form("LIVE"), BizFixtures.good("biz-solo"), List.of());
 
         assertThat(ai.users).isEmpty();
-        assertThat(extra.checks().get(0).detail()).startsWith("건너뜀");
+        assertThat(extra.checks().getFirst().detail()).startsWith("건너뜀");
     }
 
     @Test
@@ -329,7 +329,7 @@ class BizSoloSolveServiceTest {
         assertThat(ai.users).hasSize(1);
         assertThat(r.check().name()).isEqualTo(BizSoloSolveService.NEEDED_NAME);
         assertThat(r.check().ok()).isTrue();
-        assertThat(r.check().level()).isEqualTo(GenCheckResultDto.WARN);
+        assertThat(r.check().level()).isEqualTo(GenCheckResultDto.INFO);
         assertThat(r.check().detail()).contains("함정이 통함", "Q3(AI 답 23560, 정답 21080)");
     }
 

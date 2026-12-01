@@ -86,7 +86,7 @@ final class BizFixtures {
         return out;
     }
 
-    /** Draft 의 일부만 바꾼 복사본 */
+    /* Draft 의 일부만 바꾼 복사본 */
     /** 문항 순서대로 번호(1부터)를 붙인 응시자 AI 답 */
     static com.pair.domain.taskgen.dto.SoloBizAnswerDto solo(String... a) {
         List<com.pair.domain.taskgen.dto.SoloBizItemDto> items = new ArrayList<>();
@@ -132,10 +132,8 @@ final class BizFixtures {
         Builder csvFiles(List<DevDraftDto.FileDraft> v) { csvFiles = v; return this; }
         Builder trap(Trap v) { trap = v; return this; }
         Builder description(List<String> v) { description = v; return this; }
-        Builder code(String v) { code = v; return this; }
         Builder requirements(List<String> v) { requirements = v; return this; }
         Builder followUps(List<String> v) { followUps = v; return this; }
-        Builder trapKeywords(List<String> v) { trapKeywords = v; return this; }
         Builder judgmentPoints(List<DevDraftDto.JudgmentPoint> v) { judgmentPoints = v; return this; }
         Builder hiddenFlaws(List<DevDraftDto.HiddenFlaw> v) { hiddenFlaws = v; return this; }
 

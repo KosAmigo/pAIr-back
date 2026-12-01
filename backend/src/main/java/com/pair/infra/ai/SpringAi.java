@@ -172,7 +172,7 @@ final class SpringAi {
             Generation g = all.get(i);
             if (g.getOutput() != null && g.getOutput().getText() != null && !g.getOutput().getText().isBlank()) return g;
         }
-        return all.get(all.size() - 1);
+        return all.getLast();
     }
 
     static long n(Integer v) {

@@ -88,7 +88,4 @@ public class StubInferenceClient implements InferenceClient {
         return body;
     }
 
-    public long received() {
-        return received.get();
-    }
 }

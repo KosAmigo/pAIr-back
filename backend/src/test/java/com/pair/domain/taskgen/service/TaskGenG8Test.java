@@ -32,7 +32,7 @@ class TaskGenG8Test {
     @DisplayName("결함 지목 ③: 결함 사례 따옴표 입력이 설명에 있어도 예(요구사항·설명의 → 줄, 설계도 examples)에 나온 값이면 걸지 않는다(g8 오탐 5개)")
     void flawPointerSkipsExampleValues() {
         BlueprintDto base = TaskPipelineServiceTest.devBlueprint();
-        var flawCase = new BlueprintDto.Case("totalsExactly", "addItem(\"나무\", 3), addItem(\"비밀값\", 1) 뒤 합계", "0.30", base.cases().get(0).basis());
+        var flawCase = new BlueprintDto.Case("totalsExactly", "addItem(\"나무\", 3), addItem(\"비밀값\", 1) 뒤 합계", "0.30", base.cases().getFirst().basis());
         BlueprintDto b = new BlueprintDto(base.title(), base.summary(), base.code(), base.category(), base.competencies(), base.scenario(), base.api(), base.facts(), base.examples(),
                 base.flaws(), base.judgments(), base.trapKeywords(), base.conclusion(), base.tables(), base.figures(), base.docs(), base.questionPlan(), List.of(flawCase));
         var ok = TaskWritingService.flawPointerCheck(b, List.of("매장에서는 나무 상자를 주로 판다."), List.of("addItem(\"나무\", 2) 뒤 합계 → 2.00"));

@@ -102,12 +102,12 @@ class TaskAutoServiceTest {
         List<AutoTopicDto> out = auto.preview(new TaskGenPreviewRequest("dev", 40, 4, List.of()), 1L);
 
         assertThat(out).extracting(AutoTopicDto::trapType).containsExactly("R1 경계 포함 여부", "R2 업무 기준 시간대·마감", "R3 회사 반올림·절사 규칙", "R4 적용 순서");
-        assertThat(out.get(0).situation()).isEqualTo("쿠폰 할인 계산");
-        assertThat(out.get(0).competencies()).containsExactly("usage");
+        assertThat(out.getFirst().situation()).isEqualTo("쿠폰 할인 계산");
+        assertThat(out.getFirst().competencies()).containsExactly("usage");
         assertThat(ai.users).hasSize(1);
-        assertThat(ai.users.get(0)).contains("40분").contains("4개");
-        assertThat(ai.systems.get(0)).contains("R4 적용 순서").contains("정확히 4개");
-        assertThat(ai.maxTokens.get(0)).isGreaterThanOrEqualTo(4 * 450); // 주제가 많으면 출력 한도도 늘린다
+        assertThat(ai.users.getFirst()).contains("40분").contains("4개");
+        assertThat(ai.systems.getFirst()).contains("R4 적용 순서").contains("정확히 4개");
+        assertThat(ai.maxTokens.getFirst()).isGreaterThanOrEqualTo(4 * 450); // 주제가 많으면 출력 한도도 늘린다
     }
 
     @Test
@@ -139,7 +139,7 @@ class TaskAutoServiceTest {
 
         assertThat(out).hasSize(20);
         assertThat(ai.users).hasSize(2);
-        assertThat(ai.systems.get(0)).contains("정확히 10개");
+        assertThat(ai.systems.getFirst()).contains("정확히 10개");
         assertThat(ai.users.get(1)).contains("10개").contains("쿠폰 할인 계산").contains("환율 변환");
         assertThat(ai.maxTokens).allSatisfy(m -> assertThat(m).isGreaterThanOrEqualTo(10 * 450));
         assertThat(out.get(10).situation()).isEqualTo("주차 요금 정산");
@@ -168,9 +168,9 @@ class TaskAutoServiceTest {
         assertThat(ai.users).isEmpty();
         List<TaskGenRequest> forms = captureForms(7L, "BATCH", 3);
         assertThat(forms).hasSize(2);
-        assertThat(forms.get(0).topic()).isEqualTo("환불 기간");
-        assertThat(forms.get(0).trap()).isEqualTo("[R1 경계 포함 여부] 당일 포함 여부를 놓침");
-        assertThat(forms.get(0).track()).isEqualTo("DEV");
+        assertThat(forms.getFirst().topic()).isEqualTo("환불 기간");
+        assertThat(forms.getFirst().trap()).isEqualTo("[R1 경계 포함 여부] 당일 포함 여부를 놓침");
+        assertThat(forms.getFirst().track()).isEqualTo("DEV");
         assertThat(forms.get(0).minutes()).isEqualTo(20);
         assertThat(forms.get(0).usage()).isEqualTo("SELF");
         assertThat(forms.get(1).trap()).isEqualTo("마감 시각을 놓침");
@@ -186,7 +186,7 @@ class TaskAutoServiceTest {
         assertThat(ai.users).hasSize(1);
         List<TaskGenRequest> forms = captureForms(1L, null, null);
         assertThat(forms).extracting(TaskGenRequest::topic).containsExactly("주제 하나", "주제 둘");
-        assertThat(forms.get(0).trap()).matches("(?s)\\[B\\d+ [^]]+\\] .*").doesNotStartWith("[B1 "); // BIZ 는 B 유형(B1 은 11-30 에 뺌)
+        assertThat(forms.getFirst().trap()).matches("(?s)\\[B\\d+ [^]]+\\] .*").doesNotStartWith("[B1 "); // BIZ 는 B 유형(B1 은 11-30 에 뺌)
         assertThat(forms).extracting(TaskGenRequest::usage).containsOnly("LIVE");
     }
 

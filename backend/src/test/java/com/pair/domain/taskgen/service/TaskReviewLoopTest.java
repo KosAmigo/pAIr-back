@@ -48,7 +48,7 @@ class TaskReviewLoopTest {
 
         @Override
         public DevDraftDto create(Consumer<String> onStep) {
-            return drafts.get(0);
+            return drafts.getFirst();
         }
 
         @Override
@@ -253,10 +253,10 @@ class TaskReviewLoopTest {
         h.generate(FORM, 1, s -> {});
 
         assertThat(run.redos).isNotEmpty();
-        var failed = run.redos.get(0);
+        var failed = run.redos.getFirst();
         assertThat(failed).extracting(GenCheckResultDto::name).containsExactly(TaskPipelineService.LEAK_B_GATE);
-        assertThat(DevPipelineService.owners(failed.get(0), List.of())).containsExactly(Stage.WRITING);
-        assertThat(failed.get(0).detail()).contains("M5").contains("description");
+        assertThat(DevPipelineService.owners(failed.getFirst(), List.of())).containsExactly(Stage.WRITING);
+        assertThat(failed.getFirst().detail()).contains("M5").contains("description");
     }
 
     @Test
@@ -311,7 +311,7 @@ class TaskReviewLoopTest {
         @SuppressWarnings("unchecked")
         var regens = (List<Map<String, Object>>) gatesReport(h).get("regenerations");
         assertThat(regens).extracting(m -> m.get("kind")).containsExactly("stages", "stages", "blueprint");
-        assertThat(regens.get(0)).containsKey("stages").containsKey("because");
+        assertThat(regens.getFirst()).containsKey("stages").containsKey("because");
         assertThat(gatesReport(h).get("budget")).isEqualTo(Map.of("textRegens", 2, "maxTextRegens", 2, "testRegens", 0, "maxTestRegens", 2, "stageRegens", 2, "restarts", 1, "maxRestarts", 1));
         // 답 노출이 먼저 걸리면 나머지 AI 관문은 그 라운드에 돌지 않는다: 시도마다 관문 호출은 1번뿐
         assertThat(calls(ai, ReviewResultDto.class)).isEqualTo(4);
@@ -427,7 +427,7 @@ class TaskReviewLoopTest {
         h.generate(FORM, 1, s -> {});
 
         assertThat(run.redos).hasSize(1); // 설계도부터 1번 뒤에도 실패하면 더 만들지 않는다
-        assertThat(run.redos.get(0)).extracting(GenCheckResultDto::name).contains(TaskPipelineService.LEAK_A_GATE); // 실제 실패 내용이 그대로 넘어감
+        assertThat(run.redos.getFirst()).extracting(GenCheckResultDto::name).contains(TaskPipelineService.LEAK_A_GATE); // 실제 실패 내용이 그대로 넘어감
     }
 
     @Test
@@ -461,12 +461,12 @@ class TaskReviewLoopTest {
         var o = h.generate(FORM, 1, s -> {});
 
         assertThat(run.redos).hasSize(1);
-        assertThat(run.redos.get(0)).extracting(GenCheckResultDto::name).containsExactly("시험 실행 검사");
+        assertThat(run.redos.getFirst()).extracting(GenCheckResultDto::name).containsExactly("시험 실행 검사");
         assertThat(o.passed()).isTrue();
         @SuppressWarnings("unchecked")
         var rounds = (List<Map<String, Object>>) gatesReport(h).get("rounds");
-        assertThat(rounds.get(0).get("gates")).isEqualTo("코드 검사가 실패해 돌리지 않음");
-        assertThat(rounds.get(0).get("codeChecksFailed")).isEqualTo(List.of("시험 실행 검사"));
+        assertThat(rounds.getFirst().get("gates")).isEqualTo("코드 검사가 실패해 돌리지 않음");
+        assertThat(rounds.getFirst().get("codeChecksFailed")).isEqualTo(List.of("시험 실행 검사"));
     }
 
     // ── 경고, 범위, 다른 풀이 ─────────────────────────────
@@ -485,7 +485,7 @@ class TaskReviewLoopTest {
         assertThat(warns).anyMatch(c -> c.detail().contains("Q1")).anyMatch(c -> c.detail().contains("C2"));
         assertThat(warns).noneMatch(c -> c.detail().contains("C6") || c.detail().contains("M5"));
         @SuppressWarnings("unchecked")
-        var round = ((List<Map<String, Object>>) ((List<Map<String, Object>>) gatesReport(h).get("rounds")).get(0).get("gates"));
+        var round = ((List<Map<String, Object>>) ((List<Map<String, Object>>) gatesReport(h).get("rounds")).getFirst().get("gates"));
         assertThat(round).anyMatch(m -> m.containsKey("droppedOutOfScope"));
     }
 
@@ -502,8 +502,8 @@ class TaskReviewLoopTest {
         var o = h.generate(FORM, 1, s -> {});
 
         assertThat(run.redos).hasSize(1);
-        assertThat(run.redos.get(0)).extracting(GenCheckResultDto::name).containsExactly(TaskPipelineService.ALT_GATE);
-        assertThat(DevPipelineService.owners(run.redos.get(0).get(0), List.of())).containsExactly(Stage.BLUEPRINT); // 사례가 너무 엄격: 설계도
+        assertThat(run.redos.getFirst()).extracting(GenCheckResultDto::name).containsExactly(TaskPipelineService.ALT_GATE);
+        assertThat(DevPipelineService.owners(run.redos.getFirst().getFirst(), List.of())).containsExactly(Stage.BLUEPRINT); // 사례가 너무 엄격: 설계도
         assertThat(o.passed()).isTrue();
     }
 
@@ -554,7 +554,7 @@ class TaskReviewLoopTest {
     void checkInputsAreNarrow() {
         BlueprintDto bp = TaskPipelineServiceTest.devBlueprint();
         DevDraftDto d = TaskGenFixtures.good();
-        String hiddenName = "couponOnce", solved = "sum += 11;", flaw = bp.flaws().get(0).what();
+        String hiddenName = "couponOnce", solved = "sum += 11;", flaw = bp.flaws().getFirst().what();
 
         String leak = TaskReviewService.devInput(TaskReviewService.Check.LEAK, FORM, bp, d);
         assertThat(leak).contains(flaw).contains("[설명]").contains("[보이는 파일 src/shop/Cart.java]").contains("[후속 질문]").doesNotContain(hiddenName).doesNotContain(solved);
@@ -602,7 +602,7 @@ class TaskReviewLoopTest {
         String in = BizQuestionService.input(b, "캠페인 예산을 검토해 1페이지 기획안을 쓰세요.", "");
 
         assertThat(in).contains("배정 후보 결론").contains("보기 후보:").contains("새봄 4월 대비 6월 심사 변화율").contains("단답형(숫자 하나)");
-        assertThat(in).doesNotContain(b.flaws().get(0).what()).doesNotContain(b.flaws().get(0).where()).doesNotContain(b.flaws().get(0).evidence());
+        assertThat(in).doesNotContain(b.flaws().getFirst().what()).doesNotContain(b.flaws().getFirst().where()).doesNotContain(b.flaws().getFirst().evidence());
         assertThat(in).doesNotContain(b.conclusion().wrong()).doesNotContain("퍼센트포인트").doesNotContain("trapKeywords");
         assertThat(in).doesNotContain("expected").doesNotContain(b.cases().get(1).situation()).doesNotContain(b.cases().get(1).basis());
         assertThat(in).doesNotContain("총 25").doesNotContain("정답");
@@ -619,14 +619,14 @@ class TaskReviewLoopTest {
         qs.set(0, new BizQuestionsDto.Question("Q1", "Q1. 배정 후보는?", List.of("여름만", "둘 다", "보류", "새봄이 낫다는 설명 문장이 붙은 보기")));
         var shortened = new BizQuestionsDto(qs);
         assertThat(BizQuestionService.check(b, shortened).ok()).isTrue();
-        var q1 = BizQuestionService.assemble(b, shortened, null).get(0);
-        assertThat(q1.choices()).extracting(BizDraftDto.Choice::content).containsExactlyInAnyOrderElementsOf(b.cases().get(0).choices());
-        assertThat(q1.choices()).filteredOn(BizDraftDto.Choice::correct).extracting(BizDraftDto.Choice::content).containsExactly(b.cases().get(0).expected());
+        var q1 = BizQuestionService.assemble(b, shortened, null).getFirst();
+        assertThat(q1.choices()).extracting(BizDraftDto.Choice::content).containsExactlyInAnyOrderElementsOf(b.cases().getFirst().choices());
+        assertThat(q1.choices()).filteredOn(BizDraftDto.Choice::correct).extracting(BizDraftDto.Choice::content).containsExactly(b.cases().getFirst().expected());
         // 문항 글 단계 입력의 보기 순서와 조립된 보기 순서가 같다
         String in = BizQuestionService.input(b, "글", "");
         assertThat(in).contains(String.join(" / ", q1.choices().stream().map(BizDraftDto.Choice::content).toList()));
 
-        qs.remove(0);
+        qs.removeFirst();
         var bad = BizQuestionService.check(b, new BizQuestionsDto(qs));
         assertThat(bad.ok()).isFalse();
         assertThat(bad.detail()).contains("Q1 문항이 없음");
@@ -684,7 +684,7 @@ class TaskReviewLoopTest {
 
         assertThat(qs).hasSize(2);
         assertThat(qs.get(0).choices()).filteredOn(BizDraftDto.Choice::correct).extracting(BizDraftDto.Choice::content)
-                .containsExactly(withJudgment.cases().get(0).expected()); // 정답 보기는 기대 결과로 정한다(보기는 설계도 후보를 섞은 순서)
+                .containsExactly(withJudgment.cases().getFirst().expected()); // 정답 보기는 기대 결과로 정한다(보기는 설계도 후보를 섞은 순서)
         assertThat(qs.get(1).accepted()).containsExactly("25", "25.0"); // 단위를 뗀다
         assertThat(qs.get(0).type()).isEqualTo(BizDraftDto.Type.SINGLE);
         assertThat(qs.get(1).type()).isEqualTo(BizDraftDto.Type.SHORT);
@@ -706,7 +706,7 @@ class TaskReviewLoopTest {
                 new com.pair.domain.taskgen.dto.BizAnswerDto("c", List.of()));
 
         assertThat(qs).hasSize(1);
-        assertThat(qs.get(0).choices()).filteredOn(BizDraftDto.Choice::correct).extracting(BizDraftDto.Choice::content).containsExactly(expected); // 정확히 하나
+        assertThat(qs.getFirst().choices()).filteredOn(BizDraftDto.Choice::correct).extracting(BizDraftDto.Choice::content).containsExactly(expected); // 정확히 하나
         assertThat(BizQuestionService.check(bp, new BizQuestionsDto(List.of(new BizQuestionsDto.Question("Q1", "Q1", choices)))).ok()).isTrue();
         // 숫자만 적힌 보기는 단위를 맞춘 같은 값으로 하나만 고른다
         assertThat(BizQuestionService.correctIndex(List.of("20", "25퍼센트", "0.25", "30"), "25")).isEqualTo(1);

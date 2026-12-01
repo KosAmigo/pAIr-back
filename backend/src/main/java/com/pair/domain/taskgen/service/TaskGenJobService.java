@@ -280,7 +280,7 @@ public class TaskGenJobService {
     private List<GenCheckResultDto> readChecks(String text) {
         if (text == null || text.isBlank()) return List.of();
         try {
-            return json.readValue(text, new TypeReference<List<GenCheckResultDto>>() {});
+            return json.readValue(text, new TypeReference<>() {});
         } catch (Exception e) {
             return List.of();
         }

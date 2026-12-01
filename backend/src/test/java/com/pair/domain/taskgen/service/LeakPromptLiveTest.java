@@ -79,7 +79,7 @@ class LeakPromptLiveTest {
                     var f = review.run(TaskReviewService.Check.LEAK, st, input(s));
                     boolean flagged = !f.violations().isEmpty();
                     line = s.id() + " | " + st + " | 기대 " + (s.shouldFlag() ? "잡음" : "통과") + " | 결과 " + (flagged ? "잡음" : "통과") + (flagged == s.shouldFlag() ? " | OK" : " | 어긋남")
-                            + (flagged ? " | " + f.violations().get(0).quote() : "");
+                            + (flagged ? " | " + f.violations().getFirst().quote() : "");
                 } catch (RuntimeException e) {
                     line = s.id() + " | " + st + " | 호출 실패 " + e.getMessage();
                 }

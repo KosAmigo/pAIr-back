@@ -54,7 +54,6 @@ public class ReportSummaryService {
      * 리포트에 summary(와 summaryUsage)를 넣는다. 꺼져 있거나, 모델 호출이 실패하거나, 형식이 틀리면 아무것도 넣지 않는다.
      * 어떤 경우에도 예외를 던지지 않는다.
      */
-    @SuppressWarnings("unchecked")
     public void attach(Map<String, Object> report) {
         if (!enabled) return;
         try {

@@ -13,34 +13,34 @@ public record BlueprintDto(
         String code,
         String category,
         List<String> competencies,
-        /** 업무 상황 한두 문장(결함·원인 언급 없이) */
+        /* 업무 상황 한두 문장(결함·원인 언급 없이) */
         String scenario,
-        /** DEV: 응시자 글과 코드가 함께 쓰는 공개 클래스·메서드 시그니처 */
+        /* DEV: 응시자 글과 코드가 함께 쓰는 공개 클래스·메서드 시그니처 */
         List<String> api,
         List<Fact> facts,
         List<Example> examples,
         List<Flaw> flaws,
         List<Judgment> judgments,
         List<String> trapKeywords,
-        /** BIZ: 정답 결론과 함정에 빠졌을 때의 결론 */
+        /* BIZ: 정답 결론과 함정에 빠졌을 때의 결론 */
         Conclusion conclusion,
-        /** BIZ 숫자표 ① CSV 가 되는 표. 코드가 CSV 로 만든다 */
+        /* BIZ 숫자표 ① CSV 가 되는 표. 코드가 CSV 로 만든다 */
         List<Table> tables,
-        /** BIZ 숫자표 ② 문서에 쓰이는 이름 붙은 수. 문서의 숫자는 tables·figures 값만 쓴다 */
+        /* BIZ 숫자표 ② 문서에 쓰이는 이름 붙은 수. 문서의 숫자는 tables·figures 값만 쓴다 */
         List<Figure> figures,
-        /** BIZ: 문서 계획(중립 이름) */
+        /* BIZ: 문서 계획(중립 이름) */
         List<Doc> docs,
-        /** BIZ: 문항 계획("Q1 객관식 결론", "Q2 단답형 …"). flaws.caughtBy 의 Q 번호와 맞춘다 */
+        /* BIZ: 문항 계획("Q1 객관식 결론", "Q2 단답형 …"). flaws.caughtBy 의 Q 번호와 맞춘다 */
         List<String> questionPlan,
-        /** 숨은 테스트(DEV)·문항(BIZ)이 확인할 사례 목록. 답 쪽 단계는 이 사례만 구현한다 */
+        /* 숨은 테스트(DEV)·문항(BIZ)이 확인할 사례 목록. 답 쪽 단계는 이 사례만 구현한다 */
         List<Case> cases,
-        /** E6·M6: 풀이에 꼭 필요한 자료 묶음의 파일 이름(DEV: 시작 코드·공개 테스트·NOTES.md 경로, BIZ: 문서·CSV 경로). 20~30% */
+        /* E6·M6: 풀이에 꼭 필요한 자료 묶음의 파일 이름(DEV: 시작 코드·공개 테스트·NOTES.md 경로, BIZ: 문서·CSV 경로). 20~30% */
         List<String> neededFiles,
-        /** E6·M6: 관련 적은 자료 목록(파일 이름과 한 줄 내용). 단계 4'(싼 모델)가 결함·답을 모른 채 만든다 */
+        /* E6·M6: 관련 적은 자료 목록(파일 이름과 한 줄 내용). 단계 4'(싼 모델)가 결함·답을 모른 채 만든다 */
         List<Filler> fillers,
-        /** DEV(Q7): 함수별 예시 표 위에 한 번 적는 미리 넣어 둔 데이터. 한 함수의 예시는 같은 준비 데이터를 쓴다 */
+        /* DEV(Q7): 함수별 예시 표 위에 한 번 적는 미리 넣어 둔 데이터. 한 함수의 예시는 같은 준비 데이터를 쓴다 */
         List<ExampleSetup> exampleSetups,
-        /** DEV(Q7): 모든 예시 값에 공통인 한 줄(시간대 등). 없으면 빈 값 */
+        /* DEV(Q7): 모든 예시 값에 공통인 한 줄(시간대 등). 없으면 빈 값 */
         String exampleNote) {
 
     /** 예시 표 준비 데이터·공통 줄 없이 만든다(BIZ·테스트·옛 코드용) */

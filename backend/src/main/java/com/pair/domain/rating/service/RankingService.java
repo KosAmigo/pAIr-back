@@ -64,7 +64,7 @@ public class RankingService {
                 .sorted(Comparator.comparingDouble(Row::mmr).reversed().thenComparingLong(Row::userId)).toList();
         List<Integer> ranks = competitionRanks(listed);
 
-        int safeSize = Math.max(1, Math.min(MAX_SIZE, size));
+        int safeSize = Math.clamp(size, 1, MAX_SIZE);
         int from = Math.max(0, page) * safeSize;
         List<RankingResponse.Entry> entries = new ArrayList<>();
         for (int i = from; i < Math.min(listed.size(), from + safeSize); i++) {
@@ -181,7 +181,7 @@ public class RankingService {
 
     private Map<Tier, Double> parse(String raw) {
         try {
-            Map<String, Double> in = json.readValue(raw, new TypeReference<Map<String, Double>>() {});
+            Map<String, Double> in = json.readValue(raw, new TypeReference<>() {});
             Map<Tier, Double> cut = new EnumMap<>(Tier.class);
             in.forEach((k, v) -> cut.put(Tier.valueOf(k), v));
             return cut;

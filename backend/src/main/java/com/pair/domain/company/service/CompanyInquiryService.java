@@ -91,7 +91,7 @@ public class CompanyInquiryService {
         List<String> registered = accounts.findRegisteredEmails(
                 roster.stream().map(m -> normalizeEmail(m.getEmail())).toList());
         if (!registered.isEmpty()) {
-            throw new ConflictException("이미 가입된 이메일입니다. 명단을 수정한 뒤 다시 승인해 주세요: " + registered.get(0));
+            throw new ConflictException("이미 가입된 이메일입니다. 명단을 수정한 뒤 다시 승인해 주세요: " + registered.getFirst());
         }
 
         Company company = companies.saveAndFlush(new Company(inquiry.getCompanyName(), inquiry.getBusinessNo(),
@@ -128,7 +128,7 @@ public class CompanyInquiryService {
         List<String> registered = accounts.findRegisteredEmails(
                 roster.stream().map(m -> normalizeEmail(m.email())).toList());
         if (!registered.isEmpty()) {
-            throw new ConflictException("이미 가입된 이메일입니다. 명단을 수정해 주세요: " + registered.get(0));
+            throw new ConflictException("이미 가입된 이메일입니다. 명단을 수정해 주세요: " + registered.getFirst());
         }
         members.deleteByInquiryId(inquiryId);
         members.saveAll(roster.stream().map(m -> new CompanyInquiryMember(inquiryId, m.name().trim(),
@@ -171,14 +171,14 @@ public class CompanyInquiryService {
         String csv = new String(content, StandardCharsets.UTF_8);
         if (!csv.isEmpty() && csv.charAt(0) == '\uFEFF') csv = csv.substring(1);
         List<List<String>> rows = parseRecords(csv);
-        if (rows.isEmpty() || !rows.get(0).stream().map(String::trim).toList()
+        if (rows.isEmpty() || !rows.getFirst().stream().map(String::trim).toList()
                 .equals(List.of("회원명", "회원이메일", "역할"))) {
             throw new IllegalArgumentException("CSV 첫 줄은 회원명,회원이메일,역할 순서여야 합니다.");
         }
         List<InquiryMemberInputDto> result = new ArrayList<>();
         for (int i = 1; i < rows.size(); i++) {
             List<String> row = rows.get(i);
-            if (row.size() == 1 && row.get(0).isBlank()) continue;
+            if (row.size() == 1 && row.getFirst().isBlank()) continue;
             if (row.size() != 3) throw new IllegalArgumentException("CSV %d번째 행은 3개 열이어야 합니다.".formatted(i + 1));
             CurrentUser.Role role;
             try {
@@ -216,7 +216,7 @@ public class CompanyInquiryService {
                 if (c == '\r' && i + 1 < input.length() && input.charAt(i + 1) == '\n') i++;
                 row.add(field.toString());
                 field.setLength(0);
-                if (!(row.size() == 1 && row.get(0).isBlank())) rows.add(List.copyOf(row));
+                if (!(row.size() == 1 && row.getFirst().isBlank())) rows.add(List.copyOf(row));
                 row.clear();
             } else {
                 field.append(c);

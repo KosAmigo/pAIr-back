@@ -13,7 +13,7 @@ import jakarta.persistence.Table;
 public class EmailVerification {
 
     @Id
-    @Column(nullable = false, length = 255)
+    @Column(nullable = false)
     private String email;
 
     @Column(name = "code_hash", nullable = false, length = 60)

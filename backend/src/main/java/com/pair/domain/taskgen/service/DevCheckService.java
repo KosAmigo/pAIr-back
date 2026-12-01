@@ -34,7 +34,7 @@ final class DevCheckService {
 
     static final long TIME_LIMIT_MS = 30_000;
 
-    /**
+    /*
      * 제한 시간별 정답 변경 줄 수(추가+삭제) 최소치. 리뷰 결과로 정한 대략치이며 정확한 기준은 아니다.
      * 이보다 적으면 경고(warn)만 하고 다시 생성하지는 않는다.
      */
@@ -280,10 +280,6 @@ final class DevCheckService {
         return l == null ? "" : String.join("\n", l);
     }
 
-    private static boolean isCode(DevDraftDto.FileDraft f) {
-        return f.path().endsWith(".java") && f.content() != null;
-    }
-
     /** 오답마다 숨은 테스트가 1개 이상 실패해야 통과 */
     private static GenCheckResultDto wrongFixes(DevDraftDto d, List<DevRunService.WrongRun> runs) {
         List<String> hiddenClasses = new ArrayList<>();
@@ -396,11 +392,6 @@ final class DevCheckService {
 
     private static GenCheckService<DevDraftDto> check(String name, Function<DevDraftDto, GenCheckResultDto> body) {
         return check(name, GenCheckResultDto.FAIL, body);
-    }
-
-    /** 실패해도 다시 생성하지 않고 검수자에게 알리기만 하는 검사 */
-    private static GenCheckService<DevDraftDto> warn(String name, Function<DevDraftDto, GenCheckResultDto> body) {
-        return check(name, GenCheckResultDto.WARN, body);
     }
 
     /** 결과마다 등급이 다른 검사(body 가 돌려준 결과의 level 을 그대로 쓴다). 예외로 실패하면 fail */

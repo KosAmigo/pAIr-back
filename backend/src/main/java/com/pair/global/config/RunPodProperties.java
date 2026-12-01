@@ -11,9 +11,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *
  * @param apiKey RunPod API 키 (Bearer)
  * @param baseUrl RunPod REST 주소
- * @param registryAuthId RunPod 에 등록한 GHCR(비공개 이미지) 레지스트리 인증 id
+ * @param registryAuthId (선택) 비공개 이미지를 쓸 때 RunPod 에 등록한 레지스트리 인증 id. 기본 PyTorch 이미지는 공개라 비워 둔다
+ * @param globalVolumeId RunPod Global 볼륨 id. 가상환경·모델을 담는다. 비면 켜기는 설정 오류
+ * @param volumeMountPath Global 볼륨을 Pod 안에서 붙일 경로
  * @param gpuIds 시도할 GPU 종류 (RunPod GPU type id, 앞에서부터 하나씩. 여유가 없으면 다음)
- * @param image 추론 서버 도커 이미지
+ * @param image RunPod 기본 PyTorch 이미지 (torch 2.6 이상·CUDA 12 계열. 서버 코드·패키지는 시작 명령과 볼륨이 채운다)
  * @param containerDiskGb 컨테이너 디스크(GB)
  * @param podName Pod 이름 (백엔드가 재시작한 뒤 이 이름으로 켜져 있는 Pod 를 다시 찾는다)
  * @param cloud SECURE 또는 COMMUNITY
@@ -30,6 +32,8 @@ public record RunPodProperties(
         String apiKey,
         String baseUrl,
         String registryAuthId,
+        String globalVolumeId,
+        String volumeMountPath,
         List<String> gpuIds,
         String image,
         int containerDiskGb,
@@ -43,13 +47,18 @@ public record RunPodProperties(
         long autoStopIntervalMs,
         int bootTimeoutMinutes) {
 
+    public static final String DEFAULT_IMAGE = "runpod/pytorch:2.1.0-cu1281-torch260-ubuntu2404";
+    public static final String DEFAULT_VOLUME_PATH = "/pair-vision-vol";
+
     public RunPodProperties {
         apiKey = blankToEmpty(apiKey);
         registryAuthId = blankToEmpty(registryAuthId);
+        globalVolumeId = blankToEmpty(globalVolumeId);
+        volumeMountPath = blankToEmpty(volumeMountPath).isEmpty() ? DEFAULT_VOLUME_PATH : blankToEmpty(volumeMountPath);
         callbackUrl = blankToEmpty(callbackUrl);
         if (baseUrl == null || baseUrl.isBlank()) baseUrl = "https://api.runpod.io";
         gpuIds = gpuIds == null ? List.of() : gpuIds.stream().map(String::trim).filter(s -> !s.isEmpty()).toList();
-        if (image == null || image.isBlank()) image = "ghcr.io/kosamigo/pair-vision:gpu";
+        if (image == null || image.isBlank()) image = DEFAULT_IMAGE;
         if (containerDiskGb <= 0) containerDiskGb = 40;
         if (podName == null || podName.isBlank()) podName = "pair-vision";
         if (cloud == null || cloud.isBlank()) cloud = "SECURE";
@@ -66,7 +75,7 @@ public record RunPodProperties(
 
     /** 켜기에 필요한 설정이 모두 있는지 */
     public boolean configured() {
-        return !apiKey.isEmpty() && !registryAuthId.isEmpty() && !gpuIds.isEmpty() && !callbackUrl.isEmpty();
+        return !apiKey.isEmpty() && !globalVolumeId.isEmpty() && !gpuIds.isEmpty() && !callbackUrl.isEmpty();
     }
 
     /** 키가 있어 RunPod 를 조회·끌 수 있는지 (켜기 설정이 덜 되어도 이미 켜진 Pod 는 끌 수 있어야 한다) */
@@ -77,6 +86,6 @@ public record RunPodProperties(
     /** 비밀 값이 로그에 찍히지 않도록 toString 은 키를 가린다 */
     @Override
     public String toString() {
-        return "RunPodProperties[baseUrl=" + baseUrl + ", gpuIds=" + gpuIds + ", image=" + image + ", podName=" + podName + ", apiKey=***]";
+        return "RunPodProperties[baseUrl=" + baseUrl + ", gpuIds=" + gpuIds + ", image=" + image + ", globalVolumeId=" + globalVolumeId + ", podName=" + podName + ", apiKey=***]";
     }
 }

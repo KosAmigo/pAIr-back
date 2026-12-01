@@ -30,7 +30,7 @@ public final class ParticipantCsvService {
         List<List<String>> records = records(text);
         if (records.isEmpty()) throw new IllegalArgumentException("CSV 가 비어 있습니다.");
 
-        List<String> header = records.get(0);
+        List<String> header = records.getFirst();
         int nameCol = findColumn(header, "이름", "name");
         int emailCol = findColumn(header, "이메일", "email");
         if (nameCol < 0 || emailCol < 0) throw new IllegalArgumentException("첫 행에 '이름', '이메일' 열이 있어야 합니다. 양식을 내려받아 써 주세요.");
@@ -91,7 +91,7 @@ public final class ParticipantCsvService {
             }
         }
         if (quoted) throw new IllegalArgumentException("CSV 따옴표가 닫히지 않았습니다.");
-        if (cell.length() > 0 || !row.isEmpty()) {
+        if (!cell.isEmpty() || !row.isEmpty()) {
             row.add(cell.toString());
             out.add(row);
         }

@@ -20,7 +20,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
-import java.util.Map;
 import java.util.NoSuchElementException;
 
 import jakarta.mail.Address;
@@ -151,8 +150,8 @@ class ExamFlowIntegrationTest {
         List<SessionSummaryResponse> list = sessions.list(company);
 
         assertThat(list).hasSize(1);
-        assertThat(list.get(0).participants()).isEqualTo(1);
-        assertThat(list.get(0).phase()).isEqualTo(ExamSession.Phase.UPCOMING);
+        assertThat(list.getFirst().participants()).isEqualTo(1);
+        assertThat(list.getFirst().phase()).isEqualTo(ExamSession.Phase.UPCOMING);
     }
 
     @Test
@@ -802,7 +801,7 @@ class ExamFlowIntegrationTest {
     }
 
     private String photoState(Long sessionId) {
-        return proctor.eventsOfSession(sessionId).get(0).snapshot();
+        return proctor.eventsOfSession(sessionId).getFirst().snapshot();
     }
 
     @Test
@@ -938,7 +937,7 @@ class ExamFlowIntegrationTest {
 
         var clip = clips.clipOf(s.id(), ev.id());
         assertThat(clip.frames()).extracting(f -> f.offsetMs()).containsExactly(-8000, -500, 3000);
-        assertThat(clips.frameImage(s.id(), ev.id(), clip.frames().get(0).id())).isEqualTo(JPEG);
+        assertThat(clips.frameImage(s.id(), ev.id(), clip.frames().getFirst().id())).isEqualTo(JPEG);
         assertThat(clips.countsOfSession(s.id())).containsEntry(ev.id(), 3L);
 
         assertThatThrownBy(() -> clips.clipOf(s.id() + 999, ev.id())).isInstanceOf(NoSuchElementException.class);
@@ -979,7 +978,7 @@ class ExamFlowIntegrationTest {
 
         clock.set(s.endsAt().plus(Duration.ofDays(14)).plusSeconds(1));
         proctor.purgeExpiredSnapshots();
-        var frame = clips.clipOf(s.id(), ev.id()).frames().get(0);
+        var frame = clips.clipOf(s.id(), ev.id()).frames().getFirst();
         assertThat(frame.deleted()).isTrue();
         assertThatThrownBy(() -> clips.frameImage(s.id(), ev.id(), frame.id())).hasMessageContaining("삭제된");
     }

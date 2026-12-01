@@ -100,7 +100,7 @@ class TaskGenReportGoldenTest {
                 o.removeAll();
                 copy.forEach(o::set);
             }
-            for (Iterator<Map.Entry<String, JsonNode>> it = o.fields(); it.hasNext();) {
+            for (Iterator<Map.Entry<String, JsonNode>> it = o.properties().iterator(); it.hasNext();) {
                 var e = it.next();
                 scrub(e.getValue(), sortKeys || e.getKey().equals("because"));
             }

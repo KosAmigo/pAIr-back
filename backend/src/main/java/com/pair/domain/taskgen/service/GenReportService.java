@@ -144,7 +144,7 @@ final class GenReportService {
      */
     static Map<String, Object> soloOutcome(List<GenCheckResultDto> checks) {
         Map<String, Object> m = new LinkedHashMap<>();
-        GenCheckResultDto c = checks.stream().filter(x -> SoloSolveService.NAME.equals(x.name()) || BizSoloSolveService.NAME.equals(x.name())).findFirst().orElse(null);
+        GenCheckResultDto c = checks.stream().filter(x -> SoloSolveService.NAME.equals(x.name())).findFirst().orElse(null);
         if (c == null) {
             m.put("status", "skipped");
             m.put("reason", "단독 풀이 검사가 실행되지 않음");

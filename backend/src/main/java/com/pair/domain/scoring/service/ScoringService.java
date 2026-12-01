@@ -82,7 +82,7 @@ public class ScoringService {
         boolean marked = tests.stream().anyMatch(t -> t.name().contains("required_") || t.name().contains("optional_"));
         if (!marked) {
             int failed = (int) tests.stream().filter(t -> !t.passed()).count();
-            return new HiddenCount(tests.size(), failed, false, tests.size() > 0);
+            return new HiddenCount(tests.size(), failed, false, !tests.isEmpty());
         }
         int total = 0, failed = 0;
         boolean optFail = false;
@@ -475,10 +475,6 @@ public class ScoringService {
         return (base, repeat, system, prefix, body) -> base.judge(system, prefix, body, JudgeResult.class);
     }
 
-    public List<Judge> judges() {
-        return judges;
-    }
-
     public Map<String, Object> evaluate(AttemptStateRepository src, String attemptId, Options opt, Calls calls) {
         AttemptStateDto a = src.load(attemptId);
         TaskDefDto task = tasks.get(a.taskId());
@@ -766,7 +762,7 @@ public class ScoringService {
     }
 
     /** 같은 채점 모델을 여러 번 부를 때 호출마다 다른 이름(claude#2)을 붙인다. 토큰은 원래 모델 이름으로 모은다. */
-    static record Repeated(Judge base, int n) implements Judge {
+    record Repeated(Judge base, int n) implements Judge {
         public String name() {
             return base.name() + "#" + n;
         }
@@ -911,10 +907,10 @@ public class ScoringService {
                 : each.stream().mapToInt(Integer::intValue).sum() / each.size();
         List<String> ev = withEvidence.stream().flatMap(v -> v.evidence().stream()).distinct().toList();
         if (withEvidence.size() == byJudge.size()) {
-            return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), deducted, "DEDUCTED", ev, withEvidence.get(0).reason(), views);
+            return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), deducted, "DEDUCTED", ev, withEvidence.getFirst().reason(), views);
         }
         if (!withEvidence.isEmpty()) {
-            JudgeView v = withEvidence.get(0);
+            JudgeView v = withEvidence.getFirst();
             return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), deducted, "SPLIT", ev,
                     "판정 엇갈림: " + withEvidence.size() + "/" + byJudge.size() + " 판정만 걸렸다고 봐서 "
                             + (majority ? "다수결로 " + deducted + "점 감점. " : "평균(" + deducted + "점) 감점. ") + v.reason(), views);
@@ -925,7 +921,7 @@ public class ScoringService {
                     "근거가 없어 감점하지 않음: " + noEvidence.get().reason(), views);
         }
         List<String> pev = views.stream().flatMap(v -> v.evidence().stream()).distinct().toList();
-        return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), 0, "PASSED", pev, views.get(0).reason(), views);
+        return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), 0, "PASSED", pev, views.getFirst().reason(), views);
     }
 
     private static void addTokens(Map<String, long[]> acc, Judge j, Judge.Result<?> r) {
@@ -982,7 +978,7 @@ public class ScoringService {
     }
 
     static boolean notesFilled(String notes) {
-        return notes.lines().map(String::trim).filter(l -> !l.isEmpty() && !l.startsWith("#")).count() >= 1;
+        return notes.lines().map(String::trim).anyMatch(l -> !l.isEmpty() && !l.startsWith("#"));
     }
 
     private static double round1(double v) {

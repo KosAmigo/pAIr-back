@@ -32,9 +32,9 @@ class ModelClientResponsesTest {
         var r = api.parse(RESPONSE, "gpt-6-luna");
 
         assertThat(r.toolCalls()).hasSize(1);
-        assertThat(r.toolCalls().get(0).id()).isEqualTo("call_1");
-        assertThat(r.toolCalls().get(0).name()).isEqualTo("get_code");
-        assertThat(r.toolCalls().get(0).arguments()).contains("A7");
+        assertThat(r.toolCalls().getFirst().id()).isEqualTo("call_1");
+        assertThat(r.toolCalls().getFirst().name()).isEqualTo("get_code");
+        assertThat(r.toolCalls().getFirst().arguments()).contains("A7");
         assertThat(r.inputTokens()).isEqualTo(120);
         assertThat(r.outputTokens()).isEqualTo(30);
         assertThat(r.cachedInputTokens()).isEqualTo(64);

@@ -59,7 +59,7 @@ class VisionServerServiceTest {
     VisionServerService service;
 
     static RunPodProperties props(String apiKey) {
-        return new RunPodProperties(apiKey, null, "reg-auth-id", List.of("GPU-A", "GPU-B"), null, 0, null, null,
+        return new RunPodProperties(apiKey, null, "reg-auth-id", "vol-123", null, List.of("GPU-A", "GPU-B"), null, 0, null, null,
                 "https://kosamigo.duckdns.org/internal/vision/events", null, null, true, 60, 30_000, 10);
     }
 
@@ -248,7 +248,7 @@ class VisionServerServiceTest {
     @Test
     @DisplayName("자동 끄기를 설정으로 끌 수 있다")
     void autoStopCanBeDisabled() {
-        RunPodProperties off = new RunPodProperties(API_KEY, null, "reg", List.of("GPU-A"), null, 0, null, null, "https://cb", null, null, false, 60, 0, 0);
+        RunPodProperties off = new RunPodProperties(API_KEY, null, "", "vol-123", null, List.of("GPU-A"), null, 0, null, null, "https://cb", null, null, false, 60, 0, 0);
         service = new VisionServerService(runpod, off, endpoint, probe, participants, clock);
         when(runpod.create(anyList(), anyString())).thenReturn(pod("PROVISIONING", null));
         service.start();
@@ -277,6 +277,20 @@ class VisionServerServiceTest {
         verify(runpod, never()).list();
         assertThatThrownBy(() -> service.start()).isInstanceOf(CodedException.class)
                 .satisfies(e -> assertThat(((CodedException) e).status().value()).isEqualTo(503));
+    }
+
+    @Test
+    @DisplayName("Global 볼륨 ID 가 비어 있으면 켜기는 설정 오류(503)이고 Pod 를 만들지 않는다. 레지스트리 인증은 없어도 된다")
+    void missingVolumeId() {
+        RunPodProperties noVolume = new RunPodProperties(API_KEY, null, "", "", null, List.of("GPU-A"), null, 0, null, null,
+                "https://cb", null, null, false, 60, 0, 0);
+        assertThat(noVolume.configured()).isFalse();
+        assertThat(new RunPodProperties(API_KEY, null, "", "vol-1", null, List.of("GPU-A"), null, 0, null, null,
+                "https://cb", null, null, false, 60, 0, 0).configured()).isTrue();
+        service = new VisionServerService(runpod, noVolume, endpoint, probe, participants, clock);
+        assertThatThrownBy(() -> service.start()).isInstanceOf(CodedException.class)
+                .satisfies(e -> assertThat(((CodedException) e).status().value()).isEqualTo(503));
+        verify(runpod, never()).create(anyList(), anyString());
     }
 
     @Test

@@ -38,9 +38,6 @@ class DevCheckServiceTest {
         return run(d, form).stream().filter(r -> r.name().equals(name)).findFirst().orElseThrow();
     }
 
-    private static final List<DevDraftDto.FileDraft> VISIBLE = List.of(f("src/shop/Cart.java", CART_START),
-            f("test/shop/CartTest.java", "package shop;\nclass CartTest {}\n"), f("NOTES.md", NOTES));
-
     @Test
     @DisplayName("정상 Draft 는 검사 13개를 모두 통과하고, 같은 실행은 한 번만 돈다 (기본 3번 + 오답 2번 + 다른 풀이 1번)")
     void allPass() {
@@ -190,7 +187,7 @@ class DevCheckServiceTest {
     @DisplayName("오답이 숨은 테스트를 전부 통과하면 '그럴듯한 오답' 만 실패하고, 어떤 오답인지 적는다")
     void wrongFixPasses() {
         var passing = new DevDraftDto.WrongFix("날짜만 바꾼 풀이", List.of(f("src/shop/Cart.java", CART_SOLVED))); // FIXED 표시 = 가짜 러너가 모두 통과시킴
-        var d = edit(TaskGenFixtures.good(), b -> b.wrongFixes(List.of(TaskGenFixtures.good().wrongFixes().get(0), passing)));
+        var d = edit(TaskGenFixtures.good(), b -> b.wrongFixes(List.of(TaskGenFixtures.good().wrongFixes().getFirst(), passing)));
         assertThat(failedNames(d)).containsExactly(DevCheckService.WRONG_FIXES);
         String detail = result(d, DevCheckService.WRONG_FIXES, null).detail();
         assertThat(detail).contains("오답 2").contains("날짜만 바꾼 풀이").contains("숨은 테스트를 모두 통과").doesNotContain("오답 1");
@@ -201,17 +198,17 @@ class DevCheckServiceTest {
     void wrongFixRules() {
         var good = TaskGenFixtures.good();
         assertThat(result(good, DevCheckService.WRONG_FIXES, null).ok()).isTrue();
-        var one = edit(good, b -> b.wrongFixes(List.of(good.wrongFixes().get(0))));
+        var one = edit(good, b -> b.wrongFixes(List.of(good.wrongFixes().getFirst())));
         assertThat(result(one, DevCheckService.WRONG_FIXES, null).detail()).contains("2~3개");
         assertThat(result(edit(good, b -> b.wrongFixes(null)), DevCheckService.WRONG_FIXES, null).ok()).isFalse();
-        var four = edit(good, b -> b.wrongFixes(List.of(good.wrongFixes().get(0), good.wrongFixes().get(1), good.wrongFixes().get(0), good.wrongFixes().get(1))));
+        var four = edit(good, b -> b.wrongFixes(List.of(good.wrongFixes().getFirst(), good.wrongFixes().get(1), good.wrongFixes().getFirst(), good.wrongFixes().get(1))));
         assertThat(result(four, DevCheckService.WRONG_FIXES, null).detail()).contains("3개까지");
-        var noReason = edit(good, b -> b.wrongFixes(List.of(new DevDraftDto.WrongFix(" ", good.wrongFixes().get(0).files()), good.wrongFixes().get(1))));
+        var noReason = edit(good, b -> b.wrongFixes(List.of(new DevDraftDto.WrongFix(" ", good.wrongFixes().getFirst().files()), good.wrongFixes().get(1))));
         assertThat(result(noReason, DevCheckService.WRONG_FIXES, null).detail()).contains("reason");
-        var testPath = edit(good, b -> b.wrongFixes(List.of(good.wrongFixes().get(0),
+        var testPath = edit(good, b -> b.wrongFixes(List.of(good.wrongFixes().getFirst(),
                 new DevDraftDto.WrongFix("x", List.of(f("test/shop/HiddenCartTest.java", "class X {}"))))));
         assertThat(result(testPath, DevCheckService.WRONG_FIXES, null).detail()).contains("src/");
-        var traversal = edit(good, b -> b.wrongFixes(List.of(good.wrongFixes().get(0),
+        var traversal = edit(good, b -> b.wrongFixes(List.of(good.wrongFixes().getFirst(),
                 new DevDraftDto.WrongFix("x", List.of(f("src/../../evil/A.java", "class X {}"))))));
         assertThat(result(traversal, DevCheckService.WRONG_FIXES, null).detail()).contains("경로");
     }
@@ -399,14 +396,14 @@ class DevCheckServiceTest {
                 .containsExactly(DevCheckService.SOLVED_PASSES, DevCheckService.AMOUNT); // 정답이 시작 코드와 같아 분량도 걸린다
 
         // 공개 테스트까지 깨지는 오답은 '숨은 테스트가 거른 것'이 아니므로 실패
-        DevDraftDto publicOnly = edit(d, b -> b.wrongFixes(List.of(d.wrongFixes().get(0),
+        DevDraftDto publicOnly = edit(d, b -> b.wrongFixes(List.of(d.wrongFixes().getFirst(),
                 new DevDraftDto.WrongFix("양수가 틀림", List.of(f("src/calc/Calc.java", "package calc;\npublic class Calc { public static int abs(int n) { return n < 0 ? -n : n + 1; } }\n"))))));
         var r = DevCheckService.forDraft(local, publicOnly).stream().map(c -> c.run(publicOnly)).filter(x -> x.name().equals(DevCheckService.WRONG_FIXES)).findFirst().orElseThrow();
         assertThat(r.ok()).isFalse();
         assertThat(r.detail()).contains("오답 2").contains("공개 테스트에서만");
 
         // 숨은 테스트에서도 떨어지지만 공개 테스트까지 깨는 오답은 약한 오답: 다시 만들지는 않고 경고만(g13 02 판정, 새 검사라 경고로 시작)
-        DevDraftDto weak = edit(d, b -> b.wrongFixes(List.of(d.wrongFixes().get(0),
+        DevDraftDto weak = edit(d, b -> b.wrongFixes(List.of(d.wrongFixes().getFirst(),
                 new DevDraftDto.WrongFix("모두 틀림", List.of(f("src/calc/Calc.java", "package calc;\npublic class Calc { public static int abs(int n) { return n < 0 ? 0 : n + 1; } }\n"))))));
         var w = DevCheckService.forDraft(local, weak).stream().map(c -> c.run(weak)).filter(x -> x.name().equals(DevCheckService.WRONG_FIXES)).findFirst().orElseThrow();
         assertThat(w.detail()).contains("오답 2").contains("공개 테스트도 깹니다").contains("positive");

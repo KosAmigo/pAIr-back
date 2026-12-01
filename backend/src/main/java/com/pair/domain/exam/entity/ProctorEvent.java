@@ -20,7 +20,7 @@ import jakarta.persistence.Table;
 @Table(name = "proctor_events")
 public class ProctorEvent {
 
-    /** 브라우저 이벤트(frontend/anti-cheating)와 카메라 이벤트(cam-proctor)를 함께 받는다 */
+    /* 브라우저 이벤트(frontend/anti-cheating)와 카메라 이벤트(cam-proctor)를 함께 받는다 */
     /** 감지 위치는 종류마다 정해져 있다 (ERD proctor_event_types.source 와 같다) */
     public enum Type {
         TAB_HIDDEN(Source.BROWSER), WINDOW_BLUR(Source.BROWSER), MOUSE_LEAVE(Source.BROWSER), PASTE(Source.BROWSER),
@@ -98,7 +98,7 @@ public class ProctorEvent {
     @Column
     private String detail;
 
-    @Column(name = "snapshot_key", length = 255)
+    @Column(name = "snapshot_key")
     private String snapshotKey;
 
     @Column(name = "snapshot_bytes", nullable = false)

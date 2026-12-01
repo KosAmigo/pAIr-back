@@ -1,7 +1,6 @@
 package com.pair.domain.grader.repository;
 
 import com.pair.domain.grader.dto.PromptVersionStateDto;
-import com.pair.domain.grader.service.LegacyPromptImportService;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -132,13 +131,13 @@ public class PromptVersionStateRepository {
     /** 활성 버전의 id(name). 활성 행이 없으면 기본 버전 id. */
     public String activeId() {
         List<PromptVersion> active = versions.findByActiveTrue();
-        return active.isEmpty() ? DEFAULT_ID : active.get(0).getName();
+        return active.isEmpty() ? DEFAULT_ID : active.getFirst().getName();
     }
 
     /** 실제 응시 채점에 쓸 버전. */
     public PromptVersionStateDto active() {
         List<PromptVersion> active = versions.findByActiveTrue();
-        if (!active.isEmpty()) return toVersion(active.get(0));
+        if (!active.isEmpty()) return toVersion(active.getFirst());
         try {
             return get(DEFAULT_ID);
         } catch (NoSuchElementException e) {

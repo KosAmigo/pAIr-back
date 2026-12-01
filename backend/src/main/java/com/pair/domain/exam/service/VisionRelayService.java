@@ -422,7 +422,7 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
         JsonNode in = body.path("items");
         if (in.isObject()) {
             int n = 0;
-            for (Map.Entry<String, JsonNode> e : (Iterable<Map.Entry<String, JsonNode>>) in::fields) {
+            for (Map.Entry<String, JsonNode> e : in.properties()) {
                 if (n >= 12) break;
                 if (e.getValue().isBoolean() && ITEM.matcher(e.getKey()).matches()) {
                     items.put(e.getKey(), e.getValue().asBoolean());

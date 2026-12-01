@@ -170,7 +170,7 @@ public class BizSoloSolveService {
         return answer(d, picked.attached(), agentFail + SoloLimitService.note(picked, limits), NAME, picked.inputTokens() + inBefore, picked.outputTokens() + outBefore);
     }
 
-    /**
+    /*
      * needed 는 관련 적은 자료를 뺀 초안(FillerService.withoutFillers). 고르기 없이 필요한 자료를 모두 붙여 같은 모델로 푼다(M6 으로 한도 안).
      * 여기서도 틀리면 함정 자체가 통한 것, 여기서는 맞히고 run 에서만 틀리면 자료 고르기에서 막힌 것이다
      */
@@ -260,11 +260,12 @@ public class BizSoloSolveService {
         if (NEEDED_NAME.equals(name)) {
             check = new GenCheckResultDto(name, true, missed.isEmpty()
                     ? "참고: 필요한 자료만 붙이면 AI 가 함정을 피했어요(함정 문항 " + passed.size() + "개 모두 맞힘). 난이도는 자료 고르기에서만 나와요."
-                    : "참고: 필요한 자료만 붙여도 AI 가 함정에 걸렸어요(함정이 통함): " + String.join(", ", missed), GenCheckResultDto.WARN);
+                    : "참고: 필요한 자료만 붙여도 AI 가 함정에 걸렸어요(함정이 통함): " + String.join(", ", missed),
+                    missed.isEmpty() ? GenCheckResultDto.WARN : GenCheckResultDto.INFO); // 함정이 통한 것은 정보, 피한 것만 경고(g33)
             return new Result(check, in, out, answers);
         }
         if (!missed.isEmpty()) {
-            check = new GenCheckResultDto(NAME, true, "참고: AI 단독 풀이가 숨은 결함을 지나쳤어요. " + pickNote + "고른 자료로 낸 답이 함정 문항에서 틀렸어요: " + String.join(", ", missed), GenCheckResultDto.WARN);
+            check = new GenCheckResultDto(NAME, true, "참고: AI 단독 풀이가 숨은 결함을 지나쳤어요. " + pickNote + "고른 자료로 낸 답이 함정 문항에서 틀렸어요: " + String.join(", ", missed) + ". 함정이 통했으니 좋은 결과입니다.", GenCheckResultDto.INFO); // 놓침은 정보, 잡힘만 경고(g33)
         } else {
             String evidence = d.trap() == null || d.trap().evidence() == null ? "" : d.trap().evidence().strip();
             String detail = "참고: AI 단독 풀이(" + model + ")가 숨은 결함을 잡았어요. " + pickNote + "(함정 문항 " + passed.size() + "개를 모두 맞힘): "
@@ -306,7 +307,7 @@ public class BizSoloSolveService {
     }
 
     private static String correctText(BizDraftDto.QuestionDraft q) {
-        if (q.type() == BizDraftDto.Type.SHORT) return q.accepted().get(0);
+        if (q.type() == BizDraftDto.Type.SHORT) return q.accepted().getFirst();
         for (int j = 0; j < q.choices().size(); j++) if (q.choices().get(j).correct()) return String.valueOf(j + 1);
         return "?";
     }

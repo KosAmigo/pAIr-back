@@ -50,10 +50,10 @@ final class TaskAssemblyService {
 
     /** filler: 단계 4' 관련 적은 자료(E6). 문서는 설계도 문서 계획 뒤에, CSV 는 숫자표 CSV 뒤에 붙는다 */
     static BizDraftDto biz(TaskGenRequest form, BlueprintDto b, BizWritingDto w, List<BizDraftDto.QuestionDraft> assembled, BizAnswerDto a, FillerDto filler) {
-        var first = b.flaws().get(0);
+        var first = b.flaws().getFirst();
         var trap = new BizDraftDto.Trap(first.what(), first.evidence(), b.conclusion().correct(), b.conclusion().wrong());
         String own = w.taskFollowUp() == null || w.taskFollowUp().isBlank() ? GeneratedTaskRepository.DEV_FOLLOW_UPS.get(2) : w.taskFollowUp().strip();
-        List<String> followUps = List.of(GeneratedTaskRepository.BIZ_FOLLOW_UPS.get(0), GeneratedTaskRepository.BIZ_FOLLOW_UPS.get(1), own);
+        List<String> followUps = List.of(GeneratedTaskRepository.BIZ_FOLLOW_UPS.getFirst(), GeneratedTaskRepository.BIZ_FOLLOW_UPS.get(1), own);
         List<BizDraftDto.DocDraft> docs = new ArrayList<>(bizDocs(b, w));
         docs.addAll(FillerService.bizDocs(filler));
         List<DevDraftDto.FileDraft> csvs = new ArrayList<>(BizNumbersService.csvFiles(b));
@@ -91,7 +91,7 @@ final class TaskAssemblyService {
         if (files.contains(path)) return path;
         String key = looseKey(path);
         List<String> hit = files.stream().filter(f -> looseKey(f).equals(key)).toList();
-        return hit.size() == 1 ? hit.get(0) : null;
+        return hit.size() == 1 ? hit.getFirst() : null;
     }
 
     /** 쪽 번호를 "1,2" 꼴로: 범위("1-2", "1~3")는 풀어 쓰고 "쪽"·"p" 같은 글자는 뺀다. 못 읽으면 그대로 */

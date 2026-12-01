@@ -1,5 +1,6 @@
 package com.pair.domain.taskgen.dto;
 
+import java.util.Objects;
 import java.util.List;
 
 /**
@@ -42,8 +43,8 @@ public record BizBlueprintDto(
     public record Case(String name, String situation, String expected, String basis, String ask, List<String> choices) {}
 
     public BlueprintDto toBlueprint() {
-        List<BlueprintDto.Flaw> fs = flaws == null ? List.of() : flaws.stream().filter(f -> f != null).map(f -> new BlueprintDto.Flaw(f.what(), f.where(), f.evidence(), f.caughtBy(), f.defaultAnswer(), null)).toList(); // BIZ 는 wrongAnswer 칸에 기본 해석 답을 둔다
-        List<BlueprintDto.Case> cs = cases == null ? List.of() : cases.stream().filter(c -> c != null)
+        List<BlueprintDto.Flaw> fs = flaws == null ? List.of() : flaws.stream().filter(Objects::nonNull).map(f -> new BlueprintDto.Flaw(f.what(), f.where(), f.evidence(), f.caughtBy(), f.defaultAnswer(), null)).toList(); // BIZ 는 wrongAnswer 칸에 기본 해석 답을 둔다
+        List<BlueprintDto.Case> cs = cases == null ? List.of() : cases.stream().filter(Objects::nonNull)
                 .map(c -> new BlueprintDto.Case(c.name(), c.situation(), c.expected(), c.basis(), c.ask() == null ? "" : c.ask(), c.choices() == null ? List.of() : c.choices(), false)).toList();
         return new BlueprintDto(title, summary, code, category, competencies, scenario, List.of(), facts, List.of(), fs, judgments, trapKeywords, conclusion,
                 tables, figures, docs, questionPlan, cs, neededFiles, fillers);

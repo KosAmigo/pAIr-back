@@ -52,9 +52,7 @@ public record TaskGenRequest(String track, String topic, String trap, String usa
 
     /** 빈 값·범위를 검사하고 기본값을 채운 새 폼을 돌려준다. 잘못되면 IllegalArgumentException(400) */
     public TaskGenRequest validated() {
-        String t = clean(track).toUpperCase();
-        if (t.isEmpty()) throw new IllegalArgumentException("직군 구분(track)을 입력하세요.");
-        if (!t.equals("DEV") && !t.equals("BIZ")) throw new IllegalArgumentException("track 은 DEV 또는 BIZ 여야 합니다: " + track);
+        String t = cleanTrack(track);
         String tp = required(topic, "주제(topic)", 200);
         String tr = required(trap, "함정(trap)", 500);
         String u = clean(usage).isEmpty() ? "SELF" : clean(usage).toUpperCase();

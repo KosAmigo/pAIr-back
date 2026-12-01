@@ -1,7 +1,6 @@
 package com.pair.domain.attempt.repository;
 
 import com.pair.domain.attempt.entity.CheckpointFile;
-import com.pair.domain.attempt.entity.Checkpoint;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;

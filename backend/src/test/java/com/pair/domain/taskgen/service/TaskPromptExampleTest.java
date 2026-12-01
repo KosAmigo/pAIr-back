@@ -53,7 +53,7 @@ class TaskPromptExampleTest {
     @DisplayName("g6 BIZ 작성 문서별: 문서 입력에는 그 문서 자리의 사실만, 요청 글 입력에는 description 자리 사실과 정해야 할 것만 들어가고 결함 정보는 없다")
     void bizWritingInputsSplitByDocument() throws Exception {
         BlueprintDto biz = parse(TaskPromptService.BIZ_EXAMPLE, true);
-        var guide = biz.docs().get(0);
+        var guide = biz.docs().getFirst();
         String doc = TaskWritingService.bizDocInput(biz, guide, 40, "", BizPipelineService.DOC_CALL_MARK);
         String brief = TaskWritingService.bizBriefInput(biz, 40, "");
         for (var f : biz.facts()) {
@@ -62,8 +62,8 @@ class TaskPromptExampleTest {
             assertThat(brief).doesNotContain(f.text()); // 좋은 예에는 description 자리 사실이 없다
         }
         assertThat(doc).startsWith(BizPipelineService.DOC_CALL_MARK).contains("자료/캠페인 실적.csv").contains("10000");
-        assertThat(brief).contains(biz.judgments().get(0).question());
-        for (String s : List.of(doc, brief)) assertThat(s).doesNotContain(biz.flaws().get(0).what()).doesNotContain("퍼센트포인트").doesNotContain(biz.conclusion().correct());
+        assertThat(brief).contains(biz.judgments().getFirst().question());
+        for (String s : List.of(doc, brief)) assertThat(s).doesNotContain(biz.flaws().getFirst().what()).doesNotContain("퍼센트포인트").doesNotContain(biz.conclusion().correct());
     }
 
     @Test

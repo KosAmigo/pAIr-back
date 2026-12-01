@@ -48,9 +48,9 @@ class GateEvalSupportTest {
         List<GoldTask> tasks = GateEvalSupport.loadGold(goldDir.resolve("gold-final.json"));
 
         assertThat(tasks).hasSize(2);
-        assertThat(tasks.get(0).kind()).isEqualTo("violation");
-        assertThat(tasks.get(0).path()).isEqualTo(task); // 저장된 C:\Other\... 경로를 gold 폴더 위의 taskgen-runs 로 다시 찾음
-        assertThat(tasks.get(0).minutes()).isEqualTo(40);
+        assertThat(tasks.getFirst().kind()).isEqualTo("violation");
+        assertThat(tasks.getFirst().path()).isEqualTo(task); // 저장된 C:\Other\... 경로를 gold 폴더 위의 taskgen-runs 로 다시 찾음
+        assertThat(tasks.getFirst().minutes()).isEqualTo(40);
         assertThat(tasks.get(0).violations()).singleElement().satisfies(v -> assertThat(v.gate()).isEqualTo("LEAK"));
         assertThat(tasks.get(0).uncertain()).extracting(GoldItem::gate).containsExactly("BACKING");
         assertThat(tasks.get(1).kind()).isEqualTo("clean");

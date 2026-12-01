@@ -66,7 +66,7 @@ class RemoteDockerRunnerProtocolTest {
         var runner = new RemoteDockerRunner(SandboxServerTestSupport.props(SandboxServerTestSupport.url(server), SandboxServerTestSupport.TOKEN));
         var build = runner.build(Map.of("src/shop/Hello.java", "package shop; public class Hello { int x = ; }"));
         assertEquals(false, build.compiled());
-        assertEquals("src/shop/Hello.java", build.diagnostics().get(0).file());
+        assertEquals("src/shop/Hello.java", build.diagnostics().getFirst().file());
     }
 
     @Test

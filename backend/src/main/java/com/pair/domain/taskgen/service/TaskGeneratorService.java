@@ -145,13 +145,6 @@ public abstract class TaskGeneratorService<D> {
         }
     }
 
-    /** 판정 결과를 후속 검사 결과 맨 앞에 붙인다 */
-    protected static Extra withCheck(GenCheckResultDto first, Extra rest) {
-        List<GenCheckResultDto> all = new java.util.ArrayList<>(List.of(first));
-        all.addAll(rest.checks());
-        return new Extra(all, rest.details(), rest.files());
-    }
-
     protected abstract String system(TaskGenRequest form);
 
     /** failed: 앞선 시도에서 실패한 검사들. 첫 시도는 빈 목록 */
@@ -221,8 +214,8 @@ public abstract class TaskGeneratorService<D> {
     static final String RESTART_CHECK = "설계도부터 다시 만듦";
     static final String WARN_CHECK = "일관성·품질 경고";
 
-    private static boolean hasFail(List<GenCheckResultDto> results) {
-        return results.stream().anyMatch(GenCheckResultDto::needsRegeneration);
+    private static boolean allPassed(List<GenCheckResultDto> results) {
+        return results.stream().noneMatch(GenCheckResultDto::needsRegeneration);
     }
 
     /** 관문 1번의 실행 결과 */
@@ -318,7 +311,7 @@ public abstract class TaskGeneratorService<D> {
             Map<String, Object> round = new LinkedHashMap<>();
             round.put("attempt", attempts);
             round.put("codeChecksFailed", results.stream().filter(GenCheckResultDto::needsRegeneration).map(GenCheckResultDto::name).toList());
-            if (gated && !hasFail(results)) { // 코드 검사를 통과한 뒤에만 AI 관문을 돈다(비용)
+            if (gated && allPassed(results)) { // 코드 검사를 통과한 뒤에만 AI 관문을 돈다(비용)
                 onStep.accept(STEP_REVIEW);
                 try {
                     gates = runGates(reviewer, form, run.blueprint(), draft);
@@ -331,7 +324,7 @@ public abstract class TaskGeneratorService<D> {
             } else if (gated) {
                 round.put("gates", "코드 검사가 실패해 돌리지 않음");
             }
-            if (!hasFail(results) && !gateSkipped && gates.stream().allMatch(g -> g.result().ok())) { // 비싼 마지막 검사는 앞 검사·관문을 모두 통과한 시도에서만
+            if (allPassed(results) && !gateSkipped && gates.stream().allMatch(g -> g.result().ok())) { // 비싼 마지막 검사는 앞 검사·관문을 모두 통과한 시도에서만
                 List<GenCheckResultDto> last = lastChecks(form, draft, run.blueprint());
                 if (!last.isEmpty()) {
                     results = new ArrayList<>(results);
@@ -385,7 +378,7 @@ public abstract class TaskGeneratorService<D> {
         if (budget.capStopped()) finalChecks.add(new GenCheckResultDto(COST_CAP_CHECK, false, budget.capDetail()));
         if (gateSkipped) finalChecks.add(new GenCheckResultDto(GATE_SKIPPED, false, "관문 검사를 하지 못했어요(" + retryError + ")", GenCheckResultDto.WARN));
         Map<String, Object> warnLog = new LinkedHashMap<>();
-        if (gated && !gateSkipped && !hasFail(finalChecks)) warnLog = addWarnings(reviewer, form, run, draft, gates, finalChecks);
+        if (gated && !gateSkipped && allPassed(finalChecks)) warnLog = addWarnings(reviewer, form, run, draft, gates, finalChecks);
         Extra extra = afterChecks(form, draft, finalChecks);
         finalChecks.addAll(extra.checks());
         results = finalChecks;
