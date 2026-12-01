@@ -1,0 +1,35 @@
+name: Qodana
+
+# IntelliJ 검사(공용 설정 backend/.idea/inspectionProfiles)를 CI 에서 돌려 새 경고를 보여준다.
+# 처음에는 보고만 한다(continue-on-error). 기준선(backend/qodana-baseline.sarif.json)에 있는 옛 경고는 숨는다.
+# 나중에 막으려면: continue-on-error 를 지우고 backend/qodana.yaml 에 failureConditions.severityThresholds.high: 0 (ERROR 만) 을 넣는다.
+# 토큰 없이 동작한다(community 린터). 비밀값 필요 없음.
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: qodana-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  qodana:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Qodana
+        uses: JetBrains/qodana-action@v2026.3.1
+        with:
+          args: --project-dir backend --baseline qodana-baseline.sarif.json
+          pr-mode: false
+          use-annotations: false
+          post-pr-comment: false
+          upload-result: true
+          artifact-name: qodana-report
