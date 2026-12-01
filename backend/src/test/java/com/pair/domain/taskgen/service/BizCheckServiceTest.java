@@ -355,4 +355,27 @@ class BizCheckServiceTest {
     private static GenCheckResultDto solve(List<GenCheckResultDto> results) {
         return results.stream().filter(x -> x.name().equals(BizCheckService.SOLVE)).findFirst().orElseThrow();
     }
+
+    @Test
+    @DisplayName("너무 긴 문단과 같은 시작 문장 반복을 잡는다")
+    void shape() {
+        String longLine = "가".repeat(320);
+        assertThat(BizCheckService.shapeProblem(List.of(longLine))).contains("문단이");
+        StringBuilder rep = new StringBuilder();
+        for (int d = 10; d < 15; d++) rep.append("- 2026-09-").append(d).append(" 김서연 대리는 항목을 확인하고 내용을 진행합니다\n");
+        assertThat(BizCheckService.shapeProblem(List.of(rep.toString()))).contains("되풀이");
+        assertThat(BizCheckService.shapeProblem(List.of("## 1. 안건\n- 짧은 줄 하나입니다 그리고 둘\n| 날짜 | 담당 |"))).isNull();
+    }
+
+    @Test
+    @DisplayName("공문은 소제목 없이 번호 문단, 회의록 발언은 굵은 발언자로 시작")
+    void kindProblem() {
+        assertThat(BizCheckService.kindProblem("공문", List.of("## 내용%s1. 가%s2. 나".replace("%s", NL)))).contains("소제목");
+        assertThat(BizCheckService.kindProblem("공문", List.of("1. 안내합니다%s가. 하나%s2. 다음입니다".replace("%s", NL)))).isNull();
+        assertThat(BizCheckService.kindProblem("공문", List.of("안내합니다"))).contains("번호 문단");
+        assertThat(BizCheckService.kindProblem("회의록", List.of("## 2. 논의 내용%s- 경영지원부 김서연은 2026-08-04 확인함".replace("%s", NL)))).contains("날짜");
+        assertThat(BizCheckService.kindProblem("회의록", List.of("## 2. 논의 내용%s- 일반 줄입니다".replace("%s", NL)))).contains("굵은 발언자");
+        assertThat(BizCheckService.kindProblem("회의록", List.of("## 2. 논의 내용%s- **경영지원부 박도현**: 확인함".replace("%s", NL)))).isNull();
+    }
+    private static final String NL = "\n";
 }

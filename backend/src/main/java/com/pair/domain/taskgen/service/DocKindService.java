@@ -95,22 +95,34 @@ public final class DocKindService {
         return out;
     }
 
-    private static String guess(String s) {
-        if (s.contains("메일") || s.contains("이메일") || s.contains("회신")) return "메일";
-        if (s.contains("회의") || s.contains("미팅")) return "회의록";
-        if (s.contains("정산") || s.contains("대조") || s.contains("대장") || s.contains("내역") || s.contains("명세")) return "정산·대조서";
-        if (s.contains("공문") || s.contains("안내") || s.contains("통보") || s.contains("공고") || s.contains("공지")) return "공문";
-        if (s.contains("보고") || s.contains("검토") || s.contains("결과")) return "보고서";
+    /** 제목 끝말로 종류를 정하는 말(끝말이 가장 믿을 만하다: "출장실적 보고서"는 "회의"가 들어 있어도 보고서) */
+    private static final List<String[]> SUFFIXES = List.of(
+            new String[] {"메일", "이메일", "회신"},
+            new String[] {"보고서", "보고", "검토서", "결과서", "분석서"},
+            new String[] {"정산서", "정산", "대조서", "대조", "대장", "내역", "명세서", "명세", "집계표", "현황표"},
+            new String[] {"공문", "안내", "통보", "공고", "공지", "협조전", "요청서"},
+            new String[] {"회의록", "회의", "미팅", "간담회"});
+    private static final List<String> KIND_OF_SUFFIX = List.of("메일", "보고서", "정산·대조서", "공문", "회의록");
+
+    static String guess(String s) {
+        String t = s.replaceAll("\\.[A-Za-z]{2,4}$", "").replaceAll("[\\s_\\-()\\d]+$", "").strip();
+        for (int i = 0; i < SUFFIXES.size(); i++) for (String w : SUFFIXES.get(i)) if (t.endsWith(w)) return KIND_OF_SUFFIX.get(i);
+        if (t.contains("메일") || t.contains("회신")) return "메일";
+        if (t.contains("정산") || t.contains("대조") || t.contains("대장") || t.contains("내역") || t.contains("명세")) return "정산·대조서";
+        if (t.contains("공문") || t.contains("안내") || t.contains("통보") || t.contains("공고") || t.contains("공지")) return "공문";
+        if (t.contains("보고") || t.contains("검토") || t.contains("결과")) return "보고서";
+        if (t.contains("회의") || t.contains("미팅")) return "회의록";
         return null;
     }
 
     /** 작성 입력에 붙이는 종류와 틀 */
-    public static String promptFor(String kind, String company) {
+    public static String promptFor(String kind, String company, String path) {
         Kind k = kinds().get(kind);
         if (k == null) return "";
         return "문서 종류: " + kind + "\n이 종류의 구성(머리 정보 문서 종류에는 \"" + kind + "\"를 쓴다):\n" + k.guide() + "\n"
                 + "회사 이름: " + company + " (본문에서 회사를 부를 때만 이 이름을 쓴다. 다른 회사 이름을 지어내지 않는다)\n"
-                + "머리 정보의 날짜는 연도까지(2026-04-12) 쓴다. 작성자·보낸 사람은 사람 이름(직함 가능, 예: 김서연 대리)이지 \"지급 담당자\" 같은 역할 이름이 아니다.\n";
+                + "머리 정보의 날짜는 연도까지(2026-04-12) 쓴다. 작성자·보낸 사람은 \"" + authorOf(kind, path) + "\"로 쓴다(사람 이름이지 \"지급 담당자\" 같은 역할 이름이 아니다). 다른 사람 이름은 이 문서에 맞게 새로 정한다.\n"
+                + "보안 등급은 " + SECURITY + " 중 하나만 쓴다.\n";
     }
 
     /**
@@ -144,7 +156,7 @@ public final class DocKindService {
     private static final Pattern NAME = Pattern.compile("^[김이박최정강조윤장임한오서신권황안송류전홍고문양손배백허유남심노하곽성차주우구민나진지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국어은편용예봉경사부가복태목형피두감호음빈동온][가-힣]{1,3}$");
     private static final Pattern NOT_NAME = Pattern.compile(".*(팀|부|실|과|본부|센터|파트|담당|담당자|관리|운영|직원|사원|주임|대리|과장|차장|부장|실장|이사|책임|선임|매니저)$");
     private static final Set<String> ROLE_WORDS = Set.of("담당자", "담당", "직원", "관리자", "운영자", "책임자", "작성자", "팀원");
-    private static final Pattern DATE = Pattern.compile("(?:(\\d{4})\\s*[년.\\-/]\\s*)?(\\d{1,2})\\s*[월.\\-/]\\s*(\\d{1,2})\\s*일?");
+    private static final Pattern DATE = Pattern.compile("(?:(\\d{4})\\s*[년.\\-/]\\s*)?(\\d{1,2})\\s*[월.\\-/]\\s*(\\d{1,2})(?:\\s*일)?");
     private static final Pattern YEAR_MONTH = Pattern.compile("(?:(\\d{4})\\s*[년.\\-/]\\s*)?(\\d{1,2})\\s*월");
     private static final Pattern YEAR = Pattern.compile("(20\\d{2})\\s*[년.\\-/]");
     static final String DEFAULT_YEAR = "2026";
@@ -161,12 +173,35 @@ public final class DocKindService {
         return d.isEmpty() || !d.matches("[가-힣A-Za-z]+") ? "문서" : d;
     }
 
+    /** 보안 등급으로 쓸 수 있는 말(문서마다 "내부 업무용/사내 일반/내부용"처럼 달라지지 않게) */
+    static final List<String> SECURITY_GRADES = List.of("대외비", "사내한정", "일반");
+    static final String SECURITY = "대외비, 사내한정, 일반";
+    /** 프롬프트 예시에 자주 쓰여 AI 가 문서마다 똑같이 쓰는 이름: 작성자로는 쓰지 않는다 */
+    private static final Set<String> STOCK_NAMES = Set.of("김서연");
+
+    /** 문서마다 정해 주는 작성자(보낸 사람). 경로로 정하니 같은 문서는 늘 같은 사람이고 문서마다 다른 사람이 된다 */
+    static String authorOf(String kind, String path) {
+        return personName("", path + ("메일".equals(kind) ? "from" : "by"));
+    }
+
+    /** 보안 등급을 정해진 말로 맞춘다. 말이 다르면 가장 가까운 등급, 없으면 경로로 고른다 */
+    static String normSecurity(String raw, String seed) {
+        String v = raw == null ? "" : raw.strip();
+        if (SECURITY_GRADES.contains(v)) return v;
+        if (v.contains("대외") || v.contains("기밀") || v.contains("비밀")) return "대외비";
+        if (v.contains("한정") || v.contains("내부") || v.contains("제한")) return "사내한정";
+        if (v.contains("일반") || v.contains("공개")) return "일반";
+        return SECURITY_GRADES.get(Math.floorMod(seed.hashCode(), SECURITY_GRADES.size()));
+    }
+
     /** 사람 이름(직함 가능)이 아니면 seed 로 만든 이름으로 바꾼다 */
     static String personName(String value, String seed) {
         String v = value == null ? "" : value.strip();
-        if (isPerson(v)) return v;
+        if (isPerson(v) && STOCK_NAMES.stream().noneMatch(v::contains)) return v;
         int h = Math.floorMod(seed.hashCode(), 10_000);
-        return SURNAMES.get(h % SURNAMES.size()) + GIVEN.get(h / 7 % GIVEN.size()) + " " + TITLES.get(h / 13 % TITLES.size());
+        String name = SURNAMES.get(h % SURNAMES.size()) + GIVEN.get(h / 7 % GIVEN.size());
+        if (STOCK_NAMES.contains(name)) name = SURNAMES.get((h + 3) % SURNAMES.size()) + GIVEN.get((h / 7 + 5) % GIVEN.size());
+        return name + " " + TITLES.get(h / 13 % TITLES.size());
     }
 
     /** 사람 이름이 든 값인가("김서연", "김서연 대리", "총무팀 박도현 과장"). 역할 말뿐이거나("지급 담당자") 이름이 없으면 아니다 */
@@ -181,6 +216,12 @@ public final class DocKindService {
         return name;
     }
 
+    /** 날짜 앞뒤 글(시각 등)과 날짜 사이에 공백을 둔다("2026-08-04" + "14:00" 이 붙어 나오지 않게) */
+    private static String joined(String before, String date, String after) {
+        String b = before.stripTrailing(), a = after.stripLeading();
+        return (b.isEmpty() ? "" : b + " ") + date + (a.isEmpty() ? "" : " " + a);
+    }
+
     /** 날짜를 yyyy-MM-dd 로 맞춘다. 연도가 없으면 year, 일이 없으면 seed 로 정한 일, 날짜가 아니면 seed 로 만든 날짜. 날짜 앞뒤 글(시각)은 둔다 */
     static String normDate(String raw, String year, String seed) {
         String v = raw == null ? "" : raw.strip();
@@ -188,12 +229,12 @@ public final class DocKindService {
         Matcher m = DATE.matcher(v);
         if (m.find()) {
             int mon = Integer.parseInt(m.group(2)), day = Integer.parseInt(m.group(3));
-            if (mon >= 1 && mon <= 12 && day >= 1 && day <= 31) return v.substring(0, m.start()) + String.format("%s-%02d-%02d", m.group(1) == null ? year : m.group(1), mon, day) + v.substring(m.end());
+            if (mon >= 1 && mon <= 12 && day >= 1 && day <= 31) return joined(v.substring(0, m.start()), String.format("%s-%02d-%02d", m.group(1) == null ? year : m.group(1), mon, day), v.substring(m.end()));
         }
         m = YEAR_MONTH.matcher(v);
         if (m.find()) {
             int mon = Integer.parseInt(m.group(2));
-            if (mon >= 1 && mon <= 12) return v.substring(0, m.start()) + String.format("%s-%02d-%02d", m.group(1) == null ? year : m.group(1), mon, h % 27 + 1) + v.substring(m.end());
+            if (mon >= 1 && mon <= 12) return joined(v.substring(0, m.start()), String.format("%s-%02d-%02d", m.group(1) == null ? year : m.group(1), mon, h % 27 + 1), v.substring(m.end()));
         }
         return String.format("%s-%02d-%02d", year, h % 12 + 1, h / 12 % 27 + 1);
     }
@@ -212,6 +253,7 @@ public final class DocKindService {
         }
         meta.put("문서 종류", kind);
         meta.put("회사명", company);
+        meta.put("보안 등급", normSecurity(meta.get("보안 등급"), path + "sec"));
         if (kind.equals("메일")) {
             meta.remove("문서번호");
             meta.put("보낸 사람", personName(meta.get("보낸 사람") != null ? meta.get("보낸 사람") : meta.get("작성자"), path + "from"));

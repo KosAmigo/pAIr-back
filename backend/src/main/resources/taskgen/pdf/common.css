@@ -1,7 +1,7 @@
 * { box-sizing: border-box; }
 body { font-family: 'Pretendard'; font-weight: 400; font-size: 10pt; line-height: 1.6; color: #1f2933; margin: 0; padding-right: 1pt; }
 h1, h2, th, strong { font-weight: 700; }
-h1 { font-size: 17pt; margin: 0 0 8pt 0; }
+h1 { font-size: 17pt; margin: 0; text-align: left; }
 h2 { font-size: 12pt; margin: 14pt 0 5pt 0; padding-bottom: 2pt; border-bottom: 0.7pt solid #9aa5b1; }
 p { margin: 0 0 4pt 0; }
 ul { margin: 2pt 0 6pt 0; padding-left: 14pt; }
@@ -18,10 +18,14 @@ table.meta td { width: 35%; font-size: 9pt; }
 table.meta.mail th { width: 18%; }
 table.meta.mail td { width: 82%; }
 hr.sep { border: 0; border-top: 1px solid #999; margin: 14pt 0 10pt; }
-table.titlerow { border-collapse: separate; margin: 0 0 6pt 0; page-break-inside: avoid; }
+table.titlerow { border-collapse: collapse; margin: 0; page-break-inside: avoid; }
 table.titlerow td { border: none; padding: 0; vertical-align: middle; }
 table.titlerow td.ap { width: 156pt; padding-left: 10pt; }
 table.titlerow h1 { margin: 0; }
 table.approval { width: 100%; margin: 0; }
 table.approval th { text-align: center; font-size: 9pt; }
 table.approval td { height: 32pt; }
+table.titlerow { height: 56pt; border-bottom: 1.5pt solid #1f2933; margin-bottom: 8pt; }
+p.sub { margin-left: 16pt; }
+p.att { margin-top: 8pt; }
+p.end { margin-top: 10pt; text-align: right; font-weight: 700; }

@@ -18,7 +18,7 @@ class DocKindServiceTest {
     @DisplayName("틀 파일에 5종류가 있다")
     void kindsLoaded() {
         assertThat(DocKindService.kinds().keySet()).containsExactly("회의록", "보고서", "정산·대조서", "공문", "메일");
-        assertThat(DocKindService.promptFor("회의록", "한빛상사")).contains("안건").contains("후속 조치").contains("문서 종류: 회의록");
+        assertThat(DocKindService.promptFor("회의록", "한빛상사", "자료/예시.pdf")).contains("안건").contains("후속 조치").contains("문서 종류: 회의록");
     }
 
     @Test
@@ -53,6 +53,36 @@ class DocKindServiceTest {
     }
 
     @Test
+    @DisplayName("제목 끝말로 종류를 정한다: 보고서·안내·정산이 \"회의\"보다 먼저")
+    void kindBySuffix() {
+        assertThat(DocKindService.guess("경영회의 출장실적 보고서.pdf")).isEqualTo("보고서");
+        assertThat(DocKindService.guess("면접 회의 일정 안내.pdf")).isEqualTo("공문");
+        assertThat(DocKindService.guess("회의비 정산서.pdf")).isEqualTo("정산·대조서");
+        assertThat(DocKindService.guess("8월 경영회의록.pdf")).isEqualTo("회의록");
+    }
+
+    @Test
+    @DisplayName("보안 등급은 대외비·사내한정·일반 중 하나로 맞춘다")
+    void securityGrade() {
+        assertThat(DocKindService.normSecurity("내부 업무용", "a")).isEqualTo("사내한정");
+        assertThat(DocKindService.normSecurity("사내 일반", "a")).isEqualTo("일반");
+        assertThat(DocKindService.normSecurity("대외비", "a")).isEqualTo("대외비");
+        assertThat(DocKindService.SECURITY_GRADES).contains(DocKindService.normSecurity("", "x"));
+    }
+
+    @Test
+    @DisplayName("날짜와 시각 사이에 공백, 작성자는 문서마다 다르고 김서연 고정이 아님")
+    void dateGapAndAuthor() {
+        assertThat(DocKindService.normDate("2026-08-04 14:00", "2026", "s")).isEqualTo("2026-08-04 14:00");
+        assertThat(DocKindService.normDate("2026년 8월 4일 14:00", "2026", "s")).isEqualTo("2026-08-04 14:00");
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (int i = 0; i < 20; i++) names.add(DocKindService.authorOf("보고서", "자료/문서" + i + ".pdf"));
+        assertThat(names.size()).isGreaterThan(5);
+        assertThat(names).noneMatch(n -> n.startsWith("김서연"));
+        assertThat(DocKindService.personName("김서연 대리", "s")).doesNotStartWith("김서연");
+    }
+
+    @Test
     @DisplayName("날짜는 연도까지, 이미 연도가 있으면 그대로, 시각은 둔다")
     void normDate() {
         assertThat(DocKindService.normDate("6월 26일", "2026", "s")).isEqualTo("2026-06-26");
@@ -60,7 +90,7 @@ class DocKindServiceTest {
         assertThat(DocKindService.normDate("6월 26일 14:00", "2026", "s")).isEqualTo("2026-06-26 14:00");
         assertThat(DocKindService.normDate("2026년 4월 12일", "2026", "s")).isEqualTo("2026-04-12");
         assertThat(DocKindService.normDate("", "2026", "s")).matches("2026-\\d{2}-\\d{2}");
-        assertThat(DocKindService.personName("김서연 대리", "s")).isEqualTo("김서연 대리");
+        assertThat(DocKindService.personName("박서연 대리", "s")).isEqualTo("박서연 대리");
         assertThat(DocKindService.personName("박도현 총무팀 과장", "s")).isEqualTo("박도현 총무팀 과장");
         assertThat(DocKindService.personName("총무팀 담당자", "s")).isNotEqualTo("총무팀 담당자");
         assertThat(DocKindService.personName("마케팅팀 대리", "s")).isNotEqualTo("마케팅팀 대리");

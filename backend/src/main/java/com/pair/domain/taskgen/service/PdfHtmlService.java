@@ -182,18 +182,32 @@ public class PdfHtmlService {
             sb.append("<div class=\"pg\">\n");
             if (i == 0) {
                 String heading = parsed.hasTitleHeading() || kind.equals("mail") ? "" : "<h1>" + PdfMarkdownService.escapeHtml(meta.getOrDefault("제목", title)) + "</h1>\n";
-                if (kind.equals("report") || kind.equals("notice")) sb.append(titleRow(heading));
-                else sb.append(heading);
-                sb.append(kind.equals("mail") ? mailTable(meta) : metaTable(meta));
+                // 제목 자리는 메일 말고 모든 종류가 같다. 결재란은 보고서·공문·정산서만, 늘 오른쪽 칸
+                if (!kind.equals("mail")) sb.append(titleRow(heading, APPROVAL_KINDS.contains(kind)));
+                sb.append(kind.equals("mail") ? mailTable(meta) : metaTable(withoutSameDay(kind, meta)));
             }
-            sb.append(parsed.pageHtml().get(i)).append("</div>\n");
+            sb.append(parsed.pageHtml().get(i));
+            // 공문은 본문 끝에 "끝."을 붙인다
+            if (kind.equals("notice") && i == to - 1) sb.append("<p class=\"end\">끝.</p>\n");
+            sb.append("</div>\n");
         }
         return sb.toString();
     }
 
-    /** 제목 줄: 제목(왼쪽 칸)과 결재란(오른쪽 칸)을 같은 줄의 두 칸 표로 둔다. 띄우지 않으니 아래 머리 표와 겹치지 않는다 */
-    private static String titleRow(String heading) {
-        return "<table class=\"titlerow\"><tr><td class=\"tt\">" + heading + "</td><td class=\"ap\">" + APPROVAL + "</td></tr></table>\n";
+    private static final Set<String> APPROVAL_KINDS = Set.of("report", "notice", "ledger");
+
+    /** 회의록은 작성일이 일시와 같은 날이면 머리 표에 한 번만 찍는다(일시만) */
+    private static Map<String, String> withoutSameDay(String kind, Map<String, String> meta) {
+        String date = meta.get("작성일"), when = meta.get("일시");
+        if (!kind.equals("meeting") || date == null || when == null || !when.contains(date)) return meta;
+        Map<String, String> m = new java.util.LinkedHashMap<>(meta);
+        m.remove("작성일");
+        return m;
+    }
+
+    /** 제목 줄: 제목(왼쪽 칸)과 결재란(오른쪽 칸)을 같은 줄의 두 칸 표로 둔다. 결재란이 없는 종류도 같은 두 칸 표라 제목 자리가 같다 */
+    private static String titleRow(String heading, boolean approval) {
+        return "<table class=\"titlerow\"><tr><td class=\"tt\">" + heading + "</td><td class=\"ap\">" + (approval ? APPROVAL : "") + "</td></tr></table>\n";
     }
 
     private static final String APPROVAL = "<table class=\"approval\"><tr><th>담당</th><th>팀장</th><th>임원</th></tr><tr><td></td><td></td><td></td></tr></table>";

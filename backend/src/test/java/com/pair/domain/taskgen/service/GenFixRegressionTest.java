@@ -611,10 +611,10 @@ class GenFixRegressionTest {
     @DisplayName("g34: 문서 종류별 말투. 종류 틀에 말투가 들어가고, 회의록·공문·메일이 평서체 '~다' 서술문 위주면 경고하며, 말투에 맞는 글과 보고서·정산서는 통과")
     void docKindVoice() {
         for (String kind : List.of("회의록", "보고서", "정산·대조서", "공문", "메일")) {
-            assertThat(DocKindService.promptFor(kind, "한빛")).as(kind).contains("말투(문장 끝맺음");
+            assertThat(DocKindService.promptFor(kind, "한빛", "자료/예시.pdf")).as(kind).contains("말투(문장 끝맺음");
         }
-        assertThat(DocKindService.promptFor("회의록", "한빛")).contains("4월 정산액 104,000원 확정함");
-        assertThat(DocKindService.promptFor("메일", "한빛")).contains("보내 드립니다").contains("확인 부탁드립니다"); // 요청 문장 금지 문구에 인용
+        assertThat(DocKindService.promptFor("회의록", "한빛", "자료/예시.pdf")).contains("4월 정산액 104,000원 확정함");
+        assertThat(DocKindService.promptFor("메일", "한빛", "자료/예시.pdf")).contains("보내 드립니다").contains("확인 부탁드립니다"); // 요청 문장 금지 문구에 인용
         List<String> narrative = List.of("## 2. 논의 내용\n- 김서윤 대리가 4월 정산 자료를 정리해 공유했다.\n- 박지민 과장이 제휴사 회신 내용을 설명했다.\n- 이도현 팀장이 기준 재검토 필요성을 제기했다.\n- 참석자들이 다음 회의 일정을 논의했다.\n- 최민수 대리가 접수 묶음 현황을 보고했다.");
         assertThat(DocKindService.voiceProblem("회의록", narrative)).contains("평서체").contains("개조식");
         List<String> telegraphic = List.of("## 2. 논의 내용\n- 김서윤 대리: 4월 정산 자료 정리 완료 공유함\n- 박지민 과장: 제휴사 회신 내용 설명함\n- 이도현 팀장: 기준 재검토 필요 제기함\n- 다음 회의 일정 5월 3일로 확정함\n- 접수 묶음 현황 보고 받음 12건 확인함");

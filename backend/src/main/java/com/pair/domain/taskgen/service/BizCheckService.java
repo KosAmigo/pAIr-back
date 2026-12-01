@@ -8,6 +8,7 @@ import static com.pair.domain.taskgen.service.GenCheckService.fail;
 import static com.pair.domain.taskgen.service.GenCheckService.warnResult;
 import static com.pair.domain.taskgen.service.GenTextService.blank;
 import com.pair.domain.taskgen.dto.BizDraftDto;
+import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -781,6 +782,78 @@ public final class BizCheckService {
             draft.csvFiles().forEach(f -> sb.append(f.content()).append('\n'));
             return sb.toString();
         }
+    }
+
+    // ── 문서 모양(긴 문단·같은 시작 문장 반복, 경고) ──
+
+    public static final String SHAPE = "문단이 짧고 문장 시작이 반복되지 않음";
+    /** 한 문단(줄)이 이 글자 수를 넘으면 너무 긴 덩어리 */
+    static final int MAX_PARAGRAPH = 300;
+    /** 같은 문장 시작(날짜·불릿 뺀 앞 두 단어)이 이만큼 되풀이되면 표로 써야 하는 목록 */
+    static final int MAX_SAME_START = 4;
+    private static final Pattern LEADING_DATE = Pattern.compile("^(\\d{4}[-.]\\d{1,2}[-.]\\d{1,2}|\\d{1,2}월\\s*\\d{1,2}일)\\s*");
+
+    /** 문서의 문제(긴 문단, 같은 시작 문장 반복), 없으면 null */
+    static String shapeProblem(List<String> pages) {
+        List<String> starts = new ArrayList<>();
+        for (String page : pages) {
+            String[] parsed = page.split("\\R");
+            for (String raw : parsed) {
+                String t = raw.strip().replaceFirst("^-\\s+", "").replace("**", "");
+                if (t.isEmpty() || t.startsWith("#") || t.startsWith("|")) continue;
+                if (t.length() > MAX_PARAGRAPH) return "한 문단이 " + t.length() + "자로 깁니다(" + MAX_PARAGRAPH + "자 이내로 문단을 나누고 하위 항목은 가. 나. 로): " + shorten(t);
+                String body = LEADING_DATE.matcher(t).replaceFirst("");
+                String[] w = body.split("\\s+");
+                if (w.length >= 3 && t.length() >= 20) starts.add(w[0] + " " + w[1]);
+            }
+        }
+        Map<String, Integer> count = new LinkedHashMap<>();
+        for (String k : starts) count.merge(k, 1, Integer::sum);
+        for (var e : count.entrySet()) {
+            if (e.getValue() >= MAX_SAME_START) return "\"" + e.getKey() + " …\"로 시작하는 줄이 " + e.getValue() + "개 되풀이됩니다(날짜·담당·내용 표로 쓰기)";
+        }
+        return null;
+    }
+
+    private static final Pattern DATE_FIRST = Pattern.compile("^\\d{4}[-.]\\d{1,2}[-.]\\d{1,2}");
+    private static final Pattern SPEAKER_DATE = Pattern.compile("^\\S+\\s*\\S*[는은가이]\\s+\\d{4}[-.]\\d{1,2}[-.]\\d{1,2}");
+    private static final Pattern H2 = Pattern.compile("^##\\s");
+
+    /** 종류별 구성 문제(공문은 소제목 없이 번호 문단, 회의록 발언은 굵은 발언자로 시작), 없으면 null */
+    static String kindProblem(String kind, List<String> pages) {
+        if (kind == null || pages == null) return null;
+        boolean inTalk = false;
+        int numbered = 0;
+        for (String page : pages) {
+            for (String raw : page.split("\\R")) {
+                String t = raw.strip();
+                if (H2.matcher(t).find()) inTalk = t.contains("논의");
+                if (kind.equals("공문")) {
+                    if (H2.matcher(t).find()) return "공문에 소제목(##)이 있습니다(제목 → 1. 2. 번호 문단 → 가. 나. 하위 항목 순서로 쓰기)";
+                    if (t.matches("^\\d+\\.\\s.*")) numbered++;
+                }
+                if (kind.equals("회의록") && inTalk && t.startsWith("- ")) {
+                    String body = t.substring(2).strip();
+                    if (DATE_FIRST.matcher(body).find() || SPEAKER_DATE.matcher(body).find()) return "발언이 날짜나 \"부서 이름은 날짜\"로 시작합니다(발언자를 **굵게** 한 번만 쓰고 날짜는 빼기): " + shorten(body);
+                    if (!body.startsWith("**")) return "논의 내용 줄이 굵은 발언자로 시작하지 않습니다(- **부서 이름**: 내용): " + shorten(body);
+                }
+            }
+        }
+        return kind.equals("공문") && numbered < 2 ? "공문 본문에 \"1. \", \"2. \" 번호 문단이 2개 이상 있어야 합니다" : null;
+    }
+
+    /** 긴 문단, 같은 시작 문장 반복, 종류별 구성을 어긴 문서가 있으면 실패(작성 다시) */
+    public static GenCheckResultDto shapeCheck(BlueprintDto bp, List<BizDraftDto.DocDraft> docs) {
+        Map<String, String> assigned = DocKindService.assign(bp.docs());
+        List<String> bad = new ArrayList<>();
+        for (var d : docs == null ? List.<BizDraftDto.DocDraft>of() : docs) {
+            if (d.pages() == null) continue;
+            String problem = shapeProblem(d.pages());
+            if (problem == null) problem = kindProblem(assigned.get(d.path()), d.pages());
+            if (problem != null) bad.add(titleOf(d.path()) + ": " + problem);
+        }
+        return bad.isEmpty() ? new GenCheckResultDto(SHAPE, true, "문단이 짧고 반복되는 줄이 없고 종류별 구성이 맞습니다.")
+                : new GenCheckResultDto(SHAPE, false, String.join(" / ", bad));
     }
 
     public static String titleOf(String path) {

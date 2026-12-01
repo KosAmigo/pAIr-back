@@ -23,6 +23,7 @@ public final class PdfMarkdownService {
     private static final Pattern BULLET = Pattern.compile("^-\\s+(.+)$");
     private static final Pattern BOLD = Pattern.compile("\\*\\*(.+?)\\*\\*");
     private static final Pattern SEPARATOR = Pattern.compile("^\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)*\\|?$");
+    private static final Pattern SUB_ITEM = Pattern.compile("^[가-하]\\.\\s");
     private static final Pattern NUMBER = Pattern.compile("^[+\\-−]?[\\d,]+(\\.\\d+)?\\s*(%|원|건|명|개|일|시간|회|점|배|만원|억원|천원)?$");
 
     /** 읽은 결과: 머리 정보 + 쪽별 HTML 조각 */
@@ -45,13 +46,14 @@ public final class PdfMarkdownService {
         Map<String, String> meta = metaOf(lines(pages.getFirst()));
         List<String> html = new ArrayList<>();
         boolean title = false;
+        int[] section = {0}; // 소제목(##) 번호는 코드가 1부터 차례로 붙인다(종류마다 번호 규칙이 달라지지 않게)
         for (int i = 0; i < pages.size(); i++) {
             List<String> ls = lines(pages.get(i));
             if (i == 0) {
                 ls = ls.subList(metaLineCount(ls), ls.size());
                 for (String l : ls) if (l.strip().matches("^#\\s+.+")) { title = true; break; }
             }
-            html.add(toHtml(ls));
+            html.add(toHtml(ls, section));
         }
         return new Parsed(meta, html, title);
     }
@@ -173,7 +175,7 @@ public final class PdfMarkdownService {
         return META_KEYS.contains(k) ? k : null;
     }
 
-    private static String toHtml(List<String> ls) {
+    private static String toHtml(List<String> ls, int[] section) {
         StringBuilder sb = new StringBuilder();
         int i = 0;
         while (i < ls.size()) {
@@ -189,7 +191,9 @@ public final class PdfMarkdownService {
             Matcher h = HEADING.matcher(t);
             if (h.matches()) {
                 String tag = h.group(1).length() == 1 ? "h1" : "h2";
-                sb.append('<').append(tag).append('>').append(inline(h.group(2))).append("</").append(tag).append(">\n");
+                String text = h.group(2);
+                if (tag.equals("h2")) text = ++section[0] + ". " + text.replaceFirst("^\\s*\\d+\\s*[.)]\\s*", "");
+                sb.append('<').append(tag).append('>').append(inline(text)).append("</").append(tag).append(">\n");
                 i++;
             } else if (BULLET.matcher(t).matches()) {
                 sb.append("<ul>");
@@ -211,7 +215,9 @@ public final class PdfMarkdownService {
                 }
                 sb.append(table(rows, header));
             } else {
-                sb.append("<p>").append(inline(t)).append("</p>\n");
+                // 공문 하위 항목("가. ")과 붙임은 들여쓰기 칸으로 찍는다
+                String cls = SUB_ITEM.matcher(t).find() ? " class=\"sub\"" : t.startsWith("붙임") ? " class=\"att\"" : "";
+                sb.append("<p").append(cls).append('>').append(inline(t)).append("</p>\n");
                 i++;
             }
         }
