@@ -139,11 +139,11 @@ class TaskPromptExampleTest {
     @DisplayName("g14 묶음 크기: 코드 단계 src 범위는 작성 단계가 쓴 NOTES.md 길이를 빼서 잡고, 묶음이 크면 설계도가 아니라 코드(NOTES 가 크면 작성도)를 다시 쓴다")
     void bundleBudgetUsesActualNotes() throws Exception {
         // 20분: 맥락 8000자, 상한 5600자, 하한 3200자
-        assertThat(TaskPromptService.srcRange(20, 1000)).containsExactly(2200, 4300);
+        assertThat(TaskPromptService.srcRange(20, 1000)).containsExactly(3000, 4300);
         assertThat(TaskPromptService.srcRange(20, 2500)).containsExactly(1500, 2800);
         assertThat(TaskPromptService.srcRange(20, 5000)).containsExactly(1500, 1500); // NOTES 가 너무 크면 코드는 최소로(작성이 줄여야 함)
         assertThat(TaskPromptService.code("x", true, 20, 2500)).contains("1500–2800 characters");
-        assertThat(TaskPromptService.code("x", true, 20, TaskPromptService.ASSUMED_NOTES_CHARS)).contains("2200–4300 characters"); // NOTES 를 모르면 1000자로 가정(예전과 같음)
+        assertThat(TaskPromptService.code("x", true, 20, TaskPromptService.ASSUMED_NOTES_CHARS)).contains("3000–4300 characters"); // NOTES 를 모르면 1000자로 가정(예전과 같음)
 
         // 실제 필요한 묶음 검사가 단계를 정한다(글을 다시 읽지 않는다). 20분: 상한 5600자, NOTES.md 한도 2240자(40%)
         var limits = AiLimitsDto.forMinutes(20);

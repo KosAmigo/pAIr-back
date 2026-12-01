@@ -636,4 +636,47 @@ class GenFixRegressionTest {
         assertThat(TaskPromptService.writingBizDoc(40, true, 2, 1000)).contains("Voice: the input's kind guide has a \"말투\" line");
         assertThat(TaskPromptService.filler(true)).contains("Voice: the kind guide has a \"말투\" line");
     }
+
+    // ── g36 ─────────────────────────────
+
+    private static DevDraftDto cppDraft(List<DevDraftDto.AltSolution> alts) {
+        var header = new DevDraftDto.FileDraft("src/parcel/manifest.h", "#pragma once\nclass PartnerManifest {\npublic:\n    PartnerManifest(const std::vector<int>& ids);\n    long long total() const;\n};\n");
+        var cpp = new DevDraftDto.FileDraft("src/parcel/manifest.cpp", "PartnerManifest::PartnerManifest(const std::vector<int>& ids) {}\nlong long PartnerManifest::total() const { return 0; }\n");
+        return new DevDraftDto(null, null, null, null, null, null, null, List.of(header, cpp), List.of(), List.of(), null, null, null, List.of(), null, alts, null, null);
+    }
+
+    @Test
+    @DisplayName("g36: C++ 다른 풀이가 .cpp 생성자 인자만 바꾸고 .h 를 안 내면 컴파일 전에 실패로 잡는다. .h 도 함께 내면 통과")
+    void cppAltSolutionNeedsMatchingHeader() {
+        String changed = "PartnerManifest::PartnerManifest(const RequestBatch& batch) {}\nlong long PartnerManifest::total() const { return 1; }\n";
+        var onlyCpp = new DevDraftDto.AltSolution("다른 풀이", List.of(new DevDraftDto.FileDraft("src/parcel/manifest.cpp", changed)));
+        var r = CppHeaderService.check(cppDraft(List.of(onlyCpp)));
+        assertThat(r.needsRegeneration()).isTrue();
+        assertThat(r.detail()).contains("다른 풀이 1").contains("PartnerManifest::PartnerManifest(const RequestBatch& batch)").contains(".h 도");
+
+        var header = new DevDraftDto.FileDraft("src/parcel/manifest.h", "#pragma once\nclass PartnerManifest {\npublic:\n    PartnerManifest(const RequestBatch& batch);\n    long long total() const;\n};\n");
+        var both = new DevDraftDto.AltSolution("다른 풀이", List.of(new DevDraftDto.FileDraft("src/parcel/manifest.cpp", changed), header));
+        assertThat(CppHeaderService.check(cppDraft(List.of(both))).ok()).isTrue();
+
+        var same = new DevDraftDto.AltSolution("다른 풀이", List.of(new DevDraftDto.FileDraft("src/parcel/manifest.cpp",
+                "PartnerManifest::PartnerManifest(const std::vector<int>& values) {}\nlong long PartnerManifest::total() const { return 2; }\n")));
+        assertThat(CppHeaderService.check(cppDraft(List.of(same))).ok()).isTrue(); // 매개변수 이름만 다르면 맞는 선언
+    }
+
+    @Test
+    @DisplayName("g36: C++ 번역 프롬프트에 헤더 함께 내기 규칙, 답 단계 프롬프트에 공개 시그니처 유지 규칙이 있다")
+    void promptsMentionHeaderAndSignature() throws Exception {
+        var f = TranslationService.class.getDeclaredField("CPP_RULES");
+        f.setAccessible(true);
+        assertThat((String) f.get(null)).contains("짝이 되는 .h 도 같은 묶음에 넣습니다");
+        assertThat(TaskPromptService.answerDev(20)).contains("Never change the signature of any public class, constructor or method");
+    }
+
+    @Test
+    @DisplayName("g36: 필요한 묶음 목표는 하한(40%)보다 맥락 한도의 10%만큼 위에서 시작한다(39.6%·37.7% 미달)")
+    void srcTargetHasMarginAboveMinimum() {
+        int[] r = TaskPromptService.srcRange(20, 1000); // 한도 8000자, 하한 3200자
+        assertThat(r[0] + 1000).isEqualTo(4000);
+        assertThat(r[1] + 1000).isLessThan(5600);
+    }
 }

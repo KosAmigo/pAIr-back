@@ -52,6 +52,7 @@ public class TranslationService {
     private static final String CPP_RULES = """
             C++ 규칙: C++20 이고 테스트는 GoogleTest(#include <gtest/gtest.h>)의 TEST(스위트, 케이스)입니다. main() 을 쓰지 않습니다(gtest_main 이 붙습니다). 시작 코드는 src/<패키지>/x.h(#pragma once)와 x.cpp,
             테스트는 test/<패키지>/x_test.cpp 이고 Java 테스트 클래스 하나마다 파일 하나, 스위트 이름은 Java 테스트 클래스 이름입니다. include 는 #include "<패키지>/x.h" 꼴입니다.
+            정답·다른 풀이·오답에서 .cpp 의 함수·생성자 선언(이름, 매개변수 타입)을 바꾸면 짝이 되는 .h 도 같은 묶음에 넣습니다(.cpp 만 내면 헤더와 안 맞아 컴파일되지 않습니다). 선언을 바꾸지 않으면 .cpp 정의를 시작 코드 헤더의 선언 그대로 씁니다.
             모든 .cpp 가 한 실행 파일로 함께 컴파일되므로 파일 안에서만 쓰는 함수·상수는 익명 namespace 나 static 으로 둡니다. 금액은 long long, 목록·맵은 std::vector·std::map, 레코드는 struct + operator==,
             날짜는 std::chrono::year_month_day, 시각은 (y, m, d, h, min) 을 가진 직접 만든 struct 입니다.""";
 

@@ -115,6 +115,10 @@ public class LanguageVariantService {
     /** 번역본 하나를 검사한다: 언어별 기존 실행 검사 + 동일성 검사. 통과하지 못한 검사를 돌려준다(비면 통과) */
     List<GenCheckResultDto> verify(TaskGenRequest form, DevDraftDto java, EquivalenceCheckService.Runs javaRuns, DevDraftDto target, CodeRunner runner) {
         List<GenCheckResultDto> failed = new ArrayList<>();
+        if (LanguageRuleService.of(target) == SourceLanguage.CPP) { // 컴파일 전에 .cpp 정의와 .h 선언이 맞는지 본다(g36: 다른 풀이가 .cpp 만 바꿈)
+            GenCheckResultDto header = CppHeaderService.check(target);
+            if (header.needsRegeneration()) return List.of(header);
+        }
         DevRunService targetRun = new DevRunService(runner, target);
         for (GenCheckService<DevDraftDto> c : DevCheckService.forDraft(runner, target, form, targetRun)) {
             if (!EXECUTION_CHECKS.contains(c.name())) continue;

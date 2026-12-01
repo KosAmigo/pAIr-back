@@ -384,6 +384,8 @@ final class TaskPromptService {
     private static final int BUNDLE_MARGIN = 300;
     /** src 합계의 가장 작은 범위 끝(NOTES 가 커도 코드가 너무 작아지지 않게) */
     private static final int MIN_SRC_CHARS = 1500;
+    /** 필요한 묶음 하한(40%)에 더하는 여유(맥락 한도의 비율). 모델이 목표보다 짧게 써서 하한 바로 아래(39.6%, 37.7%)로 떨어졌다(g36) */
+    private static final double LOWER_MARGIN_RATIO = 0.10;
 
     /**
      * src 파일 합계의 글자 수 범위. 필요한 묶음(src + NOTES.md)이 맥락 한도의 40~70% 안에 들도록, 작성 단계가 이미 쓴 NOTES.md 길이를 뺀다
@@ -392,7 +394,7 @@ final class TaskPromptService {
     static int[] srcRange(int minutes, int notesChars) {
         int ctx = AiLimitsDto.forMinutes(minutes).contextChars();
         int cap = (int) (ctx * MaterialGateService.NEEDED_MAX_RATIO), lo = (int) Math.ceil(ctx * MaterialGateService.NEEDED_MIN_RATIO);
-        int from = Math.max(MIN_SRC_CHARS, lo - notesChars);
+        int from = Math.max(MIN_SRC_CHARS, lo + (int) (ctx * LOWER_MARGIN_RATIO) - notesChars);
         int to = Math.max(from, cap - notesChars - BUNDLE_MARGIN);
         return new int[] {from, to};
     }
@@ -454,7 +456,7 @@ final class TaskPromptService {
                 - Tests of "추가:" methods use their case's inputs exactly. Where a case passes trap data (the prices, dates or records that trigger the flaw) keep that data; never swap it for defaults (0%, fee 0, empty list) so that the new method is graded on the flaw's path too.
                 - Concurrency or time tests finish within 10 seconds with assertTimeoutPreemptively; a waiting helper that times out must not fail the test, and no test assumes a specific implementation structure.
                 - solution: full content of each changed src file. Do not change test files. Changed lines vs the starter code (added + removed) ≥ {{lines}}.
-                - altSolutions: 1–2 correct solutions structured differently from the solution (note = one line, files = full changed src files; paths start with src/ only, never NOTES.md or other files). They pass all public and hidden tests.
+                - altSolutions: 1–2 correct solutions structured differently from the solution (note = one line, files = full changed src files; paths start with src/ only, never NOTES.md or other files). They pass all public and hidden tests. Never change the signature of any public class, constructor or method that tests or other classes call (names, parameter types, return type): hidden tests call the starter code's api, so a changed constructor or method signature breaks them and the other-language versions (g36). Change only the bodies and private members.
                 - wrongFixes: 2–3 plausible fixes that miss the flaw (reason = one line, files). For every flaws.wrongAnswer make one wrong fix of that kind, and make sure the flaws.separatedBy case's test fails it (a wrong fix must not pass all hidden tests). One wrong fix is always the AI's default solution: the simplest idiomatic rewrite that ignores the business rule in NOTES.md/description (e.g. plain start.plusMonths(i), one Math.round on the total); the caughtBy test must fail it. They compile and pass the public tests but fail ≥ 1 hidden test. A different solution with the same behaviour as the solution is not a wrong fix.
                 - answer: Korean markdown explaining the flaw and which judgment options are accepted. Do not introduce requirements or behaviour missing from the visible description·requirements (e.g. rejecting visits before activation); every behaviour you describe is in the visible text.
                 """.replace("{{lines}}", minutes == 20 ? "2" : minutes == 40 ? "6" : "12") + KOREAN_STYLE;
