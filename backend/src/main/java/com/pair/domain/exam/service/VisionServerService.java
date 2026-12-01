@@ -83,7 +83,7 @@ public class VisionServerService {
     /** 켜기. 이미 있으면 새로 만들지 않고 현재 상태를 돌려준다 */
     public synchronized VisionServerStatusResponse start() {
         if (!props.configured()) {
-            throw new CodedException(HttpStatus.SERVICE_UNAVAILABLE, "RUNPOD_NOT_CONFIGURED", "추론 서버 켜기 설정(RunPod 키·레지스트리·GPU 목록·콜백 주소)이 비어 있습니다.");
+            throw new CodedException(HttpStatus.SERVICE_UNAVAILABLE, "RUNPOD_NOT_CONFIGURED", "추론 서버 켜기 설정(RunPod 키·Global 볼륨 ID·GPU 목록·콜백 주소)이 비어 있습니다.");
         }
         Instant now = clock.instant();
         refresh(now, true);

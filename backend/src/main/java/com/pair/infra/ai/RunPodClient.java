@@ -32,6 +32,11 @@ import com.pair.global.config.RunPodProperties;
 public class RunPodClient {
     private static final Logger log = LoggerFactory.getLogger(RunPodClient.class);
     private static final int DETAIL_MAX = 200;
+    /** 추론 서버 코드 저장소(공개, 토큰 불필요). 켤 때마다 최신을 받는다 */
+    static final String CODE_REPO_URL = "https://github.com/KosAmigo/pAIr-vision";
+    /** 코드를 받거나 갱신한 뒤 pod_entry.sh 를 실행한다. 설치는 pod_entry→start→bootstrap 이 볼륨(VISION_VOLUME)에 한다 */
+    static final String START_SCRIPT = "D=$HOME/pAIr-vision; git clone -q --depth 1 " + CODE_REPO_URL
+            + " \"$D\" 2>/dev/null || git -C \"$D\" pull -q --ff-only; exec bash \"$D/tools/runpod/pod_entry.sh\"";
 
     /** RunPod Pod 한 대의 필요한 정보. status 는 PROVISIONING, STARTING, RUNNING, EXITED, ERROR, TERMINATED */
     public record Pod(String id, String name, String status, Double costPerHour, String gpuName, Instant createdAt, Instant startedAt) { }
@@ -122,6 +127,7 @@ public class RunPodClient {
         env.put("VISION_API_KEY", secretRef(props.apiKeySecretName()));
         env.put("VISION_CALLBACK_SECRET", secretRef(props.callbackSecretName()));
         env.put("VISION_CALLBACK_URL", callbackUrl);
+        env.put("VISION_VOLUME", props.volumeMountPath());
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("name", props.podName());
         body.put("image", props.image());
@@ -130,7 +136,10 @@ public class RunPodClient {
         body.put("ports", List.of("8000/http"));
         body.put("disk", props.containerDiskGb());
         body.put("env", env);
-        body.put("registry", props.registryAuthId());
+        body.put("entrypoint", List.of("/bin/bash", "-c"));
+        body.put("cmd", List.of(START_SCRIPT));
+        body.put("mounts", Map.of("global", List.of(Map.of("volumeId", props.globalVolumeId(), "path", props.volumeMountPath()))));
+        if (!props.registryAuthId().isEmpty()) body.put("registry", props.registryAuthId());
         return body;
     }
 
