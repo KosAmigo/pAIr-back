@@ -67,7 +67,7 @@ public class RatingService {
         if (a == null || a.getMode() != Attempt.Mode.SELF || a.getUserId() == null || a.getForkedFromCheckpointId() != null) {
             return Outcome.NOT_ELIGIBLE;
         }
-        if (!isRegularUser(accounts.findById(a.getUserId()).orElse(null))) return Outcome.NOT_ELIGIBLE;
+        if (isNotRegularUser(accounts.findById(a.getUserId()).orElse(null))) return Outcome.NOT_ELIGIBLE;
         List<Long> first = attempts.findSelfAttemptIdsInStartOrder(a.getUserId(), a.getTaskId(), PageRequest.of(0, 1));
         if (first.isEmpty() || !first.getFirst().equals(a.getId())) return Outcome.NOT_ELIGIBLE;
         AttemptReport r = reports.findById(attemptId).orElse(null);
@@ -105,7 +105,7 @@ public class RatingService {
         record Item(AttemptRepository.SelfStart start, double score, Instant scoredAt) {}
         List<Item> items = new ArrayList<>();
         for (AttemptRepository.SelfStart s : firsts) {
-            if (!isRegularUser(owners.get(s.getUserId()))) continue;
+            if (isNotRegularUser(owners.get(s.getUserId()))) continue;
             AttemptReport rep = byAttempt.get(s.getId());
             Double score = rep == null ? null : AdminStatsService.scoreOf(json, rep.getReport());
             if (score != null) items.add(new Item(s, score, rep.getUpdatedAt()));
@@ -157,7 +157,7 @@ public class RatingService {
         }
         Attempt a = attempts.findById(attemptId).orElse(null);
         if (a == null || a.getMode() != Attempt.Mode.SELF || a.getUserId() == null
-                || !isRegularUser(accounts.findById(a.getUserId()).orElse(null))) {
+                || isNotRegularUser(accounts.findById(a.getUserId()).orElse(null))) {
             return AttemptRatingResponse.of("NOT_RATED", needed);
         }
         if (a.getForkedFromCheckpointId() != null) return AttemptRatingResponse.of("REVIEW", needed);
@@ -240,7 +240,7 @@ public class RatingService {
         double weight = n + m;
         double avg = weight == 0 ? mu / 100.0 : (scoreSum + m * mu) / weight / 100.0;
         double clamp = props.scoreClamp();
-        avg = Math.min(1 - clamp, Math.max(clamp, avg));
+        avg = Math.clamp(avg, clamp, 1 - clamp);
         double takers = weight == 0 ? props.initial() : (takerSum + m * props.initial()) / weight;
         return takers + 400.0 * Math.log10(1.0 / avg - 1.0);
     }
@@ -264,7 +264,7 @@ public class RatingService {
     }
 
     /** MMR 은 일반 회원만(관리자·기업 계정 제외). 탈퇴한 회원의 지난 기록은 과제 평균 때문에 그대로 계산한다 */
-    private static boolean isRegularUser(AuthAccount account) {
-        return account != null && account.getRole() == CurrentUser.Role.USER;
+    private static boolean isNotRegularUser(AuthAccount account) {
+        return account == null || account.getRole() != CurrentUser.Role.USER;
     }
 }

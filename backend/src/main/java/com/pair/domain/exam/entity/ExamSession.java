@@ -77,7 +77,7 @@ public class ExamSession {
     /** 회차 과제 (tasks.task_id 와 순서). 화면에는 TaskCatalogService 로 code 를 붙여 보여 준다 */
     @ElementCollection
     @CollectionTable(name = "exam_session_tasks", joinColumns = @JoinColumn(name = "session_id"))
-    private Set<SessionTask> tasks = new HashSet<>();
+    private final Set<SessionTask> tasks = new HashSet<>();
 
     public ExamSession(Long companyId, String title, Instant startsAt, Instant endsAt, boolean proctoring,
             List<Long> taskIds, Long createdBy, Instant createdAt) {

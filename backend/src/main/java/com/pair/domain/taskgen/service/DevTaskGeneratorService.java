@@ -184,7 +184,7 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
     }
 
     @Override
-    protected String checkInput(TaskReviewService.Check check, TaskGenRequest form, com.pair.domain.taskgen.dto.BlueprintDto bp, DevDraftDto draft) {
+    String checkInput(TaskReviewService.Check check, TaskGenRequest form, com.pair.domain.taskgen.dto.BlueprintDto bp, DevDraftDto draft) {
         return TaskReviewService.devInput(check, form, bp, draft);
     }
 

@@ -46,7 +46,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.infra.ai.AiUnavailableException;
 import com.pair.domain.task.repository.DocumentPageRepository;
+import com.pair.domain.task.entity.DocumentPage;
 import com.pair.domain.task.entity.QuestionChoice;
+import com.pair.domain.task.entity.QuestionSource;
 import com.pair.domain.task.repository.QuestionChoiceRepository;
 import com.pair.domain.task.repository.QuestionSourceRepository;
 import com.pair.domain.task.entity.ShortAnswerKey;
@@ -217,7 +219,7 @@ class BizFlowTest {
             assertThat(doc.getNumberOfPages()).isEqualTo(2);
         }
         var docPages = pages.findByTaskFileIdOrderByPageNoAsc(pdf.getId());
-        assertThat(docPages).extracting(p -> p.getText()).containsExactlyElementsOf(d.documents().getFirst().pages());
+        assertThat(docPages).extracting(DocumentPage::getText).containsExactlyElementsOf(d.documents().getFirst().pages());
 
         // 문항
         var qs = questions.findByTaskIdAndStageOrderBySeqAsc(id, "TASK");
@@ -233,11 +235,11 @@ class BizFlowTest {
         // 근거: 문항마다 2개 이상, 쪽 번호
         var src1 = sources.findByQuestionId(qs.get(0).getId());
         assertThat(src1).hasSize(2);
-        assertThat(src1).extracting(s -> s.getPages()).containsExactlyInAnyOrder("2", "1");
+        assertThat(src1).extracting(QuestionSource::getPages).containsExactlyInAnyOrder("2", "1");
         var csvId = files.findByTaskIdAndPath(id, BizFixtures.CSV).orElseThrow().getId();
         var src3 = sources.findByQuestionId(qs.get(2).getId());
-        assertThat(src3).extracting(s -> s.getTaskFileId()).contains(csvId);
-        assertThat(src3).filteredOn(s -> s.getTaskFileId().equals(csvId)).extracting(s -> s.getPages()).containsOnlyNulls();
+        assertThat(src3).extracting(QuestionSource::getTaskFileId).contains(csvId);
+        assertThat(src3).filteredOn(s -> s.getTaskFileId().equals(csvId)).extracting(QuestionSource::getPages).containsOnlyNulls();
 
         // 후속 질문
         assertThat(questions.findByTaskIdAndStageOrderBySeqAsc(id, "FOLLOWUP")).extracting(TaskQuestion::getContent).containsExactlyElementsOf(d.followUps());

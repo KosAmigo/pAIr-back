@@ -726,7 +726,7 @@ public final class BizCheckService {
 
     /** 답변 글 속 마지막 {"answers": [...]} 를 읽는다. 못 찾으면 null */
     static List<String> parseAnswers(String text) {
-        Matcher m = Pattern.compile("\\{[^{}]*\"answers\"[^{}]*\\}").matcher(text);
+        Matcher m = Pattern.compile("\\{[^{}]*\"answers\"[^{}]*}").matcher(text);
         String last = null;
         while (m.find()) last = m.group();
         if (last == null) return null;

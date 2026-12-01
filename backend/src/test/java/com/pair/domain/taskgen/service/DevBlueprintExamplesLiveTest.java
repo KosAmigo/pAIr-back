@@ -63,16 +63,16 @@ class DevBlueprintExamplesLiveTest {
     @Test
     void blueprintExamples() throws Exception {
         Files.createDirectories(OUT);
-        var pool = Executors.newFixedThreadPool(3);
         List<Future<String>> jobs = new ArrayList<>();
-        for (int i = 0; i < TOPICS.size(); i++) {
-            int n = i + 1;
-            String[] t = TOPICS.get(i);
-            jobs.add(pool.submit(() -> one(n, new TaskGenRequest("DEV", t[0], t[1], "SELF", Integer.parseInt(t[2])).validated())));
-        }
         StringBuilder sb = new StringBuilder("# DEV 설계도 예시 줄 확인\n\n");
-        for (var j : jobs) sb.append(j.get()).append('\n');
-        pool.shutdown();
+        try (var pool = Executors.newFixedThreadPool(3)) {
+            for (int i = 0; i < TOPICS.size(); i++) {
+                int n = i + 1;
+                String[] t = TOPICS.get(i);
+                jobs.add(pool.submit(() -> one(n, new TaskGenRequest("DEV", t[0], t[1], "SELF", Integer.parseInt(t[2])).validated())));
+            }
+            for (var j : jobs) sb.append(j.get()).append('\n');
+        }
         Files.writeString(OUT.resolve("summary.md"), sb.toString());
         System.out.println(sb);
         assertThat(jobs).hasSize(TOPICS.size());

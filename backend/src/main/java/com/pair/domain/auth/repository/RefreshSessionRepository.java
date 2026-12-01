@@ -30,9 +30,9 @@ public interface RefreshSessionRepository extends JpaRepository<RefreshSession, 
 
     @Modifying
     @Query("delete from RefreshSession s where s.userId = :userId")
-    int revokeAll(@Param("userId") long userId);
+    void revokeAll(@Param("userId") long userId);
 
     @Modifying
     @Query("delete from RefreshSession s where s.expiresAt <= :now")
-    int deleteExpired(@Param("now") Instant now);
+    void deleteExpired(@Param("now") Instant now);
 }

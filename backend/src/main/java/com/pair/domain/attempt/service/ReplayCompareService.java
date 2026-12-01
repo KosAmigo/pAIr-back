@@ -97,7 +97,7 @@ public class ReplayCompareService {
     }
 
     private static ItemDiff item(JsonNode ia, JsonNode ib) {
-        JsonNode base = ia != null ? ia : ib;
+        JsonNode base = ia != null ? ia : Objects.requireNonNull(ib);
         Map<String, JsonNode> checksA = ia == null ? Map.of() : byKey(ia.path("checks"), "code");
         Map<String, JsonNode> checksB = ib == null ? Map.of() : byKey(ib.path("checks"), "code");
         Map<String, JsonNode> union = new LinkedHashMap<>(checksA);

@@ -3,6 +3,7 @@ package com.pair.global.config;
 import java.util.List;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.lang.NonNull;
 
 /**
  * 콘솔 버튼으로 켜고 끄는 RunPod 추론 서버(Pod) 설정 (application.yml 의 pair.vision.runpod).
@@ -79,12 +80,13 @@ public record RunPodProperties(
     }
 
     /** 키가 있어 RunPod 를 조회·끌 수 있는지 (켜기 설정이 덜 되어도 이미 켜진 Pod 는 끌 수 있어야 한다) */
-    public boolean hasApiKey() {
-        return !apiKey.isEmpty();
+    public boolean lacksApiKey() {
+        return apiKey.isEmpty();
     }
 
     /** 비밀 값이 로그에 찍히지 않도록 toString 은 키를 가린다 */
     @Override
+    @NonNull
     public String toString() {
         return "RunPodProperties[baseUrl=" + baseUrl + ", gpuIds=" + gpuIds + ", image=" + image + ", globalVolumeId=" + globalVolumeId + ", podName=" + podName + ", apiKey=***]";
     }

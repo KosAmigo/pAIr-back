@@ -21,6 +21,7 @@ public interface AttemptReportRepository extends JpaRepository<AttemptReport, Lo
     java.util.List<ModeReport> findReportsBetween(@org.springframework.data.repository.query.Param("from") java.time.Instant from, @org.springframework.data.repository.query.Param("to") java.time.Instant to);
 
     /** 관리자 회원 목록: 회원의 자가진단 리포트 (지운 응시 제외) */
+    @SuppressWarnings("unused") // 스프링 데이터가 구현하는 조회 결과 인터페이스
     interface UserReport {
         Long getUserId();
         String getReport();

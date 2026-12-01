@@ -280,6 +280,7 @@ class AuthIntegrationTest extends BearerIntegrationTest {
 
     @Test
     @DisplayName("인증 메일을 보내는 동안 DB 커넥션을 쥐지 않는다")
+    @SuppressWarnings("AutoCloseableResource") // 공용 커넥션 풀이라 닫으면 다른 테스트가 깨진다
     void verificationMailIsSentWithoutHoldingConnection() throws Exception {
         HikariDataSource pool = dataSource.unwrap(HikariDataSource.class);
         int[] activeWhileSending = { -1 };

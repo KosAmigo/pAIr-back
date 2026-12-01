@@ -24,12 +24,13 @@ final class FeatureCheckService {
     /** 메서드 이름 뒤 괄호 */
     private static final Pattern CALL = Pattern.compile("([A-Za-z_]\\w*)\\s*\\([^()]*\\)");
     /** 메서드 호출 바로 뒤에 "을/를 추가·구현·작성·만들" 이 붙을 때만(뒤 문장의 다른 동사에 끌리지 않게) */
-    private static final Pattern ASK = Pattern.compile("^\\s*(?:을|를|은|는)?\\s*(?:메서드(?:를|을)?\\s*)?(?:새로\\s*)?(?:추가|구현|작성|만들)");
+    private static final Pattern ASK = Pattern.compile("^\\s*[을를은는]?\\s*(?:메서드[를을]?\\s*)?(?:새로\\s*)?(?:추가|구현|작성|만들)");
     private static final Pattern STUB = Pattern.compile("^(throw\\s+new\\s+\\w+\\([^)]*\\)\\s*;)?$");
     private static final Pattern COMMENTS = Pattern.compile("//[^\\n]*|/\\*[\\s\\S]*?\\*/");
 
     private FeatureCheckService() {}
 
+    @SuppressWarnings("ConstantValue") // 모델 JSON 배열에 null 원소가 올 수 있어 남긴다
     static GenCheckResultDto check(BlueprintDto bp, String instructionText, List<DevDraftDto.FileDraft> code) {
         Set<String> asked = asked(instructionText);
         List<String> bad = new ArrayList<>();
@@ -64,7 +65,7 @@ final class FeatureCheckService {
     }
 
     private static final Pattern EXISTING = Pattern.compile("기존|이미 있|이미 구현|공개 API\\s*인");
-    private static final Pattern ALONGSIDE = Pattern.compile("^\\s*(?:을|를|은|는)?\\s*(?:에\\s*더해|에\\s*이어|외에|말고|와\\s*별도로)");
+    private static final Pattern ALONGSIDE = Pattern.compile("^\\s*[을를은는]?\\s*(?:에\\s*더해|에\\s*이어|외에|말고|와\\s*별도로)");
 
     /** 문장이 이 메서드를 이미 있는 것으로 소개하는가: 앞(바로 앞 호출 뒤부터)에 "기존·이미 있는·공개 API인", 뒤에 "에 더해·외에" */
     private static boolean presentedAsExisting(String sentence, int start, int end) {
@@ -75,6 +76,7 @@ final class FeatureCheckService {
     }
 
     /** name 메서드가 틀이 아닌 본문으로 구현된 파일 경로(없으면 null) */
+    @SuppressWarnings("ConstantValue") // 모델 JSON 배열에 null 원소가 올 수 있어 남긴다
     static String implementedIn(String name, List<DevDraftDto.FileDraft> code) {
         Pattern decl = Pattern.compile("(?m)^[ \\t]*(?:(?:public|protected|private|static|final|synchronized|abstract|default)\\s+)*[\\w<>\\[\\],.? ]+\\s+" + Pattern.quote(name) + "\\s*\\([^)]*\\)\\s*(?:throws[^{;]*)?\\{");
         for (var f : code == null ? List.<DevDraftDto.FileDraft>of() : code) {

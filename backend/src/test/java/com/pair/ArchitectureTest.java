@@ -58,6 +58,7 @@ class ArchitectureTest {
         for (Class<?> k = c; k != null; k = k.getSuperclass()) {
             if (AnnotatedElementUtils.getMergedRepeatableAnnotations(k, Tag.class).stream().anyMatch(t -> "slow".equals(t.value()))) return true;
         }
-        return c.getEnclosingClass() != null && hasSlowTag(c.getEnclosingClass());
+        Class<?> outer = c.getEnclosingClass();
+        return outer != null && hasSlowTag(outer);
     }
 }

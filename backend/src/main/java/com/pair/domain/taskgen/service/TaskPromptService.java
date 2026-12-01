@@ -306,11 +306,6 @@ final class TaskPromptService {
         return biz ? bizBlueprint(minutes, depth, e6) : devBlueprint(minutes, depth, e6);
     }
 
-    /** 1단계 설계도 프롬프트(E6 끔, 테스트·옛 호출용) */
-    static String blueprint(boolean biz, int minutes, String depth) {
-        return blueprint(biz, minutes, depth, false);
-    }
-
     /** 2단계(DEV) 작성 프롬프트: 결함을 모르는 단계 */
     static final String WRITING_DEV = """
             You write the task text a candidate reads. You receive a facts list and write description, requirements, notes and taskFollowUp, all in Korean. Input → output examples are added by code after you write; never write any.
@@ -377,11 +372,6 @@ final class TaskPromptService {
                 """.replace("{{size}}", size) + KOREAN_STYLE;
     }
 
-    /** 2'단계(DEV) 시작 코드 프롬프트(E6·M6 켜짐): 필요한 묶음의 src·test 경로로만 만들고 관련 적은 자료·NOTES.md 는 만들지 않는다 */
-    static String code(String depth, boolean e6, int minutes) {
-        return code(depth, e6, minutes, ASSUMED_NOTES_CHARS);
-    }
-
     /** NOTES.md 를 모를 때(테스트·옛 호출) 잡는 길이. 실제 생성은 작성 단계가 쓴 notes 길이를 넘긴다 */
     static final int ASSUMED_NOTES_CHARS = 1000;
     /** 필요한 묶음 상한과 src 합계 사이 여유(글자) */
@@ -401,6 +391,7 @@ final class TaskPromptService {
         return new int[] {from, to};
     }
 
+    /** 2'단계(DEV) 시작 코드 프롬프트(E6·M6 켜짐): 필요한 묶음의 src·test 경로로만 만들고 관련 적은 자료·NOTES.md 는 만들지 않는다 */
     static String code(String depth, boolean e6, int minutes, int notesChars) {
         if (!e6) return code(depth);
         int[] r = srcRange(minutes, notesChars);

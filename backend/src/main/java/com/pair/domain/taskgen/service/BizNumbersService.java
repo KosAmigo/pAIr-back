@@ -24,7 +24,7 @@ final class BizNumbersService {
     static final String NAME = "자료 숫자가 숫자표와 같음"; // M1
 
     /** 천 단위 쉼표 숫자(앞이 숫자·쉼표가 아니고 뒤가 숫자가 아닐 때만)나 보통 숫자 */
-    private static final Pattern NUMBER = Pattern.compile("(?<![\\d,])\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?(?![\\d]|,\\d)|\\d+(?:\\.\\d+)?");
+    private static final Pattern NUMBER = Pattern.compile("(?<![\\d,])\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?(?!\\d|,\\d)|\\d+(?:\\.\\d+)?");
     private static final Pattern PLAIN = Pattern.compile("\\d+(?:\\.\\d+)?");
     /** 공백 없는 칸이 쉼표로 이어진 줄(CSV 행): 칸마다 읽는다("1000,100,5000000"은 세 수) */
     private static final Pattern CSV_ROW = Pattern.compile("^\\s*[^\\s,]+(,[^\\s,]+){2,}\\s*$");
@@ -145,6 +145,7 @@ final class BizNumbersService {
         return out;
     }
 
+    @SuppressWarnings("ConstantValue") // 칸에 null 이 올 수 있어 남긴다
     private static String line(List<String> cells) {
         List<String> out = new ArrayList<>();
         for (String c : cells == null ? List.<String>of() : cells) {

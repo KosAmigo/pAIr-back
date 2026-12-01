@@ -44,6 +44,7 @@ public interface AuthAccountRepository extends JpaRepository<AuthAccount, Long> 
     List<AuthAccount> findByCompanyIdOrderByRoleAscNameAsc(Long companyId);
 
     /** 관리자 통계: 탈퇴하지 않은 계정 수를 역할별로 */
+    @SuppressWarnings("unused") // 스프링 데이터가 구현하는 조회 결과 인터페이스
     interface RoleCount {
         com.pair.global.security.CurrentUser.Role getRole();
         long getCount();

@@ -133,7 +133,7 @@ public class FileAttemptStateRepository implements AttemptStateRepository {
         try {
             Path ws = workspace(id);
             Path target = ws.resolve(rel).normalize();
-            if (!target.startsWith(ws) || !AttemptStateRepository.creatable(rel)) throw new IllegalArgumentException("이 경로에는 파일을 만들 수 없습니다: " + rel);
+            if (!target.startsWith(ws) || AttemptStateRepository.notCreatable(rel)) throw new IllegalArgumentException("이 경로에는 파일을 만들 수 없습니다: " + rel);
             if (Files.exists(target)) return;
             Files.createDirectories(target.getParent());
             Files.writeString(target, "", StandardCharsets.UTF_8);

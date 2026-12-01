@@ -102,7 +102,7 @@ final class TaskReviewService {
         return v.fix() != null && NOT_VIOLATION.matcher(v.fix()).find();
     }
 
-    private static final java.util.regex.Pattern RECORD_TONE = java.util.regex.Pattern.compile("(적혀|기재|기록|작성되|답변했|남아|표시되|명시되)[가-힣 ]{0,12}[.。]?\s*$");
+    private static final java.util.regex.Pattern RECORD_TONE = java.util.regex.Pattern.compile("(적혀|기재|기록|작성되|답변했|남아|표시되|명시되)[가-힣 ]{0,12}[.。]? *$");
     private static final java.util.regex.Pattern INSTRUCTION = java.util.regex.Pattern.compile(
             "해야|하세요|해 주|해주|할 것|말 것|빼서|나눠|곱해|더해|먼저|한 뒤|한 다음|하지 않|확인해|대조해|계산한다|구한다|가정할|기준으로 구");
 

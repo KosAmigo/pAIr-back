@@ -70,6 +70,7 @@ public final class JobCallService {
         return directForRest != null;
     }
 
+    @SuppressWarnings("SameParameterValue") // 이유 값은 호출하는 쪽(StageCallService)이 정한다
     void goDirectForRest(String reason) {
         if (directForRest == null) directForRest = reason;
     }

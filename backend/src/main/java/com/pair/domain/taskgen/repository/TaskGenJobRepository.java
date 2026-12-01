@@ -41,7 +41,7 @@ public interface TaskGenJobRepository extends JpaRepository<TaskGenJob, String> 
     @Transactional
     @Modifying
     @Query("update TaskGenJob j set j.seenAt = :now where j.id = :id and j.status in :ended and j.seenAt is null")
-    int markSeen(@Param("id") String id, @Param("ended") Collection<String> ended, @Param("now") Instant now);
+    void markSeen(@Param("id") String id, @Param("ended") Collection<String> ended, @Param("now") Instant now);
 
     /** 내 env 의 끝난 작업을 모두 확인으로. 바꾼 행 수 */
     @Transactional
@@ -65,7 +65,7 @@ public interface TaskGenJobRepository extends JpaRepository<TaskGenJob, String> 
     @Transactional
     @Modifying
     @Query("update TaskGenJob j set j.heartbeatAt = :now where j.status = 'RUNNING' and j.workerId = :worker")
-    int heartbeat(@Param("worker") String worker, @Param("now") Instant now);
+    void heartbeat(@Param("worker") String worker, @Param("now") Instant now);
 
     /** 내 env 에서 heartbeat 가 끊긴 실행 중 작업을 대기로 되돌린다(서버가 꺼졌던 것) */
     @Transactional
@@ -77,14 +77,14 @@ public interface TaskGenJobRepository extends JpaRepository<TaskGenJob, String> 
     @Transactional
     @Modifying
     @Query("update TaskGenJob j set j.step = :step, j.costUsd = :cost where j.id = :id and j.status = 'RUNNING' and j.workerId = :worker")
-    int updateStep(@Param("id") String id, @Param("worker") String worker, @Param("step") String step, @Param("cost") Double cost);
+    void updateStep(@Param("id") String id, @Param("worker") String worker, @Param("step") String step, @Param("cost") Double cost);
 
     /** 끝남(내가 줍은 실행 중 작업만) */
     @Transactional
     @Modifying
     @Query("update TaskGenJob j set j.status = :status, j.step = :step, j.taskCode = :taskCode, j.passed = :passed, j.checks = :checks, "
             + "j.error = :error, j.costUsd = :cost, j.finishedAt = :now where j.id = :id and j.status = 'RUNNING' and j.workerId = :worker")
-    int finish(@Param("id") String id, @Param("worker") String worker, @Param("status") String status, @Param("step") String step,
+    void finish(@Param("id") String id, @Param("worker") String worker, @Param("status") String status, @Param("step") String step,
             @Param("taskCode") String taskCode, @Param("passed") Boolean passed, @Param("checks") String checks,
             @Param("error") String error, @Param("cost") Double cost, @Param("now") Instant now);
 

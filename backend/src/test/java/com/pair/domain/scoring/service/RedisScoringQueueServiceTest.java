@@ -57,7 +57,7 @@ class RedisScoringQueueServiceTest {
     void tearDown() {
         if (redis == null) return;
         Set<String> keys = redis.keys(prefix + ":*");
-        if (keys != null && !keys.isEmpty()) redis.delete(keys);
+        if (!keys.isEmpty()) redis.delete(keys);
         factory.destroy();
     }
 

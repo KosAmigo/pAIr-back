@@ -213,6 +213,7 @@ class CompanyOnboardingIntegrationTest {
     }
 
     @Test
+    @SuppressWarnings("IgnoreResultOfCall") // 해제 신호를 기다리다 시간이 지나도 그대로 실패 응답을 낸다
     void approvalDoesNotWaitForMailAndContinuesAfterOneFailure() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         String managerEmail = "manager-" + suffix + "@test.dev";
@@ -387,7 +388,7 @@ class CompanyOnboardingIntegrationTest {
         AuthAccount admin = admin(suffix);
         var inquiry = inquiries.submit("회사 " + suffix, "사업자" + suffix, "담당자", "contact-" + suffix + "@test.dev",
                 null, csv("manager-" + suffix + "@test.dev,MANAGER"));
-        Long companyId = inquiries.approve(inquiry.id(), admin.getId()).id();
+        long companyId = inquiries.approve(inquiry.id(), admin.getId()).id();
         AuthAccount oldManager = account("manager-" + suffix + "@test.dev");
         long oldTokenVersion = oldManager.getTokenVersion();
 

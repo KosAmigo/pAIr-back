@@ -104,12 +104,12 @@ public class SeasonResultService {
 
     /** 시즌 하나를 원장에서 다시 계산해 저장한다(같은 시즌의 이전 결과는 지운다) */
     @Transactional
-    public int close(int season) {
-        return closeSeason(season);
+    public void close(int season) {
+        closeSeason(season);
     }
 
     /** close 의 본문. seasons()/page() 가 이미 연 트랜잭션 안에서 부르므로(같은 전파·읽기 설정) 같은 클래스 호출이어도 트랜잭션이 이어진다 */
-    private int closeSeason(int season) {
+    private void closeSeason(int season) {
         results.deleteBySeason(season);
         // 사람마다 그 시즌 이하 원장을 시간순으로: 마지막 값이 시즌 끝 MMR, 개수가 누적 반영 횟수
         Map<Long, List<RatingEvent>> byUser = new LinkedHashMap<>();
@@ -146,6 +146,5 @@ public class SeasonResultService {
             // 티어 보상: 순위가 있는 사람(공개 + 배치 완료)만, 시즌당 한 번(다시 마감해도 이미 받았으면 주지 않는다)
             if (rank != null && tier != null) credits.grantTierReward(f.userId(), rewards.getOrDefault(tier, 0), season);
         }
-        return finals.size();
     }
 }

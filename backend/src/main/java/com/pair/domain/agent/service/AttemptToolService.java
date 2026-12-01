@@ -12,7 +12,6 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -204,8 +203,7 @@ public class AttemptToolService implements AgentToolService {
         StringBuilder sb = new StringBuilder();
         // 값 순서를 고정한다(저장 쪽 Map 순서는 실행마다 다를 수 있음): path 먼저, 나머지는 이름순
         java.util.TreeMap<String, JsonNode> sorted = new java.util.TreeMap<>((a, b) -> a.equals(b) ? 0 : a.equals("path") ? -1 : b.equals("path") ? 1 : a.compareTo(b));
-        for (Iterator<Map.Entry<String, JsonNode>> it = e.properties().iterator(); it.hasNext();) {
-            var f = it.next();
+        for (var f : e.properties()) {
             sorted.put(f.getKey(), f.getValue());
         }
         for (var f : sorted.entrySet()) {

@@ -125,7 +125,7 @@ public class BizTaskGeneratorService extends TaskGeneratorService<BizDraftDto> {
         } catch (RuntimeException e) {
             solve = new GenCheckResultDto(c.name(), false, "검사 중 오류: " + e.getMessage(), c.level());
         }
-        if (!solve.ok() || solo == null || !solo.enabled()) return List.of(solve);
+        if (!solve.ok() || solo == null || solo.disabled()) return List.of(solve);
         // 응시 화면 모델에 필요한 자료만 붙여 풀게 한다. 놓침이 자료 고르기 때문인지 함정 때문인지 나눠 보는 참고(warn)이고,
         // "자료 부족" 답이 있거나(WRITING) 함정 문항을 모두 맞히면(함정이 안 통함, BLUEPRINT) 실패로 다시 만든다
         try {
@@ -147,7 +147,7 @@ public class BizTaskGeneratorService extends TaskGeneratorService<BizDraftDto> {
     }
 
     private Extra soloExtra(BizDraftDto draft, List<GenCheckResultDto> results, AiLimitsDto limits) {
-        if (solo == null || !solo.enabled()) return skip(solo == null ? "단독 풀이 서비스가 없음" : "pair.taskgen.solo-enabled=false");
+        if (solo == null || solo.disabled()) return skip(solo == null ? "단독 풀이 서비스가 없음" : "pair.taskgen.solo-enabled=false");
         if (results.stream().anyMatch(GenCheckResultDto::needsRegeneration)) return skip("다른 검사가 실패해 돌리지 않음");
         try {
             BizSoloSolveService.Result r = solo.run(draft, limits);
@@ -229,7 +229,7 @@ public class BizTaskGeneratorService extends TaskGeneratorService<BizDraftDto> {
     }
 
     @Override
-    protected String checkInput(TaskReviewService.Check check, TaskGenRequest form, com.pair.domain.taskgen.dto.BlueprintDto bp, BizDraftDto draft) {
+    String checkInput(TaskReviewService.Check check, TaskGenRequest form, com.pair.domain.taskgen.dto.BlueprintDto bp, BizDraftDto draft) {
         return TaskReviewService.bizInput(check, form, bp, draft);
     }
 }

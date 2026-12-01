@@ -98,6 +98,7 @@ public interface AttemptRepository extends JpaRepository<Attempt, Long> {
     List<SessionSubmitted> countSubmittedBySessionIds(@Param("sessionIds") Collection<Long> sessionIds);
 
     /** 관리자 통계: 응시 모드별 시작·제출 수 */
+    @SuppressWarnings("unused") // 스프링 데이터가 구현하는 조회 결과 인터페이스
     interface ModeCount {
         com.pair.domain.attempt.entity.Attempt.Mode getMode();
         long getStarted();

@@ -94,7 +94,7 @@ final class DevBlueprintService {
             if (sig != null) names.add((String) sig[0]);
         }
         for (String name : names) {
-            Pattern call = Pattern.compile("(?<![\\w])" + Pattern.quote(name) + "\\s*\\(");
+            Pattern call = Pattern.compile("(?<!\\w)" + Pattern.quote(name) + "\\s*\\(");
             if (nz(b.cases()).stream().noneMatch(c -> !blank(c.situation()) && call.matcher(c.situation()).find())) {
                 bad.add("추가 메서드 " + name + "() 를 부르는 사례(cases)가 1개 이상 있어야 합니다. situation 에 \"" + name + "(...)\" 호출을 그대로 적고(예: \"할인 1.25, 2.25 등록 뒤 payable(\\\"10.00\\\")\"), "
                         + "basis 는 examples 의 같은 입력→기대 출력. api 는 \"추가: 클래스." + name + "(타입 이름): 반환형\" 꼴로 쓰세요(public·static·패키지 없이)");
@@ -156,7 +156,7 @@ final class DevBlueprintService {
                 }
                 var m = CALL.matcher(e.input());
                 while (m.find()) {
-                    if (!Pattern.compile("(?<![\\w])" + Pattern.quote(m.group(1)) + "\\s*\\(").matcher(c.situation()).find()) missing.add(m.group(1) + "(");
+                    if (!Pattern.compile("(?<!\\w)" + Pattern.quote(m.group(1)) + "\\s*\\(").matcher(c.situation()).find()) missing.add(m.group(1) + "(");
                 }
                 if (!missing.isEmpty()) {
                     bad.add("사례 " + c.name() + " 의 근거는 예 '" + e.input() + "' 인데 사례 입력(situation)에 그 예의 " + missing.stream().distinct().toList()
@@ -190,10 +190,10 @@ final class DevBlueprintService {
     static List<String> flawHidden(BlueprintDto b) {
         List<String> bad = new ArrayList<>();
         java.util.Set<String> flawed = flawClasses(b);
-        java.util.function.Predicate<String> inApi = cls -> nz(b.api()).stream().anyMatch(a -> a != null && Pattern.compile("(?<![\\w])" + Pattern.quote(cls) + "(?![\\w])").matcher(a).find());
+        java.util.function.Predicate<String> inApi = cls -> nz(b.api()).stream().anyMatch(a -> a != null && Pattern.compile("(?<!\\w)" + Pattern.quote(cls) + "(?!\\w)").matcher(a).find());
         boolean hasCalledClass = flawed.stream().anyMatch(inApi.negate());
         for (String cls : flawed) {
-            Pattern word = Pattern.compile("(?<![\\w])" + Pattern.quote(cls) + "(?![\\w])");
+            Pattern word = Pattern.compile("(?<!\\w)" + Pattern.quote(cls) + "(?!\\w)");
             if (hasCalledClass && inApi.test(cls)) {
                 // g25 01·04: where 에 호출되는 결함 클래스와 함께 그것을 부르는 api 클래스까지 적어 이 검사가 3번 되풀이됐다(모델은 api 를 고치려 했다). where 를 고치라고 말한다
                 bad.add("flaws.where 가 결함 클래스와 함께 그것을 부르는 공개 API 클래스 " + cls + " 까지 적었습니다: " + nz(b.flaws()).stream().map(BlueprintDto.Flaw::where).toList()

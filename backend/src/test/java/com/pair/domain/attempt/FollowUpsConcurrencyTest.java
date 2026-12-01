@@ -48,9 +48,8 @@ class FollowUpsConcurrencyTest extends BearerIntegrationTest {
     void onlyOneConcurrentFollowUpStartsScoring() throws Exception {
         CountDownLatch ready = new CountDownLatch(THREADS);
         CountDownLatch go = new CountDownLatch(1);
-        ExecutorService pool = Executors.newFixedThreadPool(THREADS);
         List<Future<Boolean>> results = new ArrayList<>();
-        try {
+        try (ExecutorService pool = Executors.newFixedThreadPool(THREADS)) {
             for (int i = 0; i < THREADS; i++) {
                 String answer = "답 " + i;
                 results.add(pool.submit(() -> {
@@ -74,8 +73,6 @@ class FollowUpsConcurrencyTest extends BearerIntegrationTest {
             assertThat(store.load(id).followUpAnswers()).hasSize(1);
             assertThat(store.load(id).status()).isIn(Status.SCORING, Status.DONE, Status.ERROR);
             assertThat(store.load(id).followupsDoneAt()).isNotNull();
-        } finally {
-            pool.shutdownNow();
         }
     }
 

@@ -52,8 +52,6 @@ public class EvidenceClipService {
     /** 요청 본문(base64 문자 수 합) 상한 2MB */
     public static final long MAX_BODY_BYTES = 2L * 1024 * 1024;
     public static final int MAX_CLIPPED_EVENTS_PER_PARTICIPANT = 100;
-    public static final int MIN_OFFSET_MS = -8000;
-    public static final int MAX_OFFSET_MS = 4000;
     private static final Duration LATE_GRACE = Duration.ofMinutes(30);
 
     private final ExamParticipantRepository participants;
@@ -86,7 +84,7 @@ public class EvidenceClipService {
         if (list.size() > MAX_FRAMES_PER_EVENT) throw new IllegalArgumentException("증거 사진은 이벤트마다 최대 " + MAX_FRAMES_PER_EVENT + "장입니다.");
         for (ClipFrameRequest f : list) {
             if (f.source() != ProctorEvent.Source.PC_CAM) throw new IllegalArgumentException("증거 사진은 PC 웹캠(PC_CAM) 사진만 받습니다.");
-            if (f.offsetMs() < MIN_OFFSET_MS || f.offsetMs() > MAX_OFFSET_MS) throw new IllegalArgumentException("증거 구간(이벤트 앞 8초~뒤 4초) 밖의 시각입니다.");
+            // 시각 범위(-8000~4000ms)는 ClipFrameRequest 의 @Min/@Max 가 검증한다
         }
 
         long bodyChars = 0;

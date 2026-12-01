@@ -3,6 +3,7 @@ package com.pair.infra.ai;
 import org.springframework.context.annotation.Condition;
 import org.springframework.context.annotation.ConditionContext;
 import org.springframework.core.type.AnnotatedTypeMetadata;
+import org.springframework.lang.NonNull;
 
 /**
  * 실제 추론 서버 클라이언트를 쓸지: 주소가 설정돼 있거나, 추론 서버가 주소를 등록하는 방식(inference-registration)일 때.
@@ -10,7 +11,7 @@ import org.springframework.core.type.AnnotatedTypeMetadata;
  */
 public final class InferenceUrlConfigured implements Condition {
     @Override
-    public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
+    public boolean matches(@NonNull ConditionContext context, @NonNull AnnotatedTypeMetadata metadata) {
         return realInference(context);
     }
 

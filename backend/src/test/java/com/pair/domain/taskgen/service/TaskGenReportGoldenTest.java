@@ -19,7 +19,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -100,8 +99,7 @@ class TaskGenReportGoldenTest {
                 o.removeAll();
                 copy.forEach(o::set);
             }
-            for (Iterator<Map.Entry<String, JsonNode>> it = o.properties().iterator(); it.hasNext();) {
-                var e = it.next();
+            for (var e : o.properties()) {
                 scrub(e.getValue(), sortKeys || e.getKey().equals("because"));
             }
         } else if (node instanceof ArrayNode a) {

@@ -3,6 +3,7 @@ package com.pair.domain.attempt;
 import com.pair.global.config.ExamIntegrationTest;
 
 import com.pair.domain.attempt.entity.Attempt;
+import com.pair.domain.attempt.entity.Checkpoint;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.service.AttemptRegistryService;
@@ -87,7 +88,7 @@ class RollbackRunTest extends ExamIntegrationTest {
 
     @Test
     void 롤백한_응시를_실행하면_복원된_파일이_실행기로_넘어간다() {
-        List<Long> cps = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).stream().map(c -> c.getId()).toList();
+        List<Long> cps = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).stream().map(Checkpoint::getId).toList();
 
         // 질문 1 시점(고치기 전)으로 롤백 → 원본이 실행된다
         String first = rollbacks.rollback(userId, cps.get(0)).attemptId();

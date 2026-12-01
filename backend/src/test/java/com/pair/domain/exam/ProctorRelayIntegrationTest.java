@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.lang.NonNull;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.socket.BinaryMessage;
@@ -60,14 +61,14 @@ class ProctorRelayIntegrationTest {
         final BlockingQueue<Object> got = new LinkedBlockingQueue<>();
         WebSocketSession session;
 
-        @Override public void afterConnectionEstablished(WebSocketSession s) { session = s; }
-        @Override protected void handleTextMessage(WebSocketSession s, TextMessage m) { got.add(m.getPayload()); }
-        @Override protected void handleBinaryMessage(WebSocketSession s, BinaryMessage m) {
+        @Override public void afterConnectionEstablished(@NonNull WebSocketSession s) { session = s; }
+        @Override protected void handleTextMessage(@NonNull WebSocketSession s, @NonNull TextMessage m) { got.add(m.getPayload()); }
+        @Override protected void handleBinaryMessage(@NonNull WebSocketSession s, @NonNull BinaryMessage m) {
             byte[] b = new byte[m.getPayload().remaining()];
             m.getPayload().get(b);
             got.add(b);
         }
-        @Override public void afterConnectionClosed(WebSocketSession s, CloseStatus st) { got.add("CLOSED"); }
+        @Override public void afterConnectionClosed(@NonNull WebSocketSession s, @NonNull CloseStatus st) { got.add("CLOSED"); }
     }
 
     private Client connect() throws Exception {
@@ -348,7 +349,7 @@ class ProctorRelayIntegrationTest {
         pc.session.close();
         assertThat(nextJson(viewer).get("state").asText()).isEqualTo("offline");
 
-        Client again = connectPcWithViewers(sid, pid);
+        connectPcWithViewers(sid, pid);
         assertThat(nextJson(viewer).get("state").asText()).isEqualTo("watching");
     }
 

@@ -8,6 +8,7 @@ import com.pair.global.config.TaskGenProperties;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,7 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.openai.OpenAiChatOptions;
+import org.springframework.lang.NonNull;
 
 /** ModelClient.step: 두 회사 모두 도구를 달아 한 번 부르고, 도구 호출을 실행하지 않고 돌려준다(Spring AI 로 실제 호출 없이 확인) */
 class ModelClientStepTest {
@@ -47,7 +49,7 @@ class ModelClientStepTest {
         ChatResponse response;
 
         @Override
-        public ChatResponse call(Prompt prompt) {
+        public ChatResponse call(@NonNull Prompt prompt) {
             this.prompt = prompt;
             return response;
         }
@@ -85,7 +87,7 @@ class ModelClientStepTest {
         assertThat(r.outputTokens()).isEqualTo(20);
         assertThat(r.finishReason()).isEqualTo("tool_calls");
 
-        var o = (OpenAiChatOptions) chat.prompt.getOptions();
+        var o = (OpenAiChatOptions) Objects.requireNonNull(chat.prompt.getOptions());
         assertThat(o.getInternalToolExecutionEnabled()).isFalse();
         assertThat(o.getToolCallbacks()).extracting(t -> t.getToolDefinition().name()).containsExactly("read_transcript", "submit_verdict");
         assertThat(o.getToolCallbacks().getFirst().getToolDefinition().inputSchema()).contains("additionalProperties");
@@ -114,7 +116,7 @@ class ModelClientStepTest {
         assertThat(r.toolCalls().getFirst().id()).isEqualTo("toolu_1");
         assertThat(r.finishReason()).isEqualTo("tool_use");
 
-        var o = (AnthropicChatOptions) chat.prompt.getOptions();
+        var o = (AnthropicChatOptions) Objects.requireNonNull(chat.prompt.getOptions());
         assertThat(o.getInternalToolExecutionEnabled()).isFalse();
         assertThat(o.getToolCallbacks()).extracting(t -> t.getToolDefinition().name()).containsExactly("read_transcript", "submit_verdict");
         assertThat(o.getMaxTokens()).isEqualTo(4000);
@@ -138,7 +140,7 @@ class ModelClientStepTest {
         assertThat(tool.getResponses()).extracting(ToolResponseMessage.ToolResponse::id).containsExactly("call_1", "call_2");
         assertThat(tool.getResponses().get(0).responseData()).isEqualTo("T01 user: hi");
         assertThat(tool.getResponses().get(1).responseData()).isEqualTo("ERROR: no such attempt");
-        assertThat(((OpenAiChatOptions) chat.prompt.getOptions()).getReasoningEffort()).isEqualTo("none");
+        assertThat(((OpenAiChatOptions) Objects.requireNonNull(chat.prompt.getOptions())).getReasoningEffort()).isEqualTo("none");
     }
 
     @Test

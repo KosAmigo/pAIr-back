@@ -76,7 +76,7 @@ class GateEvalLiveTest {
                         var loaded = GateEvalSupport.loadTask(t.path());
                         StageCallService calls = new StageCallService(ai, props, loaded.dev() != null); // 과제마다 따로(토큰 기록이 섞이지 않게)
                         TaskReviewService reviewer = new TaskReviewService(calls);
-                        Map<GateEvalSupport.EvalGate, List<Violation>> flagged = GateEvalSupport.runGates(loaded, (check, stage, input) -> reviewer.run(check, stage, input).violations(), l -> deterministicKey(l));
+                        Map<GateEvalSupport.EvalGate, List<Violation>> flagged = GateEvalSupport.runGates(loaded, (check, stage, input) -> reviewer.run(check, stage, input).violations(), this::deterministicKey);
                         flagged.forEach((gate, flags) -> scores.add(GateEvalSupport.score(t, gate, flags)));
                         System.out.println("[gate-eval] " + t.kind() + " " + t.path().getFileName() + " " + flagged.entrySet().stream().map(e -> e.getKey() + "=" + e.getValue().size()).toList());
                     } catch (Exception | Error e) {

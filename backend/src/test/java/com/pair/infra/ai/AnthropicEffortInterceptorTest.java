@@ -23,10 +23,12 @@ class AnthropicEffortInterceptorTest {
         var req = new MockClientHttpRequest(HttpMethod.POST, URI.create("https://api.anthropic.com/v1/messages"));
         String body = "{\"model\":\"claude-haiku-5-5\",\"max_tokens\":100,\"output_format\":{\"type\":\"json_schema\",\"schema\":{}}}";
         AtomicReference<byte[]> sent = new AtomicReference<>();
-        new AnthropicEffortInterceptor("medium").intercept(req, body.getBytes(StandardCharsets.UTF_8), (r, b) -> {
+        try (var ignored = new AnthropicEffortInterceptor("medium").intercept(req, body.getBytes(StandardCharsets.UTF_8), (r, b) -> {
             sent.set(b);
             return new MockClientHttpResponse(new byte[0], HttpStatus.OK);
-        });
+        })) {
+            // 응답 본문은 쓰지 않고, 보낸 요청만 확인한다
+        }
         JsonNode out = new ObjectMapper().readTree(sent.get());
         assertEquals("medium", out.path("output_config").path("effort").asText());
         assertEquals("json_schema", out.path("output_config").path("format").path("type").asText());
@@ -39,10 +41,12 @@ class AnthropicEffortInterceptorTest {
         var req = new MockClientHttpRequest(HttpMethod.POST, URI.create("https://api.anthropic.com/v1/models"));
         byte[] body = "{\"a\":1}".getBytes(StandardCharsets.UTF_8);
         AtomicReference<byte[]> sent = new AtomicReference<>();
-        new AnthropicEffortInterceptor("low").intercept(req, body, (r, b) -> {
+        try (var ignored = new AnthropicEffortInterceptor("low").intercept(req, body, (r, b) -> {
             sent.set(b);
             return new MockClientHttpResponse(new byte[0], HttpStatus.OK);
-        });
+        })) {
+            // 응답 본문은 쓰지 않고, 보낸 요청만 확인한다
+        }
         assertEquals("{\"a\":1}", new String(sent.get(), StandardCharsets.UTF_8));
     }
 }

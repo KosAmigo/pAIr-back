@@ -170,7 +170,7 @@ public class CompanyInquiryService {
 
     private static List<InquiryMemberInputDto> parseCsv(byte[] content) {
         List<List<String>> rows = XlsxRosterService.parseCsv(new String(content, StandardCharsets.UTF_8)).stream()
-                .filter(r -> !(r.size() == 1 && r.getFirst().isBlank())).toList(); // \uBE48 \uC904\uC740 \uAC74\uB108\uB6F4\uB2E4
+                .filter(r -> !(r.size() == 1 && r.getFirst().isBlank())).toList(); // 빈 줄은 건너뛴다
         if (rows.isEmpty() || !rows.getFirst().stream().map(String::trim).toList()
                 .equals(List.of("회원명", "회원이메일", "역할"))) {
             throw new IllegalArgumentException("CSV 첫 줄은 회원명,회원이메일,역할 순서여야 합니다.");

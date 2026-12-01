@@ -1,6 +1,7 @@
 package com.pair.global.security;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
@@ -21,7 +22,7 @@ public class AdminAccessInterceptor implements HandlerInterceptor {
     private final CurrentUserResolver users;
 
     @Override
-    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+    public boolean preHandle(@NonNull HttpServletRequest request, @NonNull HttpServletResponse response, @NonNull Object handler) {
         CurrentUser user = users.resolve(request).orElseThrow(() -> new UnauthorizedException("로그인이 필요합니다."));
         if (!user.isAdmin()) throw new ForbiddenException("관리자 권한이 필요합니다.");
         return true;

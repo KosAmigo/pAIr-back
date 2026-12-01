@@ -122,7 +122,7 @@ class TaskGenContentServiceTest {
         assertThat(r.writing().description()).containsExactly("요청");
         assertThat(r.writing().documents()).hasSize(1);
         assertThat(r.writing().documents().getFirst().chars()).isEqualTo(6);
-        assertThat(r.questions()).extracting(q -> q.type()).containsExactly("객관식", "단답형");
+        assertThat(r.questions()).extracting(TaskGenContentResponse.Question::type).containsExactly("객관식", "단답형");
         assertThat(r.questions().get(1).seq()).isEqualTo(2);
         assertThat(r.answer().keys()).containsExactly("Q1", "Q2");
         assertThat(r.code()).isNull();
@@ -139,7 +139,7 @@ class TaskGenContentServiceTest {
                 call("CODE", null, new DevCodeDto(List.of(file("src/New.java", "xy"))), 6)));
         TaskGenContentResponse r = service.summarize(job("DEV"), calls);
         assertThat(r.blueprint().title()).isEqualTo("새 제목");
-        assertThat(r.code().files()).extracting(f -> f.path()).containsExactly("src/New.java");
+        assertThat(r.code().files()).extracting(TaskGenContentResponse.FileInfo::path).containsExactly("src/New.java");
         assertThat(r.writing()).isNull();
         assertThat(r.answer()).isNull();
         assertThat(r.fillers()).isNull();

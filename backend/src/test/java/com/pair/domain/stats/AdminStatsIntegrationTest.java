@@ -107,7 +107,7 @@ class AdminStatsIntegrationTest extends BearerIntegrationTest {
         assertThat(after.ai().selfChat().outputTokens() - before.ai().selfChat().outputTokens()).isEqualTo(20);
         assertThat(after.ai().unpricedModels()).contains("stats-test-model");
         // 과제별: 이 과제의 채점 수가 하나 늘었다
-        assertThat(scoredOf(after, TestTasks.SELF_DEV) - scoredOf(before, TestTasks.SELF_DEV)).isEqualTo(1);
+        assertThat(scoredOf(after) - scoredOf(before)).isEqualTo(1);
         assertThat(after.selfDiagnosis().tasks()).filteredOn(t -> t.taskId().equals(TestTasks.SELF_DEV))
                 .singleElement().satisfies(t -> {
                     assertThat(t.title()).isEqualTo("주문 처리 장애 원인 분석");
@@ -146,8 +146,8 @@ class AdminStatsIntegrationTest extends BearerIntegrationTest {
                 .andExpect(status().isBadRequest());
     }
 
-    private static long scoredOf(AdminStatsResponse s, String taskId) {
-        return s.selfDiagnosis().tasks().stream().filter(t -> t.taskId().equals(taskId)).mapToLong(t -> t.scored()).sum();
+    private static long scoredOf(AdminStatsResponse s) {
+        return s.selfDiagnosis().tasks().stream().filter(t -> t.taskId().equals(TestTasks.SELF_DEV)).mapToLong(AdminStatsResponse.TaskScore::scored).sum();
     }
 
     @Test

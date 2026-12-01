@@ -43,8 +43,12 @@ public class GradeAgentService {
     public static final String AGENT = "grade-judge";
 
     /** 에이전트가 낸 판정을 기존 판정과 같은 규칙(ScoringService.combine)으로 처리하려고 쓰는 가짜 채점 모델 */
-    private record AgentJudge(String model) implements Judge {
+    private record AgentJudge() implements Judge {
         public String name() {
+            return "agent";
+        }
+
+        public String model() {
             return "agent";
         }
 
@@ -149,7 +153,7 @@ public class GradeAgentService {
             for (String e : given) (resolves(e, ctx) ? ok : dropped).add(e);
             boolean violated = v.path("violated").asBoolean();
             CheckVerdict cv = new CheckVerdict(c.code(), violated, v.path("count").asInt(0), ok, v.path("reason").asText(""));
-            CheckOutcome o = ScoringService.combine(c, Map.of(new AgentJudge("agent"), Map.of(c.code(), cv)));
+            CheckOutcome o = ScoringService.combine(c, Map.of(new AgentJudge(), Map.of(c.code(), cv)));
             out.add(new CheckView(c.code(), o.status(), violated, o.deducted(), ok, dropped, cv.reason(), null, 0, false));
         }
         return out;
@@ -170,7 +174,7 @@ public class GradeAgentService {
     // ── 근거 확인 ─────────────────────────
 
     private static final Pattern TURN = Pattern.compile("(?<![A-Za-z0-9])#?T(\\d{1,3})(?![A-Za-z0-9])");
-    private static final Pattern EVENT = Pattern.compile("(?i)(?<![A-Za-z])event\\s*#?\\[?(\\d+)\\]?|(?<![A-Za-z0-9])\\[(\\d+)\\]");
+    private static final Pattern EVENT = Pattern.compile("(?i)(?<![A-Za-z])event\\s*#?\\[?(\\d+)]?|(?<![A-Za-z0-9])\\[(\\d+)]");
     private static final Pattern QUESTION = Pattern.compile("(?<![A-Za-z0-9])Q(\\d{1,2})(?![A-Za-z0-9])");
 
     /**

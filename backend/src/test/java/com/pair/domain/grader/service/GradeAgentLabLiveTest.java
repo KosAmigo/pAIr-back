@@ -59,6 +59,7 @@ class GradeAgentLabLiveTest {
     @Autowired ObjectMapper json;
 
     @Test
+    @SuppressWarnings("BusyWait") // 채점 실험이 끝날 때까지 5초 간격으로 확인한다
     void measure() throws Exception {
         TestTasks.seed(taskRecords, taskFiles, taskQuestions);
         String model = System.getenv("PAIR_AGENT_LAB_MODEL");

@@ -23,12 +23,13 @@ final class CaseCheckService {
         Set<String> have = new LinkedHashSet<>(GenTextService.testNames(hiddenTests));
         List<String> missing = want.stream().filter(n -> !have.contains(n)).toList();
         List<String> extra = have.stream().filter(n -> !want.contains(n)).toList();
-        return result(missing, extra, "숨은 테스트 메서드");
+        return result(missing, extra);
     }
 
     private static final java.util.regex.Pattern ADDED = java.util.regex.Pattern.compile("^\\s*추가\\s*:\\s*(?:[A-Za-z_][A-Za-z0-9_<>\\[\\]]*\\.)?([A-Za-z_]\\w*)\\s*\\(");
 
     /** DEV: 설계도 api 에서 "추가:" 로 적은 메서드를 숨은 테스트가 한 번 이상 호출해야 한다(안 부르면 추가 기능을 구현했는지 검증되지 않는다) */
+    @SuppressWarnings("ConstantValue") // 모델 JSON 배열에 null 원소가 올 수 있어 남긴다
     static GenCheckResultDto addedCalled(BlueprintDto b, List<DevDraftDto.FileDraft> hiddenTests) {
         StringBuilder src = new StringBuilder();
         for (var f : hiddenTests == null ? List.<DevDraftDto.FileDraft>of() : hiddenTests) if (f != null && f.content() != null) src.append(f.content()).append('\n');
@@ -88,7 +89,7 @@ final class CaseCheckService {
             var m = ADDED.matcher(api);
             if (!m.find()) continue;
             String name = m.group(1);
-            var call = java.util.regex.Pattern.compile("(?<![\\w])" + java.util.regex.Pattern.quote(name) + "\\s*\\(");
+            var call = java.util.regex.Pattern.compile("(?<!\\w)" + java.util.regex.Pattern.quote(name) + "\\s*\\(");
             boolean through = false;
             for (var c : b.cases()) {
                 if (c.situation() == null || !call.matcher(c.situation()).find()) continue;
@@ -108,6 +109,7 @@ final class CaseCheckService {
      * 숨은 테스트가 쓰는 문자열 입력(숫자가 든 것, 예: "10%") 중 NOTES 에만 있고 요구사항·설명·시작 코드에는 없는 것이 있으면 경고
      * (2026-12-01 g33 workshop: 입력 형식 "10%" 가 NOTES 에만 있어 요구사항만 읽으면 형식을 알 수 없다). 낮은 우선순위라 경고만
      */
+    @SuppressWarnings("ConstantValue") // 모델 JSON 배열에 null 원소가 올 수 있어 남긴다
     static GenCheckResultDto notesOnlyFormats(List<DevDraftDto.FileDraft> hiddenTests, String notes, String visibleOther) {
         if (notes == null || notes.isBlank()) return new GenCheckResultDto(NOTES_ONLY_NAME, true, "NOTES 가 없습니다.", GenCheckResultDto.WARN);
         Set<String> hits = new LinkedHashSet<>();
@@ -125,11 +127,11 @@ final class CaseCheckService {
                         + ". 요구사항 예시나 시작 코드에도 그 형식이 보여야 요구사항만 읽는 응시자가 입력을 알 수 있습니다.", GenCheckResultDto.WARN);
     }
 
-    private static GenCheckResultDto result(List<String> missing, List<String> extra, String what) {
-        if (missing.isEmpty() && extra.isEmpty()) return new GenCheckResultDto(TaskPipelineService.CASES_CHECK, true, what + "이 설계도 사례와 같습니다.");
+    private static GenCheckResultDto result(List<String> missing, List<String> extra) {
+        if (missing.isEmpty() && extra.isEmpty()) return new GenCheckResultDto(TaskPipelineService.CASES_CHECK, true, "숨은 테스트 메서드이 설계도 사례와 같습니다.");
         List<String> parts = new ArrayList<>();
         if (!missing.isEmpty()) parts.add("설계도 사례에 있는데 없음: " + missing);
         if (!extra.isEmpty()) parts.add("설계도 사례에 없는데 있음(자료에 근거 없는 동작): " + extra);
-        return new GenCheckResultDto(TaskPipelineService.CASES_CHECK, false, what + " 확인: " + String.join(" / ", parts) + ". 설계도의 사례(cases)만 구현하세요.");
+        return new GenCheckResultDto(TaskPipelineService.CASES_CHECK, false, "숨은 테스트 메서드 확인: " + String.join(" / ", parts) + ". 설계도의 사례(cases)만 구현하세요.");
     }
 }

@@ -19,6 +19,7 @@ import com.pair.domain.rating.service.RankingService;
 import com.pair.domain.rating.service.RatingService;
 import com.pair.global.config.BearerIntegrationTest;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -48,9 +49,9 @@ class RankingIntegrationTest extends BearerIntegrationTest {
         rankings.refreshCutoffs();
 
         JsonNode body = rankings(top.token());
-        JsonNode a = entry(body, "a" + tag);
-        JsonNode b = entry(body, "b" + tag);
-        JsonNode d = entry(body, "d" + tag);
+        JsonNode a = Objects.requireNonNull(entry(body, "a" + tag));
+        JsonNode b = Objects.requireNonNull(entry(body, "b" + tag));
+        JsonNode d = Objects.requireNonNull(entry(body, "d" + tag));
         assertThat(a.get("rank").asInt()).isLessThan(b.get("rank").asInt());
         assertThat(a.get("status").asText()).isEqualTo("RANKED");
         assertThat(a.get("tier").isTextual()).isTrue();

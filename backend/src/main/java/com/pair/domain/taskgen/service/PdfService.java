@@ -50,7 +50,7 @@ public class PdfService {
             float width = SIZE.getWidth() - MARGIN * 2;
             List<String> texts = new ArrayList<>();
             for (int i = 0; i < pages.size(); i++) {
-                List<String> lines = wrap(clean(pages.get(i)), regular, BODY, width);
+                List<String> lines = wrap(clean(pages.get(i)), regular, width);
                 int p = 0;
                 int idx = 0;
                 boolean first = i == 0;
@@ -118,7 +118,7 @@ public class PdfService {
     }
 
     /** 너비를 넘으면 공백에서, 공백이 없으면 글자 단위로 줄을 바꾼다 */
-    private static List<String> wrap(String text, PDFont font, float size, float width) throws IOException {
+    private static List<String> wrap(String text, PDFont font, float width) throws IOException {
         List<String> out = new ArrayList<>();
         for (String para : text.split("\n", -1)) {
             if (para.isEmpty()) {
@@ -131,7 +131,7 @@ public class PdfService {
                 char c = para.charAt(i);
                 line.append(c);
                 if (c == ' ') lastSpace = line.length() - 1;
-                if (font.getStringWidth(line.toString()) / 1000f * size > width && line.length() > 1) {
+                if (font.getStringWidth(line.toString()) / 1000f * BODY > width && line.length() > 1) {
                     int cut = lastSpace > 0 ? lastSpace : line.length() - 1;
                     out.add(line.substring(0, cut).stripTrailing());
                     String rest = line.substring(lastSpace > 0 ? cut + 1 : cut);

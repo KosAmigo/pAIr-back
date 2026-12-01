@@ -24,13 +24,11 @@ class ApiExceptionHandlerTest {
     @RestController
     static class SampleController {
         @GetMapping("/sample")
-        String get() {
-            return "ok";
+        void get() {
         }
 
         @PostMapping(value = "/sample", consumes = MediaType.APPLICATION_JSON_VALUE)
-        String post(@RequestBody Map<String, String> body) {
-            return "ok";
+        void post(@RequestBody Map<String, String> body) {
         }
     }
 

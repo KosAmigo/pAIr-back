@@ -141,17 +141,17 @@ public class ChatAttachmentService {
             }
         }
         // 턴 순서대로 첨부를 펼치고, 같은 파일이 나중에 또 붙었으면 앞의 것은 표지로 줄인다
-        record Item(int turnNo, String key, String path, String pages, String text, boolean full) {}
+        record Item(int turnNo, String key, String path, String pages, String text) {}
         List<Item> items = new ArrayList<>();
         for (ChatTurnStateDto t : history) {
             if (!"user".equals(t.role())) continue;
             for (ChatAttachment a : byTurn.getOrDefault(turnIds.get(t.turn()), List.of())) {
                 String key = a.getSourceType() + "|" + a.getFileName() + "|" + (a.getPages() == null ? "" : a.getPages());
-                items.add(new Item(t.turn(), key, a.getFileName(), a.getPages(), a.getSentText(), true));
+                items.add(new Item(t.turn(), key, a.getFileName(), a.getPages(), a.getSentText()));
             }
         }
         int currentTurn = Integer.MAX_VALUE;
-        for (Resolved a : current) items.add(new Item(currentTurn, a.key(), a.path(), a.pages(), a.text(), true));
+        for (Resolved a : current) items.add(new Item(currentTurn, a.key(), a.path(), a.pages(), a.text()));
         Map<String, Integer> lastIndex = new HashMap<>();
         for (int i = 0; i < items.size(); i++) lastIndex.put(items.get(i).key(), i);
         // 본문을 보낼 항목: 최신 것만, 그 중에서도 최근 것부터 한도 안에서
@@ -189,8 +189,9 @@ public class ChatAttachmentService {
     public Detail detail(long attemptId, long attachmentId) {
         ChatAttachment a = attachments.findById(attachmentId)
                 .orElseThrow(() -> new NoSuchElementException("없는 첨부입니다."));
-        ChatTurn turn = turns.findById(a.getTurnId()).filter(t -> t.getAttemptId() == attemptId)
-                .orElseThrow(() -> new NoSuchElementException("없는 첨부입니다."));
+        if (turns.findById(a.getTurnId()).filter(t -> t.getAttemptId() == attemptId).isEmpty()) {
+            throw new NoSuchElementException("없는 첨부입니다.");
+        }
         return new Detail(a.getId(), a.getSourceType(), a.getFileName(), a.getPages(), a.getSentText().length(), a.getSentText());
     }
 

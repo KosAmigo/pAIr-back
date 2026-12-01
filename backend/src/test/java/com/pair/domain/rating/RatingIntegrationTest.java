@@ -60,7 +60,7 @@ class RatingIntegrationTest extends BearerIntegrationTest {
     void onlyTheFirstSelfAttemptPerTaskMovesMmr() throws Exception {
         AuthResponse signed = signup();
         long userId = signed.user().id();
-        JsonNode before = taskRow(TestTasks.SELF_DEV, signed.token());
+        JsonNode before = taskRow(signed.token());
 
         long first = scoredAttempt(userId, 1L, 80, Instant.now().minusSeconds(300), null);
         assertThat(ratings.applyScored(first)).isEqualTo(Outcome.APPLIED);
@@ -84,7 +84,7 @@ class RatingIntegrationTest extends BearerIntegrationTest {
         });
 
         // 과제 목록: 사람 수가 1 늘고 평균 점수가 생긴다(과제 MMR 은 내보내지 않는다)
-        JsonNode after = taskRow(TestTasks.SELF_DEV, signed.token());
+        JsonNode after = taskRow(signed.token());
         assertThat(after.get("people").asInt() - before.get("people").asInt()).isEqualTo(1);
         assertThat(after.get("averageScore").isNumber()).isTrue();
         assertThat(after.has("rating")).isFalse();
@@ -173,10 +173,10 @@ class RatingIntegrationTest extends BearerIntegrationTest {
         return "{\"version\":2,\"total\":" + total + ",\"max\":100,\"items\":[]}";
     }
 
-    private JsonNode taskRow(String code, String token) throws Exception {
+    private JsonNode taskRow(String token) throws Exception {
         String body = mvc.perform(get("/api/tasks").header("Authorization", "Bearer " + token)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        for (JsonNode n : json.readTree(body)) if (code.equals(n.get("id").asText())) return n;
-        throw new AssertionError("과제 없음: " + code);
+        for (JsonNode n : json.readTree(body)) if (TestTasks.SELF_DEV.equals(n.get("id").asText())) return n;
+        throw new AssertionError("과제 없음: " + TestTasks.SELF_DEV);
     }
 
     private AuthResponse signup() {

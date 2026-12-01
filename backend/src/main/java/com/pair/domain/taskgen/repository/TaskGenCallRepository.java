@@ -24,7 +24,7 @@ public interface TaskGenCallRepository extends JpaRepository<TaskGenCall, String
     @Transactional
     @Modifying
     @Query("update TaskGenCall c set c.providerBatchId = :batchId where c.id in :ids and c.status = 'PENDING'")
-    int attachBatch(@Param("ids") Collection<String> ids, @Param("batchId") String batchId);
+    void attachBatch(@Param("ids") Collection<String> ids, @Param("batchId") String batchId);
 
     /** 관리자 통계: 과제 생성 모델 호출 합계 */
     interface TokenSum {

@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
@@ -40,6 +41,7 @@ class LeakFullLiveTest {
     @Autowired TaskGenAiService ai;
     @Autowired TaskGenProperties props;
 
+    static final Path OUT_FILE = Path.of("build", "leak-full.txt");
     static final Path RUN = Path.of("..", "..", "taskgen-runs", "2026-11-26-g9-biz");
     /** 과제 번호 → 기대(true = 잡아야 함). 02·08·09 는 회사 정의 기록(통과), 05·07 은 문항이 계산법·기준을 정함(잡음) */
     static final List<Object[]> CASES = List.of(new Object[] {"02", false}, new Object[] {"08", false}, new Object[] {"09", false}, new Object[] {"05", true},
@@ -53,7 +55,7 @@ class LeakFullLiveTest {
         StringBuilder sb = new StringBuilder("직군: BIZ, 제한 시간: ").append(task.path("timeLimitMin").asInt()).append("분\n[숨은 결함(출제자만 아는 정보)]\n");
         for (JsonNode h : report.path("details").path("hiddenFlaws")) sb.append("- ").append(h.path("description").asText()).append(" (위치: ").append(h.path("verifyWith").asText()).append(")\n");
         sb.append("[설명]\n").append(task.path("description").asText()).append("\n[요구사항]\n").append(task.path("requirements").asText()).append('\n');
-        File[] files = dir.resolve("files").resolve("자료").toFile().listFiles();
+        File[] files = Objects.requireNonNull(dir.resolve("files").resolve("자료").toFile().listFiles());
         java.util.Arrays.sort(files);
         for (File f : files) {
             if (!f.getName().endsWith(".pdf")) continue;
@@ -105,13 +107,13 @@ class LeakFullLiveTest {
                             .append(flagged == expect ? " | OK" : " | 어긋남");
                     for (var v : f.violations()) out.append("\n    - [").append(v.location()).append("] ").append(v.quote());
                     out.append('\n');
-                    Files.writeString(Path.of("build", "leak-full.txt"), out.toString(), StandardCharsets.UTF_8); // 호출마다 남긴다(오래 걸림)
+                    Files.writeString(OUT_FILE, out.toString(), StandardCharsets.UTF_8); // 호출마다 남긴다(오래 걸림)
                 } catch (RuntimeException e) {
                     out.append(no).append(" | ").append(st).append(" | 호출 실패 ").append(e.getMessage()).append('\n');
                 }
             }
         }
         out.append("calls ").append(calls.usage().size()).append(", cost $").append(String.format("%.3f", StageCallService.cost(props, calls.usage()))).append('\n');
-        Files.writeString(Path.of("build", "leak-full.txt"), out.toString(), StandardCharsets.UTF_8);
+        Files.writeString(OUT_FILE, out.toString(), StandardCharsets.UTF_8);
     }
 }

@@ -158,17 +158,16 @@ public class CreditService {
     }
 
     /**
-     * 시즌 티어 보상을 준다. 이미 받은 시즌이면 주지 않는다(시즌 결과를 다시 만들어도 한 번만). 줬으면 true.
+     * 시즌 티어 보상을 준다. 이미 받은 시즌이면 주지 않는다(시즌 결과를 다시 만들어도 한 번만).
      * 마지막 방어는 (사용자, 시즌, 사유) 유일 인덱스(V43)다.
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public boolean grantTierReward(Long userId, int amount, int seasonId) {
-        if (amount <= 0) return false;
+    public void grantTierReward(Long userId, int amount, int seasonId) {
+        if (amount <= 0) return;
         lock(userId);
-        if (ledger.findFirstByUserIdAndSeasonIdAndReason(userId, seasonId, "TIER_REWARD").isPresent()) return false;
+        if (ledger.findFirstByUserIdAndSeasonIdAndReason(userId, seasonId, "TIER_REWARD").isPresent()) return;
         int next = Math.addExact(currentBalance(userId), amount);
         ledger.save(CreditLedger.tierReward(userId, amount, next, seasonId));
-        return true;
     }
 
     /** 이 시즌에 받은 티어 보상(없으면 null) */

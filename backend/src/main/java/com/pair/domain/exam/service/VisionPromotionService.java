@@ -97,18 +97,16 @@ public class VisionPromotionService {
         }
     }
 
-    /** 이벤트의 구간을 상시 저장분에서 뽑아 복사한다. 이미 있거나 만들 수 없으면 0. @return 새로 만든 사진 수 */
-    public int promote(Long eventId) {
+    /** 이벤트의 구간을 상시 저장분에서 뽑아 복사한다. 이미 있거나 만들 수 없으면 아무것도 하지 않는다 */
+    public void promote(Long eventId) {
         ProctorEvent e = events.findById(eventId).orElse(null);
-        if (e == null || !e.getSource().isCamera() || frames.countByEventId(eventId) > 0) return 0;
+        if (e == null || !e.getSource().isCamera() || frames.countByEventId(eventId) > 0) return;
         recorder.flush(e.getParticipantId()); // 메모리에 모인 최신 사진을 먼저 올린다
         List<String> written = new ArrayList<>();
         try {
-            Integer made = tx.execute(status -> copyFrames(e, written));
-            return made == null ? 0 : made;
+            tx.execute(status -> copyFrames(e, written));
         } catch (DataIntegrityViolationException raced) {
             written.forEach(storage::delete); // 같은 이벤트를 다른 곳이 먼저 승격했다
-            return 0;
         } catch (RuntimeException failed) {
             written.forEach(storage::delete);
             throw failed;
