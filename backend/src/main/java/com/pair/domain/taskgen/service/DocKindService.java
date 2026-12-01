@@ -119,9 +119,11 @@ public final class DocKindService {
     public static String promptFor(String kind, String company, String path) {
         Kind k = kinds().get(kind);
         if (k == null) return "";
+        CompanyRosterService.Person author = CompanyRosterService.authorOf(company, path);
         return "문서 종류: " + kind + "\n이 종류의 구성(머리 정보 문서 종류에는 \"" + kind + "\"를 쓴다):\n" + k.guide() + "\n"
                 + "회사 이름: " + company + " (본문에서 회사를 부를 때만 이 이름을 쓴다. 다른 회사 이름을 지어내지 않는다)\n"
-                + "머리 정보의 날짜는 연도까지(2026-04-12) 쓴다. 작성자·보낸 사람은 \"" + authorOf(kind, path) + "\"로 쓴다(사람 이름이지 \"지급 담당자\" 같은 역할 이름이 아니다). 다른 사람 이름은 이 문서에 맞게 새로 정한다.\n"
+                + "머리 정보의 날짜는 연도까지(2026-04-12) 쓴다. 작성자·보낸 사람은 \"" + author.label() + "\"로 쓴다(사람 이름이지 \"지급 담당자\" 같은 역할 이름이 아니다). 작성 부서는 \"" + author.dept() + "\"로 쓴다.\n"
+                + CompanyRosterService.promptBlock(company)
                 + "보안 등급은 " + SECURITY + " 중 하나만 쓴다.\n";
     }
 
@@ -149,9 +151,6 @@ public final class DocKindService {
     }
 
     private static final List<String> COMPANIES = List.of("한빛", "새론", "다온", "미래로", "가온", "누리", "동행", "해든", "아라", "우진", "대성", "온누리");
-    private static final List<String> SURNAMES = List.of("김", "이", "박", "최", "정", "강", "조", "윤", "장", "임", "한", "오");
-    private static final List<String> GIVEN = List.of("서연", "민수", "지훈", "수진", "하늘", "도현", "예린", "준호", "소연", "태민", "유나", "지원");
-    private static final List<String> TITLES = List.of("사원", "주임", "대리", "과장", "차장", "팀장");
     /** 사람 이름: 흔한 성으로 시작하는 2~4글자(부서·직함·역할 말로 끝나지 않음) */
     private static final Pattern NAME = Pattern.compile("^[김이박최정강조윤장임한오서신권황안송류전홍고문양손배백허유남심노하곽성차주우구민나진지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국어은편용예봉경사부가복태목형피두감호음빈동온][가-힣]{1,3}$");
     private static final Pattern NOT_NAME = Pattern.compile(".*(팀|부|실|과|본부|센터|파트|담당|담당자|관리|운영|직원|사원|주임|대리|과장|차장|부장|실장|이사|책임|선임|매니저)$");
@@ -176,13 +175,6 @@ public final class DocKindService {
     /** 보안 등급으로 쓸 수 있는 말(문서마다 "내부 업무용/사내 일반/내부용"처럼 달라지지 않게) */
     static final List<String> SECURITY_GRADES = List.of("대외비", "사내한정", "일반");
     static final String SECURITY = "대외비, 사내한정, 일반";
-    /** 프롬프트 예시에 자주 쓰여 AI 가 문서마다 똑같이 쓰는 이름: 작성자로는 쓰지 않는다 */
-    private static final Set<String> STOCK_NAMES = Set.of("김서연");
-
-    /** 문서마다 정해 주는 작성자(보낸 사람). 경로로 정하니 같은 문서는 늘 같은 사람이고 문서마다 다른 사람이 된다 */
-    static String authorOf(String kind, String path) {
-        return personName("", path + ("메일".equals(kind) ? "from" : "by"));
-    }
 
     /** 보안 등급을 정해진 말로 맞춘다. 말이 다르면 가장 가까운 등급, 없으면 경로로 고른다 */
     static String normSecurity(String raw, String seed) {
@@ -192,16 +184,6 @@ public final class DocKindService {
         if (v.contains("한정") || v.contains("내부") || v.contains("제한")) return "사내한정";
         if (v.contains("일반") || v.contains("공개")) return "일반";
         return SECURITY_GRADES.get(Math.floorMod(seed.hashCode(), SECURITY_GRADES.size()));
-    }
-
-    /** 사람 이름(직함 가능)이 아니면 seed 로 만든 이름으로 바꾼다 */
-    static String personName(String value, String seed) {
-        String v = value == null ? "" : value.strip();
-        if (isPerson(v) && STOCK_NAMES.stream().noneMatch(v::contains)) return v;
-        int h = Math.floorMod(seed.hashCode(), 10_000);
-        String name = SURNAMES.get(h % SURNAMES.size()) + GIVEN.get(h / 7 % GIVEN.size());
-        if (STOCK_NAMES.contains(name)) name = SURNAMES.get((h + 3) % SURNAMES.size()) + GIVEN.get((h / 7 + 5) % GIVEN.size());
-        return name + " " + TITLES.get(h / 13 % TITLES.size());
     }
 
     /** 사람 이름이 든 값인가("김서연", "김서연 대리", "총무팀 박도현 과장"). 역할 말뿐이거나("지급 담당자") 이름이 없으면 아니다 */
@@ -256,23 +238,31 @@ public final class DocKindService {
         meta.put("보안 등급", normSecurity(meta.get("보안 등급"), path + "sec"));
         if (kind.equals("메일")) {
             meta.remove("문서번호");
-            meta.put("보낸 사람", personName(meta.get("보낸 사람") != null ? meta.get("보낸 사람") : meta.get("작성자"), path + "from"));
+            CompanyRosterService.Person from = CompanyRosterService.pick(company, meta.get("보낸 사람") != null ? meta.get("보낸 사람") : meta.get("작성자"), path);
+            meta.put("보낸 사람", from.dept() + " " + from.label());
             meta.remove("작성자");
-            if (blank(meta.get("받는 사람"))) meta.put("받는 사람", "담당자");
-            if (blank(meta.get("참조"))) meta.put("참조", "없음");
+            meta.put("받는 사람", personWithDept(CompanyRosterService.other(company, meta.get("받는 사람"), path + "to", from)));
+            meta.put("참조", blank(meta.get("참조")) || "없음".equals(meta.get("참조").strip()) ? "없음" : personWithDept(CompanyRosterService.other(company, meta.get("참조"), path + "cc", from)));
             meta.put("보낸 날짜", normDate(meta.get("보낸 날짜") != null ? meta.get("보낸 날짜") : meta.get("작성일"), year, path));
             meta.remove("작성일");
             if (blank(meta.get("제목"))) meta.put("제목", BizCheckService.titleOf(path));
         } else {
             String date = normDate(meta.get("작성일"), year, path);
             meta.put("작성일", date);
+            CompanyRosterService.Person by = CompanyRosterService.pick(company, meta.get("작성자"), path);
+            meta.put("작성자", by.label());
+            meta.put("작성 부서", by.dept());
             meta.put("문서번호", deptCode(meta.get("작성 부서")) + "-" + date.substring(0, 4) + "-" + String.format("%04d", Math.floorMod(path.hashCode(), 9000) + 1000));
-            if (meta.containsKey("작성자")) meta.put("작성자", personName(meta.get("작성자"), path + "by"));
+            if (meta.containsKey("참석자")) meta.put("참석자", CompanyRosterService.attendees(company, meta.get("참석자"), by, path));
             if (meta.containsKey("일시")) meta.put("일시", normDate(meta.get("일시"), year, path + "t"));
             if (meta.containsKey("제목") && blank(meta.get("제목"))) meta.put("제목", BizCheckService.titleOf(path));
             if (meta.containsKey("참조") && blank(meta.get("참조"))) meta.put("참조", "없음");
         }
         return PdfMarkdownService.withMeta(pages, meta, List.of("문서 종류", "회사명", "문서번호"));
+    }
+
+    private static String personWithDept(CompanyRosterService.Person p) {
+        return p.dept() + " " + p.label();
     }
 
     private static boolean blank(String s) {

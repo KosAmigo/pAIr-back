@@ -278,6 +278,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                     : new GenCheckResultDto(BLUEPRINT_CHECK, false, String.join(" / ", problems)));
             out.add(DocKindService.check(bp, writing.documents()));
             out.add(DocKindService.voiceCheck(bp, writing.documents()));
+            out.add(CompanyRosterService.check(bp, writing.documents()));
             out.add(BizCheckService.shapeCheck(bp, writing.documents()));
             out.add(TaskWritingService.factsCheck(bp, visibleText(), ""));
             out.add(TaskWritingService.basisCheck(bp, visibleText()));

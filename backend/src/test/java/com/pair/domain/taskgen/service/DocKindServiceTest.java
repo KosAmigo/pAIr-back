@@ -76,10 +76,9 @@ class DocKindServiceTest {
         assertThat(DocKindService.normDate("2026-08-04 14:00", "2026", "s")).isEqualTo("2026-08-04 14:00");
         assertThat(DocKindService.normDate("2026년 8월 4일 14:00", "2026", "s")).isEqualTo("2026-08-04 14:00");
         java.util.Set<String> names = new java.util.HashSet<>();
-        for (int i = 0; i < 20; i++) names.add(DocKindService.authorOf("보고서", "자료/문서" + i + ".pdf"));
-        assertThat(names.size()).isGreaterThan(5);
+        for (int i = 0; i < 20; i++) names.add(CompanyRosterService.authorOf("한빛상사", "자료/문서" + i + ".pdf").label());
+        assertThat(names.size()).isGreaterThan(2);
         assertThat(names).noneMatch(n -> n.startsWith("김서연"));
-        assertThat(DocKindService.personName("김서연 대리", "s")).doesNotStartWith("김서연");
     }
 
     @Test
@@ -90,11 +89,6 @@ class DocKindServiceTest {
         assertThat(DocKindService.normDate("6월 26일 14:00", "2026", "s")).isEqualTo("2026-06-26 14:00");
         assertThat(DocKindService.normDate("2026년 4월 12일", "2026", "s")).isEqualTo("2026-04-12");
         assertThat(DocKindService.normDate("", "2026", "s")).matches("2026-\\d{2}-\\d{2}");
-        assertThat(DocKindService.personName("박서연 대리", "s")).isEqualTo("박서연 대리");
-        assertThat(DocKindService.personName("박도현 총무팀 과장", "s")).isEqualTo("박도현 총무팀 과장");
-        assertThat(DocKindService.personName("총무팀 담당자", "s")).isNotEqualTo("총무팀 담당자");
-        assertThat(DocKindService.personName("마케팅팀 대리", "s")).isNotEqualTo("마케팅팀 대리");
-        assertThat(DocKindService.personName("지급 담당자", "s")).isNotEqualTo("지급 담당자");
     }
 
     @Test

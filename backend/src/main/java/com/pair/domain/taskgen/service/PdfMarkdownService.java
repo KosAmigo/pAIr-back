@@ -24,7 +24,6 @@ public final class PdfMarkdownService {
     private static final Pattern BOLD = Pattern.compile("\\*\\*(.+?)\\*\\*");
     private static final Pattern SEPARATOR = Pattern.compile("^\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)*\\|?$");
     private static final Pattern SUB_ITEM = Pattern.compile("^[가-하]\\.\\s");
-    private static final Pattern NUMBER = Pattern.compile("^[+\\-−]?[\\d,]+(\\.\\d+)?\\s*(%|원|건|명|개|일|시간|회|점|배|만원|억원|천원)?$");
 
     /** 읽은 결과: 머리 정보 + 쪽별 HTML 조각 */
     public record Parsed(Map<String, String> meta, List<String> pageHtml, boolean hasTitleHeading) {}
@@ -243,7 +242,6 @@ public final class PdfMarkdownService {
             for (String c : rows.get(r)) {
                 String tag = th ? "th" : "td";
                 sb.append('<').append(tag);
-                if (!th && NUMBER.matcher(c.replace("**", "")).matches()) sb.append(" class=\"num\"");
                 sb.append('>').append(inline(c)).append("</").append(tag).append('>');
             }
             sb.append(th ? "</tr></thead>" : "</tr>");
