@@ -135,6 +135,22 @@ public final class PdfMarkdownService {
         return n;
     }
 
+    /**
+     * i 줄부터 이어지는 "키: 값" 머리 정보 줄 수. 글 중간(답장 메일, 이어 붙은 문서)에 머리 블록이 나온 경우에만 센다:
+     * 머리 줄이 2개 이상이거나 "문서 종류:" 줄이 있을 때(본문 한 줄 "장소: …" 는 일반 글). 아니면 0
+     */
+    private static int midMetaCount(List<String> ls, int i) {
+        int n = 0;
+        boolean kind = false;
+        while (i + n < ls.size() && !ls.get(i + n).isBlank()) {
+            String k = keyOf(ls.get(i + n));
+            if (k == null) break;
+            if (k.equals("문서 종류")) kind = true;
+            n++;
+        }
+        return n >= 2 || kind ? n : 0;
+    }
+
     private static Map<String, String> metaOf(List<String> ls) {
         Map<String, String> m = new LinkedHashMap<>();
         int n = metaLineCount(ls);
@@ -163,6 +179,13 @@ public final class PdfMarkdownService {
         while (i < ls.size()) {
             String t = ls.get(i).strip();
             if (t.isEmpty()) { i++; continue; }
+            int block = midMetaCount(ls, i);
+            if (block > 0) {
+                Map<String, String> m = metaOf(ls.subList(i, i + block));
+                sb.append(PdfHtmlService.midMeta(m));
+                i += block;
+                continue;
+            }
             Matcher h = HEADING.matcher(t);
             if (h.matches()) {
                 String tag = h.group(1).length() == 1 ? "h1" : "h2";

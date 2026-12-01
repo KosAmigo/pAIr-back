@@ -17,6 +17,7 @@ table.meta th { width: 15%; font-size: 9pt; }
 table.meta td { width: 35%; font-size: 9pt; }
 table.meta.mail th { width: 18%; }
 table.meta.mail td { width: 82%; }
+hr.sep { border: 0; border-top: 1px solid #999; margin: 14pt 0 10pt; }
 table.titlerow { border-collapse: separate; margin: 0 0 6pt 0; page-break-inside: avoid; }
 table.titlerow td { border: none; padding: 0; vertical-align: middle; }
 table.titlerow td.ap { width: 156pt; padding-left: 10pt; }

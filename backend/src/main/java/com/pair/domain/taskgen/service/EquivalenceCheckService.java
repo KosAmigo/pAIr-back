@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * 동일성 검사(기준 문서 M8): Java 원본과 번역본이 완전히 같은 문제인지 기계로 비교한다(설계 pAIr-docs 설계/같은_과제_여러_언어.md 3절).
@@ -206,17 +207,65 @@ final class EquivalenceCheckService {
     /** 공개 타입 이름 집합과 호출 가능한 것("이름/매개변수 수") 집합. 이름은 비교 이름(소문자, 밑줄 없음) */
     record Shape(Set<String> types, Set<String> callables) {}
 
-    private static GenCheckResultDto api(DevDraftDto java, DevDraftDto target) {
-        Shape want = shape(java), have = shape(target);
+    /** 모든 언어에서 비교하지 않는 Java 전용 메서드 이름(비교 이름) */
+    private static final Set<String> JAVA_ONLY = Set.of("equals", "hashcode", "tostring");
+    private static final Pattern JAVA_RECORD = Pattern.compile("record\\s+\\w+\\s*(?:<[^>]*>)?\\s*\\(([^)]*)\\)");
+    private static final Pattern IDENT = Pattern.compile("\\b[A-Za-z_]\\w*\\b");
+    private static final Pattern CALLED = Pattern.compile("([A-Za-z_]\\w*)\\s*\\(|::\\s*([A-Za-z_]\\w*)");
+
+    /**
+     * 비교할 API: Java 공개 API 중 공개·숨은 테스트가 실제로 부르는 클래스·메서드만.
+     * equals·hashCode·toString, 레코드 접근자, getX/isX 접근자는 뺀다. 테스트가 부르지 않는 필러 파일의 클래스·메서드도 자연히 빠진다.
+     */
+    static Shape testedShape(DevDraftDto java) {
+        Shape all = shape(java);
+        Set<String> calledNames = new LinkedHashSet<>(), idents = new LinkedHashSet<>();
+        List<DevDraftDto.FileDraft> tests = new ArrayList<>();
+        nz(java.files()).stream().filter(f -> f != null && f.path() != null && f.path().startsWith("test/")).forEach(tests::add);
+        nz(java.hiddenTests()).stream().filter(f -> f != null && f.path() != null).forEach(tests::add);
+        for (var f : tests) {
+            if (f.content() == null) continue;
+            String code = LINE_COMMENT.matcher(BLOCK_COMMENT.matcher(f.content()).replaceAll(" ")).replaceAll(" ");
+            code = STRING.matcher(code).replaceAll(" ");
+            Matcher c = CALLED.matcher(code);
+            while (c.find()) calledNames.add(key(c.group(1) != null ? c.group(1) : c.group(2)));
+            Matcher i = IDENT.matcher(code);
+            while (i.find()) idents.add(key(i.group()));
+        }
+        Set<String> accessors = new LinkedHashSet<>();
+        for (var f : srcFiles(java)) {
+            if (LanguageRuleService.languageOfPath(f.path()) != SourceLanguage.JAVA) continue;
+            Matcher r = JAVA_RECORD.matcher(f.content());
+            while (r.find()) {
+                for (String part : r.group(1).split(",")) {
+                    String[] w = part.strip().split("\\s+");
+                    if (w.length >= 2) accessors.add(key(w[w.length - 1]));
+                }
+            }
+        }
+        Set<String> types = all.types().stream().filter(idents::contains).collect(Collectors.toCollection(LinkedHashSet::new));
+        Set<String> calls = new LinkedHashSet<>();
+        for (String c : all.callables()) {
+            String name = c.substring(0, c.lastIndexOf('/'));
+            boolean noArgs = c.endsWith("/0");
+            if (!calledNames.contains(name) || JAVA_ONLY.contains(name)) continue;
+            if (noArgs && (accessors.contains(name) || name.matches("get.+|is.+"))) continue;
+            calls.add(c);
+        }
+        return new Shape(types, calls);
+    }
+
+    static GenCheckResultDto api(DevDraftDto java, DevDraftDto target) {
+        Shape want = testedShape(java), have = shape(target);
         Set<String> stems = new LinkedHashSet<>();
         for (var f : srcFiles(target)) stems.add(key(LanguageRuleService.stem(f.path())));
         List<String> bad = new ArrayList<>();
         // 클래스는 모듈(파일) 이름으로 옮겨도 된다(유틸 클래스 → Python 모듈)
         List<String> missingTypes = want.types().stream().filter(t -> !have.types().contains(t) && stems.stream().noneMatch(s -> s.contains(t))).toList();
-        if (!missingTypes.isEmpty()) bad.add("공개 클래스가 없습니다: " + shown(missingTypes));
+        if (!missingTypes.isEmpty()) bad.add("테스트가 쓰는 공개 클래스가 없습니다: " + shown(missingTypes));
         List<String> missingCalls = want.callables().stream().filter(c -> !have.callables().contains(c)).toList();
-        if (!missingCalls.isEmpty()) bad.add("공개 함수(이름/매개변수 수)가 없습니다: " + shown(missingCalls));
-        return bad.isEmpty() ? new GenCheckResultDto(API, true, "공개 클래스·함수 " + (want.types().size() + want.callables().size()) + "개가 대응합니다.")
+        if (!missingCalls.isEmpty()) bad.add("테스트가 부르는 공개 함수(이름/매개변수 수)가 없습니다: " + shown(missingCalls));
+        return bad.isEmpty() ? new GenCheckResultDto(API, true, "테스트가 쓰는 공개 클래스·함수 " + (want.types().size() + want.callables().size()) + "개가 대응합니다.")
                 : new GenCheckResultDto(API, false, String.join(" / ", bad));
     }
 
@@ -284,7 +333,7 @@ final class EquivalenceCheckService {
 
     // ── 설명이 말하는 자료 ─────────────────────────────
 
-    private static GenCheckResultDto mentions(DevDraftDto java, DevDraftDto target) {
+    static GenCheckResultDto mentions(DevDraftDto java, DevDraftDto target) {
         StringBuilder text = new StringBuilder(String.join("\n", nz(target.description()))).append('\n').append(String.join("\n", nz(target.requirements())));
         for (var f : nz(target.files())) {
             if (f != null && f.path() != null && f.content() != null && !SourceLanguage.isAnySource(f.path())) text.append('\n').append(f.content());
@@ -292,16 +341,20 @@ final class EquivalenceCheckService {
         List<String> bad = new ArrayList<>();
         Matcher ext = JAVA_EXTENSION.matcher(text);
         if (ext.find()) bad.add("설명·요구사항·자료에 .java 가 나옵니다(" + ext.group() + "). 파일 확장자 없이 쓰세요");
-        StringBuilder javaCode = new StringBuilder();
-        for (var f : srcFiles(java)) javaCode.append(f.content()).append('\n');
         StringBuilder targetCode = new StringBuilder();
         for (var f : srcFiles(target)) targetCode.append(f.content()).append('\n').append(LanguageRuleService.stem(f.path())).append('\n');
-        String javaFlat = key(javaCode.toString()), targetFlat = key(targetCode.toString());
+        String targetFlat = key(targetCode.toString());
+        // 설계도가 만든 이름(Java 클래스·파일 이름, 테스트가 부르는 메서드)만 확인한다. LocalDate·List 같은 언어 표준 이름은 보지 않는다
+        Set<String> designNames = new LinkedHashSet<>();
+        Shape tested = testedShape(java);
+        designNames.addAll(shape(java).types());
+        for (var f : srcFiles(java)) designNames.add(key(LanguageRuleService.stem(f.path())));
+        tested.callables().forEach(c -> designNames.add(c.substring(0, c.lastIndexOf('/'))));
         Set<String> missing = new LinkedHashSet<>();
         Matcher m = CAMEL_TOKEN.matcher(text);
         while (m.find()) {
             String token = key(m.group());
-            if (javaFlat.contains(token) && !targetFlat.contains(token)) missing.add(m.group());
+            if (designNames.contains(token) && !targetFlat.contains(token)) missing.add(m.group());
         }
         if (!missing.isEmpty()) bad.add("설명이 말하는 이름이 이 언어 파일에 없습니다: " + shown(List.copyOf(missing)));
         return bad.isEmpty() ? new GenCheckResultDto(MENTIONS, true, "설명이 말하는 파일·클래스 이름이 이 언어 파일에 있습니다.")

@@ -10,7 +10,10 @@ import com.pair.infra.sandbox.SourceLanguage;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -55,15 +58,77 @@ public class TranslationService {
     private final TaskGenAiService ai;
     private final TaskGenTranslateProperties cfg;
 
+    private static final Pattern IDENT = Pattern.compile("[A-Za-z_]\\w*");
+
+    /**
+     * 필러 파일(src 중 테스트·정답·오답·다른 풀이가 직접·간접으로 쓰지 않는 파일)은 따로 번역한다.
+     * 한 번에 옮기면 출력이 한도를 넘어 JSON 이 잘렸다(g35 C++: 출력 약 6만 자에서 끊김). 없으면 빈 목록
+     */
+    static List<DevDraftDto.FileDraft> fillerFiles(DevDraftDto java) {
+        List<DevDraftDto.FileDraft> src = javaSources(java.files()).stream().filter(f -> f.path().startsWith("src/") && f.content() != null).toList();
+        Set<String> used = new HashSet<>();
+        List<String> roots = new ArrayList<>();
+        javaSources(java.files()).stream().filter(f -> f.path().startsWith("test/") && f.content() != null).forEach(f -> roots.add(f.content()));
+        nz(java.hiddenTests()).stream().filter(f -> f != null && f.content() != null).forEach(f -> roots.add(f.content()));
+        nz(java.solution()).stream().filter(f -> f != null && f.content() != null).forEach(f -> roots.add(f.content()));
+        nz(java.altSolutions()).stream().filter(x -> x != null).flatMap(x -> nz(x.files()).stream()).filter(f -> f != null && f.content() != null).forEach(f -> roots.add(f.content()));
+        nz(java.wrongFixes()).stream().filter(x -> x != null).flatMap(x -> nz(x.files()).stream()).filter(f -> f != null && f.content() != null).forEach(f -> roots.add(f.content()));
+        roots.forEach(c -> idents(c, used));
+        Set<String> core = new HashSet<>();
+        boolean grew = true;
+        while (grew) {
+            grew = false;
+            for (var f : src) {
+                if (core.contains(f.path()) || !used.contains(LanguageRuleService.stem(f.path()))) continue;
+                core.add(f.path());
+                idents(f.content(), used);
+                grew = true;
+            }
+        }
+        return src.stream().filter(f -> !core.contains(f.path())).toList();
+    }
+
+    private static void idents(String code, Set<String> out) {
+        var m = IDENT.matcher(code);
+        while (m.find()) out.add(m.group());
+    }
+
     /** feedback: 앞 시도가 통과하지 못한 검사들(이름: 설명). 처음에는 빈 글 */
     Translated translate(DevDraftDto java, SourceLanguage target, String feedback) {
         String label = LanguageRuleService.label(target);
         String system = SYSTEM.formatted(label, target == SourceLanguage.PYTHON ? PYTHON_RULES : CPP_RULES, LanguageRuleService.RULES_TABLE);
+        List<DevDraftDto.FileDraft> fillers = fillerFiles(java);
         long started = System.nanoTime();
-        TaskGenAiService.Output<TranslationDto> out = ai.generate(cfg.model(), system, input(java, label, feedback), TranslationDto.class, cfg.maxTokens(), cfg.effort());
+        DevDraftDto core = java;
+        if (!fillers.isEmpty()) {
+            Set<String> paths = new HashSet<>();
+            fillers.forEach(f -> paths.add(f.path()));
+            core = withFiles(java, nz(java.files()).stream().filter(f -> f == null || !paths.contains(f.path())).toList());
+        }
+        TaskGenAiService.Output<TranslationDto> out = ai.generate(cfg.model(), system, input(core, label, feedback), TranslationDto.class, cfg.maxTokens(), cfg.effort());
+        TranslationDto result = out.value();
+        long inTokens = out.inputTokens(), outTokens = out.outputTokens();
+        if (!fillers.isEmpty()) {
+            String fillerSystem = system + "\n이번 입력은 다른 파일이 쓰지 않는 독립된 파일들입니다. files 에 이 파일들만 옮기고, hiddenTests·solution·altSolutions·wrongFixes 는 빈 목록으로 둡니다.";
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("language", label);
+            m.put("files", fillers);
+            String fillerInput = "아래 Java 파일들을 " + label + " 로 옮겨 주세요(독립된 파일).\n" + StageCallService.json(m);
+            TaskGenAiService.Output<TranslationDto> f = ai.generate(cfg.model(), fillerSystem, fillerInput, TranslationDto.class, cfg.maxTokens(), cfg.effort());
+            List<DevDraftDto.FileDraft> files = new ArrayList<>(nz(result.files()));
+            files.addAll(nz(f.value().files()));
+            result = new TranslationDto(files, result.hiddenTests(), result.solution(), result.altSolutions(), result.wrongFixes());
+            inTokens += f.inputTokens();
+            outTokens += f.outputTokens();
+        }
         long seconds = Math.round((System.nanoTime() - started) / 1e9);
-        StageUsageDto usage = new StageUsageDto("TRANSLATE_" + target.name(), cfg.model(), cfg.effort(), out.inputTokens(), out.outputTokens(), seconds);
-        return new Translated(assemble(java, out.value()), usage);
+        StageUsageDto usage = new StageUsageDto("TRANSLATE_" + target.name(), cfg.model(), cfg.effort(), inTokens, outTokens, seconds);
+        return new Translated(assemble(java, result), usage);
+    }
+
+    private static DevDraftDto withFiles(DevDraftDto d, List<DevDraftDto.FileDraft> files) {
+        return new DevDraftDto(d.title(), d.summary(), d.code(), d.category(), d.description(), d.requirements(), d.answer(), files, d.hiddenTests(),
+                d.solution(), d.difficulty(), d.competencies(), d.trapKeywords(), d.wrongFixes(), d.taskFollowUp(), d.altSolutions(), d.judgmentPoints(), d.hiddenFlaws());
     }
 
     /** 모델에 보내는 입력: 번역할 Java 코드만(글은 보내지 않는다) + 앞 시도의 실패 */

@@ -189,6 +189,38 @@ class PdfLayoutTest {
         assertThat(html.indexOf("보낸 날짜")).isLessThan(html.indexOf("제목"));
     }
 
+    @Test
+    @DisplayName("메일 안의 두 번째 머리 정보(답장)는 글 줄이 아니라 메일 머리 표로 찍히고 앞에 구분선, '문서 종류:' 줄은 찍지 않는다")
+    void secondMailHeaderIsATableWithSeparator() throws Exception {
+        List<String> pages = new ArrayList<>(samples().get("메일"));
+        String reply = "문서 종류: 메일" + NL + "보낸 사람: 김서연 재무팀 대리" + NL + "받는 사람: 박도현 총무팀 과장" + NL + "보낸 날짜: 2026-04-13" + NL + "제목: RE: 4월 차량 정비비 정산 일정 협의" + NL + NL
+                + "확인했습니다. 4월 18일 처리 건은 5월 정산으로 넘기겠습니다." + NL + NL + "감사합니다. 김서연 드림";
+        pages.set(pages.size() - 1, pages.getLast() + NL + NL + reply);
+        var parsed = PdfMarkdownService.parse(pages);
+        String html = String.join("\n", parsed.pageHtml());
+        assertThat(html).contains("<hr class=\"sep\"/>").contains("table class=\"meta mail\"").contains("RE: 4월 차량 정비비 정산 일정 협의");
+        assertThat(html).doesNotContain("문서 종류").doesNotContain("<p>보낸 사람");
+        var result = maker.make("협의 메일", pages);
+        try (PDDocument doc = Loader.loadPDF(result.bytes())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertThat(text).contains("보낸 사람").contains("RE: 4월 차량 정비비 정산 일정 협의").doesNotContain("문서 종류");
+            // 답장 머리도 표 칸 두 개로 나뉘어 찍힌다: 키와 값이 같은 줄에 있어도 키 칸(왼쪽)이 값 칸보다 먼저 시작한다
+            for (int p = 1; p <= doc.getNumberOfPages(); p++) {
+                for (var w : words(doc, p)) if (w.text().equals("보낸")) assertThat(w.x()).isLessThan(PAGE_W / 2);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("다른 종류 문서 중간에 머리 블록이 나와도 표로 찍는다")
+    void midDocumentHeaderBlockOfOtherKinds() {
+        String page = "## 1. 개요" + NL + "내용이다." + NL + NL + "문서 종류: 보고서" + NL + "작성일: 2026-05-02" + NL + "작성자: 이도현 과장" + NL + NL + "## 2. 본문" + NL + "장소: 3층 회의실";
+        var parsed = PdfMarkdownService.parse(List.of(page));
+        String html = parsed.pageHtml().getFirst();
+        assertThat(html).contains("<hr class=\"sep\"/>").contains("<table class=\"meta\">").contains("<th>작성일</th>").doesNotContain("문서 종류");
+        assertThat(html).contains("<p>장소: 3층 회의실</p>"); // 본문 한 줄은 그대로 글
+    }
+
     private static void save(String name, byte[] pdf, PDDocument doc, String dir) throws IOException {
         Path d = Path.of(dir);
         Files.createDirectories(d);

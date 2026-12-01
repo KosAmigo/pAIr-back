@@ -225,6 +225,31 @@ public class PdfHtmlService {
         return sb.append("</table>\n").toString();
     }
 
+    /**
+     * 글 중간에 나온 머리 정보 블록(메일 답장 등): 앞에 구분선을 긋고, 메일이면 메일 머리 표, 아니면 머리 정보 표로 찍는다.
+     * "문서 종류:" 줄은 찍지 않는다
+     */
+    static String midMeta(Map<String, String> meta) {
+        Map<String, String> m = new java.util.LinkedHashMap<>(meta);
+        m.remove("문서 종류");
+        if (m.isEmpty()) return "";
+        boolean mail = m.containsKey("보낸 사람") || m.containsKey("받는 사람") || "메일".equals(kindName(meta));
+        String table;
+        if (mail) {
+            table = mailTable(m);
+        } else {
+            StringBuilder sb = new StringBuilder("<table class=\"meta\">");
+            for (var e : m.entrySet()) sb.append("<tr>").append(cell(new String[] {e.getKey(), e.getValue()}, 1)).append("</tr>");
+            table = sb.append("</table>\n").toString();
+        }
+        return "<hr class=\"sep\"/>\n" + table;
+    }
+
+    private static String kindName(Map<String, String> meta) {
+        String t = meta.get("문서 종류");
+        return t != null && t.contains("메일") ? "메일" : "";
+    }
+
     private static String cell(String[] kv, int span) {
         return "<th>" + PdfMarkdownService.escapeHtml(kv[0]) + "</th><td" + (span > 1 ? " colspan=\"" + span + "\"" : "") + ">" + PdfMarkdownService.inline(kv[1]) + "</td>";
     }
