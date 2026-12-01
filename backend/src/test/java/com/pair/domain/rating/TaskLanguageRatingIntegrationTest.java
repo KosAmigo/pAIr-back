@@ -9,6 +9,7 @@ import com.pair.domain.attempt.repository.AttemptRepository;
 import com.pair.domain.auth.AuthTestSupport;
 import com.pair.domain.auth.service.AuthService;
 import com.pair.domain.rating.dto.TaskRecommendationResponse;
+import com.pair.domain.rating.entity.RatingEvent;
 import com.pair.domain.rating.repository.RatingEventRepository;
 import com.pair.domain.rating.service.RatingService;
 import com.pair.domain.rating.service.RatingService.Outcome;
@@ -70,12 +71,12 @@ class TaskLanguageRatingIntegrationTest extends BearerIntegrationTest {
         assertThat(ratings.applyScored(java)).isEqualTo(Outcome.NOT_ELIGIBLE);
         assertThat(ratings.change(java).status()).isEqualTo("RETAKE");
         // 언어판으로 먼저 풀어도 기록은 기준 과제에 남는다
-        assertThat(events.findByUserIdOrderByScoredAtAscIdAsc(userId)).extracting(e -> e.getTaskId()).containsExactly(BASE);
+        assertThat(events.findByUserIdOrderByScoredAtAscIdAsc(userId)).extracting(RatingEvent::getTaskId).containsExactly(BASE);
 
         // 전체 다시 계산도 같은 결과
         ratings.rebuild();
         assertThat(events.findByUserIdOrderByScoredAtAscIdAsc(userId))
-                .extracting(e -> e.getAttemptId(), e -> e.getTaskId())
+                .extracting(RatingEvent::getAttemptId, RatingEvent::getTaskId)
                 .containsExactly(org.assertj.core.groups.Tuple.tuple(python, BASE));
     }
 

@@ -25,7 +25,7 @@ public class RankingController {
 
     /** 끝난 시즌 목록(최근 것부터) */
     @GetMapping("/seasons")
-    public List<SeasonSummaryResponse> seasons(CurrentUser user) {
+    public List<SeasonSummaryResponse> seasons(@SuppressWarnings("unused") /* 로그인 필수(401)용 */ CurrentUser user) {
         return seasons.seasons();
     }
 
