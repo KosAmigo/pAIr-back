@@ -337,8 +337,8 @@ class TaskPipelineServiceTest {
 
     static BizWritingDto bizWriting(String extra) {
         return new BizWritingDto(List.of("캠페인 예산을 검토해 1페이지 기획안을 쓰세요."), List.of("결론과 근거를 담으세요."),
-                List.of(new BizDraftDto.DocDraft("자료/검토 안내.pdf", List.of("검토 안내\n" + BIZ_F1 + " 비교 기간은 4월과 6월이다." + extra)),
-                        new BizDraftDto.DocDraft("자료/운영 메모.pdf", List.of("운영 메모\n" + BIZ_F2 + " " + BIZ_F3))),
+                List.of(new BizDraftDto.DocDraft("자료/검토 안내.pdf", List.of("문서 종류: 공문\n문서번호: A-1\n작성일: 2026-11-01\n작성 부서: 구매팀\n\n## 내용\n" + BIZ_F1 + " 비교 기간은 4월과 6월이다." + extra + "\n## 붙임\n- 붙임 1. 확인 서류 1부")),
+                        new BizDraftDto.DocDraft("자료/운영 메모.pdf", List.of("문서 종류: 회의록\n문서번호: A-2\n작성일: 2026-11-02\n작성 부서: 운영팀\n\n## 1. 안건\n- 운영 점검\n## 2. 논의 내용\n- " + BIZ_F2 + " " + BIZ_F3 + "\n## 3. 결정 사항\n- 점검 지속"))),
                 "AI 가 계산한 값을 어느 칸과 맞춰 봤나요?");
     }
 

@@ -239,8 +239,8 @@ public class GeneratedTaskRepository {
             r.setStorageKey(key);
             r = files.save(r);
             fileIds.put(doc.path(), r.getId());
-            // 생성한 글을 그대로 쪽별로 넣는다 (형식 검사가 PDF 쪽 수 = 글 쪽 수를 확인했다)
-            for (int i = 0; i < doc.pages().size(); i++) pages.save(new DocumentPage(r.getId(), i + 1, doc.pages().get(i)));
+            // 완성된 PDF 에서 뽑은 쪽별 일반 글을 넣는다 (형식 검사가 PDF 쪽 수 = 글 쪽 수를 확인했다)
+            for (int i = 0; i < made.pageTexts().size(); i++) pages.save(new DocumentPage(r.getId(), i + 1, made.pageTexts().get(i)));
         }
         files.save(file(id, "기획안.md", "# " + d.title() + "\n\n" + String.join("\n\n", BIZ_HEADINGS) + "\n", TaskFile.VISIBLE, false));
         files.save(file(id, "checklist.md", d.checklist(), TaskFile.HIDDEN, true));

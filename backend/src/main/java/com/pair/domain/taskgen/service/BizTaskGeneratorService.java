@@ -108,7 +108,7 @@ public class BizTaskGeneratorService extends TaskGeneratorService<BizDraftDto> {
         Map<String, String> out = new LinkedHashMap<>();
         if (bp == null || bp.fillers() == null) return out;
         for (var f : bp.fillers()) {
-            draft.documents().stream().filter(x -> x.path().equals(f.path())).findFirst().ifPresent(x -> out.put(f.path(), String.join("\n", x.pages())));
+            draft.documents().stream().filter(x -> x.path().equals(f.path())).findFirst().ifPresent(x -> out.put(f.path(), x.pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))));
             draft.csvFiles().stream().filter(x -> x.path().equals(f.path())).findFirst().ifPresent(x -> out.put(f.path(), x.content()));
         }
         return out;
