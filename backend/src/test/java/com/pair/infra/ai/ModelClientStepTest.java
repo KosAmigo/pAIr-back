@@ -79,7 +79,7 @@ class ModelClientStepTest {
 
         assertThat(r.toolCalls()).extracting(ModelClient.ToolCall::id, ModelClient.ToolCall::name)
                 .containsExactly(org.assertj.core.groups.Tuple.tuple("call_a", "read_transcript"), org.assertj.core.groups.Tuple.tuple("call_b", "list_events"));
-        assertThat(r.toolCalls().get(0).arguments()).isEqualTo("{\"attemptId\":\"7\"}");
+        assertThat(r.toolCalls().getFirst().arguments()).isEqualTo("{\"attemptId\":\"7\"}");
         assertThat(r.text()).isEqualTo("대화를 읽겠다");
         assertThat(r.inputTokens()).isEqualTo(100);
         assertThat(r.outputTokens()).isEqualTo(20);
@@ -88,7 +88,7 @@ class ModelClientStepTest {
         var o = (OpenAiChatOptions) chat.prompt.getOptions();
         assertThat(o.getInternalToolExecutionEnabled()).isFalse();
         assertThat(o.getToolCallbacks()).extracting(t -> t.getToolDefinition().name()).containsExactly("read_transcript", "submit_verdict");
-        assertThat(o.getToolCallbacks().get(0).getToolDefinition().inputSchema()).contains("additionalProperties");
+        assertThat(o.getToolCallbacks().getFirst().getToolDefinition().inputSchema()).contains("additionalProperties");
         assertThat(o.getReasoningEffort()).isEqualTo("none"); // 도구와 추론 강도는 함께 못 써서(실제 호출 확인) none 으로 고정
         assertThat(o.getMaxCompletionTokens()).isEqualTo(4000);
         assertThat(o.getTemperature()).isNull();
@@ -111,7 +111,7 @@ class ModelClientStepTest {
 
         assertThat(r.text()).isEqualTo("대화를 읽겠다");
         assertThat(r.toolCalls()).hasSize(1);
-        assertThat(r.toolCalls().get(0).id()).isEqualTo("toolu_1");
+        assertThat(r.toolCalls().getFirst().id()).isEqualTo("toolu_1");
         assertThat(r.finishReason()).isEqualTo("tool_use");
 
         var o = (AnthropicChatOptions) chat.prompt.getOptions();
@@ -166,7 +166,7 @@ class ModelClientStepTest {
     @Test
     @DisplayName("도구 정의 껍데기는 실행하지 않는다(실수로 불리면 오류)")
     void schemaOnlyToolRefusesToRun() {
-        var cb = ModelClient.toolCallbacks(TOOLS).get(0);
+        var cb = ModelClient.toolCallbacks(TOOLS).getFirst();
         assertThatThrownBy(() -> cb.call("{}")).isInstanceOf(IllegalStateException.class);
         assertThat(new ArrayList<>(ModelClient.toolCallbacks(null))).isEmpty();
     }

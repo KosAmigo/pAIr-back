@@ -27,7 +27,6 @@ public final class XlsxStyleService {
     public static final XSSFColor SIGNAL = rgb(0x16, 0xA3, 0x4A);
     public static final XSSFColor SIGNAL_SOFT = rgb(0xDC, 0xF5, 0xE6);
     public static final XSSFColor ALERT = rgb(0xDC, 0x26, 0x26);
-    public static final XSSFColor ALERT_SOFT = rgb(0xFD, 0xE4, 0xE4);
     public static final XSSFColor CAUTION_SOFT = rgb(0xFF, 0xF1, 0xD6);
     public static final XSSFColor BLUE_SOFT = rgb(0xDF, 0xEB, 0xFF);
     public static final XSSFColor GRAY_SOFT = rgb(0xEC, 0xEE, 0xF3);

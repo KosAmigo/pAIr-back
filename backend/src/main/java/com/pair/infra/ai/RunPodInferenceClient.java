@@ -175,7 +175,6 @@ public class RunPodInferenceClient implements InferenceClient {
 
     private final class StreamListener implements WebSocket.Listener {
         private final StringBuilder text = new StringBuilder();
-        @Override public void onOpen(WebSocket webSocket) { webSocket.request(1); }
         @Override public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
             text.append(data);
             if (last) {

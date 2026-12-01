@@ -215,7 +215,7 @@ class TaskGenFlowTest {
         assertThat(t.getTimeLimitMin()).isEqualTo(20);
         assertThat(t.getDifficulty()).isEqualTo("쉬움"); // AI 가 어려움이라 해도 무시
         assertThat(tasks.get("flow-20min").d4Minutes()).containsExactly(6, 10, 13, 16);
-        assertThat(ai.users.get(0)).contains("제한 시간: 20분").doesNotContain("직군", "난이도");
+        assertThat(ai.users.getFirst()).contains("제한 시간: 20분").doesNotContain("직군", "난이도");
     }
 
     private static DevDraftDto withCompetencies(DevDraftDto g, List<String> competencies) {
@@ -247,7 +247,7 @@ class TaskGenFlowTest {
         generator.generate(TaskGenFixtures.form(), 1L, steps::add);
         assertThat(json.readTree(settingsOf("flow-comp-draft")).get("competencies")).extracting(n -> n.asText())
                 .containsExactly("potential", "usage");
-        assertThat(ai.users.get(0)).doesNotContain("competencies");
+        assertThat(ai.users.getFirst()).doesNotContain("competencies");
 
         ai.script.add(withCompetencies(good("flow-comp-none"), List.of("nope")));
         generator.generate(TaskGenFixtures.form(), 1L, steps::add);
@@ -308,15 +308,15 @@ class TaskGenFlowTest {
         assertThat(def.d4Minutes()).containsExactly(20, 30, 40, 50);
 
         assertThat(tasks.visibleFiles("flow-roundtrip")).containsOnlyKeys("src/shop/Cart.java", "test/shop/CartTest.java", "NOTES.md")
-                .containsEntry("src/shop/Cart.java", d.files().get(0).content());
+                .containsEntry("src/shop/Cart.java", d.files().getFirst().content());
         assertThat(tasks.hiddenFiles("flow-roundtrip")).containsOnlyKeys("shop/HiddenCartTest.java", "answer.md",
                 "_gen/report.json", "_gen/solution/src/shop/Cart.java.txt",
                 "_gen/wrong-fixes/1/reason.md", "_gen/wrong-fixes/1/src/shop/Cart.java.txt",
                 "_gen/wrong-fixes/2/reason.md", "_gen/wrong-fixes/2/src/shop/Cart.java.txt",
                 "_gen/alt-solutions/1/note.md", "_gen/alt-solutions/1/src/shop/Cart.java.txt")
-                .containsEntry("shop/HiddenCartTest.java", d.hiddenTests().get(0).content())
+                .containsEntry("shop/HiddenCartTest.java", d.hiddenTests().getFirst().content())
                 .containsEntry("answer.md", d.answer())
-                .containsEntry("_gen/solution/src/shop/Cart.java.txt", d.solution().get(0).content());
+                .containsEntry("_gen/solution/src/shop/Cart.java.txt", d.solution().getFirst().content());
     }
 
     @Test
@@ -384,10 +384,6 @@ class TaskGenFlowTest {
         assertThat(detail).doesNotContain("다시 설계 지시").doesNotContain("[NOTES.md] 고객 A");       // 해법과 상관없는 문장은 안 넣는다
     }
 
-    private static DevDraftDto leaky(String code) {
-        return TaskGenFixtures.edit(TaskGenFixtures.good(), b -> b.code(code).description(List.of("쿠폰이 중복 적용 되어 금액이 줄어듭니다.")));
-    }
-
     /** 정답 변경이 33줄이라(60분 실패선 28줄 이상, 목표 35줄 미만) 분량 경고(warn)만 나오는 Draft */
     private static DevDraftDto small(String code) {
         String solved = TaskGenFixtures.CART_SOLVED.replace("sum += 44;", "").replace("sum += 43;", "").replace("sum += 42;", "")
@@ -439,9 +435,9 @@ class TaskGenFlowTest {
 
     @Test
     @DisplayName("fail 과 warn 이 함께 있으면 fail 만 다시 만들 때 프롬프트에 붙고, warn 은 붙지 않는다")
-    void retryPromptHasOnlyFail() throws Exception {
+    void retryPromptHasOnlyFail() {
         DevDraftDto mixed = small("flow-mix-1");
-        ai.script.add(TaskGenFixtures.withSolution(mixed, mixed.solution().get(0).content().replace(" // FIXED", ""))); // 정답이 안 풀려 fail + 분량 warn
+        ai.script.add(TaskGenFixtures.withSolution(mixed, mixed.solution().getFirst().content().replace(" // FIXED", ""))); // 정답이 안 풀려 fail + 분량 warn
         ai.script.add(small("flow-mix-2"));
         var o = generate();
 
@@ -614,7 +610,7 @@ class TaskGenFlowTest {
         assertThat(o.attempts()).isEqualTo(1);
         assertThat(ai.users).hasSize(1);
         assertThat(ai.soloUsers).hasSize(1);
-        assertThat(ai.soloUsers.get(0)).doesNotContain("HiddenCartTest", "couponOnce", "쿠폰은 한 장만 적용한다", "중복 적용");
+        assertThat(ai.soloUsers.getFirst()).doesNotContain("HiddenCartTest", "couponOnce", "쿠폰은 한 장만 적용한다", "중복 적용");
         assertThat(o.checks()).filteredOn(c -> c.name().equals(SoloSolveService.NAME)).singleElement().satisfies(c -> {
             assertThat(c.ok()).isTrue();
             assertThat(c.level()).isEqualTo("warn");

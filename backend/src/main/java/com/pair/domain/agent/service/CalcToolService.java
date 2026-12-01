@@ -6,6 +6,7 @@ import static com.pair.domain.agent.service.AgentTextService.opt;
 import static com.pair.domain.agent.service.AgentTextService.req;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -55,7 +56,7 @@ public class CalcToolService implements AgentToolService {
         String column = opt(args, "column");
         List<List<String>> rows = BizTableService.parseCsv(csvText(req(args, "taskCode"), path));
         if (rows.isEmpty()) return "(empty file)";
-        List<String> head = rows.get(0).stream().map(String::strip).toList();
+        List<String> head = rows.getFirst().stream().map(String::strip).toList();
         List<int[]> cols = new ArrayList<>();
         List<String> vals = new ArrayList<>();
         for (String cond : where == null ? new String[0] : where.split(";")) {
@@ -136,6 +137,6 @@ public class CalcToolService implements AgentToolService {
     /** 1234.0 → "1234", 소수는 불필요한 0 없이 */
     static String plain(double v) {
         BigDecimal b = BigDecimal.valueOf(v).stripTrailingZeros();
-        return b.scale() < 0 ? b.setScale(0).toPlainString() : b.toPlainString();
+        return b.scale() < 0 ? b.setScale(0, RoundingMode.UNNECESSARY).toPlainString() : b.toPlainString();
     }
 }

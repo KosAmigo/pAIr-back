@@ -11,6 +11,7 @@ import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.StageUsageDto;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import com.pair.global.config.TaskGenProperties;
+import java.util.Objects;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -272,9 +273,9 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
             if (!feedback.isEmpty()) sb.append("\n\n").append(feedback);
             DevAnswerDto a = calls.call(Stage.ANSWER, TaskPromptService.answerDev(form.minutes()), sb.toString(), DevAnswerDto.class);
             // 다른 풀이·오답은 src/ 아래 바뀐 파일만 쓴다(NOTES.md 같은 다른 파일이 섞이면 경로 오류가 난다)
-            List<DevDraftDto.AltSolution> alts = nz(a.altSolutions()).stream().filter(x -> x != null)
+            List<DevDraftDto.AltSolution> alts = nz(a.altSolutions()).stream().filter(Objects::nonNull)
                     .map(x -> new DevDraftDto.AltSolution(x.note(), srcOnly(x.files()))).toList();
-            List<DevDraftDto.WrongFix> wrongs = nz(a.wrongFixes()).stream().filter(x -> x != null)
+            List<DevDraftDto.WrongFix> wrongs = nz(a.wrongFixes()).stream().filter(Objects::nonNull)
                     .map(x -> new DevDraftDto.WrongFix(x.reason(), srcOnly(x.files()))).toList();
             return new DevAnswerDto(a.answer(), nz(a.hiddenTests()), nz(a.solution()), alts, wrongs);
         }
@@ -301,6 +302,10 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
             out.add(ExampleLineService.shapeCheck(bp)); // 경고만(Q7)
             out.add(CaseCheckService.stubs(bp, code.files())); // 틀이 없으면 숨은 테스트가 컴파일되지 않으니 이 검사가 먼저 시작 코드 단계를 가리킨다
             out.add(CaseCheckService.addedCalled(bp, answer.hiddenTests()));
+            out.add(CaseCheckService.addedTraps(bp)); // 경고만(g33)
+            StringBuilder others = new StringBuilder(String.join("\n", writing.description())).append('\n').append(String.join("\n", writing.requirements()));
+            code.files().forEach(f -> others.append('\n').append(f.content()));
+            out.add(CaseCheckService.notesOnlyFormats(answer.hiddenTests(), writing.notes(), others.toString())); // 경고만(g33)
             java.util.Map<String, String> han = new java.util.LinkedHashMap<>(); // 숨은 글(정답·오답 사유 등)까지 모든 글 칸
             han.put("[설계도]", StageCallService.json(bp));
             han.put("[작성]", StageCallService.json(writing));

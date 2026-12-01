@@ -29,6 +29,17 @@ class QuestionGradingTest {
     }
 
     @Test
+    void g33_만_원_표기는_단위를_곱한_값과_같으면_정답이다() {
+        assertThat(ok("800만 원", "8000000")).isTrue();
+        assertThat(ok("800만원", "8000000")).isTrue();
+        assertThat(ok("1.5억", "150000000")).isTrue();
+        assertThat(ok("8,000,000원", "8000000")).isTrue();
+        assertThat(ok("70%", "70")).isTrue();
+        assertThat(ok("70.0", "70")).isTrue();
+        assertThat(ok("799만 원", "8000000")).isFalse();
+    }
+
+    @Test
     void 틀린_값과_숫자가_아닌_답은_오답이다() {
         assertThat(ok("8431", "8430")).isFalse();
         assertThat(ok("84300", "8430")).isFalse();

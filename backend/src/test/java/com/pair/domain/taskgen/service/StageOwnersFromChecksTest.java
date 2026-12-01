@@ -15,7 +15,7 @@ class StageOwnersFromChecksTest {
     @DisplayName("DEV 형식 검사: 정답 쪽 항목 → ANSWER, 설명·요구사항·후속 → WRITING, 시작 코드·테스트·코드 경로 → CODE, 그 밖의 경로 → ANSWER, 그 밖 → 빈 목록(설계도부터)")
     void devFormatStages() {
         var draft = TaskGenFixtures.good();
-        String path = draft.files().get(0).path();
+        String path = draft.files().getFirst().path();
         assertThat(DevCheckService.formatFail("정답 설명(answer)이 비어 있습니다.", draft).stages()).containsExactly("ANSWER");
         assertThat(DevCheckService.formatFail("설명(description)이 비어 있습니다.", draft).stages()).containsExactly("WRITING");
         assertThat(DevCheckService.formatFail("공개 테스트(test/…)가 없습니다.", draft).stages()).containsExactly("CODE");

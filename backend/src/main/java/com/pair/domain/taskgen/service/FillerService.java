@@ -123,12 +123,12 @@ final class FillerService {
         for (String para : clean.split("\n\\s*\n")) {
             for (String piece : pieces(para.strip())) {
                 int pieceLines = (int) piece.chars().filter(ch -> ch == '\n').count() + 1;
-                if (cur.length() > 0 && (cur.length() + piece.length() + 2 > PAGE_CHARS || lines + pieceLines + 1 > PAGE_LINES)) {
+                if (!cur.isEmpty() && (cur.length() + piece.length() + 2 > PAGE_CHARS || lines + pieceLines + 1 > PAGE_LINES)) {
                     pages.add(cur.toString().strip());
                     cur.setLength(0);
                     lines = 0;
                 }
-                if (cur.length() > 0) {
+                if (!cur.isEmpty()) {
                     cur.append("\n\n");
                     lines++;
                 }
@@ -136,7 +136,7 @@ final class FillerService {
                 lines += pieceLines;
             }
         }
-        if (cur.length() > 0) pages.add(cur.toString().strip());
+        if (!cur.isEmpty()) pages.add(cur.toString().strip());
         return pages;
     }
 
@@ -151,21 +151,21 @@ final class FillerService {
         StringBuilder cur = new StringBuilder();
         for (String line : para.split("\n")) {
             while (line.length() > PAGE_CHARS - 50) {
-                if (cur.length() > 0) {
+                if (!cur.isEmpty()) {
                     out.add(cur.toString());
                     cur.setLength(0);
                 }
                 out.add(line.substring(0, PAGE_CHARS - 50));
                 line = line.substring(PAGE_CHARS - 50);
             }
-            if (cur.length() > 0 && cur.length() + line.length() + 1 > PAGE_CHARS - 50) {
+            if (!cur.isEmpty() && cur.length() + line.length() + 1 > PAGE_CHARS - 50) {
                 out.add(cur.toString());
                 cur.setLength(0);
             }
-            if (cur.length() > 0) cur.append('\n');
+            if (!cur.isEmpty()) cur.append('\n');
             cur.append(line);
         }
-        if (cur.length() > 0) out.add(cur.toString());
+        if (!cur.isEmpty()) out.add(cur.toString());
         return out;
     }
 }

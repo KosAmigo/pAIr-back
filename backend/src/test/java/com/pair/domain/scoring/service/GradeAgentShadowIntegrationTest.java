@@ -140,7 +140,7 @@ class GradeAgentShadowIntegrationTest extends ExamIntegrationTest {
         assertThat(s.model()).isEqualTo("claude-haiku-5-5");
         assertThat(s.inputTokens()).isEqualTo(9000);
         assertThat(s.checks()).extracting(AgentShadowDto.CheckView::code).containsExactly("C1", "C2", "J3", "P3");
-        var c1 = s.checks().get(0);
+        var c1 = s.checks().getFirst();
         assertThat(c1.status()).isEqualTo("DEDUCTED");
         assertThat(c1.judgeStatus()).isEqualTo("DEDUCTED");
         assertThat(c1.agree()).isTrue();

@@ -115,7 +115,7 @@ class ReferenceDocServiceTest {
         var s = service.build(one(PAGES), QUERY, true);
         assertEquals("filled", s.chunkSource());
         assertEquals(4, s.chunkEmbedTokens());
-        assertEquals(EmbeddingClient.MODEL, store.find(List.of(10L), false).get(10L).get(0).embeddingModel());
+        assertEquals(EmbeddingClient.MODEL, store.find(List.of(10L), false).get(10L).getFirst().embeddingModel());
     }
 
     @Test

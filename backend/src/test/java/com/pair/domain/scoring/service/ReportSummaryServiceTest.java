@@ -39,7 +39,6 @@ class ReportSummaryServiceTest {
         return m;
     }
 
-    @SuppressWarnings("unchecked")
     private void answer(SummaryOutput out) {
         when(models.json(eq("claude-haiku-5-5"), anyString(), anyString(), eq(SummaryOutput.class), anyInt(), isNull()))
                 .thenReturn(new ModelClient.Result<>(out, 120, 40, 0));

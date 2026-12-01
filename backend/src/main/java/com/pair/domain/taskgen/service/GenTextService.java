@@ -44,7 +44,7 @@ final class GenTextService {
     static boolean containsLike(String corpus, String text) {
         String all = norm(corpus);
         List<String> corpusSentences = null;
-        for (String part : text == null ? new String[0] : text.split("\s/\s")) {
+        for (String part : text == null ? new String[0] : text.split(" / ")) {
             for (String sentence : TaskWritingService.sentences(part)) {
                 String n = norm(sentence);
                 if (n.isEmpty() || all.contains(n)) continue;
@@ -95,56 +95,11 @@ final class GenTextService {
         return out;
     }
 
-    /** 문서 쪽 글에서 제목·표 이름처럼 보이는 짧은 줄(30자 이하, 문장 부호로 끝나지 않음) */
-    static List<String> headings(List<String> pages) {
-        List<String> out = new ArrayList<>();
-        for (String page : pages == null ? List.<String>of() : pages) {
-            for (String line : page == null ? new String[0] : page.split("\\R")) {
-                String t = line.strip().replaceAll("^[#\\s*\\-]+", "");
-                if (!t.isEmpty() && t.length() <= 30 && !t.matches(".*[.。?!:]$")) out.add(t);
-            }
-        }
-        return out;
-    }
-
-    /** 핵심어 중 자료의 문서·파일 이름이나 제목(names)에 들어 있는 것을 뺀다. 설명에서 그 이름을 부른 것은 노출이 아니다 */
-    static List<String> exceptNames(List<String> words, List<String> names) {
-        List<String> squashed = names.stream().filter(n -> n != null).map(GenTextService::squash).toList();
-        return words.stream().filter(w -> squashed.stream().noneMatch(n -> n.contains(squash(w)))).toList();
-    }
-
     /** 비어 있지 않은 핵심어만(앞뒤 공백 제거, 중복 제거) */
     static List<String> clean(List<String> keywords) {
         Set<String> out = new LinkedHashSet<>();
         if (keywords != null) for (String k : keywords) if (k != null && !k.isBlank()) out.add(k.strip());
         return new ArrayList<>(out);
-    }
-
-    /**
-     * 폼의 함정 문장에서 뽑은 핵심어. 조사를 떼고 3글자 이상만 쓰며, 주제 문장에 이미 있는 말은 뺀다
-     * (주제 말은 설명에 나와도 되므로). 2글자 이하는 과탐을 막으려고 뺀다.
-     */
-    static List<String> formWords(String trap, String topic) {
-        Set<String> out = new LinkedHashSet<>();
-        if (trap == null) return List.of();
-        String topicSquashed = squash(topic);
-        for (String raw : trap.split("[^\\p{L}\\p{N}]+")) {
-            String w = JOSA.matcher(raw).replaceFirst("");
-            if (w.length() < 3) continue;
-            if (!topicSquashed.isEmpty() && topicSquashed.contains(squash(w))) continue;
-            out.add(w);
-        }
-        return new ArrayList<>(out);
-    }
-
-    /** Java 소스 속 주석(한 줄·블록)을 모두 이어 붙인 글 */
-    static String comments(String source) {
-        StringBuilder sb = new StringBuilder();
-        for (Pattern p : List.of(LINE_COMMENT, BLOCK_COMMENT)) {
-            Matcher m = p.matcher(source);
-            while (m.find()) sb.append(m.group()).append('\n');
-        }
-        return sb.toString();
     }
 
     /** 테스트 파일들의 @Test 메서드 이름 */

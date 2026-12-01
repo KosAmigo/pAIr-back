@@ -77,7 +77,7 @@ public class PdfService {
                             if (!line.isEmpty()) cs.showText(line);
                             cs.newLineAtOffset(0, -LEADING);
                             cur -= LEADING;
-                            if (text.length() > 0) text.append('\n');
+                            if (!text.isEmpty()) text.append('\n');
                             text.append(line);
                         }
                         cs.endText();

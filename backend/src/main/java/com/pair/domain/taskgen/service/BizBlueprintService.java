@@ -188,6 +188,51 @@ final class BizBlueprintService {
         }
         long questions = nz(b.cases()).stream().filter(c -> !c.judgment()).count();
         if (questions >= 4 && caught.size() >= questions) bad.add("모든 문항이 함정에 걸립니다. 함정과 상관없이 자료 두 곳을 읽어야 하는 문항을 하나 이상 두세요");
+        bad.addAll(trapFactProblems(b));
+        bad.addAll(repeatedTrapProblems(b));
+        return bad;
+    }
+
+    /** 함정 근거 사실(결함 근거 문장 + 문항 사례의 근거 문장) 3개 이상이 문서 한 곳에만 있으면 그 문서 하나만 붙여도 풀린다(2026-12-01 g33 popup-monthly-review) */
+    static final int TRAP_FACTS_SPLIT_MIN = 3;
+
+    static List<String> trapFactProblems(BlueprintDto b) {
+        Set<String> trap = new LinkedHashSet<>();
+        nz(b.flaws()).forEach(f -> trap.add(GenTextService.norm(f.evidence())));
+        nz(b.cases()).stream().filter(c -> !c.judgment()).forEach(c -> trap.add(GenTextService.norm(c.basis())));
+        Set<String> places = new LinkedHashSet<>();
+        int n = 0;
+        for (var f : nz(b.facts())) {
+            if (f.place() == null || "description".equals(f.place()) || !trap.contains(GenTextService.norm(f.text()))) continue;
+            n++;
+            places.add(f.place());
+        }
+        return n >= TRAP_FACTS_SPLIT_MIN && places.size() == 1
+                ? List.of("함정을 세우는 사실(결함 근거와 문항 근거) " + n + "개가 모두 " + places.iterator().next() + " 한 문서에 있습니다. 그 문서 하나만 붙여도 풀리니 서로 다른 문서에 나눠 두세요(열·용어 설명은 계산 방향을 암시하지 않게)")
+                : List.of();
+    }
+
+    /** 같은 함정을 묻는 단답은 2개까지, 다른 단답들의 합·차인 합산 문항 금지(g33: popup Q2·Q3·Q5, regional Q2·Q3) */
+    static final int MAX_SAME_TRAP_SHORTS = 2;
+
+    static List<String> repeatedTrapProblems(BlueprintDto b) {
+        List<String> bad = new ArrayList<>();
+        List<BlueprintDto.Case> shorts = nz(b.cases()).stream().filter(c -> !c.judgment() && nz(c.choices()).isEmpty()).toList();
+        for (var f : nz(b.flaws())) {
+            String ev = GenTextService.norm(f.evidence());
+            List<String> names = new ArrayList<>();
+            for (var c : shorts) {
+                boolean caught = f.caughtBy() != null && c.name() != null && f.caughtBy().replace(" ", "").contains(c.name().replace(" ", ""));
+                if (caught || (!ev.isEmpty() && ev.equals(GenTextService.norm(c.basis())))) names.add(c.name());
+            }
+            if (names.size() > MAX_SAME_TRAP_SHORTS) {
+                bad.add("같은 함정을 묻는 단답이 " + names.size() + "개입니다(" + names + "). " + MAX_SAME_TRAP_SHORTS + "개까지만 두고 나머지는 다른 계산이나 판단 문항으로 바꾸세요");
+            }
+        }
+        List<Double> values = shorts.stream().map(c -> BizTableService.num(c.expected())).toList();
+        for (int i = 0; i < shorts.size(); i++) {
+            if (BizCheckService.isSumOfOthers(values, i)) bad.add("단답 " + shorts.get(i).name() + " 의 답이 다른 단답들의 합·차입니다(합산 문항 금지)");
+        }
         return bad;
     }
 

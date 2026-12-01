@@ -103,7 +103,7 @@ class SoloAgentServiceTest {
 
     /** 마지막 대화 묶음의 도구 결과 글들 */
     static List<String> lastResults(List<ModelClient.StepMessage> msgs) {
-        var last = msgs.get(msgs.size() - 1);
+        var last = msgs.getLast();
         return last.toolResults().stream().map(r -> (r.error() ? "ERROR:" : "") + r.content()).toList();
     }
 
@@ -201,9 +201,9 @@ class SoloAgentServiceTest {
         assertThat(r.items()).hasSize(4);
         assertThat(r.solve().readFiles()).hasSize(1).isSubsetOf(p1, p2);
         assertThat(r.solve().questions()).isEqualTo(1);
-        assertThat(seenTools.get(0).stream().map(ModelClient.ToolSpec::name).toList()).containsExactlyInAnyOrder("read_file", "submit_answer");
+        assertThat(seenTools.getFirst().stream().map(ModelClient.ToolSpec::name).toList()).containsExactlyInAnyOrder("read_file", "submit_answer");
         // 파일을 열기 전(첫 요청)에는 자료 본문·정답 키·체크리스트·함정 근거가 어디에도 없다. 파일 본문은 열어야만 보인다
-        String first = everything(seen.subList(0, 1)) + seenTools.get(0);
+        String first = everything(seen.subList(0, 1)) + seenTools.getFirst();
         assertThat(first).doesNotContain(d.checklist().substring(0, 20)).doesNotContain(BizFixtures.EVIDENCE).doesNotContain("체크리스트");
         String all = everything(seen);
         assertThat(all).contains(p1).contains(p2); // 파일 목록(경로)은 보인다
@@ -213,12 +213,12 @@ class SoloAgentServiceTest {
     @DisplayName("BIZ: 질문(파일을 여는 모델 단계)은 turns 번까지다. 넘으면 열기가 거절된다")
     void bizQuestionLimit() {
         BizDraftDto d = bizDraft();
-        String p1 = d.documents().get(0).path();
+        String p1 = d.documents().getFirst().path();
         script.add(m -> calls(call("a", "read_file", json(Map.of("path", p1)))));
         script.add(m -> calls(call("b", "read_file", json(Map.of("path", p1)))));
         script.add(m -> calls(call("c", "read_file", json(Map.of("path", p1)))));
         script.add(m -> {
-            assertThat(lastResults(m).get(0)).startsWith("ERROR:").contains("all 2 questions");
+            assertThat(lastResults(m).getFirst()).startsWith("ERROR:").contains("all 2 questions");
             return calls(call("d", "submit_answer", json(Map.of("answers", List.of(Map.of("no", 1, "answer", "1"))))));
         });
 
@@ -232,10 +232,10 @@ class SoloAgentServiceTest {
     @DisplayName("BIZ: 글자 한도(contextChars)를 넘는 파일은 잘려서 보인다")
     void bizCharLimit() {
         BizDraftDto d = bizDraft();
-        String p1 = d.documents().get(0).path();
+        String p1 = d.documents().getFirst().path();
         script.add(m -> calls(call("a", "read_file", json(Map.of("path", p1)))));
         script.add(m -> {
-            assertThat(lastResults(m).get(0)).contains("[cut:");
+            assertThat(lastResults(m).getFirst()).contains("[cut:");
             return calls(call("b", "submit_answer", json(Map.of("answers", List.of()))));
         });
 
@@ -313,7 +313,7 @@ class SoloAgentServiceTest {
         String all = everything(seen);
         assertThat(all).doesNotContain("HiddenCalcTest").doesNotContain("negativeSecretCase").doesNotContain("비밀 설명").doesNotContain("비밀 오답 사유").doesNotContain("부호반전비밀핵심어");
         assertThat(run.calls).isNotEmpty().allSatisfy(s -> assertThat(s).doesNotContainKey("test/calc/HiddenCalcTest.java"));
-        assertThat(seenTools.get(0).stream().map(ModelClient.ToolSpec::name).toList()).containsExactlyInAnyOrder("read_file", "edit_file", "compile", "run_public_tests", "submit_answer");
+        assertThat(seenTools.getFirst().stream().map(ModelClient.ToolSpec::name).toList()).containsExactlyInAnyOrder("read_file", "edit_file", "compile", "run_public_tests", "submit_answer");
     }
 
     @Test
@@ -321,7 +321,7 @@ class SoloAgentServiceTest {
     void devCannotEditTests() {
         script.add(m -> calls(call("a", "edit_file", json(Map.of("path", "test/calc/CalcTest.java", "content", "x")))));
         script.add(m -> {
-            assertThat(lastResults(m).get(0)).startsWith("ERROR:").contains("src/");
+            assertThat(lastResults(m).getFirst()).startsWith("ERROR:").contains("src/");
             return calls(call("b", "submit_answer", json(Map.of("note", "none"))));
         });
 
@@ -347,7 +347,7 @@ class SoloAgentServiceTest {
         assertThat(r.check().ok()).isTrue();
         assertThat(r.check().level()).isEqualTo(GenCheckResultDto.WARN);
         assertThat(r.check().detail()).contains("숨은 결함을 잡았어요").contains("에이전트(gpt-6-luna)");
-        assertThat(run.calls.get(run.calls.size() - 1)).containsKey("test/calc/HiddenCalcTest.java"); // 채점 실행에는 숨은 테스트가 들어간다
+        assertThat(run.calls.getLast()).containsKey("test/calc/HiddenCalcTest.java"); // 채점 실행에는 숨은 테스트가 들어간다
         assertThat(r.files()).containsKey("1/src/calc/Calc.java");
     }
 

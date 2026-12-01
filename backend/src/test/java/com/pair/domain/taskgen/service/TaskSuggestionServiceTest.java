@@ -127,7 +127,7 @@ class TaskSuggestionServiceTest {
                 .andExpect(jsonPath("$.suggestions[0].why").exists());
         assertThat(ai.users).hasSize(1);
         assertThat(ai.models).containsExactly("gpt-6-luna");
-        assertThat(ai.users.get(0)).contains("주제: 정해지지 않음");
+        assertThat(ai.users.getFirst()).contains("주제: 정해지지 않음");
     }
 
     @Test
@@ -139,7 +139,7 @@ class TaskSuggestionServiceTest {
                 .andExpect(jsonPath("$.topicCheck.understood").value("결제 처리 흐름"))
                 .andExpect(jsonPath("$.topicCheck.message").doesNotExist())
                 .andExpect(jsonPath("$.suggestions.length()").value(3));
-        assertThat(ai.users.get(0)).contains("주제: 결제 처리");
+        assertThat(ai.users.getFirst()).contains("주제: 결제 처리");
     }
 
     @Test
@@ -185,7 +185,7 @@ class TaskSuggestionServiceTest {
         ai.script.add(three());
         mvc.perform(call("ADMIN", "{\"track\":\"dev\",\"jobRole\":\"데이터 엔지니어\",\"difficulty\":\"최상급\",\"exclude\":[\"이전에 받은 상황\"]}"))
                 .andExpect(status().isOk());
-        String user = ai.users.get(0);
+        String user = ai.users.getFirst();
         assertThat(user).contains("겹치면 안 되는 제목", "겹치면 안 되는 소개", "이전에 받은 상황").doesNotContain("데이터 엔지니어", "최상급", "난이도", "직무");
     }
 

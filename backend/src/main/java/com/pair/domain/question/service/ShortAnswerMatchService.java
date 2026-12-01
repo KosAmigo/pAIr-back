@@ -28,12 +28,25 @@ public final class ShortAnswerMatchService {
             String k = normalize(key);
             if (k.isEmpty()) continue;
             if (NUMBER.matcher(k).matches()) {
-                if (got != null && got.subtract(toNumber(k)).abs().compareTo(TOLERANCE) <= 0) return true;
+                BigDecimal want = toNumber(k);
+                if (got != null && got.subtract(want).abs().compareTo(TOLERANCE) <= 0) return true;
+                BigDecimal scaled = scaledByUnit(a, got); // "800만 원" = 8,000,000 (2026-12-01 g33: 인정 답안에 만 원 표기가 없어 맞게 써도 틀림)
+                if (scaled != null && scaled.subtract(want).abs().compareTo(TOLERANCE) <= 0) return true;
             } else if (a.equalsIgnoreCase(k)) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static final Pattern MAN_UNIT = Pattern.compile("^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)(만|억)(원)?$");
+
+    /** 숫자 바로 뒤가 만·억(뒤에 원만 허용)이면 그 단위를 곱한 값, 아니면 null */
+    private static BigDecimal scaledByUnit(String normalized, BigDecimal got) {
+        if (got == null) return null;
+        Matcher m = MAN_UNIT.matcher(normalized);
+        if (!m.find()) return null;
+        return got.multiply(new BigDecimal(m.group(3).equals("만") ? "10000" : "100000000"));
     }
 
     /** 공백·쉼표 제거, 전각 숫자·부호·점을 반각으로 */

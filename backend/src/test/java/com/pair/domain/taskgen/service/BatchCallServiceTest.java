@@ -53,7 +53,7 @@ class BatchCallServiceTest {
         await(() -> svc.queuedCount() == 2);
         svc.tick();
         assertThat(batch.created).hasSize(1);
-        assertThat(batch.created.get(0).reqs()).hasSize(2);
+        assertThat(batch.created.getFirst().reqs()).hasSize(2);
         assertThat(f1.isDone()).isFalse();
         assertThat(f2.isDone()).isFalse();
     }

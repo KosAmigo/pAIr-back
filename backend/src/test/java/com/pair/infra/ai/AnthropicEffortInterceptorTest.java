@@ -2,7 +2,6 @@ package com.pair.infra.ai;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -44,6 +43,6 @@ class AnthropicEffortInterceptorTest {
             sent.set(b);
             return new MockClientHttpResponse(new byte[0], HttpStatus.OK);
         });
-        assertTrue(new String(sent.get(), StandardCharsets.UTF_8).equals("{\"a\":1}"));
+        assertEquals("{\"a\":1}", new String(sent.get(), StandardCharsets.UTF_8));
     }
 }

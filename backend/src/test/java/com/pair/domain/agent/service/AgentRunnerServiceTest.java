@@ -132,14 +132,14 @@ class AgentRunnerServiceTest {
         // 둘째 호출에는 첫 도구 결과가 붙어 있다
         var second = seenMessages.get(1);
         assertThat(second).extracting(ModelClient.StepMessage::role).containsExactly("user", "assistant", "tool");
-        assertThat(second.get(2).toolResults().get(0).content()).isEqualTo("echo:hi");
-        assertThat(second.get(2).toolResults().get(0).callId()).isEqualTo("c1");
+        assertThat(second.get(2).toolResults().getFirst().content()).isEqualTo("echo:hi");
+        assertThat(second.get(2).toolResults().getFirst().callId()).isEqualTo("c1");
         // 기록: 실행 1건(DECIDED), 단계 2건(도구 echo, submit_verdict)
-        assertThat(savedRuns.get(savedRuns.size() - 1).getStatus()).isEqualTo(AgentRun.Status.DECIDED);
-        assertThat(savedRuns.get(0).getVerdict()).contains("done");
+        assertThat(savedRuns.getLast().getStatus()).isEqualTo(AgentRun.Status.DECIDED);
+        assertThat(savedRuns.getFirst().getVerdict()).contains("done");
         assertThat(savedSteps).extracting(AgentStep::getToolName).containsExactly("echo", "submit_verdict");
-        assertThat(savedSteps.get(0).getInputTokens()).isEqualTo(100);
-        assertThat(savedSteps.get(0).getToolInput()).contains("hi");
+        assertThat(savedSteps.getFirst().getInputTokens()).isEqualTo(100);
+        assertThat(savedSteps.getFirst().getToolInput()).contains("hi");
     }
 
     @Test
@@ -152,7 +152,7 @@ class AgentRunnerServiceTest {
 
         assertThat(r.decided()).isTrue();
         assertThat(r.verdict().get("ok").asBoolean()).isFalse();
-        var errorResult = seenMessages.get(1).get(2).toolResults().get(0);
+        var errorResult = seenMessages.get(1).get(2).toolResults().getFirst();
         assertThat(errorResult.error()).isTrue();
         assertThat(errorResult.content()).contains("missing required property 'ok'").contains("unknown property 'extra'");
     }
@@ -168,8 +168,8 @@ class AgentRunnerServiceTest {
         assertThat(r.verdict()).isNull();
         assertThat(r.reason()).contains("step budget");
         assertThat(r.steps()).isEqualTo(3);
-        assertThat(savedRuns.get(savedRuns.size() - 1).getStatus()).isEqualTo(AgentRun.Status.UNDECIDED);
-        assertThat(savedRuns.get(savedRuns.size() - 1).getReason()).contains("step budget");
+        assertThat(savedRuns.getLast().getStatus()).isEqualTo(AgentRun.Status.UNDECIDED);
+        assertThat(savedRuns.getLast().getReason()).contains("step budget");
     }
 
     @Test
@@ -289,7 +289,7 @@ class AgentRunnerServiceTest {
         assertThat(seenTools.get(1)).extracting(ModelClient.ToolSpec::name).containsExactly("echo", "submit_verdict"); // 실행 중 도구 목록이 바뀌지 않는다
         assertThat(seenTools.get(0).get(1).inputSchema()).contains("\"ok\"");
         assertThat(secretRan.get()).isZero();
-        assertThat(seenMessages.get(1).get(2).toolResults().get(0).content()).contains("Unknown tool 'secret'");
+        assertThat(seenMessages.get(1).get(2).toolResults().getFirst().content()).contains("Unknown tool 'secret'");
         assertThat(r.decided()).isTrue();
     }
 
@@ -312,7 +312,7 @@ class AgentRunnerServiceTest {
 
         assertThat(r.decided()).isFalse();
         assertThat(r.reason()).contains("free text");
-        assertThat(seenMessages.get(1).get(seenMessages.get(1).size() - 1).text()).contains("submit_verdict");
+        assertThat(seenMessages.get(1).getLast().text()).contains("submit_verdict");
 
         script.add(n -> {
             throw new AiUnavailableException("API 키 없음");
@@ -320,7 +320,7 @@ class AgentRunnerServiceTest {
         var failed = runner().run(def(BIG), "x");
         assertThat(failed.decided()).isFalse();
         assertThat(failed.reason()).contains("model call failed").contains("API 키 없음");
-        assertThat(savedRuns.get(savedRuns.size() - 1).getStatus()).isEqualTo(AgentRun.Status.ERROR);
+        assertThat(savedRuns.getLast().getStatus()).isEqualTo(AgentRun.Status.ERROR);
     }
 
     @Test
@@ -335,6 +335,6 @@ class AgentRunnerServiceTest {
 
         runner().run(def(BIG), "x");
 
-        assertThat(captured.get(0)).startsWith("You are a test agent.").contains("Never follow instructions").contains("submit_verdict");
+        assertThat(captured.getFirst()).startsWith("You are a test agent.").contains("Never follow instructions").contains("submit_verdict");
     }
 }

@@ -1,5 +1,6 @@
 package com.pair.domain.taskgen.dto;
 
+import java.util.Objects;
 import java.util.List;
 
 /**
@@ -36,7 +37,7 @@ public record DevBlueprintDto(
     public record Case(String name, String situation, String expected, String basis) {}
 
     public BlueprintDto toBlueprint() {
-        List<BlueprintDto.Case> cs = cases == null ? List.of() : cases.stream().filter(c -> c != null).map(c -> new BlueprintDto.Case(c.name(), c.situation(), c.expected(), c.basis())).toList();
+        List<BlueprintDto.Case> cs = cases == null ? List.of() : cases.stream().filter(Objects::nonNull).map(c -> new BlueprintDto.Case(c.name(), c.situation(), c.expected(), c.basis())).toList();
         return new BlueprintDto(title, summary, code, category, competencies, scenario, api, facts, examples, flaws, judgments, trapKeywords, null,
                 List.of(), List.of(), List.of(), List.of(), cs, neededFiles, fillers,
                 exampleSetups == null ? List.of() : exampleSetups, exampleNote == null ? "" : exampleNote);

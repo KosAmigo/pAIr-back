@@ -206,7 +206,7 @@ class TaskGenBatchLiveTest {
             wait += t.path("runWaitSeconds").asDouble();
             run += t.path("runSeconds").asDouble();
             runs += t.path("runCount").asDouble();
-            t.path("modelSecondsByStage").fields().forEachRemaining(e -> stage.merge(e.getKey(), e.getValue().asDouble(), Double::sum));
+            t.path("modelSecondsByStage").properties().forEach(e -> stage.merge(e.getKey(), e.getValue().asDouble(), Double::sum));
         }
         StringBuilder sb = new StringBuilder(String.format(java.util.Locale.ROOT,
                 "\n단계별 평균 시간(과제 %d개, 과제당 초): 모델 호출 %.0f, 코드 실행 줄서기 %.1f, 코드 실행 %.1f (실행 %.1f번)", n, model / n, wait / n, run / n, runs / n));
@@ -352,7 +352,7 @@ class TaskGenBatchLiveTest {
             if (!p.startsWith(fileRoot)) continue;
             Files.createDirectories(p.getParent());
             if (tf.getContent() != null) {
-                Files.write(p, tf.getContent().getBytes(StandardCharsets.UTF_8));
+                Files.writeString(p, tf.getContent());
             } else if (tf.getStorageKey() != null) {
                 byte[] b = storage.get(tf.getStorageKey()).orElse(null);
                 if (b != null) Files.write(p, b);

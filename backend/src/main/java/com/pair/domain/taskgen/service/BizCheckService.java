@@ -1,7 +1,6 @@
 package com.pair.domain.taskgen.service;
 
 import com.pair.domain.taskgen.dto.BizDraftDto;
-import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import java.util.ArrayList;
@@ -17,7 +16,7 @@ import java.util.regex.Pattern;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-/** 비개발 과제 검사 14개 (설계 6장 + 검수 결과로 더한 3개 + E2·E3 검사 2개) */
+/** 비개발 과제 검사 16개 (설계 6장 + 검수 결과로 더한 3개 + E2·E3 검사 2개 + g33 로 더한 2개) */
 public final class BizCheckService {
 
     // 기준 문서(pAIr-docs 설계/좋은_과제_기준.md, 2026-11-24 개정) 번호 대응.
@@ -40,11 +39,8 @@ public final class BizCheckService {
     static final String TRAP_QUESTION = "함정 문항이 자료 대조를 요구함"; // E3, M3 (단순 조회·같은 계산 반복 금지)
     static final String CSV_SIZE = "CSV가 짧은 값 표임"; // M6 (CSV 에 메모 문장 칸·과한 행이 들어가면 필요한 묶음이 한도를 넘는다)
     static final String CSV_COPY = "문서가 CSV를 옮겨 적지 않음"; // M6, Q4 (한 문서로 풀리면 CSV·다른 문서가 필요 없다)
-
-    /** 근거 문장이 응시자에게 해석을 지시하는 말투 */
-    private static final Pattern DIRECTIVE = Pattern.compile("판단하지\\s*않|해서는\\s*안|하면\\s*안\\s*된|혼동하지|만으로.*하지\\s*않"
-            + "|(잡히|합산되|포함되|반영되|인정되)지\\s*않(는다|습니다|음)" // 규칙 문장("실적으로 잡히지 않는다")
-            + "|원인(은|이)|때문에[^.\\n]{0,30}(과대|과소|부풀|왜곡)|서로\\s*다른\\s*관측값"); // 원인 설명
+    static final String TRAP_REPEAT = "같은 함정 단답이 많지 않음"; // M3, Q3 (같은 함정 계산을 반복하는 단답: 하나를 알면 다 맞힘, g33)
+    static final String ROUND_WORDING = "단답 자릿수 지시가 정답과 맞음"; // M1, M2 (문항이 소수 N째 자리를 요구하는데 정답은 정수: 모순, g33 B11)
 
     /** 지표·용어 정의나 문항이 값을 합치는 방법(차이, 곱, 가중, 비율의 금액)을 알려 주는 말 */
     private static final Pattern PROCEDURE = Pattern.compile("(차이|곱|합산|가중\\s*(평균|합))(을|를|이|가)?\\s*(뜻|의미|말합|가리킵|해당)"
@@ -119,8 +115,8 @@ public final class BizCheckService {
                         n++;
                         try {
                             double got = CalcParserService.eval(q.calc(), ctx.tables);
-                            Double want = BizTableService.num(q.accepted().get(0));
-                            if (!close(got, want)) bad.add("'" + shorten(q.content()) + "' 계산 " + trim(got) + " ≠ 인정 답안 " + q.accepted().get(0));
+                            Double want = BizTableService.num(q.accepted().getFirst());
+                            if (!close(got, want)) bad.add("'" + shorten(q.content()) + "' 계산 " + trim(got) + " ≠ 인정 답안 " + q.accepted().getFirst());
                         } catch (IllegalArgumentException e) {
                             bad.add("'" + shorten(q.content()) + "' " + e.getMessage());
                         }
@@ -158,7 +154,7 @@ public final class BizCheckService {
                     brief = brief.replaceAll("\\d+\\s*(개|가지|페이지|쪽|문단|줄|건)\\s*(이상|이내|이하|씩)?", "");
                     for (var q : d.questions()) {
                         if (q.type() != BizDraftDto.Type.SHORT) continue;
-                        String a = q.accepted().get(0).strip();
+                        String a = q.accepted().getFirst().strip();
                         if (a.matches("\\d{1,2}") && Integer.parseInt(a) <= 10) continue; // 10 이하 작은 정수는 일반 문장에 흔해 정답 노출로 보지 않는다
                         if (Pattern.compile("(?<![\\d.])" + Pattern.quote(a) + "(?![\\d.])").matcher(brief).find()) {
                             return fail("설명·요구사항에 단답형 정답 수치 '" + a + "' 가 들어 있습니다.");
@@ -238,6 +234,14 @@ public final class BizCheckService {
                 check(CSV_COPY, d -> {
                     if (ctx.problem != null) return skipped();
                     return csvCopy(d);
+                }),
+                check(TRAP_REPEAT, d -> {
+                    if (ctx.problem != null) return skipped();
+                    return trapRepeat(d);
+                }),
+                check(ROUND_WORDING, d -> {
+                    if (ctx.problem != null) return skipped();
+                    return roundWording(d);
                 }));
     }
 
@@ -268,7 +272,7 @@ public final class BizCheckService {
             }
         }
         int max = (int) (limit * CSV_SHARE_MAX);
-        if (total > max) bad.add(0, "CSV 전체 " + total + "자 > 맥락 한도 " + limit + "자의 20%(" + max + "자)");
+        if (total > max) bad.addFirst("CSV 전체 " + total + "자 > 맥락 한도 " + limit + "자의 20%(" + max + "자)");
         return bad.isEmpty() ? ok("CSV 가 짧은 값 표입니다(전체 " + total + "자).")
                 : new GenCheckResultDto("", false, String.join(" / ", bad) + ". CSV 는 숫자와 짧은 이름 칸만 두고(메모·확인 기록 같은 문장 칸 금지), 문항에 필요한 행만 남기세요.",
                         GenCheckResultDto.FAIL, List.of("BLUEPRINT"));
@@ -301,13 +305,105 @@ public final class BizCheckService {
 
     // ── 새 검사들 ─────────────────────────────
 
+    /** 같은 열 묶음(둘 이상)을 읽는 단답이 이 수를 넘으면 같은 함정 계산의 반복이다 */
+    static final int MAX_SAME_TRAP_SHORTS = BizBlueprintService.MAX_SAME_TRAP_SHORTS;
+
+    /** 계산식이 읽는 (파일, 열) 묶음. 열이 둘 미만이면 빈 집합(칸 하나 읽기는 같은 계산으로 보지 않는다) */
+    static Set<String> columnSignature(String calc) {
+        Set<String> cols = new java.util.TreeSet<>();
+        if (calc == null) return cols;
+        Matcher m = CALC_REF.matcher(calc);
+        while (m.find()) cols.add(m.group(1) + "#" + m.group(3));
+        return cols.size() >= 2 ? cols : new java.util.TreeSet<>();
+    }
+
+    /** values[i] 가 다른 값 둘 또는 셋의 합이나 차인가(작은 값은 우연히 같기 쉬워 100 미만은 보지 않는다) */
+    static boolean isSumOfOthers(List<Double> values, int i) {
+        Double target = values.get(i);
+        if (target == null || Math.abs(target) < 100) return false;
+        List<Double> others = new ArrayList<>();
+        for (int k = 0; k < values.size(); k++) if (k != i && values.get(k) != null && Math.abs(values.get(k)) >= 10) others.add(values.get(k));
+        for (int a = 0; a < others.size(); a++) {
+            for (int b = a + 1; b < others.size(); b++) {
+                if (close(target, others.get(a) + others.get(b)) || close(target, Math.abs(others.get(a) - others.get(b)))) return true;
+                for (int c = b + 1; c < others.size(); c++) {
+                    if (close(target, others.get(a) + others.get(b) + others.get(c))) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * M3: 같은 함정 계산을 되풀이하는 단답. (1) 같은 열 묶음을 읽는 단답이 3개 이상, (2) 답이 다른 단답들의 합·차인 합산 문항이면 fail.
+     * 단답을 새로 쓰는 일은 설계도의 문항 계획이라 설계도부터 다시 한다(2026-12-01 g33: popup Q2·Q3·Q5, regional Q2·Q3)
+     */
+    static GenCheckResultDto trapRepeat(BizDraftDto d) {
+        List<String> bad = new ArrayList<>();
+        Map<Set<String>, List<Integer>> bySig = new LinkedHashMap<>();
+        List<Double> values = new ArrayList<>();
+        List<Integer> shortNo = new ArrayList<>();
+        for (int i = 0; i < d.questions().size(); i++) {
+            var q = d.questions().get(i);
+            if (q.type() != BizDraftDto.Type.SHORT) continue;
+            shortNo.add(i + 1);
+            values.add(q.accepted().isEmpty() ? null : BizTableService.num(q.accepted().getFirst()));
+            Set<String> sig = columnSignature(q.calc());
+            if (!sig.isEmpty()) bySig.computeIfAbsent(sig, k -> new ArrayList<>()).add(i + 1);
+        }
+        bySig.forEach((sig, qs) -> {
+            if (qs.size() > MAX_SAME_TRAP_SHORTS) bad.add("Q" + qs.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining("·Q")) + " 가 같은 열(" + sig + ")로 같은 함정 계산을 되풀이합니다");
+        });
+        for (int k = 0; k < values.size(); k++) {
+            if (isSumOfOthers(values, k)) bad.add("Q" + shortNo.get(k) + " 의 답이 다른 단답들의 합·차입니다(합산 문항)");
+        }
+        return bad.isEmpty() ? ok("같은 함정 계산을 되풀이하거나 합산하는 단답이 없습니다.")
+                : fail(String.join(" / ", bad) + ". 같은 함정을 묻는 단답은 " + MAX_SAME_TRAP_SHORTS + "개까지, 나머지는 다른 계산이나 판단 문항으로 바꾸세요.").withStages("BLUEPRINT");
+    }
+
+    private static final Pattern DECIMAL_WORDING = Pattern.compile("소수\\s*(첫|둘|셋)\\s*째\\s*자리");
+    private static final Pattern CALC_ROUND = Pattern.compile("round\\(.*,\\s*(-?\\d)\\s*\\)\\s*$");
+
+    /**
+     * M1·M2: 단답 문구가 소수 N째 자리를 요구하는데 계산식의 round 자릿수가 다르면(정답은 정수 버림값 등) 문구와 정답이 모순이다.
+     * 2026-12-01 g33 consultation-bonus-review: "소수 첫째 자리까지 반올림"을 요구하는데 정답은 정수. 문구를 고치면 되므로 문항 글 단계를 다시 한다
+     */
+    static GenCheckResultDto roundWording(BizDraftDto d) {
+        List<String> bad = new ArrayList<>();
+        for (int i = 0; i < d.questions().size(); i++) {
+            var q = d.questions().get(i);
+            if (q.type() != BizDraftDto.Type.SHORT) continue;
+            Matcher w = DECIMAL_WORDING.matcher(q.content());
+            if (!w.find()) continue;
+            int want = w.group(1).equals("첫") ? 1 : w.group(1).equals("둘") ? 2 : 3;
+            Matcher r = CALC_ROUND.matcher(q.calc().strip());
+            boolean intAnswer = q.accepted().stream().noneMatch(a -> a.contains("."));
+            int digits = r.find() ? Integer.parseInt(r.group(1)) : -99;
+            if ((digits != -99 && digits != want) || (digits == -99 && intAnswer && !q.accepted().isEmpty() && isWhole(q.accepted().getFirst()) && usesFloorTrick(q.calc()))) {
+                bad.add("Q" + (i + 1) + " 문구는 소수 " + want + "째 자리를 요구하는데 정답 계산은 " + (digits == -99 ? "정수 처리" : "소수 " + digits + "자리") + "입니다");
+            }
+        }
+        return bad.isEmpty() ? ok("단답 문구의 자릿수 지시가 정답과 맞습니다.")
+                : fail(String.join(" / ", bad) + ". 반올림·자릿수 지시를 문구에서 빼고 '~에 기재되는 값'으로 물으세요.").withStages("QUESTIONS");
+    }
+
+    private static boolean isWhole(String s) {
+        Double v = BizTableService.num(s);
+        return v != null && v == Math.rint(v);
+    }
+
+    /** 계산식이 x-0.5·x+0.5 꼴로 반올림·버림을 흉내 내는가 */
+    private static boolean usesFloorTrick(String calc) {
+        return calc != null && calc.matches(".*[-+]\\s*0\\.5.*");
+    }
+
     /** 계산식의 v(...) 조회 */
     private static final Pattern CALC_LOOKUP = Pattern.compile("v\\(\"[^\"]*\"\\s*,\\s*\"[^\"]*\"\\s*,\\s*\"[^\"]*\"\\s*\\)");
     /** round(식, 자릿수) 의 자릿수 */
     private static final Pattern ROUND_DIGITS = Pattern.compile(",\\s*\\d\\s*\\)");
     private static final Pattern CALC_LITERAL = Pattern.compile("(?<![\\w.])\\d+(?:\\.\\d+)?(?![\\w.])");
-    /** 단위 바꾸기·기간에 흔히 쓰는 수(퍼센트, 천·만 단위, 12달, 365일 등)는 자료에 없어도 된다 */
-    private static final Set<String> CALC_UNIT = Set.of("0", "1", "2", "7", "12", "24", "30", "52", "60", "100", "365", "1000", "10000", "1000000");
+    /** 단위 바꾸기·기간에 흔히 쓰는 수(퍼센트, 천·만 단위, 12달, 365일 등)와 반올림용 0.5(x+0.5, x-0.5)는 자료에 없어도 된다(2026-12-01 g33: 0.5 를 오탐) */
+    private static final Set<String> CALC_UNIT = Set.of("0", "0.5", "1", "2", "7", "10", "12", "24", "30", "52", "60", "100", "365", "1000", "10000", "1000000");
 
     /**
      * 단답형 계산식에 v(...) 조회가 아닌 숫자를 직접 쓰면 그 숫자가 응시자에게 보이는 글(설명·요구사항·자료)이나 문항 문구에 있어야 한다.
@@ -340,7 +436,7 @@ public final class BizCheckService {
     /** 글 안에 그 값(또는 100 배·100 분의 1)이 숫자로 있는가 */
     private static boolean appears(String text, java.math.BigDecimal value) {
         var hundred = java.math.BigDecimal.valueOf(100);
-        for (var v : List.of(value, value.multiply(hundred), value.divide(hundred))) {
+        for (var v : List.of(value, value.multiply(hundred), value.movePointLeft(2))) {
             if (Pattern.compile("(?<![\\d.])" + Pattern.quote(plain(v)) + "(?![\\d]|\\.\\d)").matcher(text).find()) return true;
         }
         return false;
@@ -352,7 +448,7 @@ public final class BizCheckService {
         var matcher = Pattern.compile("(?<![\\d.])(\\d+(?:\\.\\d+)?)\\s*(?:퍼센트|%)").matcher(text);
         while (matcher.find()) {
             var pct = new java.math.BigDecimal(matcher.group(1));
-            var rate = pct.divide(hundred);
+            var rate = pct.movePointLeft(2);
             for (var d : List.of(java.math.BigDecimal.ONE.subtract(rate), java.math.BigDecimal.ONE.add(rate), hundred.subtract(pct), hundred.add(pct))) {
                 if (d.compareTo(value) == 0) return true;
             }
@@ -402,34 +498,6 @@ public final class BizCheckService {
         return bad.isEmpty() ? ok("단답형 " + n + "개의 흔한 오답이 모두 인정 답안과 다릅니다.") : fail(String.join(" / ", bad));
     }
 
-    /** 설명, 요구사항, 문서 쪽 글, 문항 문구 */
-    private static List<String> texts(BizDraftDto d) {
-        List<String> out = new ArrayList<>(d.description());
-        out.addAll(d.requirements());
-        d.documents().forEach(x -> x.pages().forEach(pg -> out.add(PdfMarkdownService.plain(pg))));
-        d.questions().forEach(q -> out.add(q.content()));
-        return out;
-    }
-
-    /** M5: 정의·문항이 계산법을 말하거나, 두 대상의 차이를 직접 말하거나, "원인:"·"~해야 한다" 말투면 문장 이유를 돌려주고 아니면 null */
-    private static String m5Reason(String sentence, boolean candidateText) {
-        if (PROCEDURE.matcher(sentence).find() || DEFINITION_CALC.matcher(sentence).find()) return "계산 방법";
-        if (DIFFERENCE.matcher(sentence).find()) return "차이를 직접 말함";
-        if (CAUSE_LABEL.matcher(sentence).find()) return "원인 표지";
-        // 자료(문서) 속 "~해야 한다"는 판단 지점 근거 같은 사실 서술이 많아 보지 않는다(AI 판정이 본다). 설명·요구사항·문항만 본다
-        if (candidateText && MUST.matcher(sentence).find() && !MUST_OK.matcher(sentence).find()) return "지시 말투";
-        return null;
-    }
-
-    /**
-     * E3, M3: 함정 문항(숨은 결함이 가리키는 문항, 흔한 오답이 있는 단답형)은 자료 하나를 읽어서는 안 풀려야 한다.
-     * 단답형은 계산식이 칸 하나를 그대로 읽는 것이면 fail, 객관식은 정답 보기가 자료 문장 그대로면 fail.
-     * 단답형끼리 계산식이나 답이 같으면(같은 계산 반복) fail
-     */
-    static GenCheckResultDto trapQuestions(BizDraftDto d, String corpus) {
-        return trapQuestions(d, corpus, null);
-    }
-
     /** 계산식의 v("파일", "조건", "열") 하나 */
     private static final Pattern CALC_REF = Pattern.compile("v\\(\"([^\"]*)\"\\s*,\\s*\"([^\"]*)\"\\s*,\\s*\"([^\"]*)\"\\s*\\)");
 
@@ -471,7 +539,7 @@ public final class BizCheckService {
                 String expr = q.calc().replaceAll("v\\(\"[^\"]*\"\\s*,\\s*\"[^\"]*\"\\s*,\\s*\"[^\"]*\"\\s*\\)", "V")
                         .replaceAll("round\\(|,\\s*\\d+\\)|[()\\s]", "");
                 if (expr.equals("V")) bad.add("Q" + (i + 1) + " 는 자료 칸 하나를 그대로 읽는 문항입니다");
-                else if (!q.accepted().isEmpty() && singleCellValue(BizTableService.num(q.accepted().get(0)), q.calc(), tables)) {
+                else if (!q.accepted().isEmpty() && singleCellValue(BizTableService.num(q.accepted().getFirst()), q.calc(), tables)) {
                     cellSame = true;
                     bad.add("Q" + (i + 1) + " 의 정답이 " + CELL_SAME); // 계산식이 있어도 값이 칸 하나와 같으면 함정이 사라진 것(설계도의 정의가 답을 정함)
                 }
@@ -487,7 +555,7 @@ public final class BizCheckService {
                 var a = d.questions().get(i);
                 var b = d.questions().get(j);
                 if (a.type() != BizDraftDto.Type.SHORT || b.type() != BizDraftDto.Type.SHORT) continue;
-                if (squash(a.calc()).equals(squash(b.calc())) || close(BizTableService.num(a.accepted().get(0)), BizTableService.num(b.accepted().get(0)))) {
+                if (squash(a.calc()).equals(squash(b.calc())) || close(BizTableService.num(a.accepted().getFirst()), BizTableService.num(b.accepted().getFirst()))) {
                     bad.add("Q" + (i + 1) + " 와 Q" + (j + 1) + " 가 같은 계산입니다");
                 }
             }
@@ -518,7 +586,7 @@ public final class BizCheckService {
             return fail("3번째 후속 질문에 정답을 드러내는 말이 있습니다: " + hits.stream().map(h -> "'" + h + "'").toList()
                     + ". 핵심어 없이 검증 방법만 묻도록 고치세요.");
         }
-        if (d.followUps().get(0).strip().equals(q.strip()) || d.followUps().get(1).strip().equals(q.strip())) {
+        if (d.followUps().getFirst().strip().equals(q.strip()) || d.followUps().get(1).strip().equals(q.strip())) {
             return fail("3번째 후속 질문이 앞의 공용 질문과 같습니다. 이 과제의 함정에 맞춘 질문 1개를 쓰세요.");
         }
         return ok("3번째 후속 질문이 따로 있고 핵심어가 없습니다.");
@@ -613,7 +681,7 @@ public final class BizCheckService {
             } else {
                 shorts++;
                 if (isEmpty(q.accepted()) || q.accepted().stream().anyMatch(BizCheckService::blank)) return "단답형에 인정 답안이 없습니다: " + shorten(q.content());
-                if (BizTableService.num(q.accepted().get(0)) == null) return "단답형 인정 답안 첫 번째는 숫자여야 합니다: " + q.accepted().get(0);
+                if (BizTableService.num(q.accepted().getFirst()) == null) return "단답형 인정 답안 첫 번째는 숫자여야 합니다: " + q.accepted().getFirst();
                 if (blank(q.calc())) return "단답형에 계산식(calc)이 없습니다: " + shorten(q.content());
             }
             if (q.sources() == null) return "문항에 근거 문서(sources)가 없습니다: " + shorten(q.content());
@@ -693,7 +761,7 @@ public final class BizCheckService {
 
     // ── 공통 ─────────────────────────────
 
-    /** 한 Draft 의 공통 계산: 형식 검사 결과, CSV 표, 문서 쪽 수 */
+    /* 한 Draft 의 공통 계산: 형식 검사 결과, CSV 표, 문서 쪽 수 */
     /** 객관식 정답 보기 개수 같은, 다른 검사를 막지 않는 형식 문제(형식 검사만 실패시키고 나머지 검사는 계속 돈다) */
     static String softProblem(BizDraftDto d) {
         if (d == null || d.questions() == null) return null;

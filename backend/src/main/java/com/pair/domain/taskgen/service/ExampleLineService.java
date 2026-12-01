@@ -86,7 +86,7 @@ final class ExampleLineService {
         List<List<String>> args = new ArrayList<>();
         for (var a : nz(e.args())) {
             if (a == null || a.isEmpty()) continue;
-            args.add(List.of(str(a.get(0)), a.size() > 1 ? str(a.get(1)) : ""));
+            args.add(List.of(str(a.getFirst()), a.size() > 1 ? str(a.get(1)) : ""));
         }
         m.put("args", args);
         m.put("expected", str(e.expected()));

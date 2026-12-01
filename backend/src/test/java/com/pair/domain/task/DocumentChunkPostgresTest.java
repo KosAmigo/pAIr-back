@@ -100,21 +100,21 @@ class DocumentChunkPostgresTest {
         assertThat(stored.get(fileA).get(2).embedding()).isEqualTo(axis(2));
         assertThat(stored.get(fileA).get(2).content()).isEqualTo("내용 " + fileA + "-2");
         assertThat(stored.get(fileA).get(2).pageNo()).isEqualTo(3);
-        assertThat(chunks.find(List.of(fileA), false).get(fileA).get(0).content()).isNull();
+        assertThat(chunks.find(List.of(fileA), false).get(fileA).getFirst().content()).isNull();
 
         // A 만 거르면 B 조각은 절대 안 나온다. 검색 문장마다 상위 3개
         var near = chunks.nearest(List.of(fileA), List.of(axis(1), axis(3)), 3);
         assertThat(near).hasSize(2);
         assertThat(near.get(0)).hasSize(3);
-        assertThat(near.get(0).get(0).chunkNo()).isEqualTo(1);
-        assertThat(near.get(1).get(0).chunkNo()).isEqualTo(3);
+        assertThat(near.getFirst().getFirst().chunkNo()).isEqualTo(1);
+        assertThat(near.get(1).getFirst().chunkNo()).isEqualTo(3);
         assertThat(near.stream().flatMap(List::stream)).allMatch(c -> c.fileId() == fileA);
 
         // B 만 거르면 B 에서만 나온다(조각이 2개뿐이라 2개)
         var onlyB = chunks.nearest(List.of(fileB), List.of(axis(0)), 3);
-        assertThat(onlyB.get(0)).extracting(DocumentChunkDto::fileId).containsOnly(fileB);
-        assertThat(onlyB.get(0)).hasSize(2);
-        assertThat(onlyB.get(0).get(0).chunkNo()).isEqualTo(0);
+        assertThat(onlyB.getFirst()).extracting(DocumentChunkDto::fileId).containsOnly(fileB);
+        assertThat(onlyB.getFirst()).hasSize(2);
+        assertThat(onlyB.getFirst().getFirst().chunkNo()).isEqualTo(0);
     }
 
     @Test
@@ -126,6 +126,6 @@ class DocumentChunkPostgresTest {
 
         chunks.deleteByFiles(List.of(fileA));
         assertThat(chunks.find(List.of(fileA), false)).isEmpty();
-        assertThat(chunks.nearest(List.of(fileA), List.of(axis(7)), 3).get(0)).isEmpty();
+        assertThat(chunks.nearest(List.of(fileA), List.of(axis(7)), 3).getFirst()).isEmpty();
     }
 }

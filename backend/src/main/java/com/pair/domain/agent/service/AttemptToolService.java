@@ -115,7 +115,7 @@ public class AttemptToolService implements AgentToolService {
             shown++;
             sb.append(String.format("#T%02d %s [%s]%n", t.turn(), t.role(), t.at())).append(clip(t.text(), 3000)).append("\n\n");
         }
-        if (shown == 0) return turns.isEmpty() ? "(no chat turns)" : "(no turns in that range; the chat has turns 1.." + turns.get(turns.size() - 1).turn() + ")";
+        if (shown == 0) return turns.isEmpty() ? "(no chat turns)" : "(no turns in that range; the chat has turns 1.." + turns.getLast().turn() + ")";
         return clip(sb.toString().stripTrailing(), DEFAULT_LIMIT * 2);
     }
 
@@ -145,7 +145,9 @@ public class AttemptToolService implements AgentToolService {
 
     String readEvent(JsonNode args) {
         String id = req(args, "attemptId");
-        int index = optInt(args, "index");
+        Integer indexArg = optInt(args, "index");
+        if (indexArg == null) throw new AgentToolException("Missing argument: index");
+        int index = indexArg;
         List<JsonNode> events = lookup(r -> r.events(realId(id)), id);
         if (index < 0 || index >= events.size()) throw new AgentToolException("No event with index " + index + "; valid indexes are 0.." + (events.size() - 1));
         try {
@@ -207,7 +209,7 @@ public class AttemptToolService implements AgentToolService {
         StringBuilder sb = new StringBuilder();
         // 값 순서를 고정한다(저장 쪽 Map 순서는 실행마다 다를 수 있음): path 먼저, 나머지는 이름순
         java.util.TreeMap<String, JsonNode> sorted = new java.util.TreeMap<>((a, b) -> a.equals(b) ? 0 : a.equals("path") ? -1 : b.equals("path") ? 1 : a.compareTo(b));
-        for (Iterator<Map.Entry<String, JsonNode>> it = e.fields(); it.hasNext();) {
+        for (Iterator<Map.Entry<String, JsonNode>> it = e.properties().iterator(); it.hasNext();) {
             var f = it.next();
             sorted.put(f.getKey(), f.getValue());
         }

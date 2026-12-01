@@ -88,7 +88,7 @@ public class RedisScoringQueueService implements ScoringQueueService {
                 StreamReadOptions.empty().count(1).block(wait),
                 StreamOffset.create(jobs, ReadOffset.lastConsumed()));
         if (records == null || records.isEmpty()) return Optional.empty();
-        return Optional.of(toJob(records.get(0)));
+        return Optional.of(toJob(records.getFirst()));
     }
 
     @Override
@@ -153,7 +153,7 @@ public class RedisScoringQueueService implements ScoringQueueService {
                 streams.acknowledge(jobs, GROUP, message.getId()); // 내용이 사라진 항목은 정리만 한다
                 continue;
             }
-            ScoringJobDto job = toJob(body.get(0));
+            ScoringJobDto job = toJob(body.getFirst());
             finish(job);
             if (job.attempt() >= maxAttempts) {
                 fail(new ScoringJobDto(job.messageId(), job.attemptId(), job.attempt()), "처리 중 응답이 없어 포기했습니다");

@@ -18,7 +18,7 @@ class TaskTextCheckTest {
     @DisplayName("같은 문장이 문서에 2번 이상 나오면 실패(띄어쓰기·문장부호 무시). 쪽 제목(첫 줄)이 같은 것은 괜찮고, 설명·요구사항과 문서의 같은 문장은 설계도 사실일 때만 센다")
     void duplicateSentences() {
         BlueprintDto bp = TaskPipelineServiceTest.bizBlueprint();
-        String fact = bp.facts().get(0).text();
+        String fact = bp.facts().getFirst().text();
         String page1 = "2024년 상반기 운영 메모\n수납 기록과 공제 기록을 대조했다.";
         String page2 = "2024년 상반기 운영 메모\n제작 담당자는 같은 소재를 반복 사용했다고 보고했다.";
         assertThat(TaskWritingService.duplicateCheck(List.of(page1, page2), "근거를 자료 수치로 제시하세요 라고 안내합니다.\n근거를 자료 수치로 제시하세요 라고 안내합니다.", bp).ok()).isTrue();
@@ -59,9 +59,9 @@ class TaskTextCheckTest {
     @DisplayName("설계도가 오답 방식을 적으면 그 오답을 정답과 가르는 다른 사례(separatedBy)가 있어야 하고, 정답 쪽 프롬프트는 그 사례로 오답을 떨어뜨리게 한다")
     void wrongAnswerNeedsSeparatingCase() {
         BlueprintDto b = TaskPipelineServiceTest.devBlueprint();
-        var flaw = b.flaws().get(0);
+        var flaw = b.flaws().getFirst();
         var sep = new BlueprintDto.Case("roundingDiffers", "할인 0.125, 0.125 등록 뒤 합계", "0.250", "할인 0.125, 0.125를 등록한 뒤 totalDiscount() → 0.250");
-        var cases = List.of(b.cases().get(0), sep);
+        var cases = List.of(b.cases().getFirst(), sep);
 
         var none = new BlueprintDto.Flaw(flaw.what(), flaw.where(), flaw.evidence(), flaw.caughtBy(), "반올림으로 때운다", null);
         assertThat(BlueprintService.problems(withFlaw(b, none, cases), false)).anyMatch(p -> p.contains("가르는 사례"));
@@ -150,8 +150,8 @@ class TaskTextCheckTest {
                 .start(new com.pair.domain.taskgen.dto.TaskGenRequest("DEV", "결제 할인 계산", "소수 금액 누적 오차", "SELF", 20));
         DevDraftDto d = run.create(s -> {});
 
-        assertThat(d.altSolutions().get(0).files()).extracting(DevDraftDto.FileDraft::path).containsOnly("src/shop/PaymentDiscount.java");
-        assertThat(d.wrongFixes().get(0).files()).extracting(DevDraftDto.FileDraft::path).containsOnly("src/shop/PaymentDiscount.java");
+        assertThat(d.altSolutions().getFirst().files()).extracting(DevDraftDto.FileDraft::path).containsOnly("src/shop/PaymentDiscount.java");
+        assertThat(d.wrongFixes().getFirst().files()).extracting(DevDraftDto.FileDraft::path).containsOnly("src/shop/PaymentDiscount.java");
     }
 
     private static com.pair.domain.taskgen.dto.DevAnswerDto withNotes(com.pair.domain.taskgen.dto.DevAnswerDto a) {
@@ -268,10 +268,10 @@ class TaskTextCheckTest {
     @DisplayName("DEV 설계도: 판단 지점의 선택지 문장이 사례 근거나 예와 같으면 그 선택으로 정해져 걸린다. 선택지와 상관없는 사례는 통과")
     void judgmentPinnedByCaseOrExample() {
         BlueprintDto b = TaskPipelineServiceTest.devBlueprint();
-        String optionFact = b.judgments().get(0).options().get(0).fact();
+        String optionFact = b.judgments().getFirst().options().getFirst().fact();
         var pinnedCase = new BlueprintDto.Case("pinned", "상황", "0.00", optionFact);
         var withPinned = new BlueprintDto(b.title(), b.summary(), b.code(), b.category(), b.competencies(), b.scenario(), b.api(), b.facts(), b.examples(), b.flaws(),
-                b.judgments(), b.trapKeywords(), b.conclusion(), b.tables(), b.figures(), b.docs(), b.questionPlan(), List.of(b.cases().get(0), pinnedCase));
+                b.judgments(), b.trapKeywords(), b.conclusion(), b.tables(), b.figures(), b.docs(), b.questionPlan(), List.of(b.cases().getFirst(), pinnedCase));
         assertThat(DevBlueprintService.pinnedJudgments(withPinned)).anyMatch(p -> p.contains("pinned"));
         assertThat(BlueprintService.problems(withPinned, false)).anyMatch(p -> p.contains("그 선택으로 결과가 정해집니다"));
 
@@ -326,7 +326,7 @@ class TaskTextCheckTest {
     @DisplayName("C-3: 테스트 근거 입력에 근거 종류(예/사실)가 붙고, 프롬프트는 사실 근거는 '끌어낼 수 있으면' 충분하다고 한다. 설계도 프롬프트도 같은 기준")
     void c3_backingAcceptsDerivableFact() {
         BlueprintDto b = TaskPipelineServiceTest.devBlueprint();
-        var example = new BlueprintDto.Case("c1", "상황", "0.250", b.examples().get(0).input() + " → " + b.examples().get(0).expected());
+        var example = new BlueprintDto.Case("c1", "상황", "0.250", b.examples().getFirst().input() + " → " + b.examples().getFirst().expected());
         var fact = new BlueprintDto.Case("c2", "상황", "0.30", "7월 3일 접수 로그: 다른 입력의 기록");
         assertThat(TaskReviewService.basisKind(b, example)).startsWith("예(");
         assertThat(TaskReviewService.basisKind(b, fact)).isEqualTo("사실");
@@ -384,8 +384,8 @@ class TaskTextCheckTest {
         assertThat(altGen("shop.HiddenCartTest.couponOnce").altRun(d, alt).violations()).isEmpty(); // 결함을 안 고침
         var strict = altGen("shop.HiddenCartTest.couponOnce", "shop.HiddenCartTest.otherStrict").altRun(d, alt).violations();
         assertThat(strict).hasSize(1);
-        assertThat(strict.get(0).quote()).contains("otherStrict").doesNotContain("couponOnce(");
-        assertThat(strict.get(0).stage()).isEqualTo("BLUEPRINT");
+        assertThat(strict.getFirst().quote()).contains("otherStrict").doesNotContain("couponOnce(");
+        assertThat(strict.getFirst().stage()).isEqualTo("BLUEPRINT");
     }
 
     @Test
@@ -431,7 +431,7 @@ class TaskTextCheckTest {
     @DisplayName("C-7: BIZ 설계도의 결함 caughtBy 에 '결론'을 쓸 수 있다(DEV 는 사례 name 이어야 함)")
     void c7_conclusionCaughtBy() {
         BlueprintDto b = TaskPipelineServiceTest.bizBlueprint();
-        var flaw = b.flaws().get(0);
+        var flaw = b.flaws().getFirst();
         var conclusion = new BlueprintDto.Flaw(flaw.what(), flaw.where(), flaw.evidence(), "결론");
         var bp = new BlueprintDto(b.title(), b.summary(), b.code(), b.category(), b.competencies(), b.scenario(), b.api(), b.facts(), b.examples(),
                 List.of(conclusion), b.judgments(), b.trapKeywords(), b.conclusion(), b.tables(), b.figures(), b.docs(), b.questionPlan(), b.cases());
@@ -455,7 +455,7 @@ class TaskTextCheckTest {
         // 정규화가 본문을 떼고, 본문이 남은 설계도는 거부된다
         BlueprintDto b = withApi(List.of(api));
         assertThat(BlueprintService.problems(b, false)).anyMatch(p -> p.contains("시그니처만 쓰고"));
-        assertThat(BlueprintService.normalized(b, false).api().get(0)).isEqualTo("추가: Reservation.isExpired(Instant now): boolean");
+        assertThat(BlueprintService.normalized(b, false).api().getFirst()).isEqualTo("추가: Reservation.isExpired(Instant now): boolean");
 
         // 불일치하면 설계도 문자열 전체와 시작 코드의 선언을 그대로 보여 준다
         var wrong = List.of(new DevDraftDto.FileDraft("src/shop/Reservation.java", "package shop;\nclass Reservation {\n boolean isExpired(java.time.Instant now, int grace) { throw new UnsupportedOperationException(\"TODO\"); }\n}\n"));
@@ -476,7 +476,7 @@ class TaskTextCheckTest {
         var fakes = FakeImplService.fakes(d);
         assertThat(fakes).extracting(FakeImplService.Fake::method, FakeImplService.Fake::constant).containsExactly(
                 org.assertj.core.groups.Tuple.tuple("isExpired", "true"), org.assertj.core.groups.Tuple.tuple("isExpired", "false")); // void touch() 는 건너뜀
-        assertThat(fakes.get(0).content()).contains("return true;").doesNotContain("age > 10");
+        assertThat(fakes.getFirst().content()).contains("return true;").doesNotContain("age > 10");
         assertThat(FakeImplService.constants("List<String>")).containsExactly("java.util.List.of()");
         assertThat(FakeImplService.constants("long")).containsExactly("0L");
         assertThat(FakeImplService.constants("void")).isEmpty();
@@ -510,7 +510,7 @@ class TaskTextCheckTest {
         assertThat(TaskPromptService.check("answer-key")).contains("여러 조건 기준의 결합 방식이 자료에 없음").contains("모두 충족해야");
         var d = BizFixtures.good("g1");
         String in = TaskReviewService.bizInput(TaskReviewService.Check.ANSWER_KEY, TaskGenFixtures.form(), TaskPipelineServiceTest.bizBlueprint(), d);
-        assertThat(in).contains("[응시자 자료(문서·CSV)]").contains(d.description().get(0));
+        assertThat(in).contains("[응시자 자료(문서·CSV)]").contains(d.description().getFirst());
     }
 
     @Test

@@ -200,7 +200,7 @@ class QuestionApiTest extends BearerIntegrationTest {
 
     @Test
     void 다른_과제_문항_보기_유형_불일치_개수_오류는_400() throws Exception {
-        long devChoice = choices.findByQuestionIdOrderByIdAsc(devQuestion).get(0).getId();
+        long devChoice = choices.findByQuestionIdOrderByIdAsc(devQuestion).getFirst().getId();
         putAnswer(id, devQuestion, "{\"choiceIds\":[" + devChoice + "]}", token()).andExpect(status().isBadRequest()); // 다른 과제의 문항
         putAnswer(id, single, "{\"choiceIds\":[" + devChoice + "]}", token()).andExpect(status().isBadRequest()); // 다른 문항의 보기
         putAnswer(id, single, "{\"choiceIds\":[" + multiA + "]}", token()).andExpect(status().isBadRequest());

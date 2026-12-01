@@ -9,9 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Stream;
 
 import org.apache.pdfbox.Loader;
@@ -28,7 +26,6 @@ import com.pair.domain.agent.service.AgentDefinitionService;
 import com.pair.domain.agent.service.AgentRunnerService;
 import com.pair.domain.agent.service.AgentSchemaService;
 import com.pair.domain.task.dto.AiLimitsDto;
-import com.pair.domain.taskgen.dto.AltSolutionDto;
 import com.pair.domain.taskgen.dto.BizDraftDto;
 import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.global.config.AgentProperties;
@@ -72,10 +69,6 @@ class TaskgenAgentMeasureLiveTest {
 
     private static double lunaCost(long in, long out) {
         return in * 0.10 / 1e6 + out * 0.50 / 1e6;
-    }
-
-    private static double solCost(long in, long out) {
-        return in * 2.0 / 1e6 + out * 10.0 / 1e6;
     }
 
     private static void log(String s) {

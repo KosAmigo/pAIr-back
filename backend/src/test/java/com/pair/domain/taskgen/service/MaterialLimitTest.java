@@ -104,11 +104,11 @@ class MaterialLimitTest {
         List<String> names = new java.util.ArrayList<>(d.documents().stream().map(BizDraftDto.DocDraft::path).toList());
         d.csvFiles().forEach(f -> names.add(f.path()));
         names.sort(String.CASE_INSENSITIVE_ORDER); // 이름순(응시 화면 파일 목록과 같음)으로 앞에서부터 붙인다
-        assertThat(limited).contains("[자료 " + names.get(0));
+        assertThat(limited).contains("[자료 " + names.getFirst());
         names.stream().skip(1).forEach(n -> assertThat(limited).doesNotContain("[자료 " + n));
         assertThat(limited).contains("[문항]").contains("Q1.");
         String unlimited = BizSoloSolveService.prompt(d);
-        assertThat(unlimited).contains(d.documents().get(1).path()).contains(d.csvFiles().get(0).path());
+        assertThat(unlimited).contains(d.documents().get(1).path()).contains(d.csvFiles().getFirst().path());
     }
 
     // ── M6 결정적 검사 ─────────────────────────────
@@ -177,7 +177,7 @@ class MaterialLimitTest {
         assertThat(one.needsRegeneration()).isFalse();
         assertThat(one.detail()).contains("1개");
         // 사례 근거 사실이 NOTES.md 에 있으면 코드 파일(결함 위치) + NOTES.md = 2개
-        String basis = base.cases().get(0).basis();
+        String basis = base.cases().getFirst().basis();
         List<BlueprintDto.Fact> moved = base.facts().stream().map(f -> f.text().equals(basis) ? new BlueprintDto.Fact(f.text(), "NOTES.md") : f).toList();
         GenCheckResultDto two = MaterialGateService.evidence(withFacts(base, moved));
         assertThat(two.ok()).isTrue();
@@ -260,7 +260,7 @@ class MaterialLimitTest {
         BlueprintDto b = bp(List.of("src/shop/PaymentDiscount.java"), List.of(conf("src/shop/AuditLog.java", "감사 로그 기록")));
         String input = FillerService.input(b, 3000, "");
         assertThat(input).contains(b.scenario()).contains("src/shop/AuditLog.java").contains("감사 로그 기록").contains("src/shop/PaymentDiscount.java").contains("3000");
-        for (String secret : List.of(b.flaws().get(0).what(), b.flaws().get(0).where(), "totalsExactly", "double", "부동소수점", TaskPipelineServiceTest.F_SETTLE, TaskPipelineServiceTest.EX1_IN)) {
+        for (String secret : List.of(b.flaws().getFirst().what(), b.flaws().getFirst().where(), "totalsExactly", "double", "부동소수점", TaskPipelineServiceTest.F_SETTLE, TaskPipelineServiceTest.EX1_IN)) {
             assertThat(input).as(secret).doesNotContain(secret);
         }
     }
@@ -273,7 +273,7 @@ class MaterialLimitTest {
                 new DevDraftDto.FileDraft("src/f2.java", "  "), new DevDraftDto.FileDraft("src/other.java", "class O {}")));
         FillerDto clean = FillerService.sanitized(raw, b);
         assertThat(clean.files()).extracting(DevDraftDto.FileDraft::path).containsExactly("src/f1.java");
-        assertThat(clean.files().get(0).content()).isEqualTo("class F1 {}");
+        assertThat(clean.files().getFirst().content()).isEqualTo("class F1 {}");
     }
 
     @Test
@@ -366,7 +366,7 @@ class MaterialLimitTest {
         int calls = ai.order.size();
         run.redo(failed, s -> {});
         assertThat(ai.order.subList(calls, ai.order.size())).containsOnly(FillerDto.class).hasSize(4); // 설계도·작성·코드·정답은 다시 안 돈다
-        assertThat(ai.users.get(ai.users.size() - 1)).contains("자료 전체"); // 앞서 실패한 이유를 알려 준다
+        assertThat(ai.users.getLast()).contains("자료 전체"); // 앞서 실패한 이유를 알려 준다
         assertThat(run.checks().stream().filter(GenCheckResultDto::needsRegeneration).toList()).isEmpty();
     }
 

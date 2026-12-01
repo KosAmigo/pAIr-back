@@ -27,7 +27,7 @@ final class BlueprintService {
         places.add(DESCRIPTION);
         if (biz) docs.forEach(d -> places.add(d.path()));
         else places.add(NOTES);
-        String fallback = biz && !docs.isEmpty() ? docs.get(0).path() : DESCRIPTION;
+        String fallback = biz && !docs.isEmpty() ? docs.getFirst().path() : DESCRIPTION;
 
         List<BlueprintDto.Fact> facts = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
@@ -43,7 +43,7 @@ final class BlueprintService {
         for (var f : nz(b.flaws())) required.add(f.evidence());
         for (var c : nz(b.cases())) { // 사례의 근거는 반드시 응시자 자료에 들어간다(M2)
             var example = biz ? null : ExampleLineService.basisExample(b, c);
-            if (example != null && ExampleLineService.shown(b, example)) continue; // 근거가 예면 코드가 요구사항 예 줄로 넣는다(Q7: 설명에 Java 호출 문장을 넣지 않는다)
+            if (ExampleLineService.shown(b, example)) continue; // 근거가 예면 코드가 요구사항 예 줄로 넣는다(Q7: 설명에 Java 호출 문장을 넣지 않는다)
             required.add(c.basis());
         }
         for (String r : required) {
@@ -142,7 +142,7 @@ final class BlueprintService {
     static List<String> multiSentenceFacts(BlueprintDto b) {
         List<String> bad = new ArrayList<>();
         for (var f : nz(b.facts())) {
-            long n = java.util.Arrays.stream(f.text().split("\s/\s")).mapToLong(part -> TaskWritingService.sentences(part).size()).sum();
+            long n = java.util.Arrays.stream(f.text().split(" / ")).mapToLong(part -> TaskWritingService.sentences(part).size()).sum();
             if (n > 1) {
                 bad.add("사실·근거 하나에 문장이 " + n + "개입니다: '" + (f.text().length() > 40 ? f.text().substring(0, 40) + "…" : f.text())
                         + "'. 사실, 판단 근거·선택지 fact, 결함 evidence, 사례 basis 는 문장 하나씩만 쓰고, 여러 기록은 사실을 따로 나눠 적으세요(줄바꿈이나 '/' 로 잇지 않기)");
