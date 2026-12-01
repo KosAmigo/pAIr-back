@@ -163,6 +163,7 @@ final class GenReportService {
             m.put("status", "error");
             m.put("reason", d);
         }
+        if (d.contains(SoloSolveService.UNFAIR_WARN_HEAD)) m.put("unfairSuspect", true);
         return m;
     }
 

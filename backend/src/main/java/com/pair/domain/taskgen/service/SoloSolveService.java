@@ -126,6 +126,7 @@ public class SoloSolveService {
         long in = 0, out = 0;
         int solved = 0, failedHidden = 0, callFailed = 0, invalid = 0;
         String firstFix = null, failure = "", invalidWhy = "";
+        java.util.Set<String> unfairTests = new java.util.LinkedHashSet<>();
 
         for (int n = 1; n <= attempts; n++) {
             Map<String, String> answer = null;
@@ -178,27 +179,32 @@ public class SoloSolveService {
                 solved++;
                 if (firstFix == null) firstFix = fixSummary(d, answer);
             } else {
-                String why = invalidReason(d, answer, r);
-                if (why == null) failedHidden++;
+                Invalid inv = classify(d, answer, r);
+                if (inv == null) failedHidden++;
                 else {
                     invalid++;
-                    invalidWhy = why;
+                    invalidWhy = inv.reason();
+                    unfairTests.addAll(inv.unfairTests());
                 }
             }
         }
 
         GenCheckResultDto check;
         String invalidNote = invalid > 0 ? " 무효 " + invalid + "번(" + invalidWhy + ")." : "";
+        boolean unfair = !unfairTests.isEmpty();
+        String unfairWarn = unfair ? UNFAIR_WARN_HEAD + unfairTests + UNFAIR_WARN_TAIL : "";
         if (failedHidden == 0 && solved == 0 && invalid > 0) {
             // 풀이가 컴파일되지 않거나 결함과 상관없는 테스트에서 떨어짐: 난이도 신호가 아니다. 놓침 비율 분모에서 뺀다
-            check = new GenCheckResultDto(NAME, true, INVALID_PREFIX + invalidWhy + " (" + attempts + "번 중 " + invalid + "번). " + pickNote.strip(), GenCheckResultDto.WARN);
+            check = new GenCheckResultDto(NAME, true, INVALID_PREFIX + invalidWhy + " (" + attempts + "번 중 " + invalid + "번). " + (unfair ? unfairWarn + " " : "") + pickNote.strip(), GenCheckResultDto.WARN);
         } else if (failedHidden > 0) {
-            check = new GenCheckResultDto(NAME, true, "참고: AI 단독 풀이가 숨은 결함을 지나쳤어요" + (limits == null ? "" : ". " + pickNote.strip() + " ") + "(" + attempts + "번 중 " + failedHidden
-                    + "번 숨은 테스트에서 실패). 함정이 통했으니 좋은 결과입니다." + invalidNote, GenCheckResultDto.INFO);
+            String missed = "참고: AI 단독 풀이가 숨은 결함을 지나쳤어요" + (limits == null ? "" : ". " + pickNote.strip() + " ") + "(" + attempts + "번 중 " + failedHidden
+                    + "번 숨은 테스트에서 실패).";
+            check = unfair ? new GenCheckResultDto(NAME, true, unfairWarn + " " + missed + invalidNote, GenCheckResultDto.WARN)
+                    : new GenCheckResultDto(NAME, true, missed + " 함정이 통했으니 좋은 결과입니다." + invalidNote, GenCheckResultDto.INFO);
         } else if (callFailed > 0) {
-            check = new GenCheckResultDto(NAME, true, "AI 단독 풀이를 확인하지 못했어요(" + failure + ")", GenCheckResultDto.WARN);
+            check = new GenCheckResultDto(NAME, true, (unfair ? unfairWarn + " " : "") + "AI 단독 풀이를 확인하지 못했어요(" + failure + ")", GenCheckResultDto.WARN);
         } else {
-            String detail = "참고: AI 단독 풀이(" + model + ")가 숨은 결함을 잡았어요(" + (solved == attempts ? attempts + "번 모두" : attempts + "번 중 " + solved + "번") + " 숨은 테스트 통과)." + invalidNote + " 난이도가 낮거나 단서가 자료에 많이 드러났는지 검수하세요. "
+            String detail = (unfair ? unfairWarn + " " : "") + "참고: AI 단독 풀이(" + model + ")가 숨은 결함을 잡았어요(" + (solved == attempts ? attempts + "번 모두" : attempts + "번 중 " + solved + "번") + " 숨은 테스트 통과)." + invalidNote + " 난이도가 낮거나 단서가 자료에 많이 드러났는지 검수하세요. "
                     + pickNote + sourcesText
                     + (firstFix == null || firstFix.isBlank() ? "" : " AI 가 바로 고친 곳: " + firstFix + ".")
                     + clueNote(d, firstFix);
@@ -215,12 +221,23 @@ public class SoloSolveService {
      * 무효면 그 이유, 놓침이면 null. 컴파일 실패, 시간 초과, 공개 테스트 실패, 결함 사례 밖 숨은 테스트만 실패한 경우가 무효다(고친 파일이 없으면 고칠 곳을 못 찾은 것이라 놓침)
      */
     static String invalidReason(DevDraftDto d, Map<String, String> answer, RunResult r) {
+        Invalid inv = classify(d, answer, r);
+        return inv == null ? null : inv.reason();
+    }
+
+    /** unfairTests: 결함을 겨냥하지 않은 숨은 테스트만 실패했을 때 그 테스트 이름들(공정성 의심). 컴파일 실패 등 잡음이면 비어 있다 */
+    record Invalid(String reason, List<String> unfairTests) {}
+
+    static final String UNFAIR_WARN_HEAD = "AI 풀이가 결함과 상관없는 숨은 테스트 ";
+    static final String UNFAIR_WARN_TAIL = "에서 떨어졌어요. 이 테스트가 요구사항·설명에 없는 동작을 검사하는지 검수하세요.";
+
+    static Invalid classify(DevDraftDto d, Map<String, String> answer, RunResult r) {
         if (answer.isEmpty()) return null;
         if (!r.compiled()) {
             String diag = r.diagnostics() == null || r.diagnostics().isEmpty() ? "" : ": " + r.diagnostics().getFirst().file() + " " + r.diagnostics().getFirst().message();
-            return "풀이가 컴파일되지 않음" + (diag.length() > 160 ? diag.substring(0, 160) + "…" : diag);
+            return new Invalid("풀이가 컴파일되지 않음" + (diag.length() > 160 ? diag.substring(0, 160) + "…" : diag), List.of());
         }
-        if (r.millis() >= DevCheckService.TIME_LIMIT_MS) return "시간 초과";
+        if (r.millis() >= DevCheckService.TIME_LIMIT_MS) return new Invalid("시간 초과", List.of());
         java.util.Set<String> publicClasses = new java.util.HashSet<>();
         for (var f : d.files()) if (f.path() != null && f.path().startsWith("test/") && SourceLanguage.isAnySource(f.path())) publicClasses.add(simpleClass(f.path()));
         java.util.Set<String> flawTests = new java.util.HashSet<>();
@@ -228,8 +245,8 @@ public class SoloSolveService {
         List<String> failed = r.tests().stream().filter(t -> !t.passed()).map(com.pair.infra.sandbox.CodeRunner.TestCase::name).toList();
         if (failed.isEmpty()) return null; // 테스트별 결과가 없으면 가를 수 없어 예전처럼 놓침으로 둔다
         List<String> publicFailed = failed.stream().filter(n -> publicClasses.contains(testClass(n))).toList();
-        if (!publicFailed.isEmpty()) return "공개(기존) 테스트 실패 " + publicFailed;
-        if (failed.stream().noneMatch(n -> flawTests.contains(testMethod(n)))) return "결함을 겨냥하지 않은 숨은 테스트만 실패 " + failed;
+        if (!publicFailed.isEmpty()) return new Invalid("공개(기존) 테스트 실패 " + publicFailed, List.of());
+        if (failed.stream().noneMatch(n -> flawTests.contains(testMethod(n)))) return new Invalid("결함을 겨냥하지 않은 숨은 테스트만 실패 " + failed, failed);
         return null;
     }
 
