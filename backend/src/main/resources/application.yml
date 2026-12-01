@@ -179,6 +179,8 @@ pair:
       GOLD: 70
       SILVER: 50
       BRONZE: 30
+    # 과제 추천: 내 MMR 로 이 기대 점수(0~1)쯤 받을 과제를 권한다(조금 어려운 과제)
+    recommend-target: 0.6
   ip-limit:
     window: 1h
     mail: 40     # 인증 메일 요청
