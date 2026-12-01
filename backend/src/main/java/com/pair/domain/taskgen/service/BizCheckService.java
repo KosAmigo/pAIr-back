@@ -79,16 +79,16 @@ public final class BizCheckService {
 
     /** withSolve=false 면 다른 회사 모델이 풀기(SOLVE, 가장 비싼 검사)를 빼고 돌린다. 생성기는 관문을 다 통과한 뒤 solveOnly 로 따로 부른다(2026-11-27) */
     static List<GenCheckService<BizDraftDto>> forDraft(PdfService pdf, TaskGenSolverService solver, String solverModel, BizDraftDto draft, int minutes, TaskGenRequest form, boolean withSolve) {
-        List<GenCheckService<BizDraftDto>> all = allChecks(pdf, solver, solverModel, draft, minutes, form);
+        List<GenCheckService<BizDraftDto>> all = allChecks(pdf, solver, solverModel, draft, minutes);
         return withSolve ? all : all.stream().filter(c -> !c.name().equals(SOLVE)).toList();
     }
 
     /** 다른 회사 모델이 풀기 하나만(관련 적은 자료를 뺀 draft 를 넘기면 필요한 자료만으로 풀린다는 M1·M6 확인도 된다) */
     static GenCheckService<BizDraftDto> solveOnly(PdfService pdf, TaskGenSolverService solver, String solverModel, BizDraftDto draft, int minutes, TaskGenRequest form) {
-        return allChecks(pdf, solver, solverModel, draft, minutes, form).stream().filter(c -> c.name().equals(SOLVE)).findFirst().orElseThrow();
+        return allChecks(pdf, solver, solverModel, draft, minutes).stream().filter(c -> c.name().equals(SOLVE)).findFirst().orElseThrow();
     }
 
-    private static List<GenCheckService<BizDraftDto>> allChecks(PdfService pdf, TaskGenSolverService solver, String solverModel, BizDraftDto draft, int minutes, TaskGenRequest form) {
+    private static List<GenCheckService<BizDraftDto>> allChecks(PdfService pdf, TaskGenSolverService solver, String solverModel, BizDraftDto draft, int minutes) {
         Ctx ctx = new Ctx(pdf, draft, minutes);
         return List.of(
                 check(FORMAT, d -> ctx.problem != null ? formatFail(ctx.problem) : ctx.soft != null ? formatFail(ctx.soft) : ok("필수 항목과 경로가 모두 맞습니다.")),
@@ -166,7 +166,7 @@ public final class BizCheckService {
                     if (ctx.problem != null) return skipped();
                     String text;
                     try {
-                        text = solver.solve(solverModel, solvePrompt(d, ctx));
+                        text = solver.solve(solverModel, solvePrompt(d));
                     } catch (RuntimeException e) {
                         return fail("풀이 모델 호출 실패: " + e.getMessage());
                     }
@@ -723,7 +723,7 @@ public final class BizCheckService {
 
     // ── 풀이 ─────────────────────────────
 
-    private static String solvePrompt(BizDraftDto d, Ctx ctx) {
+    private static String solvePrompt(BizDraftDto d) {
         StringBuilder sb = new StringBuilder("다음 자료만 근거로 문항에 답하세요.\n");
         for (var doc : d.documents()) {
             for (int i = 0; i < doc.pages().size(); i++) sb.append("\n## ").append(doc.path()).append(" (").append(i + 1).append("쪽)\n").append(doc.pages().get(i)).append('\n');

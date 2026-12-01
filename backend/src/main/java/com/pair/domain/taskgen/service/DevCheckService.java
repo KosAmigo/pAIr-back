@@ -223,11 +223,11 @@ final class DevCheckService {
     private static void addClue(List<String> out, String source, String sentence, Pattern hint, List<String> tokens) {
         String lower = sentence.toLowerCase();
         boolean hit = hint.matcher(sentence).find() || tokens.stream().anyMatch(t -> lower.contains(t.toLowerCase()));
-        if (hit) out.add("[" + source + "] " + clip(sentence, CLUE_CHARS));
+        if (hit) out.add("[" + source + "] " + clip(sentence));
     }
 
-    private static String clip(String s, int max) {
-        return s.length() > max ? s.substring(0, max) + "…" : s;
+    private static String clip(String s) {
+        return s.length() > CLUE_CHARS ? s.substring(0, CLUE_CHARS) + "…" : s;
     }
 
     // ── E2·E3 ─────────────────────────────

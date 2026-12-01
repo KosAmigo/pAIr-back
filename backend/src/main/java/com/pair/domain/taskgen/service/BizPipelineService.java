@@ -364,7 +364,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             out.add(TaskWritingService.hanCheck(han));
             out.add(BizNumbersService.documentsCheck(bp, writing.documents()));
             out.add(BizQuestionService.check(bp, questions));
-            out.add(AnswerChoiceService.check(bp, assembled));
+            out.add(AnswerChoiceService.check(assembled));
             List<String> badSources = TaskAssemblyService.bizSourceProblems(bp, writing, assembled);
             out.add(badSources.isEmpty() ? new GenCheckResultDto(SOURCE_PATH_CHECK, true, "문항 근거 경로가 모두 실제 자료입니다.")
                     : new GenCheckResultDto(SOURCE_PATH_CHECK, false, String.join(" / ", badSources)));

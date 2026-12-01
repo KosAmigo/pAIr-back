@@ -654,12 +654,12 @@ class TaskReviewLoopTest {
         var shortQ = new BizDraftDto.QuestionDraft(BizDraftDto.Type.SHORT, "Q1. 비율은?", List.of(), List.of("50%"), "1", List.of());
         var single = new BizDraftDto.QuestionDraft(BizDraftDto.Type.SINGLE, "Q2. 어느 것?",
                 List.of(new BizDraftDto.Choice("0.5", true), new BizDraftDto.Choice("0.7", false), new BizDraftDto.Choice("0.9", false), new BizDraftDto.Choice("0.1", false)), List.of(), "", List.of());
-        var r = AnswerChoiceService.check(b, List.of(shortQ, single));
+        var r = AnswerChoiceService.check(List.of(shortQ, single));
         assertThat(r.ok()).isFalse();
         assertThat(r.detail()).contains("Q2 보기 '0.5'").contains("Q1 의 정답 값");
         var clean = new BizDraftDto.QuestionDraft(BizDraftDto.Type.SINGLE, "Q2. 어느 것?",
                 List.of(new BizDraftDto.Choice("0.3", true), new BizDraftDto.Choice("0.7", false), new BizDraftDto.Choice("0.9", false), new BizDraftDto.Choice("0.1", false)), List.of(), "", List.of());
-        assertThat(AnswerChoiceService.check(b, List.of(shortQ, clean)).ok()).isTrue();
+        assertThat(AnswerChoiceService.check(List.of(shortQ, clean)).ok()).isTrue();
     }
 
     @Test

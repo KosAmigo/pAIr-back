@@ -541,16 +541,16 @@ class TaskPipelineServiceTest {
         BlueprintDto b = bizBlueprint();
         var shortQ = new BizDraftDto.QuestionDraft(BizDraftDto.Type.SHORT, "Q1. 값은?", List.of(), List.of("12100000"), "1", List.of());
         BizDraftDto.QuestionDraft single = choiceQuestion("Q2. 어느 것?", "새봄만 후보로 정한다.", "모두 보류한다.", "후보 없음", "추가 검토");
-        assertThat(AnswerChoiceService.check(b, List.of(shortQ, single)).ok()).isTrue();
+        assertThat(AnswerChoiceService.check(List.of(shortQ, single)).ok()).isTrue();
 
         var leak = choiceQuestion("Q2. 어느 것?", "총 12,100,000원이다.", "모두 보류한다.", "후보 없음", "추가 검토");
-        var r1 = AnswerChoiceService.check(b, List.of(shortQ, leak));
+        var r1 = AnswerChoiceService.check(List.of(shortQ, leak));
         assertThat(r1.ok()).isFalse();
         assertThat(r1.detail()).contains("Q1 의 정답 값 12100000");
 
         // 판단 지점을 객관식으로 낸 것은 이제 코드가 아니라 검수(4단계)가 본다
         var judgment = choiceQuestion("Q2. 먼저 할 작업은?", "안내문을 먼저 한다.", "상담을 먼저 한다.", "둘 다 보류", "추가 검토");
-        assertThat(AnswerChoiceService.check(b, List.of(shortQ, judgment)).ok()).isTrue();
+        assertThat(AnswerChoiceService.check(List.of(shortQ, judgment)).ok()).isTrue();
         assertThat(BizPipelineService.owners(r1)).containsExactly(TaskPipelineService.Stage.QUESTIONS);
     }
 

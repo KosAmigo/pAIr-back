@@ -122,7 +122,7 @@ class SoloAgentServiceTest {
         return new PairProperties(null, new PairProperties.Assistant("openai", "gpt-6-luna", 8000, "low", 40, 1000, "시스템 문구"), null, null, null, null, null);
     }
 
-    private SoloAgentService agent(boolean enabled, CodeRunner code) {
+    private SoloAgentService agent(boolean enabled) {
         AgentRunnerService runner = new AgentRunnerService(new AgentDefinitionService(JSON), List.of(), model, new AgentSchemaService(),
                 repo(AgentRunRepository.class), repo(AgentStepRepository.class), JSON);
         return new SoloAgentService(runner, new AgentDefinitionService(JSON), new AgentProperties(null, new AgentProperties.Flag(enabled)), pair());
@@ -195,7 +195,7 @@ class SoloAgentServiceTest {
                     Map.of("no", 3, "answer", "21080"), Map.of("no", 4, "answer", "2000"))))));
         });
 
-        var r = agent(true, null).solveBiz(d, new AiLimitsDto(2, 1, 8000));
+        var r = agent(true).solveBiz(d, new AiLimitsDto(2, 1, 8000));
 
         assertThat(r.solve().decided()).as(String.valueOf(r.solve().reason())).isTrue();
         assertThat(r.items()).hasSize(4);
@@ -222,7 +222,7 @@ class SoloAgentServiceTest {
             return calls(call("d", "submit_answer", json(Map.of("answers", List.of(Map.of("no", 1, "answer", "1"))))));
         });
 
-        var r = agent(true, null).solveBiz(d, new AiLimitsDto(2, 3, 8000));
+        var r = agent(true).solveBiz(d, new AiLimitsDto(2, 3, 8000));
 
         assertThat(r.solve().decided()).as(String.valueOf(r.solve().reason())).isTrue();
         assertThat(r.solve().questions()).isEqualTo(2);
@@ -239,7 +239,7 @@ class SoloAgentServiceTest {
             return calls(call("b", "submit_answer", json(Map.of("answers", List.of()))));
         });
 
-        var r = agent(true, null).solveBiz(d, new AiLimitsDto(3, 3, 50));
+        var r = agent(true).solveBiz(d, new AiLimitsDto(3, 3, 50));
 
         assertThat(r.solve().decided()).as(String.valueOf(r.solve().reason())).isTrue();
     }
@@ -251,7 +251,7 @@ class SoloAgentServiceTest {
         script.add(m -> calls(call("b", "submit_answer", json(Map.of("answers", List.of(Map.of("no", 1, "answer", "1"), Map.of("no", 2, "answer", "2"),
                 Map.of("no", 3, "answer", "21080"), Map.of("no", 4, "answer", "2000")))))));
         FakeAi ai = new FakeAi();
-        var svc = new BizSoloSolveService(ai, new TaskGenProperties(null, null, null, null, null), pair(), agent(true, null));
+        var svc = new BizSoloSolveService(ai, new TaskGenProperties(null, null, null, null, null), pair(), agent(true));
 
         var r = svc.run(d, AiLimitsDto.forMinutes(20));
 
@@ -269,7 +269,7 @@ class SoloAgentServiceTest {
         BizDraftDto d = bizDraft();
         FakeAi ai = new FakeAi();
         ai.script.add(BizFixtures.solo("1", "2", "21080", "2000"));
-        var svc = new BizSoloSolveService(ai, new TaskGenProperties(null, null, null, null, null), pair(), agent(false, null));
+        var svc = new BizSoloSolveService(ai, new TaskGenProperties(null, null, null, null, null), pair(), agent(false));
 
         var r = svc.run(d);
 
@@ -287,7 +287,7 @@ class SoloAgentServiceTest {
         });
         FakeAi ai = new FakeAi();
         ai.script.add(BizFixtures.solo("1", "2", "21080", "2000"));
-        var svc = new BizSoloSolveService(ai, new TaskGenProperties(null, null, null, null, null), pair(), agent(true, null));
+        var svc = new BizSoloSolveService(ai, new TaskGenProperties(null, null, null, null, null), pair(), agent(true));
 
         var r = svc.run(d);
 
@@ -306,7 +306,7 @@ class SoloAgentServiceTest {
         script.add(m -> calls(call("b", "edit_file", json(Map.of("path", "src/calc/Calc.java", "content", RIGHT))), call("c", "run_public_tests", "{}")));
         script.add(m -> calls(call("d", "submit_answer", json(Map.of("note", "fixed")))));
 
-        var r = agent(true, run).solveDev(devDraft(), new AiLimitsDto(3, 2, 8000), run);
+        var r = agent(true).solveDev(devDraft(), new AiLimitsDto(3, 2, 8000), run);
 
         assertThat(r.solve().decided()).as(String.valueOf(r.solve().reason())).isTrue();
         assertThat(r.files()).containsOnlyKeys("src/calc/Calc.java");
@@ -325,7 +325,7 @@ class SoloAgentServiceTest {
             return calls(call("b", "submit_answer", json(Map.of("note", "none"))));
         });
 
-        var r = agent(true, new FakeRunner()).solveDev(devDraft(), LIMITS, new FakeRunner());
+        var r = agent(true).solveDev(devDraft(), LIMITS, new FakeRunner());
 
         assertThat(r.solve().decided()).as(String.valueOf(r.solve().reason())).isTrue();
         assertThat(r.files()).isEmpty();
@@ -338,7 +338,7 @@ class SoloAgentServiceTest {
         script.add(m -> calls(call("b", "edit_file", json(Map.of("path", "src/calc/Calc.java", "content", RIGHT)))));
         script.add(m -> calls(call("c", "submit_answer", json(Map.of("note", "ok")))));
         FakeAi ai = new FakeAi();
-        var svc = new SoloSolveService(ai, new TaskGenProperties(null, null, null, null, null), pair(), run, agent(true, run));
+        var svc = new SoloSolveService(ai, new TaskGenProperties(null, null, null, null, null), pair(), run, agent(true));
 
         var r = svc.run(devDraft(), LIMITS);
 
@@ -358,7 +358,7 @@ class SoloAgentServiceTest {
         for (int i = 0; i < 40; i++) script.add(m -> calls(call("x" + System.nanoTime(), "run_public_tests", "{}")));
         FakeAi ai = new FakeAi();
         ai.script.add(new com.pair.domain.taskgen.dto.SoloAnswerDto(List.of(f("src/calc/Calc.java", RIGHT))));
-        var svc = new SoloSolveService(ai, new TaskGenProperties(null, null, null, null, null), pair(), run, agent(true, run));
+        var svc = new SoloSolveService(ai, new TaskGenProperties(null, null, null, null, null), pair(), run, agent(true));
 
         var r = svc.run(devDraft(), new AiLimitsDto(1, 2, 8000));
 
@@ -373,7 +373,7 @@ class SoloAgentServiceTest {
         FakeRunner run = new FakeRunner();
         FakeAi ai = new FakeAi();
         ai.script.add(new com.pair.domain.taskgen.dto.SoloAnswerDto(List.of(f("src/calc/Calc.java", RIGHT))));
-        var svc = new SoloSolveService(ai, new TaskGenProperties(null, null, null, null, null), pair(), run, agent(false, run));
+        var svc = new SoloSolveService(ai, new TaskGenProperties(null, null, null, null, null), pair(), run, agent(false));
 
         var r = svc.run(devDraft(), LIMITS);
 
