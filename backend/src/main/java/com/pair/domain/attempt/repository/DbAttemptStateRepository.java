@@ -32,11 +32,7 @@ import com.pair.domain.attempt.entity.ChatTurn;
 import com.pair.domain.scoring.repository.ScoringReportRepository;
 import com.pair.domain.task.service.TaskCatalogService;
 
-/**
- * 실제 응시 기록을 DB 에 읽고 쓴다.
- * 상태 attempts, 작업 파일 attempt_files, 대화 chat_turns, 작업 기록 attempt_events, 리포트 attempt_reports.
- * 응시 행(attempts)은 AttemptRegistryService 가 먼저 만들고, 여기서는 그 행을 고치기만 한다.
- */
+/** 응시 행(attempts)은 AttemptRegistryService 가 먼저 만든다. 여기서는 그 행을 고치기만 한다. */
 @Component
 @RequiredArgsConstructor
 public class DbAttemptStateRepository implements AttemptStateRepository {
@@ -52,10 +48,8 @@ public class DbAttemptStateRepository implements AttemptStateRepository {
     private final ObjectMapper json;
     private final ScoringReportRepository scoringReports;
 
-    /** DB task_id → 과제 내용 code. 과제 code 는 바뀌지 않아 한 번 읽으면 둔다 */
+    /** DB task_id → 과제 내용 code. code 는 바뀌지 않아 한 번 읽으면 둔다 */
     private final Map<Long, String> taskCodes = new ConcurrentHashMap<>();
-
-    // ── 응시 상태 ─────────────────────
 
     @Override
     @Transactional
@@ -86,7 +80,6 @@ public class DbAttemptStateRepository implements AttemptStateRepository {
                 answers == null ? List.of() : answers, r.getError(), readStrings(r.getFollowupQuestions()));
     }
 
-    /** 후속 질문까지 마친(채점할 수 있는) 응시, 최근 순 */
     @Override
     @Transactional(readOnly = true)
     public List<String> ids() {
@@ -97,8 +90,6 @@ public class DbAttemptStateRepository implements AttemptStateRepository {
     public String location(String id) {
         return "DB attempts.attempt_id=" + id;
     }
-
-    // ── 작업 파일 ─────────────────────
 
     @Override
     @Transactional(readOnly = true)
@@ -125,8 +116,6 @@ public class DbAttemptStateRepository implements AttemptStateRepository {
         if (files.existsByAttemptIdAndPath(attemptId, path)) return;
         files.save(new AttemptFile(attemptId, path, "", Instant.now()));
     }
-
-    // ── 대화, 작업 기록 ─────────────────
 
     @Override
     @Transactional
@@ -179,8 +168,6 @@ public class DbAttemptStateRepository implements AttemptStateRepository {
         return out;
     }
 
-    // ── 리포트 ─────────────────────────
-
     @Override
     @Transactional
     public void writeReport(String id, Object report) {
@@ -218,8 +205,6 @@ public class DbAttemptStateRepository implements AttemptStateRepository {
         }
         return out;
     }
-
-    // ── 내부 ───────────────────────────
 
     /** 응용의 이벤트 이름(aiEdit) ↔ DB type(AI_EDIT) */
     static String dbType(String type) {

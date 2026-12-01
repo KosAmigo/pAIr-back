@@ -14,7 +14,7 @@ import lombok.Getter;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
-/** 채점 리포트 (V5 attempt_reports). 응시당 최신 1건 */
+/** 응시당 최신 1건 */
 @Entity
 @Table(name = "attempt_reports")
 @Getter

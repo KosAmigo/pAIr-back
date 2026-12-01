@@ -29,7 +29,7 @@ public final class AuthTestSupport {
 
     public static AuthResponse signup(AuthService auth, JavaMailSender mail, String name, String email) {
         prepareMail(mail);
-        clearInvocations(mail); // 앞 테스트가 남긴 발송 기록은 비우고 시작한다
+        clearInvocations(mail);
         auth.requestEmailVerification(email);
         return auth.signup(new SignupRequest(name, email, "password123", sentCode(mail), null));
     }
@@ -42,7 +42,7 @@ public final class AuthTestSupport {
     /**
      * 방금 보낸 인증 메일의 글자 본문에서 6자리 코드를 꺼내고, 발송 기록을 비운다.
      * 통합 테스트는 가짜 메일 발송기를 같이 써서, 앞 테스트가 비동기로 보낸 메일(시험 초대 등)이 늦게 섞일 수 있다.
-     * 그래서 "정확히 1번"이 아니라 보낸 메일 중 인증 코드가 든 가장 최근 메일을 쓴다(2026-12-01 CreditIntegrationTest 간헐 실패).
+     * 그래서 "정확히 1번"이 아니라 보낸 메일 중 인증 코드가 든 가장 최근 메일을 쓴다.
      */
     public static String sentCode(JavaMailSender mail) {
         ArgumentCaptor<MimeMessage> message = ArgumentCaptor.forClass(MimeMessage.class);

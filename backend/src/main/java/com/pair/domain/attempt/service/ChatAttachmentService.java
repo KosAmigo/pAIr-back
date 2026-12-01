@@ -90,7 +90,7 @@ public class ChatAttachmentService {
         return resolve(attemptId, files, refs, null);
     }
 
-    /** limits: 과제별 AI 제한(E6). null 이면 전역 설정(pair.assistant.*)을 쓴다 */
+    /** limits: 과제별 AI 제한. null 이면 전역 설정(pair.assistant.*)을 쓴다 */
     public List<Resolved> resolve(long attemptId, Map<String, String> files, List<Ref> refs, AiLimitsDto limits) {
         int maxFiles = limits == null ? this.maxFiles : limits.maxAttach();
         int maxChars = limits == null ? this.maxChars : limits.contextChars();

@@ -19,10 +19,6 @@ import lombok.Getter;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
-/**
- * 응시 1건의 목록 정보 (ERD attempts): 누가(자가진단 회원 / 실전 대상자), 어떤 과제를, 어떤 상태로, 언제 시작·제출했는지.
- * 작업 파일(attempt_files)·대화(chat_turns)·작업 기록(attempt_events)·리포트(attempt_reports)는 DbAttemptStateRepository 가 다룬다.
- */
 @Entity
 @Table(name = "attempts")
 @Getter
@@ -44,7 +40,6 @@ public class Attempt {
     @Column(name = "participant_id")
     private Long participantId;
 
-    /** tasks.task_id */
     @Column(name = "task_id", nullable = false)
     private Long taskId;
 
@@ -81,12 +76,10 @@ public class Attempt {
     @Column(columnDefinition = "text")
     private String error;
 
-    /** 후속 질문 문구 목록 JSON */
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "followup_questions")
     private String followupQuestions;
 
-    /** 후속 질문 답 목록 JSON */
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "followup_answers")
     private String followupAnswers;
@@ -128,7 +121,7 @@ public class Attempt {
         return new Attempt(Mode.LIVE, null, participantId, taskId, model, at);
     }
 
-    /** 응시 상태 전체를 저장한다(AttemptStateRepository.save). questions·answers 는 JSON 문자열 */
+    /** questions·answers 는 JSON 문자열 */
     public void apply(AttemptStateDto a, String questionsJson, String answersJson) {
         sync(a.status(), a.submittedAt(), a.followupsDoneAt());
         this.provider = a.provider();
@@ -143,7 +136,7 @@ public class Attempt {
     public void sync(AttemptStateDto.Status status, Instant submittedAt, Instant followupsDoneAt) {
         if (this.submittedAt == null && submittedAt != null) this.submittedAt = submittedAt;
         if (this.followupsDoneAt == null && followupsDoneAt != null) this.followupsDoneAt = followupsDoneAt;
-        // ERD 검사: 풀이 중이 아니면 제출 시각, 채점 단계면 후속 질문 완료 시각이 있어야 한다
+        // 풀이 중이 아니면 제출 시각, 채점 단계면 후속 질문 완료 시각이 있어야 한다
         if (status != AttemptStateDto.Status.SOLVING && this.submittedAt == null) return;
         if (status != AttemptStateDto.Status.SOLVING && status != AttemptStateDto.Status.FOLLOWUP && this.followupsDoneAt == null) return;
         this.status = status;

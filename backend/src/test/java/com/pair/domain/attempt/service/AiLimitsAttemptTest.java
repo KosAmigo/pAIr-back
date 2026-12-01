@@ -32,10 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 
-/**
- * E6: 과제에 저장된 AI 제한(settings 의 aiTurns·aiMaxAttach·aiContextChars)을 응시 중 어시스턴트가 쓴다.
- * 제한이 없는 옛 과제는 전역 설정(pair.assistant.*)으로 동작한다. 응시 화면용 aiLimits 도 같은 값을 돌려준다.
- */
+/** 과제에 AI 제한이 없으면 전역 설정(pair.assistant.*)으로 동작하고, aiLimits 도 같은 값을 돌려준다. */
 class AiLimitsAttemptTest extends BearerIntegrationTest {
 
     @Autowired AttemptService attempts;
@@ -65,7 +62,6 @@ class AiLimitsAttemptTest extends BearerIntegrationTest {
         TestTasks.seed(taskRecords); // 다른 테스트가 보는 과제 설정을 원래대로
     }
 
-    /** SELF_DEV 과제 settings 에 AI 제한을 넣는다 */
     private void limit(int turns, int attach, int chars) throws Exception {
         Task t = taskRecords.findByCode(TestTasks.SELF_DEV).orElseThrow();
         ObjectNode s = (ObjectNode) JSON.readTree(t.getSettings());

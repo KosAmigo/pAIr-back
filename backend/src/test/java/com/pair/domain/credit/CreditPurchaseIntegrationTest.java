@@ -28,7 +28,6 @@ import com.pair.domain.auth.service.AuthService;
 import com.pair.domain.auth.AuthTestSupport;
 import com.pair.global.error.ConflictException;
 
-// 테스트 속도: 컨텍스트를 같이 쓰려고 공통 설정(ExamIntegrationTest)을 상속하도록 바꿈. 설정만 옮겼고 테스트 내용은 그대로
 class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
     @Autowired AuthService auth;
     @Autowired CreditPurchaseService purchases;

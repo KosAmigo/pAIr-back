@@ -31,7 +31,6 @@ import com.pair.domain.auth.service.AuthService;
 import com.pair.domain.auth.AuthTestSupport;
 
 /** 응시 하나를 다루는 요청(/api/attempts/{id}/**)은 자가진단 응시의 주인만 보낼 수 있다 */
-// 테스트 속도: 컨텍스트를 같이 쓰려고 공통 설정(BearerIntegrationTest)을 상속하도록 바꿈. 설정만 옮겼고 테스트 내용은 그대로
 class AttemptOwnerTest extends BearerIntegrationTest {
 
     @Autowired MockMvc mvc;

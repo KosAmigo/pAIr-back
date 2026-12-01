@@ -27,7 +27,6 @@ class CreditPurchaseTest {
             new Op("refundRejected", CreditPurchase::refundRejected, PAID),
             new Op("retryRefund", p -> p.retryRefund("rk2"), null));
 
-    /** 허용 경로로 원하는 상태까지 옮긴다 */
     static CreditPurchase at(Status s) {
         CreditPurchase p = new CreditPurchase(1L, 10, 1000, "order");
         switch (s) {

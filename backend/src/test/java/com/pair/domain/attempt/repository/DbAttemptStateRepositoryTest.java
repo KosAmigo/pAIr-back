@@ -26,7 +26,6 @@ import com.pair.domain.task.repository.TaskFileRepository;
 import com.pair.domain.task.repository.TaskQuestionRepository;
 import com.pair.domain.task.TestTasks;
 
-/** 응시 기록이 DB 에 저장되고 그대로 다시 읽히는지 (H2 메모리 DB) */
 class DbAttemptStateRepositoryTest extends ExamIntegrationTest {
 
     @Autowired AttemptStateRepository store;
@@ -88,7 +87,7 @@ class DbAttemptStateRepositoryTest extends ExamIntegrationTest {
         assertThatThrownBy(() -> store.createWorkspaceFile(id, "../a.java")).isInstanceOf(IllegalArgumentException.class);
 
         store.createWorkspaceFile(id, "src/B.java");
-        store.createWorkspaceFile(id, "src/B.java"); // 두 번 불러도 안전
+        store.createWorkspaceFile(id, "src/B.java");
         assertThat(store.readFiles(id)).containsEntry("src/B.java", "");
     }
 
