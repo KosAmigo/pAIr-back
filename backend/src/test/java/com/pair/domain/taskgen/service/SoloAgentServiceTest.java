@@ -69,8 +69,6 @@ class SoloAgentServiceTest {
         });
     }
 
-    // ── 도우미 ─────────────────────────────
-
     /** save 가 받은 것을 그대로 돌려주는 가짜 저장소 */
     @SuppressWarnings("unchecked")
     static <T> T repo(Class<T> type) {
@@ -127,8 +125,6 @@ class SoloAgentServiceTest {
         return new SoloAgentService(runner, new AgentDefinitionService(JSON), new AgentProperties(null, new AgentProperties.Flag(enabled)), pair());
     }
 
-    // ── 가짜 AI·실행기(기존 한 번 풀이) ─────────────────────────────
-
     static class FakeAi implements TaskGenAiService {
         final Deque<Object> script = new ArrayDeque<>();
         int calls;
@@ -178,8 +174,6 @@ class SoloAgentServiceTest {
         return BizFixtures.good("biz-agent");
     }
 
-    // ── 비개발 ─────────────────────────────
-
     @Test
     @DisplayName("BIZ: 질문당 파일 수 한도를 넘는 열기는 거절되고, 끝내기 답이 문항 번호로 모인다. 도구는 read_file 과 submit_answer 뿐이고 정답·함정·체크리스트는 안 보인다")
     void bizLimitsAndNoSecrets() {
@@ -201,11 +195,10 @@ class SoloAgentServiceTest {
         assertThat(r.solve().readFiles()).hasSize(1).isSubsetOf(p1, p2);
         assertThat(r.solve().questions()).isEqualTo(1);
         assertThat(seenTools.getFirst().stream().map(ModelClient.ToolSpec::name).toList()).containsExactlyInAnyOrder("read_file", "submit_answer");
-        // 파일을 열기 전(첫 요청)에는 자료 본문·정답 키·체크리스트·함정 근거가 어디에도 없다. 파일 본문은 열어야만 보인다
         String first = everything(seen.subList(0, 1)) + seenTools.getFirst();
         assertThat(first).doesNotContain(d.checklist().substring(0, 20)).doesNotContain(BizFixtures.EVIDENCE).doesNotContain("체크리스트");
         String all = everything(seen);
-        assertThat(all).contains(p1).contains(p2); // 파일 목록(경로)은 보인다
+        assertThat(all).contains(p1).contains(p2);
     }
 
     @Test
@@ -295,8 +288,6 @@ class SoloAgentServiceTest {
         assertThat(r.check().detail()).contains("풀어 보기 에이전트가 끝내지 못해");
     }
 
-    // ── 개발 ─────────────────────────────
-
     @Test
     @DisplayName("DEV: 고치고 공개 테스트를 돌리는 동안 숨은 테스트·정답·오답 사유·함정 핵심어는 모델에게도 실행에도 가지 않는다")
     void devHidesAnswerMaterial() {
@@ -346,7 +337,7 @@ class SoloAgentServiceTest {
         assertThat(r.check().ok()).isTrue();
         assertThat(r.check().level()).isEqualTo(GenCheckResultDto.WARN);
         assertThat(r.check().detail()).contains("숨은 결함을 잡았어요").contains("에이전트(gpt-6-luna)");
-        assertThat(run.calls.getLast()).containsKey("test/calc/HiddenCalcTest.java"); // 채점 실행에는 숨은 테스트가 들어간다
+        assertThat(run.calls.getLast()).containsKey("test/calc/HiddenCalcTest.java");
         assertThat(r.files()).containsKey("1/src/calc/Calc.java");
     }
 
@@ -361,7 +352,7 @@ class SoloAgentServiceTest {
 
         var r = svc.run(devDraft(), new AiLimitsDto(1, 2, 8000));
 
-        assertThat(ai.calls).isPositive(); // 한 번 풀이(고르기·풀기)로 바뀜
+        assertThat(ai.calls).isPositive();
         assertThat(r.check().ok()).isTrue();
         assertThat(r.check().detail()).contains("풀어 보기 에이전트가 끝내지 못해");
     }

@@ -109,8 +109,6 @@ public class BatchCallService {
         this.env = env;
     }
 
-    // ── 맡기기 ──
-
     /** 호출을 맡기고 결과(또는 바로 호출로 바꾸라는 답)가 올 때까지 기다린다 */
     public Reply submit(Request req) {
         Instant now = clock.instant();
@@ -159,8 +157,6 @@ public class BatchCallService {
         }
     }
 
-    // ── 마감 ──
-
     /**
      * 남은 시간이 (남은 단계 수 × 바로 호출 평균 + 여유)보다 적으면 true. 남은 단계 수는 단계 순서 목록에서 이 단계부터 끝까지로 어림한다.
      * 마감이 없는 작업은 false
@@ -175,8 +171,6 @@ public class BatchCallService {
     static boolean isReview(TaskPipelineService.Stage stage) {
         return stage == TaskPipelineService.Stage.REVIEW || stage == TaskPipelineService.Stage.REVIEW2 || stage == TaskPipelineService.Stage.FILLER_REVIEW;
     }
-
-    // ── 돌리기 ──
 
     @Scheduled(fixedDelay = 2_000, initialDelay = 5_000)
     public void scheduled() {
@@ -216,9 +210,9 @@ public class BatchCallService {
         for (Iterator<Sent> it = sent.values().iterator(); it.hasNext();) {
             Sent s = it.next();
             for (Entry e : s.entries) {
-                if (!e.finished && !now.isBefore(e.enqueuedAt.plus(e.limit))) complete(e, null, WAIT, now); // 늦게 온 결과는 버린다
+                if (!e.finished && !now.isBefore(e.enqueuedAt.plus(e.limit))) complete(e, null, WAIT, now);
             }
-            if (s.entries.stream().allMatch(x -> x.finished)) { // 그 배치에 남은 요청이 모두 빠졌을 때만 배치를 취소한다
+            if (s.entries.stream().allMatch(x -> x.finished)) {
                 try {
                     client.cancel(s.vendor, s.batchId);
                 } catch (RuntimeException ex) {
@@ -248,7 +242,7 @@ public class BatchCallService {
     private void send(Instant now) {
         List<Entry> take = new ArrayList<>(queue);
         queue.removeAll(take);
-        Map<String, List<Entry>> groups = new LinkedHashMap<>(); // 회사별(OpenAI 는 모델별) 한 배치
+        Map<String, List<Entry>> groups = new LinkedHashMap<>();
         for (Entry e : take) groups.computeIfAbsent(e.vendor + ("openai".equals(e.vendor) ? "|" + e.req.model() : ""), k -> new ArrayList<>()).add(e);
         for (List<Entry> g : groups.values()) {
             List<BatchClient.Req> reqs = new ArrayList<>();
@@ -294,7 +288,7 @@ public class BatchCallService {
                 if (!st.done()) continue;
                 Map<String, BatchClient.Answer> answers = client.answers(s.vendor, st);
                 for (Entry e : s.entries) {
-                    if (e.finished) continue; // 대기 초과로 이미 바로 호출로 바뀐 요청: 늦게 온 결과는 버린다
+                    if (e.finished) continue;
                     complete(e, answers.get(e.id), null, now);
                 }
                 it.remove();
@@ -331,8 +325,6 @@ public class BatchCallService {
             e.future.complete(new Reply(null, a.inputTokens(), a.outputTokens(), a.cachedInputTokens(), waited, FAILED));
         }
     }
-
-    // ── 보기(테스트·진단) ──
 
     int queuedCount() {
         return queue.size();

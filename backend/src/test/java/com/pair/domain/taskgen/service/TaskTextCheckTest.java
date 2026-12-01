@@ -28,7 +28,6 @@ class TaskTextCheckTest {
         assertThat(twice.detail()).contains("2번").contains("공제 기록을 대조했다");
         assertThat(BizPipelineService.owners(twice)).containsExactly(TaskPipelineService.Stage.WRITING);
         assertThat(TaskWritingService.writerFeedback(List.of(twice), page2 + "\n수납 기록과  공제 기록을 대조했다 .")).contains("고칠 문장").contains("같은 문장은 한 번만");
-        // 사실 문장이 설명에도 문서에도 있으면 센다
         assertThat(TaskWritingService.duplicateCheck(List.of("제목\n" + fact), fact, bp).ok()).isFalse();
     }
 
@@ -47,7 +46,7 @@ class TaskTextCheckTest {
         assertThat(r.ok()).isFalse();
         assertThat(r.detail()).contains("[정답]").contains("结论").doesNotContain("[작성]");
         assertThat(BizPipelineService.owners(r)).containsExactly(TaskPipelineService.Stage.ANSWER);
-        assertThat(TaskWritingService.hanCheck(Map.of("[작성]", "結論은 이렇다")).ok()).isFalse(); // 번체·일본식 한자도 같은 블록
+        assertThat(TaskWritingService.hanCheck(Map.of("[작성]", "結論은 이렇다")).ok()).isFalse();
     }
 
     private static BlueprintDto withFlaw(BlueprintDto b, BlueprintDto.Flaw f, List<BlueprintDto.Case> cases) {
@@ -72,7 +71,6 @@ class TaskTextCheckTest {
 
         assertThat(TaskPromptService.blueprint(false, 40, "깊이", false)).contains("flaws.wrongAnswer").contains("separatedBy");
         assertThat(TaskPromptService.answerDev(40)).contains("flaws.wrongAnswer").contains("separatedBy").contains("call the api's \"추가:\" methods directly");
-        // 정답 쪽 입력의 설계도에 오답 방식이 그대로 실린다
         assertThat(StageCallService.json(BlueprintService.withoutFacts(withFlaw(b, ok, cases)))).contains("반올림으로 때운다").contains("roundingDiffers");
     }
 
@@ -133,7 +131,6 @@ class TaskTextCheckTest {
         assertThat(wrongType.detail()).contains("매개변수 타입이 다릅니다");
         var implemented = CaseCheckService.stubs(bp, src("public String rangeLabel(int page, int size, int total) { return page + \"-\" + size; }"));
         assertThat(implemented.detail()).contains("틀이 아니라 구현돼 있습니다");
-        // 제네릭 매개변수도 비교된다
         var generic = withApi(List.of("추가: Pager.group(List<String> names, Map<String, Integer> sizes): int"));
         assertThat(CaseCheckService.stubs(generic, src("int group(List<String> n, Map<String, Integer> s) { throw new UnsupportedOperationException(\"TODO\"); }")).ok()).isTrue();
         assertThat(TaskPromptService.code("깊이")).contains("as a stub").contains("UnsupportedOperationException(\"TODO\")").doesNotContain("없애거나");
@@ -161,8 +158,6 @@ class TaskTextCheckTest {
         return new com.pair.domain.taskgen.dto.DevAnswerDto(a.answer(), a.hiddenTests(), a.solution(), alts, wrongs);
     }
 
-    // ── 설계도로 올리는 실패 경로 ─────────────────────────────
-
     private static com.pair.domain.taskgen.dto.GenCheckResultDto leak(String quote) {
         return new com.pair.domain.taskgen.dto.GenCheckResultDto(TaskPipelineService.LEAK_A_GATE, false, "M5 [description] " + quote + " → 지운다");
     }
@@ -179,10 +174,8 @@ class TaskTextCheckTest {
         assertThat(routed.detail()).contains("기록이나 관측").contains(TaskPipelineService.LEAK_A_GATE).contains(TaskPipelineServiceTest.F_SETTLE);
         assertThat(DevPipelineService.owners(routed)).containsExactly(TaskPipelineService.Stage.BLUEPRINT);
         assertThat(BizPipelineService.owners(routed)).containsExactly(TaskPipelineService.Stage.BLUEPRINT);
-        // 설계도에 없는 문장은 글 단계 탓
         var own = leak("원인을 찾아 고치세요 라고 작성자가 직접 쓴 문장");
         assertThat(StageRouteService.reroute(b, own, List.of())).isSameAs(own);
-        // 관문이 아닌 검사는 문장이 겹쳐도 바꾸지 않는다
         var other = new com.pair.domain.taskgen.dto.GenCheckResultDto(TaskPipelineService.FACTS_CHECK, false, "M5 [x] " + TaskPipelineServiceTest.F_SETTLE + " → y");
         assertThat(StageRouteService.reroute(b, other, List.of())).isSameAs(other);
     }
@@ -200,7 +193,6 @@ class TaskTextCheckTest {
         assertThat(up.name()).isEqualTo(TaskPipelineService.BLUEPRINT_SENTENCE_CHECK);
         assertThat(up.detail()).contains("되풀이");
         assertThat(StageRouteService.reroute(b, different, List.of(first))).isSameAs(different);
-        // 실행 검사처럼 인용이 없어도 상세가 같으면 같은 이유
         var run1 = new com.pair.domain.taskgen.dto.GenCheckResultDto("오답 검사", false, "오답 1 이 숨은 테스트를 모두 통과했습니다");
         assertThat(StageRouteService.reroute(b, run1, List.of(run1)).name()).isEqualTo(TaskPipelineService.BLUEPRINT_SENTENCE_CHECK);
     }
@@ -220,9 +212,9 @@ class TaskTextCheckTest {
         var own = leak("작성자가 쓴 문장으로 설계도에는 없는 같은 위반 문장");
         assertThat(run.restartsFrom(List.of(own))).isFalse();
         ai.order.clear();
-        run.redo(List.of(own), s -> {}); // 글 단계만
+        run.redo(List.of(own), s -> {});
         assertThat(ai.order).doesNotContain(BlueprintDto.class);
-        assertThat(run.restartsFrom(List.of(own))).isTrue(); // 같은 이유로 또 실패하면 설계도부터
+        assertThat(run.restartsFrom(List.of(own))).isTrue();
         ai.order.clear();
         run.redo(List.of(own), s -> {});
         assertThat(ai.order).startsWith(BlueprintDto.class);
@@ -246,7 +238,7 @@ class TaskTextCheckTest {
                 com.pair.domain.taskgen.dto.DevWritingDto.class);
         assertThat(ai.users.get(2)).contains("설계도가 아래 문제로 걸렸습니다").contains(TaskPipelineServiceTest.F_SETTLE);
         assertThat(run.usage()).extracting("stage").contains("REVIEW:BLUEPRINT");
-        assertThat(run.usage().stream().filter(u -> u.stage().equals("REVIEW:BLUEPRINT")).findFirst().orElseThrow().model()).isEqualTo("gpt-6.1-sol"); // 설정의 관문 모델(DEV: sol)
+        assertThat(run.usage().stream().filter(u -> u.stage().equals("REVIEW:BLUEPRINT")).findFirst().orElseThrow().model()).isEqualTo("gpt-6.1-sol");
     }
 
     @Test
@@ -292,8 +284,6 @@ class TaskTextCheckTest {
         assertThat(r.detail()).contains("地域");
     }
 
-    // ── 규칙 충돌 감사(C-1~C-7) 회귀 ─────────────────────────────
-
     @Test
     @DisplayName("C-1: '추가:' 메서드를 부르는 사례가 없는 설계도는 걸리고, 프롬프트 예시 설계도는 이 규칙을 지킨다. 결함 사례가 추가 메서드를 부르면 걸린다")
     void c1_addedMethodNeedsCase() {
@@ -309,15 +299,12 @@ class TaskTextCheckTest {
                 List.of("기존: PaymentDiscount.totalDiscount(): BigDecimal", "추가: PaymentDiscount.payable(String price): BigDecimal"), b.facts(), b.examples(), b.flaws(),
                 b.judgments(), b.trapKeywords(), b.conclusion(), b.tables(), b.figures(), b.docs(), b.questionPlan(), cases);
         assertThat(DevBlueprintService.addedMethodCases(ok)).isEmpty();
-        // 숨은 테스트 메서드 이름 검사는 이 사례를 허용한다(사례 name 과 같은 테스트 메서드)
         var tests = List.of(new DevDraftDto.FileDraft("test/shop/H.java", "class H { @Test void totalsExactly() {} @Test void payableAfterDiscount() { payable(\"10.00\"); } }"));
         assertThat(CaseCheckService.dev(ok, tests).ok()).isTrue();
-        // 결함을 잡는 사례가 추가 메서드를 부르면(틀 예외로 항상 실패) 걸린다
         var flawCase = new BlueprintDto.Case("totalsExactly", "payable(\"10.00\") 합계", "0.30", "근거 문장 하나둘셋넷다섯");
         var bad = new BlueprintDto(ok.title(), ok.summary(), ok.code(), ok.category(), ok.competencies(), ok.scenario(), ok.api(), ok.facts(), ok.examples(), ok.flaws(),
                 ok.judgments(), ok.trapKeywords(), ok.conclusion(), ok.tables(), ok.figures(), ok.docs(), ok.questionPlan(), List.of(flawCase, payableCase));
         assertThat(DevBlueprintService.addedMethodCases(bad)).anyMatch(p -> p.contains("결함을 잡는 사례"));
-        // 프롬프트의 좋은 예
         String example = TaskPromptService.blueprint(false, 40, "깊이", false);
         assertThat(example).contains("payableAfterPoints").contains("추가:").contains("Each 추가 method needs at least 1 case");
     }
@@ -347,10 +334,8 @@ class TaskTextCheckTest {
         assertThat(BizPipelineService.owners(keyQuestions)).containsExactly(TaskPipelineService.Stage.QUESTIONS);
         var alt = new com.pair.domain.taskgen.dto.GenCheckResultDto(TaskPipelineService.ALT_GATE, false, "M2 [hiddenTest:x] 실패 → 완화");
         assertThat(DevPipelineService.owners(alt)).containsExactly(TaskPipelineService.Stage.BLUEPRINT);
-        // 점검 결과의 stage 가 상세에 [단계:..] 로 남는다
         var v = new com.pair.domain.taskgen.dto.ReviewResultDto.Violation("M2", "q", "hiddenTest:H x", "fix", "writing");
         assertThat(TaskReviewService.describe(List.of(v))).endsWith("[단계:WRITING]");
-        // 위치 칸만 보고 라우팅한다(C-12): 고칠 방향 글의 '문항'에 끌려가지 않는다
         var leak = new com.pair.domain.taskgen.dto.GenCheckResultDto(TaskPipelineService.LEAK_A_GATE, false, "M5 [description] 규칙 문장 → 기획안의 문항 답에서 쓰지 않는다");
         assertThat(BizPipelineService.owners(leak)).containsExactly(TaskPipelineService.Stage.WRITING);
     }
@@ -377,11 +362,11 @@ class TaskTextCheckTest {
     @Test
     @DisplayName("C-4: 검수자의 다른 풀이가 공개 테스트에서 떨어지거나 결함을 안 고쳐 결함 테스트에서만 떨어지면 위반이 아니다. 다른 숨은 테스트에서 떨어지면 위반(설계도 단계)")
     void c4_altSolutionFlawIsNotAViolation() {
-        DevDraftDto d = TaskGenFixtures.good(); // 숨은 테스트 shop.HiddenCartTest.couponOnce, 결함 caughtBy=couponOnce
+        DevDraftDto d = TaskGenFixtures.good();
         var alt = List.of(new DevDraftDto.FileDraft("src/shop/Cart.java", "package shop;\nclass Cart {}\n"));
 
-        assertThat(altGen("shop.CartTest.basic").altRun(d, alt).violations()).isEmpty(); // 공개 테스트에서 떨어짐: 풀이 쪽 버그
-        assertThat(altGen("shop.HiddenCartTest.couponOnce").altRun(d, alt).violations()).isEmpty(); // 결함을 안 고침
+        assertThat(altGen("shop.CartTest.basic").altRun(d, alt).violations()).isEmpty();
+        assertThat(altGen("shop.HiddenCartTest.couponOnce").altRun(d, alt).violations()).isEmpty();
         var strict = altGen("shop.HiddenCartTest.couponOnce", "shop.HiddenCartTest.otherStrict").altRun(d, alt).violations();
         assertThat(strict).hasSize(1);
         assertThat(strict.getFirst().quote()).contains("otherStrict").doesNotContain("couponOnce(");
@@ -399,13 +384,11 @@ class TaskTextCheckTest {
     @DisplayName("C-6: 정답 수치 노출 검사는 10 이하 작은 정수와 '근거 3개 이상'·'1페이지' 같은 필수 문구의 숫자를 정답 노출로 보지 않는다. 같은 값이 일반 문장에 있으면 여전히 걸린다")
     void c6_answerLeakIgnoresTemplateNumbers() {
         BizDraftDto good = BizFixtures.good("c6");
-        // 정답이 3 인 단답형 + 요구사항에 "근거 3개 이상" 이 있어도 통과해야 한다
         var shortQ = good.questions().stream().filter(q -> q.type() == BizDraftDto.Type.SHORT).findFirst().orElseThrow();
         var small = new BizDraftDto.QuestionDraft(BizDraftDto.Type.SHORT, shortQ.content(), shortQ.choices(), List.of("3"), shortQ.calc(), shortQ.sources(), shortQ.commonWrongAnswers());
         var withSmall = BizFixtures.edit(good, b -> b.requirements(List.of("결론과 자료 수치를 인용한 근거 3개 이상", "1페이지 기획안")).questions(replaceShort(good, small)));
         var leak = checkLeak(withSmall);
         assertThat(leak.ok()).as(leak.detail()).isTrue();
-        // 11 이상의 값이 일반 문장에 그대로 있으면 걸린다
         var big = new BizDraftDto.QuestionDraft(BizDraftDto.Type.SHORT, shortQ.content(), shortQ.choices(), List.of("4400000"), shortQ.calc(), shortQ.sources(), shortQ.commonWrongAnswers());
         var leaked = BizFixtures.edit(good, b -> b.requirements(List.of("잔여현금은 4400000 이다")).questions(replaceShort(good, big)));
         assertThat(checkLeak(leaked).ok()).isFalse();
@@ -440,8 +423,6 @@ class TaskTextCheckTest {
                 .anyMatch(p -> p.contains("caughtBy"));
     }
 
-    // ── 라이브 6개 검증(g1)에서 나온 5건 회귀 ─────────────────────────────
-
     @Test
     @DisplayName("g1-1: 설계도 api 의 시그니처에 본문({ throw ... })이 붙어 있어도 뗀 뒤 비교한다. 정규화가 본문을 떼고, 본문이 남으면 설계도 검사가 거부한다. 불일치 메시지는 자르지 않는다")
     void g1_signatureWithBody() {
@@ -452,12 +433,10 @@ class TaskTextCheckTest {
         var stub = List.of(new DevDraftDto.FileDraft("src/shop/Reservation.java", "package shop;\nclass Reservation {\n boolean isExpired(Instant now) { throw new UnsupportedOperationException(\"TODO\"); }\n}\n"));
         assertThat(FeatureCheckService.stubProblem(api, stub)).isNull();
 
-        // 정규화가 본문을 떼고, 본문이 남은 설계도는 거부된다
         BlueprintDto b = withApi(List.of(api));
         assertThat(BlueprintService.problems(b, false)).anyMatch(p -> p.contains("시그니처만 쓰고"));
         assertThat(BlueprintService.normalized(b, false).api().getFirst()).isEqualTo("추가: Reservation.isExpired(Instant now): boolean");
 
-        // 불일치하면 설계도 문자열 전체와 시작 코드의 선언을 그대로 보여 준다
         var wrong = List.of(new DevDraftDto.FileDraft("src/shop/Reservation.java", "package shop;\nclass Reservation {\n boolean isExpired(java.time.Instant now, int grace) { throw new UnsupportedOperationException(\"TODO\"); }\n}\n"));
         String detail = FeatureCheckService.stubProblem("추가: Reservation.isExpired(Instant now): boolean", wrong);
         assertThat(detail).contains("설계도 시그니처 [추가: Reservation.isExpired(Instant now): boolean]").contains("isExpired(java.time.Instant, int)").doesNotContain("…");
@@ -475,14 +454,13 @@ class TaskTextCheckTest {
 
         var fakes = FakeImplService.fakes(d);
         assertThat(fakes).extracting(FakeImplService.Fake::method, FakeImplService.Fake::constant).containsExactly(
-                org.assertj.core.groups.Tuple.tuple("isExpired", "true"), org.assertj.core.groups.Tuple.tuple("isExpired", "false")); // void touch() 는 건너뜀
+                org.assertj.core.groups.Tuple.tuple("isExpired", "true"), org.assertj.core.groups.Tuple.tuple("isExpired", "false"));
         assertThat(fakes.getFirst().content()).contains("return true;").doesNotContain("age > 10");
         assertThat(FakeImplService.constants("List<String>")).containsExactly("java.util.List.of()");
         assertThat(FakeImplService.constants("long")).containsExactly("0L");
         assertThat(FakeImplService.constants("void")).isEmpty();
         assertThat(FakeImplService.constants("Order")).isEmpty();
 
-        // 가짜로 바꿔도 모든 테스트가 통과하면 문제, 하나라도 실패하면 통과
         var passAll = new com.pair.infra.sandbox.CodeRunner() {
             @Override
             public RunResult run(Map<String, String> sources) {
@@ -498,7 +476,6 @@ class TaskTextCheckTest {
         assertThat(FakeImplService.problems(failing("shop.HiddenResTest.a"), d)).isEmpty();
         assertThat(DevPipelineService.owners(new com.pair.domain.taskgen.dto.GenCheckResultDto(DevCheckService.FAKE_IMPL, false, "x")))
                 .containsExactly(TaskPipelineService.Stage.BLUEPRINT);
-        // 틀이 없는 과제(기존 코드만)는 확인할 가짜가 없어 영향 없음
         assertThat(FakeImplService.fakes(TaskGenFixtures.good())).isEmpty();
         assertThat(TaskPromptService.blueprint(false, 40, "깊이", false)).contains("one true and one false case");
     }

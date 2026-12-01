@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.pair.domain.taskgen.dto.ReviewResultDto.Violation;
 import org.junit.jupiter.api.Test;
 
-/** BIZ 답 노출: 자료 속 회사 정의 기록 문장은 위반에서 뺀다(g9 8/10 실패 원인) */
+/** BIZ 답 노출: 자료 속 회사 정의 기록 문장은 위반에서 뺀다 */
 class BizLeakRecordFilterTest {
 
     private static Violation v(String quote, String location) {

@@ -79,14 +79,13 @@ class GateEvalSupportTest {
         var loaded = GateEvalSupport.loadTask(tmp);
 
         assertThat(loaded.track()).isEqualTo("DEV");
-        assertThat(loaded.dev().description()).containsExactly("첫 줄", "둘째 줄"); // 줄 번호가 정답 세트의 '줄 N' 과 같다
+        assertThat(loaded.dev().description()).containsExactly("첫 줄", "둘째 줄");
         assertThat(loaded.dev().files()).extracting(DevDraftDto.FileDraft::path).containsExactly("src/shop/Cart.java");
         assertThat(loaded.dev().hiddenTests()).extracting(DevDraftDto.FileDraft::path).containsExactly("test/shop/CartHiddenTest.java");
         assertThat(loaded.dev().solution()).extracting(DevDraftDto.FileDraft::path).containsExactly("src/shop/Cart.java");
         assertThat(loaded.dev().taskFollowUp()).isEqualTo("맞춤 후속 질문");
         assertThat(loaded.bp().flaws()).singleElement().satisfies(f -> assertThat(f.what()).isEqualTo("합계가 어긋난다"));
 
-        // 관문 입력: 답 노출은 결함+보이는 글, 테스트 근거는 숨은 테스트. BIZ 전용 관문(정답 키)은 돌리지 않는다
         List<TaskReviewService.Check> checks = new ArrayList<>();
         var out = GateEvalSupport.runGates(loaded, (check, stage, input) -> {
             checks.add(check);
@@ -94,7 +93,7 @@ class GateEvalSupportTest {
         });
         assertThat(checks).containsExactly(TaskReviewService.Check.LEAK, TaskReviewService.Check.LEAK, TaskReviewService.Check.BACKING, TaskReviewService.Check.CONSISTENCY);
         assertThat(out).containsKeys(EvalGate.LEAK_A, EvalGate.LEAK_B, EvalGate.LEAK_ANY, EvalGate.BACKING, EvalGate.CONSISTENCY).doesNotContainKey(EvalGate.ANSWER_KEY);
-        assertThat(out.get(EvalGate.LEAK_ANY)).hasSize(2); // 두 눈이 각각 건 것의 합
+        assertThat(out.get(EvalGate.LEAK_ANY)).hasSize(2);
     }
 
     @Test
@@ -104,7 +103,7 @@ class GateEvalSupportTest {
         var uncertain = List.of(new GoldItem("LEAK", "경계 사례로 표시된 애매한 문장입니다 확인 필요", "x"));
         var t = gold("violation", goldItems, uncertain);
 
-        var s = GateEvalSupport.score(t, EvalGate.LEAK_A, List.of(flag(LEAK_QUOTE.substring(0, 30)), // 일부만 인용해도 같은 곳
+        var s = GateEvalSupport.score(t, EvalGate.LEAK_A, List.of(flag(LEAK_QUOTE.substring(0, 30)),
                 flag("경계 사례로 표시된 애매한 문장입니다 확인 필요"), flag("완전히 다른 문장에 대한 지적입니다")));
 
         assertThat(s.gold()).isEqualTo(2);
@@ -113,7 +112,6 @@ class GateEvalSupportTest {
         assertThat(s.falsePositives()).extracting(Violation::quote).containsExactly("완전히 다른 문장에 대한 지적입니다");
         assertThat(s.uncertainFlags()).isEqualTo(1);
 
-        // 게이트 이름이 다른 정답은 이 관문의 정답이 아니다: BACKING 관문으로 보면 LEAK 정답은 없고 걸린 것은 모두 오탐
         var other = GateEvalSupport.score(t, EvalGate.BACKING, List.of(flag(LEAK_QUOTE)));
         assertThat(other.gold()).isZero();
         assertThat(other.falsePositives()).hasSize(1);
@@ -128,9 +126,9 @@ class GateEvalSupportTest {
         var planted = gold("planted", List.of(new GoldItem("LEAK", LEAK_QUOTE, "description 줄 1")), List.of());
         var clean = gold("clean", List.of(), List.of());
         List<GateEvalSupport.TaskScore> scores = new ArrayList<>();
-        scores.add(GateEvalSupport.score(planted, EvalGate.LEAK_A, List.of())); // 놓침
-        scores.add(GateEvalSupport.score(planted, EvalGate.LEAK_B, List.of(flag(LEAK_QUOTE)))); // 적중
-        scores.add(GateEvalSupport.score(clean, EvalGate.LEAK_A, List.of(flag("깨끗한 과제인데 건 문장입니다"), flag("또 건 문장입니다 두 번째")))); // 오탐 2
+        scores.add(GateEvalSupport.score(planted, EvalGate.LEAK_A, List.of()));
+        scores.add(GateEvalSupport.score(planted, EvalGate.LEAK_B, List.of(flag(LEAK_QUOTE))));
+        scores.add(GateEvalSupport.score(clean, EvalGate.LEAK_A, List.of(flag("깨끗한 과제인데 건 문장입니다"), flag("또 건 문장입니다 두 번째"))));
         scores.add(GateEvalSupport.score(clean, EvalGate.LEAK_B, List.of()));
 
         var totals = GateEvalSupport.totals(scores);

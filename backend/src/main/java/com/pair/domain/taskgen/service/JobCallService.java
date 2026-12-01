@@ -35,9 +35,9 @@ public final class JobCallService {
     private final Map<String, AtomicInteger> counters = new ConcurrentHashMap<>();
     private final AtomicInteger reused = new AtomicInteger();
     private final DoubleAdder cost = new DoubleAdder();
-    private final BatchCallService window; // 배치(BATCH) 작업이면 모델 호출을 맡길 창구, 아니면 null
+    private final BatchCallService window;
     private final Instant deadlineAt;
-    private volatile String directForRest; // 마감이 모자라 이후 호출을 모두 바로 호출로 돌리는 중이면 그 이유(deadline)
+    private volatile String directForRest;
 
     public JobCallService(String jobId, TaskGenCallRepository repo, ObjectMapper json) {
         this(jobId, repo, json, null, null);
@@ -70,7 +70,7 @@ public final class JobCallService {
         return directForRest != null;
     }
 
-    @SuppressWarnings("SameParameterValue") // 이유 값은 호출하는 쪽(StageCallService)이 정한다
+    @SuppressWarnings("SameParameterValue")
     void goDirectForRest(String reason) {
         if (directForRest == null) directForRest = reason;
     }

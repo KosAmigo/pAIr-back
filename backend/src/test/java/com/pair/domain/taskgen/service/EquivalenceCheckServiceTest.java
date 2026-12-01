@@ -64,12 +64,10 @@ class EquivalenceCheckServiceTest {
     @Test
     void differentFailureSetsAreCaught() {
         TranslationDto py = LanguageVariantFixtures.python();
-        // 시작 코드가 숨은 테스트를 잡지 못하면(표식 없음) 시작 코드 실패 집합이 달라진다
         DevDraftDto weakStart = TranslationService.assemble(JAVA, new TranslationDto(
                 List.of(new DevDraftDto.FileDraft("src/shop/price.py", LanguageVariantFixtures.pySrc("# ok")), py.files().get(1)),
                 py.hiddenTests(), py.solution(), py.altSolutions(), py.wrongFixes()));
         assertFalse(named(check(weakStart), EquivalenceCheckService.START_FAILS).ok());
-        // 오답 하나가 다른 테스트에서 실패하면 오답 실패 집합이 달라진다
         DevDraftDto otherWrong = TranslationService.assemble(JAVA, new TranslationDto(py.files(), py.hiddenTests(), py.solution(), py.altSolutions(),
                 List.of(py.wrongFixes().getFirst(), new DevDraftDto.WrongFix("y",
                         List.of(new DevDraftDto.FileDraft("src/shop/price.py", LanguageVariantFixtures.pySrc("# FAILS=pointsperitem")))))));
@@ -93,7 +91,6 @@ class EquivalenceCheckServiceTest {
         GenCheckResultDto api = named(check(oneParam), EquivalenceCheckService.API);
         assertFalse(api.ok());
         assertTrue(api.detail().contains("total/2"), api.detail());
-        // 이름 규칙 변환(camelCase → snake_case)은 허용
         Set<String> calls = EquivalenceCheckService.shape(TranslationService.assemble(JAVA,
                 new TranslationDto(List.of(new DevDraftDto.FileDraft("src/shop/price.py", "def points_per_item(self, a, b):\n    return a\n")), List.of(), List.of(), List.of(), List.of()))).callables();
         assertEquals(Set.of("pointsperitem/2"), calls);

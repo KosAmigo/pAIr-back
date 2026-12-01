@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /**
- * DEV 설계도 형식 검사(2026-11-26 g6: 직군별 설계도). 체크리스트는 TaskPromptService.devBlueprint 끝의 목록과 1:1 이다.
+ * DEV 설계도 형식 검사. 체크리스트는 TaskPromptService.devBlueprint 끝의 목록과 1:1 이다.
  * 공통 검사는 BlueprintService.commonProblems. 모델을 부르지 않는다
  */
 final class DevBlueprintService {
@@ -33,7 +33,7 @@ final class DevBlueprintService {
         }
         bad.addAll(addedMethodCases(b));
         bad.addAll(exampleBasisCases(b));
-        bad.addAll(ExampleLineService.mismatches(b)); // 화면 표시값·준비 문장이 숨은 테스트 input 과 다르면 틀린 예(g25 03)
+        bad.addAll(ExampleLineService.mismatches(b));
         for (var c : b.cases()) { // Q7 개정: 기존 메서드 예는 화면에 안 나오니 사례 근거가 될 수 없다
             var e = ExampleLineService.basisExample(b, c);
             if (e != null && !ExampleLineService.shown(b, e)) {
@@ -43,7 +43,7 @@ final class DevBlueprintService {
         bad.addAll(pinnedJudgments(b));
         bad.addAll(flawHidden(b));
         bad.addAll(flawCasesInRequirements(b));
-        // g10: 설명 자리 사실·상황이 "기존 ~ 결과를 정산 내역과 대조하는 작업" 이면 작성 단계는 사실을 그대로 넣어야 해서 고칠 수 없다(01: 작성 2번 다시 해도 같은 문장)
+        // 설명 자리 사실·상황이 "기존 ~ 결과를 정산 내역과 대조하는 작업" 이면 작성 단계는 사실을 그대로 넣어야 해서 고칠 수 없다(01: 작성 2번 다시 해도 같은 문장)
         if (TaskWritingService.comparesExisting(b.scenario())) bad.add("상황(scenario)이 기존 동작을 기록과 대조·검토하는 작업을 말합니다: " + b.scenario() + ". 상황은 추가할 기능과 업무 배경만 쓰세요");
         for (var f : nz(b.facts())) {
             if (BlueprintService.DESCRIPTION.equals(f.place()) && TaskWritingService.comparesExisting(f.text())) {
@@ -55,7 +55,6 @@ final class DevBlueprintService {
             if (a != null && (a.contains("{") || a.contains("}") || a.contains(";"))) bad.add("api 항목에는 시그니처만 쓰고 본문({ ... })이나 ;는 쓰지 않습니다: " + a);
         }
         if (b.examples().size() < 2 || b.examples().stream().anyMatch(e -> blank(e.input()) || blank(e.expected()))) bad.add("입력→기대 출력 예(examples)가 2개 이상 있어야 합니다");
-        // Q7: 요구사항 예시는 코드가 method·args·expected 로 표 줄을 만든다(2026-11-28)
         for (var e : b.examples()) {
             if (blank(e.method()) || e.args() == null || e.args().stream().anyMatch(a -> a == null || a.size() != 2 || blank(a.getFirst()))) {
                 bad.add("예 '" + e.input() + "' 에 표 칸이 없습니다: method(\"Class.method\", api 의 메서드)와 args(매개변수마다 [\"이름\", \"짧은 표시값\"], 시그니처 순서, 매개변수가 없으면 [])를 채우세요");
@@ -75,7 +74,7 @@ final class DevBlueprintService {
                 bad.add("필요한 묶음 파일 경로는 src/…java, test/…java, NOTES.md 여야 합니다: " + n);
             }
         }
-        // NOTES.md 는 place=notes 사실이 있을 때만 작성 단계가 만든다. 없으면 뒤에서 "필요한 묶음 파일이 만들어지지 않았습니다"로 실패하니(g3 04, g4 07) 여기서 미리 알린다
+        // NOTES.md 는 place=notes 사실이 있을 때만 작성 단계가 만든다. 없으면 뒤에서 "필요한 묶음 파일이 만들어지지 않았습니다"로 실패하니 여기서 미리 알린다
         if (needed.contains(MaterialGateService.NOTES_FILE) && nz(b.facts()).stream().noneMatch(f -> BlueprintService.NOTES.equals(f.place()))) {
             bad.add("neededFiles 에 NOTES.md 가 있으면 place 가 notes 인 사실이 1개 이상 있어야 합니다(없으면 NOTES.md 가 만들어지지 않습니다). 접수 메모 사실을 notes 에 두거나 NOTES.md 를 빼세요");
         }
@@ -100,7 +99,7 @@ final class DevBlueprintService {
                         + "basis 는 examples 의 같은 입력→기대 출력. api 는 \"추가: 클래스." + name + "(타입 이름): 반환형\" 꼴로 쓰세요(public·static·패키지 없이)");
             }
             // examples 는 메서드마다 하나는 숨은 테스트가 같은 입력으로 확인해야 한다(그래야 예가 검증된다). 예를 되풀이하는 사례는 메서드당 1개까지:
-            // 나머지 사례는 결함·오답·자료가 정한 경계를 봐야 한다(2026-12-01: 예마다 사례를 두게 해 숨은 테스트가 60분 과제에서 예 복제 3개씩 늘었다)
+            // 나머지 사례는 결함·오답·자료가 정한 경계를 봐야 한다
             List<List<String>> exampleLiterals = new ArrayList<>();
             for (var e : nz(b.examples())) {
                 if (!blank(e.input()) && call.matcher(e.input()).find()) exampleLiterals.add(literals(e.input()));
@@ -114,7 +113,7 @@ final class DevBlueprintService {
                     if (exampleLiterals.stream().anyMatch(lits -> lits.stream().allMatch(l -> t.contains(GenTextService.norm(l))))) mirrors++;
                     else others++;
                 }
-                // g33: 새 함수의 숨은 테스트가 예시 하나뿐이면 함정 데이터를 지나지 않아 정책은 고치고 새 함수는 대충 짜도 통과한다
+                // 새 함수의 숨은 테스트가 예시 하나뿐이면 함정 데이터를 지나지 않아 정책은 고치고 새 함수는 대충 짜도 통과한다
                 if (mirrors >= 1 && others == 0) {
                     bad.add("추가 메서드 " + name + "() 의 숨은 테스트가 예시를 되풀이하는 사례뿐입니다. 함정 데이터(결함 사례가 쓰는 입력 종류)를 지나는 사례를 1개 이상 더하세요(판단 지점이 정하는 값은 피함)");
                 }
@@ -138,8 +137,8 @@ final class DevBlueprintService {
     private static final int MIN_EXAMPLE_INPUT = 8;
 
     /**
-     * 사례 근거가 예(examples) 문장이면 그 사례 입력은 그 예의 입력과 같아야 한다(g8 04: 근거는 도윤·allowed 예인데 사례는 지호·cachedAllowed →
-     * 테스트 근거 관문 실패). 근거에 예의 입력이 그대로 들어 있을 때만 보고(정규화 비교), 예의 따옴표 값·숫자·메서드 호출이 사례 situation 에 모두 있어야 한다
+     * 사례 근거가 예(examples) 문장이면 그 사례 입력은 그 예의 입력과 같아야 한다.
+     * 근거에 예의 입력이 그대로 들어 있을 때만 보고(정규화 비교), 예의 따옴표 값·숫자·메서드 호출이 사례 situation 에 모두 있어야 한다
      */
     static List<String> exampleBasisCases(BlueprintDto b) {
         List<String> bad = new ArrayList<>();
@@ -184,7 +183,7 @@ final class DevBlueprintService {
     }
 
     /**
-     * 결함은 설명·요구사항이 이름을 대지 않는 파일(호출되는 쪽)에 둔다(기준 5장 DEV, 2026-11-26 g6: "기존: X.method" API 목록이 결함 파일을 가리켰음).
+     * 결함은 설명·요구사항이 이름을 대지 않는 파일(호출되는 쪽)에 둔다(기준 5장 DEV).
      * 공개 API(api), 예(examples), 설명 자리 사실(place=description)에 결함 클래스 이름이 있으면 안 된다
      */
     static List<String> flawHidden(BlueprintDto b) {
@@ -195,7 +194,7 @@ final class DevBlueprintService {
         for (String cls : flawed) {
             Pattern word = Pattern.compile("(?<!\\w)" + Pattern.quote(cls) + "(?!\\w)");
             if (hasCalledClass && inApi.test(cls)) {
-                // g25 01·04: where 에 호출되는 결함 클래스와 함께 그것을 부르는 api 클래스까지 적어 이 검사가 3번 되풀이됐다(모델은 api 를 고치려 했다). where 를 고치라고 말한다
+                // where 에 호출되는 결함 클래스와 함께 그것을 부르는 api 클래스까지 적어 이 검사가 3번 되풀이됐다(모델은 api 를 고치려 했다). where 를 고치라고 말한다
                 bad.add("flaws.where 가 결함 클래스와 함께 그것을 부르는 공개 API 클래스 " + cls + " 까지 적었습니다: " + nz(b.flaws()).stream().map(BlueprintDto.Flaw::where).toList()
                         + ". flaws.where 에는 결함이 실제로 있는 호출되는 클래스와 그 경로(와 NOTES.md)만 적고, api 클래스·메서드·파일 경로는 적지 마세요(예: \"ReservationOverlap.overlaps (src/meeting/ReservationOverlap.java), NOTES.md\"). api·예는 그대로 두면 됩니다");
                 continue;
@@ -225,7 +224,7 @@ final class DevBlueprintService {
     private static final Pattern CALL = Pattern.compile("([A-Za-z_]\\w*)\\s*\\(");
 
     /**
-     * 결함 사례(caughtBy·separatedBy)는 요구사항 예(examples)에 나오는 메서드를 하나 이상 부른다(g9 01: 요구사항에 없는 기존 eligible() 만 채점해 M1 이 불분명).
+     * 결함 사례(caughtBy·separatedBy)는 요구사항 예(examples)에 나오는 메서드를 하나 이상 부른다.
      * 사례 글에 메서드 호출이 없으면(서술형) 판단하지 않는다
      */
     static List<String> flawCasesInRequirements(BlueprintDto b) {

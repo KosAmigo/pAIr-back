@@ -57,7 +57,6 @@ class BizCheckServiceTest {
         assertThat(r.ok()).isFalse();
         assertThat(r.level()).isEqualTo(GenCheckResultDto.FAIL);
         assertThat(r.detail()).contains("근거 문장을 응시자 자료에서 찾지 못했습니다");
-        // 체크리스트(숨은 채점 기준)에만 있는 문장은 응시자에게 안 보이므로 근거가 될 수 없다
         var hiddenOnly = new DevDraftDto.JudgmentPoint("정할 것", List.of("가", "나"), "결론을 밝힌다.");
         assertThat(failed(edit(d, b -> b.judgmentPoints(List.of(hiddenOnly))))).containsExactly(BizCheckService.JUDGMENT);
     }
@@ -73,10 +72,8 @@ class BizCheckServiceTest {
         assertThat(failed(edit(d, b -> b.hiddenFlaws(List.of(outOfRange))))).containsExactly(BizCheckService.HIDDEN_FLAW);
         var noVerify = new DevDraftDto.HiddenFlaw("결함", "", "Q3");
         assertThat(failed(edit(d, b -> b.hiddenFlaws(List.of(noVerify))))).containsExactly(BizCheckService.HIDDEN_FLAW);
-        // 문항 번호나 결론으로 가리키고 놓치면 답이 달라지면 통과(단답형 Q3 은 흔한 오답이 있음)
         var byQuestion = new DevDraftDto.HiddenFlaw("결함", "문서 대조", "문항 3");
         assertThat(failed(edit(d, b -> b.hiddenFlaws(List.of(byQuestion))))).isEmpty();
-        // 결론을 가리키는데 함정 결론이 정답 결론과 같으면 결과가 달라지지 않는다 → 이 검사와 '함정이 결론을 바꿈' 이 함께 실패
         var sameConclusion = new BizDraftDto.Trap("t", BizFixtures.EVIDENCE, "시범 출시", "시범 출시");
         var onlyConclusion = new DevDraftDto.HiddenFlaw("결함", "문서 대조", "결론");
         assertThat(failed(edit(d, b -> b.trap(sameConclusion).hiddenFlaws(List.of(onlyConclusion)))))
@@ -148,13 +145,10 @@ class BizCheckServiceTest {
         var hidden = BizFixtures.shortQ("q", "21080", "round(v(\"자료/매출.csv\", \"월=2026-10;요금제=베이직\", \"가입자 수\") * 0.34 + 7777 - 7777)", CSV + "|", DOC1 + "|2");
         assertThat(failed(edit(d, b -> b.questions(replaceQuestion(d, 2, hidden))))).containsExactly(BizCheckService.CALC_NUMBERS);
         assertThat(BizCheckService.calcNumbers(edit(d, b -> b.questions(replaceQuestion(d, 2, hidden))), BizFixtures.EVIDENCE).detail()).contains("Q3(7777)");
-        // 문항 문구에 적힌 값은 찾을 수 있다
         var stated = BizFixtures.shortQ("q 7777", "21080", "round(v(\"자료/매출.csv\", \"월=2026-10;요금제=베이직\", \"가입자 수\") * 0.34 + 7777 - 7777)", CSV + "|", DOC1 + "|2");
         assertThat(BizCheckService.calcNumbers(edit(d, b -> b.questions(replaceQuestion(d, 2, stated))), BizFixtures.EVIDENCE).ok()).isTrue();
-        // 퍼센트 표기(0.34 ↔ 34)와 round 자릿수는 숫자로 세지 않는다
         var pct = BizFixtures.shortQ("q", "21080", "round(v(\"자료/매출.csv\", \"월=2026-10;요금제=베이직\", \"가입자 수\") * 0.34, 0)", CSV + "|", DOC1 + "|2");
         assertThat(BizCheckService.calcNumbers(edit(d, b -> b.questions(replaceQuestion(d, 2, pct))), "할인율 34%").ok()).isTrue();
-        // 자료의 퍼센트에서 곧바로 나오는 상수(1 − 20퍼센트 = 0.8)는 자료에 없어도 된다(2026-11-30 거짓 경고)
         var derived = BizFixtures.shortQ("q", "21080", "round(v(\"자료/매출.csv\", \"월=2026-10;요금제=베이직\", \"가입자 수\") * 0.8, 0)", CSV + "|", DOC1 + "|2");
         assertThat(BizCheckService.calcNumbers(edit(d, b -> b.questions(replaceQuestion(d, 2, derived))), "본인부담률은 20퍼센트로 등록되어 있었다.").ok()).isTrue();
         assertThat(BizCheckService.calcNumbers(edit(d, b -> b.questions(replaceQuestion(d, 2, derived))), "본인부담률은 25퍼센트로 등록되어 있었다.").ok()).isFalse();
@@ -170,7 +164,6 @@ class BizCheckServiceTest {
         solver.reply = "{\"answers\": [\"1\", \"2\", \"21080\", \"2000\"]}";
         var bad = BizFixtures.shortQ("q", "21080", "sqrt(4)", CSV + "|", DOC1 + "|2");
         assertThat(failed(edit(d, b -> b.questions(replaceQuestion(d, 2, bad))))).contains(BizCheckService.CALC);
-        // 0.5% 이내 차이는 같은 값으로 본다
         var near = BizFixtures.shortQ("q", "21100", "round(v(\"자료/매출.csv\", \"월=2026-10;요금제=베이직\", \"가입자 수\") * 0.34)", CSV + "|", DOC1 + "|2");
         solver.reply = "{\"answers\": [\"1\", \"2\", \"21080\", \"2000\"]}";
         assertThat(failed(edit(d, b -> b.questions(replaceQuestion(d, 2, near))))).isEmpty();
@@ -184,7 +177,6 @@ class BizCheckServiceTest {
         var r = run(d);
         assertThat(r.stream().filter(x -> !x.ok()).map(GenCheckResultDto::name)).containsExactly(BizCheckService.SOLVE);
         assertThat(solve(r).detail()).contains("Q1");
-        // g27: 다른 문항에서 함정에 빠졌으면(Q3 = 흔한 오답 23560) 객관식 오답도 함정 경로로 본다
         solver.reply = "{\"answers\": [\"2\", \"2\", \"23560\", \"2000\"]}";
         var trapped = run(d);
         assertThat(solve(trapped).ok()).isTrue();
@@ -230,7 +222,7 @@ class BizCheckServiceTest {
         var threeChoices = BizFixtures.single("q", List.of("a", "b", "c"), 1, DOC1 + "|1", DOC2 + "|1");
         assertThat(BizCheckService.formatProblem(edit(d, b -> b.questions(replaceQuestion(d, 0, threeChoices))), pdf)).contains("보기가 4개");
         var noCorrect = BizFixtures.single("q", List.of("a", "b", "c", "d"), 9, DOC1 + "|1", DOC2 + "|1");
-        assertThat(BizCheckService.softProblem(edit(d, b -> b.questions(replaceQuestion(d, 0, noCorrect))))).contains("정답 보기가 1개"); // 형식 검사는 실패시키되 다른 검사를 막지 않는 문제
+        assertThat(BizCheckService.softProblem(edit(d, b -> b.questions(replaceQuestion(d, 0, noCorrect))))).contains("정답 보기가 1개");
         assertThat(BizCheckService.formatProblem(edit(d, b -> b.questions(d.questions().subList(0, 3))), pdf)).contains("단답형이 2개");
         BizDraftDto noList = new BizDraftDto(d.title(), d.summary(), d.code(), d.category(), d.description(), d.requirements(),
                 List.of("하나"), d.documents(), d.csvFiles(), d.checklist(), d.trap(), d.questions());
@@ -251,8 +243,6 @@ class BizCheckServiceTest {
         assertThat(BizCheckService.formatProblem(emoji, pdf)).contains("PDF 로 만들 수 없습니다");
     }
 
-    // ── 검수 결과로 더한 검사 3개 ─────────────────────
-
     private GenCheckResultDto result(BizDraftDto d, String name) {
         return run(d).stream().filter(r -> r.name().equals(name)).findFirst().orElseThrow();
     }
@@ -263,7 +253,7 @@ class BizCheckServiceTest {
         BizDraftDto d = BizFixtures.good("c");
         String basis = "응답자의 38%가 라이트 요금제 이용 의향을 밝혔습니다.";
         var both = new DevDraftDto.JudgmentPoint("정할 것", List.of("시범 출시", "전면 출시"), basis, List.of(basis));
-        assertThat(result(edit(d, b -> b.judgmentPoints(List.of(both))), BizCheckService.JUDGMENT).ok()).isFalse(); // 선택지 말이 근거에 없음
+        assertThat(result(edit(d, b -> b.judgmentPoints(List.of(both))), BizCheckService.JUDGMENT).ok()).isFalse();
         String line = "응답자의 38%가 시범 출시를 원했고 전면 출시는 12%였습니다.";
         String shown = "응답자의 38%가 라이트 요금제 이용 의향을 밝혔습니다.";
         var docs = new ArrayList<>(d.documents());
@@ -288,12 +278,10 @@ class BizCheckServiceTest {
         assertThat(r.ok()).isFalse();
         assertThat(r.level()).isEqualTo(GenCheckResultDto.FAIL);
         assertThat(r.detail()).contains("Q3").contains("칸 하나");
-        // 같은 계산을 다른 문구로 되풀이
         var q4 = d.questions().get(3);
         var same = new BizDraftDto.QuestionDraft(q4.type(), q4.content(), null, q3.accepted(), q3.calc(), q4.sources(), q4.commonWrongAnswers());
         var repeated = edit(d, b -> b.questions(replaceQuestion(d, 3, same)));
         assertThat(result(repeated, BizCheckService.TRAP_QUESTION).detail()).contains("Q3 와 Q4 가 같은 계산");
-        // 결론 객관식의 정답 보기가 자료 문장 그대로면 단순 조회
         var q2 = d.questions().get(1);
         var copied = new BizDraftDto.QuestionDraft(q2.type(), q2.content(), List.of(new BizDraftDto.Choice("응답자의 38%가 라이트 요금제 이용 의향을 밝혔습니다.", true),
                 new BizDraftDto.Choice("가", false), new BizDraftDto.Choice("나", false), new BizDraftDto.Choice("다", false)), null, null, q2.sources());
@@ -308,7 +296,7 @@ class BizCheckServiceTest {
         BizDraftDto d = BizFixtures.good("c");
         assertThat(result(d, BizCheckService.WRONG_ANSWERS).ok()).isTrue();
 
-        var q = d.questions().get(2); // 인정 답안 21080
+        var q = d.questions().get(2);
         var same = BizFixtures.wrong(BizFixtures.shortQ(q.content(), "21080", q.calc(), CSV + "|", DOC1 + "|2"), "21080", "같은 값");
         assertThat(failed(edit(d, b -> b.questions(replaceQuestion(d, 2, same))))).containsExactly(BizCheckService.WRONG_ANSWERS);
         assertThat(result(edit(d, b -> b.questions(replaceQuestion(d, 2, same))), BizCheckService.WRONG_ANSWERS).detail()).contains("21080").contains("인정 답안과 같아");
@@ -316,10 +304,8 @@ class BizCheckServiceTest {
         var near = BizFixtures.wrong(BizFixtures.shortQ(q.content(), "21080", q.calc(), CSV + "|", DOC1 + "|2"), "21100", "0.1% 차이");
         assertThat(failed(edit(d, b -> b.questions(replaceQuestion(d, 2, near))))).containsExactly(BizCheckService.WRONG_ANSWERS);
         var far = BizFixtures.wrong(BizFixtures.shortQ(q.content(), "21080", q.calc(), CSV + "|", DOC1 + "|2"), "21300", "1% 차이");
-        // 기본 오답 "1" 과 "21300" 모두 인정 답안과 다르므로 통과
         assertThat(failed(edit(d, b -> b.questions(replaceQuestion(d, 2, far))))).isEmpty();
 
-        // 흔한 오답이 아예 없거나 숫자가 아니어도 실패
         var none = new BizDraftDto.QuestionDraft(q.type(), q.content(), q.choices(), q.accepted(), q.calc(), q.sources(), List.of());
         assertThat(result(edit(d, b -> b.questions(replaceQuestion(d, 2, none))), BizCheckService.WRONG_ANSWERS).detail()).contains("없습니다");
         var text = BizFixtures.wrong(none, "많음", "숫자 아님");

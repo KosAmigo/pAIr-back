@@ -22,7 +22,7 @@ import com.pair.infra.sandbox.SourceLanguage;
 /** 개발 과제 검사 15개 (설계 6장 + 검수 결과로 더한 7개 + E2·E3 검사 2개). 실행은 CodeRunner 인터페이스로만 한다 */
 final class DevCheckService {
 
-    // 기준 문서(pAIr-docs 설계/좋은_과제_기준.md, 2026-11-24 개정) 번호 대응.
+    // 기준 문서(pAIr-docs 설계/좋은_과제_기준.md) 번호 대응.
     // 참고 지표(AI 단독 풀이)는 합격·불합격이 아니라 SoloSolveService 가 afterChecks 로 기록만 한다.
     static final String FORMAT = "형식"; // M1 전제
     static final String NO_HINT = "버그 힌트 주석 없음"; // M5 (결함 위치 주석 금지)
@@ -122,7 +122,7 @@ final class DevCheckService {
                     RunResult r = runs.solved();
                     return r.allPassed() ? ok("테스트 " + r.passed() + "개 모두 통과") : fail(DevRunService.problem(r));
                 }),
-                checkOwnLevel(WRONG_FIXES, d -> { // 공개 테스트도 깨는 약한 오답은 경고(warn)로 돌려준다
+                checkOwnLevel(WRONG_FIXES, d -> {
                     if (!runs.formatOk()) return skipped();
                     String p = DevRunService.wrongFixProblem(d);
                     if (p != null) return fail(p);
@@ -138,7 +138,7 @@ final class DevCheckService {
                             + (runs.wrongRuns().isEmpty() ? "" : ", 오답+숨은 최대 " + sec(w) + "초");
                     return Math.max(Math.max(a, b), Math.max(c, w)) < TIME_LIMIT_MS ? ok(detail) : fail(detail);
                 }),
-                checkOwnLevel(AMOUNT, d -> amount(d, form == null ? 60 : form.minutes())), // 실패선 미만은 fail(설계도부터), 목표 미만은 warn
+                checkOwnLevel(AMOUNT, d -> amount(d, form == null ? 60 : form.minutes())),
                 check(FOLLOW_UP, DevCheckService::followUp),
                 // 다른 방식의 올바른 풀이가 없으면 warn(옛 형식 호환), 있는데 떨어지면 fail 이라 결과마다 등급이 다르다
                 checkOwnLevel(ALT_SOLUTIONS, d -> {
@@ -158,8 +158,6 @@ final class DevCheckService {
                     return hiddenFlaws(d, runs);
                 }));
     }
-
-    // ── 다른 풀이, 해법 문장 ─────────────────────────────
 
     /**
      * 정답과 구조가 다른 올바른 풀이 1~2개가 숨은+공개 테스트를 모두 통과해야 한다. 하나라도 떨어지면 fail
@@ -243,8 +241,6 @@ final class DevCheckService {
         return s.length() > CLUE_CHARS ? s.substring(0, CLUE_CHARS) + "…" : s;
     }
 
-    // ── E2·E3 ─────────────────────────────
-
     /** 응시자에게 보이는 글(설명, 요구사항, src·공개 테스트 코드와 주석, 메모·로그). 숨은 테스트·정답은 뺀다 */
     @SuppressWarnings("ConstantValue") // 모델 JSON 배열에 null 원소가 올 수 있어 남긴다
     static String visibleCorpus(DevDraftDto d) {
@@ -265,7 +261,7 @@ final class DevCheckService {
         if (d.hiddenFlaws().isEmpty()) return fail("숨은 결함(hiddenFlaws)이 1개 이상 있어야 합니다(AI 기본 답이 놓치기 쉬운 곳).");
         List<String> hiddenNames = GenTextService.testNames(d.hiddenTests());
         List<String> failedNames = new ArrayList<>(); // 단정이 어긋나 실패한 테스트(결함 경로를 지났다)
-        List<String> stubOnlyNames = new ArrayList<>(); // 틀(UnsupportedOperationException 등)이 던진 예외로만 실패한 테스트(결함과 상관없이 항상 실패, g36)
+        List<String> stubOnlyNames = new ArrayList<>(); // 틀(UnsupportedOperationException 등)이 던진 예외로만 실패한 테스트(결함과 상관없이 항상 실패)
         List<CodeRunner.TestCase> failedCases = new ArrayList<>();
         if (runs.startHidden().compiled()) runs.startHidden().tests().stream().filter(t -> !t.passed()).forEach(failedCases::add);
         for (var w : runs.wrongRuns()) w.result().tests().stream().filter(t -> !t.passed()).forEach(failedCases::add);
@@ -307,8 +303,6 @@ final class DevCheckService {
         return s == null || s.isBlank();
     }
 
-    // ── 새 검사들 ─────────────────────────────
-
     private static String join(List<String> l) {
         return l == null ? "" : String.join("\n", l);
     }
@@ -328,7 +322,7 @@ final class DevCheckService {
             } else if (r.tests().stream().noneMatch(t -> !t.passed() && isHidden.test(t.name()))) {
                 bad.add(label + " 이 공개 테스트에서만 실패합니다. 공개 테스트는 통과하고 숨은 테스트에서만 실패하는 오답이어야 합니다");
             } else {
-                // 숨은 테스트에서 떨어지지만 공개 테스트도 깨면 응시자가 바로 알아채는 약한 오답이다(g13 02 판정). 새 검사라 경고로만 알린다
+                // 숨은 테스트에서 떨어지지만 공개 테스트도 깨면 응시자가 바로 알아채는 약한 오답이다. 새 검사라 경고로만 알린다
                 List<String> publicFails = r.tests().stream().filter(t -> !t.passed() && !isHidden.test(t.name())).map(CodeRunner.TestCase::name).toList();
                 if (!publicFails.isEmpty()) weak.add(label + " 이 공개 테스트도 깹니다(" + String.join(", ", publicFails) + "). 공개 테스트는 통과하는 오답이어야 결함을 가리는 그럴듯한 풀이가 됩니다");
             }

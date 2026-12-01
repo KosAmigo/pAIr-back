@@ -73,8 +73,6 @@ final class EquivalenceCheckService {
         return out;
     }
 
-    // ── 테스트 이름·입력값 ─────────────────────────────
-
     private static GenCheckResultDto names(DevDraftDto java, DevDraftDto target) {
         List<String> bad = new ArrayList<>();
         sameNames("공개 테스트", testNames(nz(java.files())), testNames(nz(target.files())), bad);
@@ -107,7 +105,7 @@ final class EquivalenceCheckService {
         List<String> bad = new ArrayList<>();
         for (var e : want.entrySet()) {
             Set<String> got = have.get(e.getKey());
-            if (got == null) continue; // 이름이 없는 것은 NAMES 가 말한다
+            if (got == null) continue;
             if (!got.equals(e.getValue())) {
                 Set<String> missing = new TreeSet<>(e.getValue());
                 missing.removeAll(got);
@@ -155,8 +153,6 @@ final class EquivalenceCheckService {
         return out;
     }
 
-    // ── 실행 결과 ─────────────────────────────
-
     private static GenCheckResultDto startFails(Runs java, Runs target) {
         if (!target.startHidden().compiled()) return new GenCheckResultDto(START_FAILS, false, "시작 코드+숨은 테스트가 컴파일되지 않았습니다.");
         Set<String> want = failedNames(java.startHidden()), have = failedNames(target.startHidden());
@@ -201,8 +197,6 @@ final class EquivalenceCheckService {
         extra.removeAll(want);
         return "Java 에서만 실패 " + shown(missing) + ", 번역에서만 실패 " + shown(extra);
     }
-
-    // ── API 모양 ─────────────────────────────
 
     /** 공개 타입 이름 집합과 호출 가능한 것("이름/매개변수 수") 집합. 이름은 비교 이름(소문자, 밑줄 없음) */
     record Shape(Set<String> types, Set<String> callables) {}
@@ -330,8 +324,6 @@ final class EquivalenceCheckService {
         String first = params == null ? "" : params.split(",")[0].strip();
         return first.equals("self") || first.equals("cls") ? n - 1 : n;
     }
-
-    // ── 설명이 말하는 자료 ─────────────────────────────
 
     static GenCheckResultDto mentions(DevDraftDto java, DevDraftDto target) {
         StringBuilder text = new StringBuilder(String.join("\n", nz(target.description()))).append('\n').append(String.join("\n", nz(target.requirements())));

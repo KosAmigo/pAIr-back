@@ -72,8 +72,6 @@ public class SoloAgentService {
         return props.soloSolverEnabled();
     }
 
-    // ── 비개발 ─────────────────────────────
-
     public BizSolve solveBiz(BizDraftDto d, AiLimitsDto limits) {
         AiLimitsDto lim = limits == null ? DEFAULT_LIMITS : limits;
         List<SoloLimitService.Material> files = BizSoloSolveService.materials(d);
@@ -93,8 +91,6 @@ public class SoloAgentService {
         }
     }
 
-    // ── 개발 ─────────────────────────────
-
     public DevSolve solveDev(DevDraftDto d, AiLimitsDto limits, CodeRunner code) {
         AiLimitsDto lim = limits == null ? DEFAULT_LIMITS : limits;
         List<SoloLimitService.Material> files = SoloSolveService.materials(d);
@@ -112,8 +108,6 @@ public class SoloAgentService {
             return new DevSolve(failedBy(e.toString(), tools), Map.of());
         }
     }
-
-    // ── 내부 ─────────────────────────────
 
     /** 모델·추론 강도·출력 한도를 응시 화면 AI 설정으로 바꾼다. 시스템 글은 정의 파일의 것 */
     private AgentDefinitionDto withAssistant(AgentDefinitionDto base, AgentBudgetDto budget) {

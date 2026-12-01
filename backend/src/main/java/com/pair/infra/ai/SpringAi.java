@@ -94,7 +94,7 @@ final class SpringAi {
 
     /**
      * 계정 크레딧·결제 한도가 바닥남(OpenAI 429 insufficient_quota, Anthropic 400 credit balance too low).
-     * 기다려도 풀리지 않으니 다시 부르지 않고 바로 알린다(2026-11-27 g21: 429 요청 한도로 보여 3번씩 다시 부름)
+     * 기다려도 풀리지 않으니 다시 부르지 않고 바로 알린다
      */
     public static boolean creditExhausted(String message) {
         if (message == null) return false;

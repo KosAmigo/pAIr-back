@@ -34,13 +34,11 @@ import org.junit.jupiter.api.Test;
 class PdfLayoutTest {
 
     private static final float PAGE_W = 595.28f;
-    private static final float SIDE = 18f * 72f / 25.4f; // 내용 폭 안쪽 여백
+    private static final float SIDE = 18f * 72f / 25.4f;
     private static final String NL = String.valueOf((char) 10);
     private static final String COMPANY = "한빛상사";
 
     private final PdfService maker = new PdfService();
-
-    // ----- 샘플 -----
 
     private static Map<String, List<String>> samples() {
         Map<String, List<String>> m = new LinkedHashMap<>();
@@ -74,8 +72,6 @@ class PdfLayoutTest {
                         + "이상입니다. 박도현 드림"), COMPANY));
         return m;
     }
-
-    // ----- 좌표 읽기 -----
 
     /** 쪽마다 그려진 선·사각형의 가장 오른쪽 x */
     private static final class Extent extends PDFGraphicsStreamEngine {
@@ -116,8 +112,6 @@ class PdfLayoutTest {
         return out;
     }
 
-    // ----- 검사 -----
-
     @Test
     @DisplayName("종류마다 샘플을 찍는다: 표·글이 내용 폭 안, 결재란과 머리 표 안 겹침, 쪽 번호와 섹션 매핑")
     void layoutOfEveryKind() throws Exception {
@@ -126,15 +120,13 @@ class PdfLayoutTest {
             String name = e.getKey();
             var r = maker.make(BizTitle.of(name), e.getValue());
             try (PDDocument doc = Loader.loadPDF(r.bytes())) {
-                // 1) 그려진 선·글이 모두 내용 폭 안(오른쪽 끝이 여백 밖으로 나가 잘리지 않음)
                 for (int p = 0; p < doc.getNumberOfPages(); p++) {
                     Extent ex = new Extent(doc.getPage(p));
                     ex.processPage(doc.getPage(p));
-                    assertThat(ex.maxX).as(name + " " + (p + 1) + "쪽 선 오른쪽 끝").isLessThanOrEqualTo(PAGE_W - SIDE - 0.5f); // 오른쪽 테두리가 여백 경계에 걸려 잘리지 않게 안쪽에 있다
+                    assertThat(ex.maxX).as(name + " " + (p + 1) + "쪽 선 오른쪽 끝").isLessThanOrEqualTo(PAGE_W - SIDE - 0.5f);
                     assertThat(ex.minX).as(name + " " + (p + 1) + "쪽 선 왼쪽 끝").isGreaterThanOrEqualTo(SIDE - 1f);
                     for (Word w : words(doc, p + 1)) assertThat(w.right()).as(name + " 글 '" + w.text() + "'").isLessThanOrEqualTo(PAGE_W - SIDE + 1f);
                 }
-                // 2) 결재란(보고서·공문)은 머리 표(작성일 칸)보다 위, 제목과 같은 줄
                 if (name.equals("보고서") || name.equals("공문")) {
                     List<Word> w = words(doc, 1);
                     double approvalBottom = w.stream().filter(x -> x.text().contains("임원")).mapToDouble(Word::y).max().orElseThrow();
@@ -143,7 +135,6 @@ class PdfLayoutTest {
                     double titleY = w.stream().filter(x -> x.text().contains("프로모션") || x.text().contains("사내")).mapToDouble(Word::y).min().orElse(approvalBottom);
                     assertThat(Math.abs(titleY - approvalBottom)).as(name + " 제목과 결재란이 같은 줄").isLessThan(60f);
                 }
-                // 3) 쪽 번호와 섹션 매핑: 섹션은 이어지고, 첫 섹션은 1쪽에서 시작하고, 마지막 섹션은 마지막 쪽에서 끝난다
                 int pages = doc.getNumberOfPages();
                 assertThat(r.pageTexts()).as(name).hasSize(pages);
                 var sec = r.sectionPages();
@@ -153,7 +144,6 @@ class PdfLayoutTest {
                 for (int i = 1; i < sec.size(); i++) {
                     assertThat(sec.get(i).getFirst()).as(name + " 섹션 " + (i + 1) + " 시작").isBetween(sec.get(i - 1).getLast(), sec.get(i - 1).getLast() + 1);
                 }
-                // 4) 섹션의 소제목 글이 매핑된 쪽의 글에 실제로 있다
                 for (int i = 0; i < e.getValue().size(); i++) {
                     for (String h : PdfMarkdownService.headings(e.getValue().get(i))) {
                         String head = h.replaceAll("^[\\d.\\s]+", "");
@@ -174,7 +164,6 @@ class PdfLayoutTest {
             String html = e.getKey().equals("메일") ? PdfHtmlService.mailTable(parsed.meta()) : PdfHtmlService.metaTable(parsed.meta());
             assertThat(html).as(e.getKey()).doesNotContain("<th></th>").doesNotContain("<td></td>");
         }
-        // 항목 3개(홀수)
         String html = PdfHtmlService.metaTable(new LinkedHashMap<>(Map.of("작성일", "2026-04-12")));
         assertThat(html).contains("colspan=\"3\"");
     }
@@ -204,7 +193,6 @@ class PdfLayoutTest {
         try (PDDocument doc = Loader.loadPDF(result.bytes())) {
             String text = new PDFTextStripper().getText(doc);
             assertThat(text).contains("보낸 사람").contains("RE: 4월 차량 정비비 정산 일정 협의").doesNotContain("문서 종류");
-            // 답장 머리도 표 칸 두 개로 나뉘어 찍힌다: 키와 값이 같은 줄에 있어도 키 칸(왼쪽)이 값 칸보다 먼저 시작한다
             for (int p = 1; p <= doc.getNumberOfPages(); p++) {
                 for (var w : words(doc, p)) if (w.text().equals("보낸")) assertThat(w.x()).isLessThan(PAGE_W / 2);
             }
@@ -218,7 +206,7 @@ class PdfLayoutTest {
         var parsed = PdfMarkdownService.parse(List.of(page));
         String html = parsed.pageHtml().getFirst();
         assertThat(html).contains("<hr class=\"sep\"/>").contains("<table class=\"meta\">").contains("<th>작성일</th>").doesNotContain("문서 종류");
-        assertThat(html).contains("<p>장소: 3층 회의실</p>"); // 본문 한 줄은 그대로 글
+        assertThat(html).contains("<p>장소: 3층 회의실</p>");
     }
 
     private static void save(String name, byte[] pdf, PDDocument doc, String dir) throws IOException {

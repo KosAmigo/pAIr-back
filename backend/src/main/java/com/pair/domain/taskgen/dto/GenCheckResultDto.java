@@ -13,7 +13,7 @@ public record GenCheckResultDto(String name, boolean ok, String detail, String l
 
     public static final String FAIL = "fail";
     public static final String WARN = "warn";
-    /** 통과한 결과에 붙는 참고 정보(경고가 아님). AI 단독 풀이가 함정에 걸린 것처럼 의도한 좋은 결과를 경고와 가를 때 쓴다(2026-12-01 g33) */
+    /** 통과한 결과에 붙는 참고 정보(경고가 아님). AI 단독 풀이가 함정에 걸린 것처럼 의도한 좋은 결과를 경고와 가를 때 쓴다 */
     public static final String INFO = "info";
 
     /** 등급 없이 만들면 fail 이다 */

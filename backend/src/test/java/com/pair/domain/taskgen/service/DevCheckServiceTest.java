@@ -43,7 +43,7 @@ class DevCheckServiceTest {
     void allPass() {
         var results = run(TaskGenFixtures.good(), TaskGenFixtures.form());
         assertThat(results).hasSize(13).allMatch(GenCheckResultDto::ok, results.toString());
-        assertThat(results).filteredOn(r -> r.name().equals(DevCheckService.AMOUNT)).extracting(GenCheckResultDto::level).containsExactly("fail"); // 정답 36줄: 60분 목표 35줄 이상
+        assertThat(results).filteredOn(r -> r.name().equals(DevCheckService.AMOUNT)).extracting(GenCheckResultDto::level).containsExactly("fail");
         assertThat(results).filteredOn(r -> !r.name().equals(DevCheckService.AMOUNT)).extracting(GenCheckResultDto::level).containsOnly("fail");
         assertThat(runner.calls.get()).isEqualTo(6);
     }
@@ -52,7 +52,6 @@ class DevCheckServiceTest {
     @DisplayName("숨은 테스트가 시작 코드에서 통과하면 '숨은 테스트가 버그를 잡음' 만 실패한다")
     void hiddenDoesNotCatch() {
         runner.bugCaught = false;
-        // 숨은 테스트가 아무것도 못 잡으니 오답도 모두 통과한다 → 오답 검사도 함께 실패
         assertThat(failedNames(TaskGenFixtures.good())).containsExactly(DevCheckService.HIDDEN_CATCHES, DevCheckService.WRONG_FIXES, DevCheckService.HIDDEN_FLAW);
     }
 
@@ -81,10 +80,8 @@ class DevCheckServiceTest {
         assertThat(r.ok()).isFalse();
         assertThat(r.level()).isEqualTo(GenCheckResultDto.FAIL);
         assertThat(r.detail()).contains("근거 문장을 응시자 자료에서 찾지 못했습니다");
-        // 숨은 테스트에만 있는 문장은 응시자에게 안 보이므로 근거가 될 수 없다
         var hiddenOnly = new DevDraftDto.JudgmentPoint("정할 것", List.of("가", "나"), "class HiddenCartTest");
         assertThat(failedNames(edit(good, b -> b.judgmentPoints(List.of(hiddenOnly))))).containsExactly(DevCheckService.JUDGMENT);
-        // 근거가 요구사항이나 NOTES.md 에 있어도 된다(공백·따옴표 차이 무시)
         var inNotes = new DevDraftDto.JudgmentPoint("정할 것", List.of("가", "나"), "\"고객 B: 같은 쿠폰 조합인데   어제는 정상이고 오늘은 금액이 이상함\"", TaskGenFixtures.JUDGMENT.evidence());
         assertThat(failedNames(edit(good, b -> b.judgmentPoints(List.of(inNotes))))).isEmpty();
     }
@@ -100,16 +97,15 @@ class DevCheckServiceTest {
         assertThat(result(edit(good, b -> b.judgmentPoints(List.of(few))), DevCheckService.JUDGMENT, null).detail()).contains("근거가 없습니다");
         var absent = new DevDraftDto.JudgmentPoint("정할 것", List.of("가", "나"), basis, List.of(basis, "운영 기록에 소비자 A 는 -1 을 받는다고 적혀 있습니다"));
         assertThat(result(edit(good, b -> b.judgmentPoints(List.of(absent))), DevCheckService.JUDGMENT, null).detail()).contains("근거 사실을 응시자 자료에서 찾지 못했습니다");
-        // 사례가 있다고만 말하고 실제 사례가 없는 문장(설명에는 있지만 사실이 아니다)
         var pointer = new DevDraftDto.JudgmentPoint("정할 것", List.of("가", "나"), basis, List.of(basis, "운영 자료에 사례가 모두 있습니다"));
         var withPointer = edit(good, b -> b.judgmentPoints(List.of(pointer)).description(List.of("운영 자료에 사례가 모두 있습니다", basis)));
         var r = result(withPointer, DevCheckService.JUDGMENT, null);
         assertThat(r.ok()).isFalse();
         assertThat(r.level()).isEqualTo(GenCheckResultDto.FAIL);
         assertThat(r.detail()).contains("가리킵니다");
-        assertThat(r.stages()).containsExactly("BLUEPRINT"); // 설계도가 쓴 문장 탓
+        assertThat(r.stages()).containsExactly("BLUEPRINT");
         assertThat(DevPipelineService.owners(r)).containsExactly(TaskPipelineService.Stage.BLUEPRINT);
-        assertThat(result(edit(good, b -> b.judgmentPoints(List.of(none))), DevCheckService.JUDGMENT, null).stages()).containsExactly("WRITING"); // 그 밖의 근거 문제는 작성
+        assertThat(result(edit(good, b -> b.judgmentPoints(List.of(none))), DevCheckService.JUDGMENT, null).stages()).containsExactly("WRITING");
     }
 
     @Test
@@ -137,10 +133,8 @@ class DevCheckServiceTest {
         assertThat(r.detail()).contains("noSuchTest").contains("숨은 테스트 파일에 없습니다");
         var noVerify = new DevDraftDto.HiddenFlaw("결함", " ", "couponOnce");
         assertThat(failedNames(edit(good, b -> b.hiddenFlaws(List.of(noVerify))))).containsExactly(DevCheckService.HIDDEN_FLAW);
-        // 메서드 이름에 ()를 붙여 적어도 된다
         var withParens = new DevDraftDto.HiddenFlaw("결함", "NOTES.md 대조", "couponOnce()");
         assertThat(failedNames(edit(good, b -> b.hiddenFlaws(List.of(withParens))))).isEmpty();
-        // 그 테스트가 어디서도 실패하지 않으면(시작 코드, 오답 모두 통과) 결함을 잡지 못한다
         runner.bugCaught = false;
         var rr = result(good, DevCheckService.HIDDEN_FLAW, null);
         assertThat(rr.ok()).isFalse();
@@ -192,14 +186,10 @@ class DevCheckServiceTest {
         assertThat(failedNames(TaskGenFixtures.good())).containsExactly(DevCheckService.TIME);
     }
 
-    // ── 1. 함정 핵심어 노출 ─────────────────────
-
-    // ── 2. 그럴듯한 오답 ─────────────────────
-
     @Test
     @DisplayName("오답이 숨은 테스트를 전부 통과하면 '그럴듯한 오답' 만 실패하고, 어떤 오답인지 적는다")
     void wrongFixPasses() {
-        var passing = new DevDraftDto.WrongFix("날짜만 바꾼 풀이", List.of(f("src/shop/Cart.java", CART_SOLVED))); // FIXED 표시 = 가짜 러너가 모두 통과시킴
+        var passing = new DevDraftDto.WrongFix("날짜만 바꾼 풀이", List.of(f("src/shop/Cart.java", CART_SOLVED)));
         var d = edit(TaskGenFixtures.good(), b -> b.wrongFixes(List.of(TaskGenFixtures.good().wrongFixes().getFirst(), passing)));
         assertThat(failedNames(d)).containsExactly(DevCheckService.WRONG_FIXES);
         String detail = result(d, DevCheckService.WRONG_FIXES, null).detail();
@@ -226,8 +216,6 @@ class DevCheckServiceTest {
         assertThat(result(traversal, DevCheckService.WRONG_FIXES, null).detail()).contains("경로");
     }
 
-    // ── 3. 분량 대비 시간 (warn) ─────────────────────
-
     @Test
     @DisplayName("정답 변경 줄 수(추가+삭제)를 센다: 한 줄 고치면 2줄, 빈 줄·앞뒤 공백은 무시")
     void changedLines() {
@@ -251,26 +239,19 @@ class DevCheckServiceTest {
         var form40 = new TaskGenRequest("DEV", "쿠폰 할인 계산", "쿠폰 중복 적용", "SELF", 40);
         var form20 = new TaskGenRequest("DEV", "쿠폰 할인 계산", "쿠폰 중복 적용", "SELF", 20);
         assertThat(result(small, DevCheckService.AMOUNT, form40).detail()).contains("2줄, 40분");
-        assertThat(result(small, DevCheckService.AMOUNT, form20).ok()).isTrue(); // 20분은 2줄이면 충분
+        assertThat(result(small, DevCheckService.AMOUNT, form20).ok()).isTrue();
 
-        // 6줄 고침(12줄 변경)은 40분 실패선(14줄) 미만
         var six = TaskGenFixtures.withSolution(TaskGenFixtures.good(), CART_START.replace("sum += 1;", "sum += 9;").replace("sum += 2;", "sum += 9;")
                 .replace("sum += 3;", "sum += 9; // FIXED").replace("sum += 4;", "sum += 9;").replace("sum += 5;", "sum += 9;").replace("sum += 6;", "sum += 9;"));
         assertThat(result(six, DevCheckService.AMOUNT, form40).level()).isEqualTo("fail");
-        // 정답 fixture(36줄)는 두 시간 모두 통과
         assertThat(result(TaskGenFixtures.good(), DevCheckService.AMOUNT, form40).ok()).isTrue();
         assertThat(result(TaskGenFixtures.good(), DevCheckService.AMOUNT, TaskGenFixtures.form()).ok()).isTrue();
-        // 60분 목표 35줄 미만·실패선 28줄 이상은 warn
         var mid = TaskGenFixtures.withSolution(TaskGenFixtures.good(), TaskGenFixtures.CART_SOLVED.replace("sum += 44;", "").replace("sum += 43;", "").replace("sum += 42;", "").replace("sum += 41;", "").replace("sum += 40;", ""));
         var rMid = result(mid, DevCheckService.AMOUNT, TaskGenFixtures.form());
         assertThat(rMid.level()).isEqualTo("warn");
         assertThat(rMid.needsRegeneration()).isFalse();
 
     }
-
-    // ── 4. 과제 종류별 필수 자료 ─────────────────────
-
-    // ── 5. 후속 질문 ─────────────────────
 
     private static DevDraftDto.AltSolution alt(String note, String cart) {
         return new DevDraftDto.AltSolution(note, List.of(f("src/shop/Cart.java", cart)));
@@ -332,7 +313,7 @@ class DevCheckServiceTest {
                 alt("1", CART_SOLVED.replace("sum += 11;", "sum += 10 + 1;")), alt("2", CART_SOLVED.replace("sum += 12;", "sum += 10 + 2;")),
                 alt("3(돌리지 않음)", CART_SOLVED.replace(" // FIXED", "")))));
         assertThat(failedNames(many)).isEmpty();
-        assertThat(runner.calls.get()).isEqualTo(7); // 기본 3 + 오답 2 + 다른 풀이 2
+        assertThat(runner.calls.get()).isEqualTo(7);
     }
 
     @Test
@@ -340,7 +321,6 @@ class DevCheckServiceTest {
     void solutionPatterns() {
         for (String hit : List.of("재고 차감과 확인을 한 번에 확정해야 합니다.", "락을 하나로 합치도록 고치면 해결됩니다.", "상태를 먼저 바꿔야 한다.",
                 "금액에서 차감액을 뺀 뒤 100으로 나눈다.", "합계를 곱해 내림한다.", "점수는 결제액의 100분의 1이며 가장 큰 정수를 쓴다.",
-                // M5: 리뷰에서 나온 누출 문장(규칙 문장, 결함을 피하는 결과를 규칙으로 말함)
                 "한 구간의 남는 처리 여력은 다른 구간의 접수 건수를 처리한 실적으로 잡히지 않는다.",
                 "입고 결과가 이 범위를 넘는 요청은 IllegalArgumentException이 발생하며 재고는 바뀌지 않습니다.")) {
             assertThat(DevCheckService.NOTES_HINT.matcher(hit).find() || DevCheckService.REQ_HINT.matcher(hit).find()).as(hit).isTrue();
@@ -401,21 +381,19 @@ class DevCheckServiceTest {
                         List.of("음수 입력에서 결과가 틀립니다.", "고친다."))),
                 List.of(new DevDraftDto.HiddenFlaw("음수 입력을 그대로 돌려줌", "공개 테스트는 양수만 확인하므로 숨은 테스트와 대조", "negative")));
         var results = DevCheckService.forDraft(local, d).stream().map(c -> c.run(d)).toList();
-        assertThat(results.stream().filter(GenCheckResultDto::needsRegeneration).map(GenCheckResultDto::name)).containsExactly(DevCheckService.AMOUNT); // 한 줄짜리 정답: 분량만 걸린다
+        assertThat(results.stream().filter(GenCheckResultDto::needsRegeneration).map(GenCheckResultDto::name)).containsExactly(DevCheckService.AMOUNT);
         assertThat(results.stream().filter(r -> !r.ok()).map(GenCheckResultDto::name)).containsExactly(DevCheckService.AMOUNT);
 
         DevDraftDto wrongSolution = TaskGenFixtures.withSolution(d, "package calc;\npublic class Calc { public static int abs(int n) { return n; } }\n");
         assertThat(DevCheckService.forDraft(local, wrongSolution).stream().map(c -> c.run(wrongSolution)).filter(GenCheckResultDto::needsRegeneration).map(GenCheckResultDto::name))
-                .containsExactly(DevCheckService.SOLVED_PASSES, DevCheckService.AMOUNT); // 정답이 시작 코드와 같아 분량도 걸린다
+                .containsExactly(DevCheckService.SOLVED_PASSES, DevCheckService.AMOUNT);
 
-        // 공개 테스트까지 깨지는 오답은 '숨은 테스트가 거른 것'이 아니므로 실패
         DevDraftDto publicOnly = edit(d, b -> b.wrongFixes(List.of(d.wrongFixes().getFirst(),
                 new DevDraftDto.WrongFix("양수가 틀림", List.of(f("src/calc/Calc.java", "package calc;\npublic class Calc { public static int abs(int n) { return n < 0 ? -n : n + 1; } }\n"))))));
         var r = DevCheckService.forDraft(local, publicOnly).stream().map(c -> c.run(publicOnly)).filter(x -> x.name().equals(DevCheckService.WRONG_FIXES)).findFirst().orElseThrow();
         assertThat(r.ok()).isFalse();
         assertThat(r.detail()).contains("오답 2").contains("공개 테스트에서만");
 
-        // 숨은 테스트에서도 떨어지지만 공개 테스트까지 깨는 오답은 약한 오답: 다시 만들지는 않고 경고만(g13 02 판정, 새 검사라 경고로 시작)
         DevDraftDto weak = edit(d, b -> b.wrongFixes(List.of(d.wrongFixes().getFirst(),
                 new DevDraftDto.WrongFix("모두 틀림", List.of(f("src/calc/Calc.java", "package calc;\npublic class Calc { public static int abs(int n) { return n < 0 ? 0 : n + 1; } }\n"))))));
         var w = DevCheckService.forDraft(local, weak).stream().map(c -> c.run(weak)).filter(x -> x.name().equals(DevCheckService.WRONG_FIXES)).findFirst().orElseThrow();

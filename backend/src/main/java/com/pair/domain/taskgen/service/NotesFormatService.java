@@ -4,8 +4,7 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * DEV 과제의 NOTES.md 기록 형식을 코드가 정한다(2026-12-01: AI 에게 맡기면 4개 과제가 모두 "운영 기록 / ○○ 기록에는 …라고 적혀 있다" 틀이라
- * 응시자가 요령을 익힐 수 있었다). 과제마다 형식 하나를 무작위로 골라 설계도·작성 프롬프트의 사용자 입력에 넘긴다.
+ * DEV 과제의 NOTES.md 기록 형식을 코드가 정한다. 과제마다 형식 하나를 무작위로 골라 설계도·작성 프롬프트의 사용자 입력에 넘긴다.
  * 파일 이름은 늘 NOTES.md 이다.
  */
 final class NotesFormatService {

@@ -26,7 +26,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
  * 배치 API (비용 절반, 결과는 몇 분~최대 24시간 뒤). 채점 툴의 배치 채점에서만 쓴다.
- * Spring AI 1.1 / 2.x 모두 배치 API 를 지원하지 않아(2026-11-12 확인: OpenAI PR #5875, Anthropic PR #6713 미반영)
+ * Spring AI 1.1 / 2.x 모두 배치 API 를 지원하지 않아
  * Spring 의 RestClient 로 직접 부른다. 요청 내용은 일반 채점(Spring AI)이 보내는 것과 같게 만든다.
  * - Anthropic: POST /v1/messages/batches → GET /v1/messages/batches/{id} → results_url (JSONL)
  * - OpenAI: POST /v1/files (purpose=batch, JSONL) → POST /v1/batches → GET /v1/batches/{id} → GET /v1/files/{output_file_id}/content
@@ -65,8 +65,6 @@ public class BatchClient {
             default -> s;
         };
     }
-
-    // ── 요청 만들기 (일반 채점과 같은 내용) ─────────────
 
     /** Claude 채점 요청 (ModelJudge(Claude)와 같음: 시스템 프롬프트 캐시, 구조화 출력, effort). */
     public ObjectNode claudeJudgeParams(String system, String prefix, String user, String schemaJson) {
@@ -112,12 +110,9 @@ public class BatchClient {
         js.put("strict", true);
     }
 
-    // ── 과제 생성 요청 (ModelClient 바로 호출과 같은 내용) ─────────────
-
     /**
-     * 구조화 출력(type 의 JSON Schema) 호출 하나의 배치 요청. ModelClient 의 바로 호출과 같은 스키마(BeanOutputConverter)·옵션을 쓴다.
-     * Anthropic 은 스키마가 작으면 엄격 모드(output_config.format), 크면 스키마를 system 안내 글로만 준다(ModelClient 와 같은 기준).
-     * 모델 이름이 claude-* 면 Anthropic, gpt-* 면 OpenAI 요청 본문을 만든다.
+     * 구조화 출력(type 의 JSON Schema) 호출 하나의 배치 요청.
+     * ModelClient 의 바로 호출과 같은 스키마(BeanOutputConverter)·옵션을 쓴다.
      */
     public <T> Req generateReq(String customId, String model, String system, String user, Class<T> type, int maxTokens, String effort) {
         BeanOutputConverter<T> converter = new BeanOutputConverter<>(type);
@@ -177,8 +172,6 @@ public class BatchClient {
         return ModelClient.vendorOf(model);
     }
 
-    // ── 회사 구분 없이 부르기(과제 생성 창구용. 테스트에서 이 메서드를 바꿔 끼운다) ─────────────
-
     /** 한 배치(한 회사)로 보내고 배치 id 를 돌려준다. OpenAI 는 한 배치에 한 모델만 넣을 수 있어 부르는 쪽이 모델별로 나눈다 */
     public String create(String vendor, List<Req> reqs) {
         return "anthropic".equals(vendor) ? anthropicCreate(reqs) : openaiCreate(reqs);
@@ -205,8 +198,6 @@ public class BatchClient {
         else openaiCancel(id);
     }
 
-    // ── Anthropic ─────────────────────
-
     private RestClient anthropic() {
         if (!keys.hasAnthropic()) throw new AiUnavailableException("Anthropic API 키가 없어 배치를 보낼 수 없습니다.");
         return RestClient.builder().baseUrl("https://api.anthropic.com")
@@ -215,8 +206,6 @@ public class BatchClient {
                 .defaultHeader("anthropic-beta", ANTHROPIC_BETA)
                 .build();
     }
-
-    // ── 묶음 이름(group)으로 부르기: "claude" 또는 "openai:모델" (채점·재채점 배치용) ──
 
     /** 배치 묶음 이름. Claude 는 한 묶음, OpenAI 는 모델마다 한 묶음 */
     public static String groupOf(String kind, String model) {
@@ -271,7 +260,7 @@ public class BatchClient {
 
     /**
      * 배치 결과 파일(JSONL)은 UTF-8 로 읽는다. body(String.class) 는 응답에 charset 이 없으면 ISO-8859-1 로 읽어
-     * 한글이 깨졌다(2026-11-28 g22: Sonnet 검수의 인용 문장이 깨져 자료 대조 거르기가 안 맞음)
+     * 한글이 깨졌다
      */
     static String utf8(byte[] body) {
         return body == null ? "" : new String(body, StandardCharsets.UTF_8);
@@ -291,8 +280,6 @@ public class BatchClient {
     public void anthropicCancel(String id) {
         call("Anthropic 배치 취소", () -> anthropic().post().uri("/v1/messages/batches/{id}/cancel", id).retrieve().body(JsonNode.class));
     }
-
-    // ── OpenAI ─────────────────────
 
     private RestClient openai() {
         if (!keys.hasOpenai()) throw new AiUnavailableException("OpenAI API 키가 없어 배치를 보낼 수 없습니다.");
@@ -360,8 +347,6 @@ public class BatchClient {
         call("OpenAI 배치 취소", () -> openai().post().uri("/v1/batches/{id}/cancel", id).retrieve().body(JsonNode.class));
     }
 
-    // ── 결과 읽기 ─────────────────────
-
     /** 배치 결과 하나에서 꺼낸 답. ok=false 면 error 에 이유. */
     public record Answer(boolean ok, String text, long inputTokens, long outputTokens, long cachedInputTokens, String finishReason, String error) {}
 
@@ -396,8 +381,6 @@ public class BatchClient {
                 u.path("completion_tokens").asLong(), u.path("prompt_tokens_details").path("cached_tokens").asLong(),
                 choice.path("finish_reason").asText("none"), null);
     }
-
-    // ── 내부 ───────────────────────────
 
     private JsonNode parse(String s) {
         try {

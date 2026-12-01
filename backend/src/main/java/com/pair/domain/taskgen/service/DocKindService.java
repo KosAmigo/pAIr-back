@@ -305,8 +305,6 @@ public final class DocKindService {
                 : "소제목이 모자랍니다(" + kind.headings() + " 중 " + kind.min() + "개 이상, 없는 것: " + missing + ")";
     }
 
-    // ── 문서 종류별 말투(g34, 경고) ──
-
     public static final String VOICE_CHECK = "문서 종류와 말투가 맞음";
     /** 말투를 보려면 본문 문장이 이만큼은 있어야 한다 */
     static final int VOICE_MIN_SENTENCES = 5;

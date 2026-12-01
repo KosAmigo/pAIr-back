@@ -17,9 +17,8 @@ import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 
 /**
- * 과제 하나의 가상 회사 설정: 회사 이름 하나와 인물 7~8명(이름·부서·직급). 과제의 모든 문서(필러 포함)가 이 목록의 사람만 쓴다.
- * 목록은 회사 이름으로만 정해지는 값이라(같은 이름이면 늘 같은 목록) 설계도 code 에서 정한 회사 이름을 공유하는 문서끼리, 다시 만들어도, PDF 를 찍을 때도 똑같다.
- * 구성: 임원 1명, 팀장 3명(부서마다 1명), 팀원 3~4명. 작성자는 팀원에서 고르고, 결재란의 팀장·임원은 이 목록에서 찾는다.
+ * 과제 하나의 가상 회사 설정: 회사 이름 하나와 인물 7~8명(이름·부서·직급).
+ * 과제의 모든 문서(필러 포함)가 이 목록의 사람만 쓴다.
  */
 public final class CompanyRosterService {
 
@@ -65,7 +64,7 @@ public final class CompanyRosterService {
         while (true) {
             String surname = SURNAMES.get(rnd.nextInt(SURNAMES.size()));
             String given = GIVEN.get(rnd.nextInt(GIVEN.size()));
-            if (used.stream().noneMatch(u -> u.substring(1).equals(given)) && used.add(surname + given)) return surname + given; // 이름(성 뺀 부분)도 겹치지 않게
+            if (used.stream().noneMatch(u -> u.substring(1).equals(given)) && used.add(surname + given)) return surname + given;
         }
     }
 
@@ -134,8 +133,6 @@ public final class CompanyRosterService {
         return String.format("02-555-01%02d", Math.floorMod(String.valueOf(company).hashCode(), 100));
     }
 
-    // ----- 결재 -----
-
     /** 결재칸 하나: label 은 칸 이름, text 는 도장에 찍을 이름, date 는 "06/03", jeongyeol 은 "전결", 둘 다 없으면 아직 결재 전(빈칸) */
     public record Stamp(String label, String name, String date, boolean delegated) {
 
@@ -185,8 +182,6 @@ public final class CompanyRosterService {
     private static String md(LocalDate d) {
         return d == null ? "" : String.format("%02d/%02d", d.getMonthValue(), d.getDayOfMonth());
     }
-
-    // ----- 검사 -----
 
     private static final Pattern NAME_RANK = Pattern.compile("(?<![가-힣])([가-힣]{3})\\s?(" + String.join("|", ALL_RANKS) + ")");
     private static final Pattern NAME_DEPT = Pattern.compile("([가-힣]{3})\\s*[(/ ]\\s*([가-힣]{2,4}팀)");

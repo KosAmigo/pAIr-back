@@ -118,7 +118,7 @@ public class SoloSolveService {
         String model = props.soloModel() == null || props.soloModel().isBlank() ? pair.assistant().model() : props.soloModel();
         String system = pair.assistant().systemPrompt() == null ? "" : pair.assistant().systemPrompt();
         boolean agentOn = agent != null && agent.enabled();
-        // g8: AI 가 파일 목록을 보고 직접 골라 붙인다(SoloLimitService.pick). 제한이 없으면 모두 붙인다. 에이전트가 풀면 고르기는 건너뛴다(에이전트가 직접 연다)
+        // AI 가 파일 목록을 보고 직접 골라 붙인다(SoloLimitService.pick). 제한이 없으면 모두 붙인다. 에이전트가 풀면 고르기는 건너뛴다(에이전트가 직접 연다)
         SoloLimitService.Picked picked = null;
         String user = null, pickNote = "", sourcesText = "", agentFail = "";
         int attempts = props.soloAttempts();
@@ -190,11 +190,11 @@ public class SoloSolveService {
         GenCheckResultDto check;
         String invalidNote = invalid > 0 ? " 무효 " + invalid + "번(" + invalidWhy + ")." : "";
         if (failedHidden == 0 && solved == 0 && invalid > 0) {
-            // 풀이가 컴파일되지 않거나 결함과 상관없는 테스트에서 떨어짐: 난이도 신호가 아니다(g5 03: static 으로 바꿔 컴파일 실패). 놓침 비율 분모에서 뺀다
+            // 풀이가 컴파일되지 않거나 결함과 상관없는 테스트에서 떨어짐: 난이도 신호가 아니다. 놓침 비율 분모에서 뺀다
             check = new GenCheckResultDto(NAME, true, INVALID_PREFIX + invalidWhy + " (" + attempts + "번 중 " + invalid + "번). " + pickNote.strip(), GenCheckResultDto.WARN);
         } else if (failedHidden > 0) {
             check = new GenCheckResultDto(NAME, true, "참고: AI 단독 풀이가 숨은 결함을 지나쳤어요" + (limits == null ? "" : ". " + pickNote.strip() + " ") + "(" + attempts + "번 중 " + failedHidden
-                    + "번 숨은 테스트에서 실패). 함정이 통했으니 좋은 결과입니다." + invalidNote, GenCheckResultDto.INFO); // 놓침은 정보, 잡힘만 경고(g33)
+                    + "번 숨은 테스트에서 실패). 함정이 통했으니 좋은 결과입니다." + invalidNote, GenCheckResultDto.INFO);
         } else if (callFailed > 0) {
             check = new GenCheckResultDto(NAME, true, "AI 단독 풀이를 확인하지 못했어요(" + failure + ")", GenCheckResultDto.WARN);
         } else {
@@ -215,7 +215,7 @@ public class SoloSolveService {
      * 무효면 그 이유, 놓침이면 null. 컴파일 실패, 시간 초과, 공개 테스트 실패, 결함 사례 밖 숨은 테스트만 실패한 경우가 무효다(고친 파일이 없으면 고칠 곳을 못 찾은 것이라 놓침)
      */
     static String invalidReason(DevDraftDto d, Map<String, String> answer, RunResult r) {
-        if (answer.isEmpty()) return null; // 고칠 곳이 없다고 본 것: 결함을 놓친 것이다
+        if (answer.isEmpty()) return null;
         if (!r.compiled()) {
             String diag = r.diagnostics() == null || r.diagnostics().isEmpty() ? "" : ": " + r.diagnostics().getFirst().file() + " " + r.diagnostics().getFirst().message();
             return "풀이가 컴파일되지 않음" + (diag.length() > 160 ? diag.substring(0, 160) + "…" : diag);
@@ -254,7 +254,7 @@ public class SoloSolveService {
         return " AI 가 단서로 썼을 만한 문장: " + String.join(" / ", clues) + ".";
     }
 
-    /** AI 가 실제로 본 자료: 설명·요구사항 + 붙인 파일만(g7 판정: 붙이지 않은 NOTES 까지 본 것처럼 적혀 헷갈렸음) */
+    /** AI 가 실제로 본 자료: 설명·요구사항 + 붙인 파일만 */
     static String sourcesNote(DevDraftDto d, SoloLimitService.Attached attached) {
         return "AI 가 본 자료: 설명, 요구사항 " + (d.requirements() == null ? 0 : d.requirements().size()) + "줄, 붙인 파일 "
                 + attached.attached().stream().map(SoloLimitService.Material::path).toList() + ".";

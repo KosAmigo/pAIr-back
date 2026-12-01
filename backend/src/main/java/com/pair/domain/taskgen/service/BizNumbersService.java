@@ -33,7 +33,7 @@ final class BizNumbersService {
     /** 설계도 사실 숫자 검사에서 빼는 날짜·쪽·차례 숫자 */
     private static final Pattern DATE_OR_PAGE = Pattern.compile("^\\s*(월|일|년|분기|쪽|페이지|번째|차\\b|시\\b)");
     private static final int SHOWN = 5;
-    /** 날짜·시각·문서번호 모양(2026-04-12, 2026.04.12, 2026. 4. 12., 2026년 4월 12일, 4월 12일, 14:30, 기획-2026-0412). 숫자 비교에서 빼려고 공백으로 바꾼다(g34: 일지 줄 날짜 조각이 숫자로 잡혀 정상 과제 실패) */
+    /** 날짜·시각·문서번호 모양(2026-04-12, 2026.04.12, 2026. 4. 12., 2026년 4월 12일, 4월 12일, 14:30, 기획-2026-0412). 숫자 비교에서 빼려고 공백으로 바꾼다 */
     private static final Pattern DATE_LIKE = Pattern.compile(
             "(?<![\\d.])(?:19|20)\\d{2}\\s*[-./]\\s*\\d{1,2}\\s*[-./]\\s*\\d{1,2}\\.?(?!\\d)"
             + "|(?<![\\d.])(?:19|20)\\d{2}\\s*년\\s*\\d{1,2}\\s*월(?:\\s*\\d{1,2}\\s*일)?"
@@ -135,7 +135,7 @@ final class BizNumbersService {
         }
         Set<String> known = new LinkedHashSet<>(tableNumbers(b));
         known.addAll(figureNumbers(b));
-        // 날짜·쪽·차례 숫자는 세지 않는다(점검 #7: "7월 3일"의 7, 3 때문에 설계도를 되풀이해 다시 받음). 사람 수·개수는 값일 수 있어 그대로 센다
+        // 날짜·쪽·차례 숫자는 세지 않는다. 사람 수·개수는 값일 수 있어 그대로 센다
         Set<String> factValues = new LinkedHashSet<>();
         for (var f : b.facts() == null ? List.<BlueprintDto.Fact>of() : b.facts()) {
             for (Hit h : scan(f.text())) if (!DATE_OR_PAGE.matcher(h.after()).find()) factValues.add(h.canon());

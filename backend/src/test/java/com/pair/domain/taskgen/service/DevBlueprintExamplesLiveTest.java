@@ -26,7 +26,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
- * DEV 설계도 단계만 실제 모델로 돌려 요구사항 예시 줄(Q7)을 본다(2026-11-28, 전체 생성보다 싸다). 형식 검사·조기 점검(blueprint-leak)과 재시도까지 돈다.
+ * DEV 설계도 단계만 실제 모델로 돌려 요구사항 예시 줄(Q7)을 본다. 형식 검사·조기 점검(blueprint-leak)과 재시도까지 돈다.
  * PAIR_TASKGEN_LIVE=1 일 때만 돈다(비용 발생). 결과는 build/taskgen-blueprint/summary.md 와 과제별 blueprint json
  */
 @SpringBootTest
@@ -100,7 +100,7 @@ class DevBlueprintExamplesLiveTest {
             sb.append("\n화면 예시 함수당: ").append(shown).append(", 기존 메서드 예(안 보임): ").append(hidden).append('\n');
             sb.append("모양 경고: ").append(shape.ok() ? "없음" : shape.detail()).append('\n');
             sb.append("설계도 재시도: ").append(run.blueprintRetries().size()).append("번\n");
-            for (int i = 0; i < run.blueprintRetries().size(); i++) sb.append("  ").append(i + 1).append("번째 문제: ").append(run.blueprintRetries().get(i)).append('\n'); // 회차별 원인(g26: 마지막 것만으로는 원인을 못 봤다)
+            for (int i = 0; i < run.blueprintRetries().size(); i++) sb.append("  ").append(i + 1).append("번째 문제: ").append(run.blueprintRetries().get(i)).append('\n');
             sb.append("남은 형식 문제: ").append(BlueprintService.problems(bp, false)).append('\n');
             sb.append(String.format("비용: $%.3f%n", cost));
         } catch (RuntimeException e) {

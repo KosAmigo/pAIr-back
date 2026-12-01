@@ -15,10 +15,8 @@ import com.pair.infra.sandbox.LocalJvmRunner;
 import com.pair.infra.sandbox.SourceLanguage;
 
 /**
- * 과제 생성기 전용 코드 실행 장치. 응시용 CodeRunner(pair.run.mode)와 따로 있어서, 생성기가 아무리 바빠도 응시자 실행을 막지 않는다.
- * 같은 방식(서버의 별도 JVM)으로 돌되 동시 실행 수는 pair.taskgen.run.max-concurrent(기본 CPU 수)로 막고, 넘으면 공정한 줄에서 기다린다.
- * 실행 JVM 마다 -Xmx(기본 256m). 줄 선 시간과 실행 시간은 생성 작업의 report timing 에 남긴다.
- * 스프링 빈 CodeRunner 가 아니므로 응시 쪽 주입과 섞이지 않는다. 생성기 서비스는 {@link #runner()} 로 CodeRunner 모양을 받아 쓴다.
+ * 과제 생성기 전용 코드 실행 장치.
+ * 응시용 CodeRunner(pair.run.mode)와 따로 있어서, 생성기가 아무리 바빠도 응시자 실행을 막지 않는다.
  */
 @Service
 public class TaskGenRunService {

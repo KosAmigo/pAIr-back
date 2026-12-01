@@ -20,8 +20,6 @@ import org.springframework.stereotype.Service;
 /**
  * 같은 과제를 세 언어로 만드는 단계(설계 pAIr-docs 설계/같은_과제_여러_언어.md 2절).
  * Java 원본이 모든 검사를 통과한 뒤, Python·C++ 로 번역하고 → 언어별 실행 검사 → 동일성 검사(M8)를 한다.
- * 실패한 언어만 다시 번역하고(최대 pair.taskgen.translate.max-retries 번), 그래도 안 되는 언어는 빼고 되는 언어만 돌려준다.
- * 실행은 CodeRunner 로만 한다(Python·C++ 는 pair.run.mode 가 docker·remote 일 때만 실행되고, local 이면 번역을 건너뛴다).
  */
 @Service
 @Slf4j
@@ -94,7 +92,7 @@ public class LanguageVariantService {
             try {
                 TranslationService.Translated t = translation.translate(java, target, feedback);
                 usage.add(t.usage());
-                entry.put("tokens", t.usage().inputTokens() + "+" + t.usage().outputTokens()); // 시도마다 든 토큰(입력+출력), 작업 기록에서 비용을 가늠한다
+                entry.put("tokens", t.usage().inputTokens() + "+" + t.usage().outputTokens());
                 entry.put("seconds", t.usage().seconds());
                 last = t.draft();
                 translated = true;
@@ -130,7 +128,7 @@ public class LanguageVariantService {
     /** 번역본 하나를 검사한다: 언어별 기존 실행 검사 + 동일성 검사. 통과하지 못한 검사를 돌려준다(비면 통과) */
     List<GenCheckResultDto> verify(TaskGenRequest form, DevDraftDto java, EquivalenceCheckService.Runs javaRuns, DevDraftDto target, CodeRunner runner) {
         List<GenCheckResultDto> failed = new ArrayList<>();
-        if (LanguageRuleService.of(target) == SourceLanguage.CPP) { // 컴파일 전에 .cpp 정의와 .h 선언이 맞는지 본다(g36: 다른 풀이가 .cpp 만 바꿈)
+        if (LanguageRuleService.of(target) == SourceLanguage.CPP) {
             GenCheckResultDto header = CppHeaderService.check(target);
             if (header.needsRegeneration()) return List.of(header);
         }
@@ -140,7 +138,7 @@ public class LanguageVariantService {
             GenCheckResultDto r = c.run(target);
             if (r.needsRegeneration()) failed.add(r);
         }
-        if (!failed.isEmpty() && failed.stream().anyMatch(c -> DevCheckService.FORMAT.equals(c.name()))) return failed; // 형식이 틀리면 실행 비교를 하지 않는다
+        if (!failed.isEmpty() && failed.stream().anyMatch(c -> DevCheckService.FORMAT.equals(c.name()))) return failed;
         EquivalenceCheckService.Runs targetRuns = runs(targetRun);
         EquivalenceCheckService.check(java, javaRuns, target, targetRuns).stream().filter(GenCheckResultDto::needsRegeneration).forEach(failed::add);
         return failed;

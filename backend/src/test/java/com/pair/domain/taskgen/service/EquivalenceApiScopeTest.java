@@ -91,7 +91,6 @@ class EquivalenceApiScopeTest {
         DevDraftDto java = draft(FILLER);
         String src = "class Order:\n    def total(self, a, b):\n        return a\n";
         assertTrue(EquivalenceCheckService.mentions(java, python(List.of("LocalDate 와 BigDecimal 과 LocalDateTime 을 쓴다. Order 를 본다."), src)).ok());
-        // 설계도의 클래스 이름이 설명에 나오는데 번역본에 없으면 여전히 잡는다
         GenCheckResultDto r = EquivalenceCheckService.mentions(java, python(List.of("ReceptionLabelLayout 를 본다."), src));
         assertFalse(r.ok());
         assertTrue(r.detail().contains("ReceptionLabelLayout"), r.detail());
@@ -104,7 +103,7 @@ class EquivalenceApiScopeTest {
         assertTrue(TranslationService.fillerFiles(draft(null)).isEmpty());
     }
 
-    /** g35 에서 떨어졌던 세 과제의 Java 원본: Java 전용·접근자·필러를 빼면 테스트가 부르는 것만 만든 가짜 번역본이 통과하고, 하나 빼면 걸린다 */
+    /** 떨어졌던 세 과제의 Java 원본: Java 전용·접근자·필러를 빼면 테스트가 부르는 것만 만든 가짜 번역본이 통과하고, 하나 빼면 걸린다 */
     @Test
     void g35JavaSourcesPassWithTestedOnlyFakeTranslation() throws IOException {
         Path root = Path.of("..", "..", "taskgen-runs", "g35").toAbsolutePath().normalize();

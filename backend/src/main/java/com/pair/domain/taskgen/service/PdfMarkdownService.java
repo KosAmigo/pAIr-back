@@ -124,8 +124,6 @@ public final class PdfMarkdownService {
         return out;
     }
 
-    // ----- 내부 -----
-
     private static List<String> lines(String s) {
         return new ArrayList<>(List.of(s.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1)));
     }
@@ -214,7 +212,6 @@ public final class PdfMarkdownService {
                 }
                 sb.append(table(rows, header));
             } else {
-                // 공문 하위 항목("가. ")과 붙임은 들여쓰기 칸으로 찍는다
                 String cls = SUB_ITEM.matcher(t).find() ? " class=\"sub\"" : t.startsWith("붙임") ? " class=\"att\"" : "";
                 sb.append("<p").append(cls).append('>').append(inline(t)).append("</p>\n");
                 i++;

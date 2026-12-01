@@ -25,7 +25,7 @@ final class MaterialGateService {
     static final double CONFUSING_MIN_SHARE = 1.0 / 3;
     /** 자료 전체는 한도의 2배 이상 */
     static final double TOTAL_MIN_RATIO = 2.0;
-    /** 필러 파일 하나의 분량 배수(필요한 파일 평균 대비): 헷갈리는 자료 목표, 그 밖의 필러 상한(분량 범위가 겹치도록, g34) */
+    /** 필러 파일 하나의 분량 배수(필요한 파일 평균 대비): 헷갈리는 자료 목표, 그 밖의 필러 상한(분량 범위가 겹치도록) */
     static final double LIKE_RATIO = 1.5;
     static final double PLAIN_MAX_RATIO = 2.0;
     /** 단계 4' 가 노리는 자료 전체(한도의 2.3배): 2배 선에 아슬아슬하게 걸리지 않게 여유를 둔다 */
@@ -46,7 +46,7 @@ final class MaterialGateService {
     }
 
     /**
-     * 필요한 묶음 크기에 세는 파일: 공개 테스트(test/…)는 뺀다(2026-11-26 g6 판정: 관문은 넣고 판정은 빼고 세서 어긋남).
+     * 필요한 묶음 크기에 세는 파일: 공개 테스트(test/…)는 뺀다.
      * 공개 테스트는 응시자가 실행해 보는 파일이라 첨부 없이도 결과를 볼 수 있다
      */
     static List<String> bundle(List<String> needed) {
@@ -75,18 +75,18 @@ final class MaterialGateService {
         List<String> missing = needed.stream().filter(p -> !materials.containsKey(p)).toList();
         if (!missing.isEmpty()) {
             return new GenCheckResultDto(TaskPipelineService.M6_NEEDED_CHECK, false, "필요한 묶음 파일이 만들어지지 않았습니다: " + missing)
-                    .withStages(missing.stream().anyMatch(p -> p.contains("NOTES.md")) ? "WRITING" : "CODE"); // NOTES.md 는 작성 단계가 만든다
+                    .withStages(missing.stream().anyMatch(p -> p.contains("NOTES.md")) ? "WRITING" : "CODE");
         }
         int size = bundleChars(materials, needed);
         int max = (int) Math.floor(limits.contextChars() * NEEDED_MAX_RATIO);
         if (size > max) {
-            // 필요한 묶음이 큼(g14: 설계도부터 다시 해도 같은 크기로 또 실패). 코드를 남은 예산에 맞춰 다시 쓰고, NOTES.md 자체가 크면 작성도 다시
+            // 필요한 묶음이 큼. 코드를 남은 예산에 맞춰 다시 쓰고, NOTES.md 자체가 크면 작성도 다시
             int notes = bundle(needed).stream().filter(f -> f.endsWith("NOTES.md")).findFirst().map(f -> materials.getOrDefault(f, "").length()).orElse(0);
             String[] stages = notes > max * NOTES_SHARE_MAX ? new String[] {"WRITING", "CODE"} : new String[] {"CODE"};
             return new GenCheckResultDto(TaskPipelineService.M6_NEEDED_CHECK, false, "필요한 묶음 " + size + "자가 맥락 한도 " + limits.contextChars() + "자의 70%(" + max
                     + "자)를 넘습니다. 필요한 묶음 파일을 줄이거나 더 작은 파일로 나눠 고르세요(공개 테스트는 세지 않음). 파일: " + sizes(materials, bundle(needed))).withStages(stages);
         }
-        // 통과해도 파일 목록을 남긴다: 판정(검수)이 어느 파일이 묶음인지 몰라 추측하다 틀렸다(2026-11-27 g15 04·05·06)
+        // 통과해도 파일 목록을 남긴다: 판정(검수)이 어느 파일이 묶음인지 몰라 추측하다 틀렸다
         return new GenCheckResultDto(TaskPipelineService.M6_NEEDED_CHECK, true, "필요한 묶음 " + size + "자 ≤ " + max + "자(한도 " + limits.contextChars() + "자의 70%). 파일: " + sizes(materials, bundle(needed)));
     }
 
@@ -130,7 +130,7 @@ final class MaterialGateService {
                 String where = f.where() == null ? "" : f.where();
                 for (String p : needed) {
                     String base = p.substring(p.lastIndexOf('/') + 1);
-                    String stem = base.contains(".") ? base.substring(0, base.lastIndexOf('.')) : base; // 클래스 이름("CouponIssuer.issue" 처럼 쓰인다)
+                    String stem = base.contains(".") ? base.substring(0, base.lastIndexOf('.')) : base;
                     if (where.contains(p) || (stem.length() > 3 && where.contains(stem))) files.add(p);
                 }
                 if (bp.docs() != null) {
@@ -145,7 +145,7 @@ final class MaterialGateService {
                 if (c.judgment() || c.basis() == null) continue;
                 String b = GenTextService.norm(c.basis());
                 for (var fact : bp.facts()) {
-                    String place = BlueprintService.NOTES.equals(fact.place()) ? NOTES_FILE : fact.place(); // DEV 사실 자리 notes 는 NOTES.md 파일이 된다
+                    String place = BlueprintService.NOTES.equals(fact.place()) ? NOTES_FILE : fact.place();
                     if (fact.text() != null && GenTextService.norm(fact.text()).equals(b) && place != null && needed.contains(place)) files.add(place);
                 }
             }
@@ -192,7 +192,7 @@ final class MaterialGateService {
     }
 
     /**
-     * BIZ 관련 적은 자료 파일별 글자 수(2026-11-27 g16~g18): 크기만 보고 필요한 파일을 고르지 못하게, 헷갈리는 자료는 필요한 파일 하나의 평균 분량으로 쓰고
+     * BIZ 관련 적은 자료 파일별 글자 수: 크기만 보고 필요한 파일을 고르지 못하게, 헷갈리는 자료는 필요한 파일 하나의 평균 분량으로 쓰고
      * 나머지 관련 적은 자료가 자료 전체 목표(한도 2.3배)까지 남는 분량을 나눠 갖는다. 헷갈리는 자료만 있으면 모두 같은 분량(perFillerChars)
      */
     static Map<String, Integer> bizFillerChars(BlueprintDto bp, int neededChars, AiLimitsDto limits) {
@@ -206,9 +206,9 @@ final class MaterialGateService {
             return out;
         }
         int neededCount = Math.max(1, bp.neededFiles() == null ? 1 : bp.neededFiles().size());
-        int avg = Math.max(800, (int) Math.round(neededChars / (double) neededCount / 100.0) * 100); // 필요한 파일 하나의 평균
+        int avg = Math.max(800, (int) Math.round(neededChars / (double) neededCount / 100.0) * 100);
         int target = (int) Math.ceil(limits.contextChars() * TOTAL_TARGET_RATIO);
-        // g34: 필요한 문서는 3~8쪽인데 아무 관련 없는 필러는 20쪽 이상이라 분량으로 필요한 문서가 티 났다. 분량 범위를 겹치게:
+        // 필요한 문서는 3~8쪽인데 아무 관련 없는 필러는 20쪽 이상이라 분량으로 필요한 문서가 티 났다. 분량 범위를 겹치게:
         // 헷갈리는 자료는 필요한 파일 평균의 1.5배, 그 밖의 필러는 평균의 2배까지만 쓰고, 그래도 전체 목표에 모자라면 필러 모두 같은 분량으로 나눈다(필러 수가 많을수록 상한 안에서 맞음)
         int like = (int) Math.round(avg * LIKE_RATIO / 100.0) * 100;
         int cap = (int) Math.round(avg * PLAIN_MAX_RATIO / 100.0) * 100;

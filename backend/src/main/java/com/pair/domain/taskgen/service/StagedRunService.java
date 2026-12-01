@@ -28,8 +28,8 @@ abstract class StagedRunService<D> implements Run<D> {
     BlueprintDto bp;
     List<GenCheckResultDto> checks = List.of();
     List<String> redone = List.of();
-    final List<List<String>> blueprintRetries = new ArrayList<>(); // 설계도 형식 검사로 다시 받은 이유(report.json details.blueprintRetries)
-    List<GenCheckResultDto> previous = List.of(); // 바로 앞 다시 만들기 때 실패한 검사(같은 이유의 되풀이를 알아내는 데 쓴다)
+    final List<List<String>> blueprintRetries = new ArrayList<>();
+    List<GenCheckResultDto> previous = List.of();
 
     StagedRunService(TaskGenRequest form, StageCallService calls, boolean e6) {
         this.form = form;
@@ -113,14 +113,14 @@ abstract class StagedRunService<D> implements Run<D> {
     <T> BlueprintDto blueprintWithRetries(String system, String user, Class<T> type, Function<T, BlueprintDto> toBlueprint, boolean biz) {
         BlueprintDto b = BlueprintService.normalized(toBlueprint.apply(calls.call(Stage.BLUEPRINT, system, user, type)), biz);
         List<String> problems = blueprintProblems(b);
-        if (problems.isEmpty()) problems = earlyReview(b); // 코드 검사를 통과하면 글에 들어갈 문장만 싸게 한 번 더 본다
+        if (problems.isEmpty()) problems = earlyReview(b);
         for (int retry = 0; !problems.isEmpty() && retry < 2; retry++) {
             blueprintRetries.add(List.copyOf(problems));
             b = BlueprintService.normalized(toBlueprint.apply(calls.call(Stage.BLUEPRINT, system,
                     user + "\n\n설계도가 아래 문제로 걸렸습니다. 고쳐서 다시 내세요:\n- " + String.join("\n- ", problems), type)), biz);
             problems = blueprintProblems(b);
         }
-        if (!problems.isEmpty()) blueprintRetries.add(List.copyOf(problems)); // 재시도를 다 쓰고도 남은 문제
+        if (!problems.isEmpty()) blueprintRetries.add(List.copyOf(problems));
         return b;
     }
 

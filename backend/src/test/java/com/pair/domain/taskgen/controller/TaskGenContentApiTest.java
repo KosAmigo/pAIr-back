@@ -43,7 +43,7 @@ class TaskGenContentApiTest extends ExamIntegrationTest {
     private JsonNode body(String url, int expected) throws Exception {
         var res = mvc.perform(as(get(url), "ADMIN")).andExpect(status().is(expected)).andReturn().getResponse();
         String text = res.getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
-        return text.isBlank() ? MissingNode.getInstance() : json.readTree(text); // 빈 응답도 null 이 아닌 빈 노드로
+        return text.isBlank() ? MissingNode.getInstance() : json.readTree(text);
     }
 
     @Test

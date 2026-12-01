@@ -24,9 +24,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
- * 관문 평가(비용 발생): 정답 세트(gold-final.json)의 과제 폴더를 읽어 관문(답 노출 두 눈, 정답 키, 테스트 근거, 일관성)만 돌리고,
- * 정답과 맞춰 놓침·오탐·적중률을 build/gate-eval/result.md 에 쓴다. 과제를 새로 만들지 않는다.
- * PAIR_TASKGEN_LIVE=1 일 때만 돈다. 정답 폴더는 환경변수 PAIR_GOLD_DIR(기본 ../../taskgen-runs/_verify/gold), 과제 간 동시 실행은 PAIR_TASKGEN_PARALLEL(기본 6).
+ * 관문 평가(비용 발생): 정답 세트(gold-final.json)의 과제 폴더를 읽어 관문(답 노출 두 눈, 정답 키, 테스트 근거, 일관성)만 돌리고, 정답과 맞춰 놓침·오탐·적중률을 build/gate-eval/result.md 에 쓴다.
+ * 과제를 새로 만들지 않는다.
  */
 @SpringBootTest
 @ActiveProfiles("examtest")
@@ -53,7 +52,7 @@ class GateEvalLiveTest {
         for (var c : BizCheckService.forDraft(new PdfService(), solver, props.solverModel(), l.biz(), l.minutes())) {
             if (!c.name().equals(BizCheckService.CALC) && !c.name().equals(BizCheckService.SOLVE)) continue;
             var r = c.run(l.biz());
-            if (r.detail() != null && r.detail().startsWith("형식이 맞지 않아")) continue; // 형식을 못 읽은 과제는 확인하지 않은 것(위반 아님)
+            if (r.detail() != null && r.detail().startsWith("형식이 맞지 않아")) continue;
             if (!r.ok() && r.needsRegeneration()) out.add(new Violation("M2", r.detail(), c.name(), ""));
         }
         return out;
@@ -74,7 +73,7 @@ class GateEvalLiveTest {
                 futures.add(pool.submit(() -> {
                     try {
                         var loaded = GateEvalSupport.loadTask(t.path());
-                        StageCallService calls = new StageCallService(ai, props, loaded.dev() != null); // 과제마다 따로(토큰 기록이 섞이지 않게)
+                        StageCallService calls = new StageCallService(ai, props, loaded.dev() != null);
                         TaskReviewService reviewer = new TaskReviewService(calls);
                         Map<GateEvalSupport.EvalGate, List<Violation>> flagged = GateEvalSupport.runGates(loaded, (check, stage, input) -> reviewer.run(check, stage, input).violations(), this::deterministicKey);
                         flagged.forEach((gate, flags) -> scores.add(GateEvalSupport.score(t, gate, flags)));
