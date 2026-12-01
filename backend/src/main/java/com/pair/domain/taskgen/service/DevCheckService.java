@@ -421,11 +421,6 @@ final class DevCheckService {
             }
 
             @Override
-            public String level() {
-                return GenCheckResultDto.FAIL;
-            }
-
-            @Override
             public GenCheckResultDto run(DevDraftDto d) {
                 GenCheckResultDto r = body.apply(d);
                 return new GenCheckResultDto(name, r.ok(), r.detail(), GenCheckResultDto.FAIL, r.stages());

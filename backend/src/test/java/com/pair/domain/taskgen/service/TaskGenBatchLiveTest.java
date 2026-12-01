@@ -90,7 +90,7 @@ class TaskGenBatchLiveTest {
     /** 직군과 제한 시간 목록(직군마다 시간마다 1개). 환경변수를 안 쓰면 null */
     static List<String> customTracks() {
         return TRACKS_ENV == null || TRACKS_ENV.isBlank() && (MINUTES_ENV == null || MINUTES_ENV.isBlank()) ? null
-                : List.of((TRACKS_ENV == null || TRACKS_ENV.isBlank() ? "DEV,BIZ" : TRACKS_ENV).trim().split("\\s*,\\s*"));
+                : List.of((TRACKS_ENV.isBlank() ? "DEV,BIZ" : TRACKS_ENV).trim().split("\\s*,\\s*"));
     }
 
     /** DEV, BIZ 를 번갈아 COUNT 개(홀수면 DEV 가 하나 더), 시간은 20·40·60 순환. 주제는 직군마다 한 번에 필요한 만큼 추천받는다 */

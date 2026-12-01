@@ -60,10 +60,6 @@ final class CaseCheckService {
     private static final String TRAP_DATA_NAME = "추가 메서드 테스트가 함정 데이터를 지남";
     private static final String NOTES_ONLY_NAME = "숨은 테스트 입력 형식이 요구사항·코드에도 있음";
 
-    /**
-     * 추가 메서드마다 예시를 되풀이하지 않는 사례 중 하나는 결함 사례가 쓰는 입력(따옴표 값·숫자, 예시에는 없는 것)을 지나야 한다.
-     * 경고만(2026-12-01 g33: 새 함수 테스트가 기본값(회원 0%, 포장비 0)만 써서 정책은 고쳐도 새 함수는 대충 짜도 통과). 예시만 되풀이하는 경우는 설계도 형식 검사가 실패로 막는다
-     */
     /** 설계도 결함(flaws)이 가리키는 사례 이름들(잡는 사례·구분하는 사례) */
     static Set<String> flawCaseNames(BlueprintDto b) {
         Set<String> names = new LinkedHashSet<>();
@@ -74,6 +70,10 @@ final class CaseCheckService {
         return names;
     }
 
+    /**
+     * 추가 메서드마다 예시를 되풀이하지 않는 사례 중 하나는 결함 사례가 쓰는 입력(따옴표 값·숫자, 예시에는 없는 것)을 지나야 한다.
+     * 경고만(2026-12-01 g33: 새 함수 테스트가 기본값(회원 0%, 포장비 0)만 써서 정책은 고쳐도 새 함수는 대충 짜도 통과). 예시만 되풀이하는 경우는 설계도 형식 검사가 실패로 막는다
+     */
     static GenCheckResultDto addedTraps(BlueprintDto b) {
         Set<String> exampleLits = new LinkedHashSet<>();
         for (var e : b.examples() == null ? List.<BlueprintDto.Example>of() : b.examples()) if (e.input() != null) exampleLits.addAll(DevBlueprintService.literals(e.input()));

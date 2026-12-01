@@ -229,7 +229,7 @@ class ProctorRelayIntegrationTest {
      * 감독관이 이미 열려 있는 짝에 PC 가 (다시) 붙는 경우. paired 다음에 peer 와 viewer-request 3개가 오는데,
      * peer 는 전송 스레드로, viewer-request 는 바로 나가므로 서로의 순서는 보장되지 않는다. 프런트도 순서에 기대지 않는다.
      */
-    private Client connectPcWithViewers(long sessionId, long participantId) throws Exception {
+    private void connectPcWithViewers(long sessionId, long participantId) throws Exception {
         when(authorizer.authorize(TOKEN)).thenReturn(true);
         when(authorizer.identify(TOKEN)).thenReturn(java.util.Optional.of(new com.pair.domain.exam.dto.RelayIdentityDto(sessionId, participantId)));
         Client pc = connect();
@@ -244,7 +244,6 @@ class ProctorRelayIntegrationTest {
         }
         assertThat(types).containsExactlyInAnyOrder("peer", "viewer-request", "viewer-request", "viewer-request");
         assertThat(channels).containsExactly("phone", "screen", "webcam");
-        return pc;
     }
 
     private Client openViewer(long sessionId, long participantId) throws Exception {

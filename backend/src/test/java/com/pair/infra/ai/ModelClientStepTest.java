@@ -49,6 +49,7 @@ class ModelClientStepTest {
         ChatResponse response;
 
         @Override
+        @NonNull
         public ChatResponse call(@NonNull Prompt prompt) {
             this.prompt = prompt;
             return response;

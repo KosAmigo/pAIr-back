@@ -10,6 +10,7 @@ public interface GenCheckService<D> {
     GenCheckResultDto run(D draft);
 
     /** 등급: fail(실패하면 다시 생성) 또는 warn(알리기만). 기본은 fail */
+    @SuppressWarnings("SameReturnValue") // warn 등급 검사를 둘 수 있게 남겨 둔 확장 지점
     default String level() {
         return GenCheckResultDto.FAIL;
     }

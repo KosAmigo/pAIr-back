@@ -94,7 +94,7 @@ class ScoringBatchPostgresTest {
     }
 
     @Test
-    @SuppressWarnings("IgnoreResultOfCall") // 잡고 있는 쪽은 풀어 줄 때까지만 기다리면 되고, 시간 초과해도 결과는 같다
+    @SuppressWarnings("ResultOfMethodCallIgnored") // 잡고 있는 쪽은 풀어 줄 때까지만 기다리면 되고, 시간 초과해도 결과는 같다
     void 다른_서버가_잡고_있는_작업은_건너뛴다() throws Exception {
         ScoringBatch j = newJob();
         TransactionTemplate tx = new TransactionTemplate(tm);

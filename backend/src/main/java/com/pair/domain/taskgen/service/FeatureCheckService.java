@@ -30,7 +30,6 @@ final class FeatureCheckService {
 
     private FeatureCheckService() {}
 
-    @SuppressWarnings("ConstantValue") // 모델 JSON 배열에 null 원소가 올 수 있어 남긴다
     static GenCheckResultDto check(BlueprintDto bp, String instructionText, List<DevDraftDto.FileDraft> code) {
         Set<String> asked = asked(instructionText);
         List<String> bad = new ArrayList<>();
@@ -145,6 +144,7 @@ final class FeatureCheckService {
      * 설계도 "추가:" 메서드가 시작 코드에 틀로 있는지. 결과: null 이면 문제 없음, 아니면 문제 설명.
      * 없음, 시그니처(매개변수 타입)가 다름, 틀이 아닌 실제 구현은 모두 문제다
      */
+    @SuppressWarnings("ConstantValue") // 모델 JSON 배열에 null 원소가 올 수 있어 남긴다
     static String stubProblem(String api, List<DevDraftDto.FileDraft> code) {
         Object[] sig = addedSignature(api);
         if (sig == null) return null;

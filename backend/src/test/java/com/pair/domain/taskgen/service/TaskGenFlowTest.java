@@ -79,7 +79,7 @@ class TaskGenFlowTest {
         volatile CountDownLatch gate;
 
         @Override
-        @SuppressWarnings({"unchecked", "IgnoreResultOfCall"}) // 제어용 래치는 풀릴 때까지만 기다리고 시간 초과 결과는 쓰지 않는다
+        @SuppressWarnings({"unchecked", "ResultOfMethodCallIgnored"}) // 제어용 래치는 풀릴 때까지만 기다리고 시간 초과 결과는 쓰지 않는다
         public synchronized <T> Output<T> generate(String model, String system, String user, Class<T> type) {
             if (type == com.pair.domain.taskgen.dto.SoloAnswerDto.class) {
                 soloUsers.add(user);
@@ -208,7 +208,7 @@ class TaskGenFlowTest {
     @DisplayName("20분 과제: 제한 시간 20, d4Minutes 는 비례해서 줄고, 난이도는 AI 가 아니라 제한 시간으로 정한다(20분=쉬움)")
     void twentyMinutesAndDifficultyByTime() {
         DevDraftDto g = good("flow-20min");
-        ai.script.add(TaskGenFixtures.edit(g, b -> b.hard()));
+        ai.script.add(TaskGenFixtures.edit(g, TaskGenFixtures.Dev::hard));
         var form = new TaskGenRequest("DEV", "쿠폰 할인 계산", "쿠폰 중복 적용", "SELF", 20);
         generator.generate(form, 1L, steps::add);
 

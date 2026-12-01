@@ -213,7 +213,7 @@ class CompanyOnboardingIntegrationTest {
     }
 
     @Test
-    @SuppressWarnings("IgnoreResultOfCall") // 해제 신호를 기다리다 시간이 지나도 그대로 실패 응답을 낸다
+    @SuppressWarnings("ResultOfMethodCallIgnored") // 해제 신호를 기다리다 시간이 지나도 그대로 실패 응답을 낸다
     void approvalDoesNotWaitForMailAndContinuesAfterOneFailure() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         String managerEmail = "manager-" + suffix + "@test.dev";

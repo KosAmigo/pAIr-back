@@ -128,6 +128,7 @@ class ModelClientTest {
         }
 
         @Override
+        @NonNull
         public ChatResponse call(@NonNull org.springframework.ai.chat.prompt.Prompt prompt) {
             prompts.add(prompt);
             Object next = script.poll();
@@ -141,8 +142,8 @@ class ModelClientTest {
             return ((org.springframework.ai.anthropic.AnthropicChatOptions) Objects.requireNonNull(prompts.get(i).getOptions())).getOutputSchema() != null;
         }
 
-        String system(int i) {
-            return prompts.get(i).getSystemMessage().getText();
+        String system() {
+            return prompts.getFirst().getSystemMessage().getText();
         }
     }
 
@@ -168,7 +169,7 @@ class ModelClientTest {
 
         assertThat(r.value().title()).isEqualTo("설계도");
         assertThat(chat.strict(0)).isFalse();
-        assertThat(chat.system(0)).contains("시스템").contains("scenario");
+        assertThat(chat.system()).contains("시스템").contains("scenario");
     }
 
     @Test

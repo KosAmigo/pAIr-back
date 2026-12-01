@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 class ApiExceptionHandlerTest {
 
     @RestController
+    @SuppressWarnings("EmptyMethod") // 요청 처리 결과가 아니라 예외 응답 모양만 확인하는 빈 엔드포인트
     static class SampleController {
         @GetMapping("/sample")
         void get() {
