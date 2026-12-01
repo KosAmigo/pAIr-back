@@ -52,6 +52,8 @@ public class EvidenceClipService {
     /** 요청 본문(base64 문자 수 합) 상한 2MB */
     public static final long MAX_BODY_BYTES = 2L * 1024 * 1024;
     public static final int MAX_CLIPPED_EVENTS_PER_PARTICIPANT = 100;
+    public static final int MIN_OFFSET_MS = -8000;
+    public static final int MAX_OFFSET_MS = 4000;
     private static final Duration LATE_GRACE = Duration.ofMinutes(30);
 
     private final ExamParticipantRepository participants;
@@ -66,6 +68,7 @@ public class EvidenceClipService {
 
     /** 응시자 PC 가 이벤트(clientId)에 증거 사진을 올린다. 같은 (출처, 시점)은 한 장만 있고 다시 보내면 건너뛴다 */
     @Transactional
+    @SuppressWarnings("ConstantValue") // 요청 DTO 의 @Min/@Max 와 같은 검사지만 서비스를 직접 부르는 곳도 막으려고 남긴다
     public void upload(String token, String clientId, ClipUploadRequest req) {
         ExamParticipant p = participants.requireByInviteToken(token);
         ExamSession s = p.getSession();
@@ -84,7 +87,7 @@ public class EvidenceClipService {
         if (list.size() > MAX_FRAMES_PER_EVENT) throw new IllegalArgumentException("증거 사진은 이벤트마다 최대 " + MAX_FRAMES_PER_EVENT + "장입니다.");
         for (ClipFrameRequest f : list) {
             if (f.source() != ProctorEvent.Source.PC_CAM) throw new IllegalArgumentException("증거 사진은 PC 웹캠(PC_CAM) 사진만 받습니다.");
-            // 시각 범위(-8000~4000ms)는 ClipFrameRequest 의 @Min/@Max 가 검증한다
+            if (f.offsetMs() < MIN_OFFSET_MS || f.offsetMs() > MAX_OFFSET_MS) throw new IllegalArgumentException("증거 구간(이벤트 앞 8초~뒤 4초) 밖의 시각입니다.");
         }
 
         long bodyChars = 0;
