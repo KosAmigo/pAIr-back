@@ -15,6 +15,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  * Spring AI 1.1 Anthropic 요청에 추론 강도(output_config.effort)를 넣는다.
  * Spring AI 1.1 에는 effort 옵션이 없고, 2.x 는 Spring Boot 4 가 필요해서 Boot 3.5 에서는 이 방법으로 채운다.
  * 함께, Spring AI 1.1 이 보내는 예전 이름의 구조화 출력(output_format)을 현재 이름(output_config.format)으로 옮긴다.
+ * 도구가 있는 요청(에이전트 루프)에는 최상위 자동 캐시(cache_control)를 켜서 늘어나는 대화를 캐시한다.
+ * Spring AI CONVERSATION_HISTORY 는 도구 결과 뒤로 표시가 옮겨 가지 않아 쓰지 않는다.
  */
 final class AnthropicEffortInterceptor implements ClientHttpRequestInterceptor {
 
@@ -37,6 +39,10 @@ final class AnthropicEffortInterceptor implements ClientHttpRequestInterceptor {
         if (format != null && !format.isNull()) outputConfig.set("format", format);
         if (effort != null && !effort.isBlank()) outputConfig.put("effort", effort.toLowerCase());
         if (outputConfig.isEmpty()) obj.remove("output_config");
+        JsonNode tools = obj.get("tools");
+        if (tools != null && tools.isArray() && !tools.isEmpty() && !obj.has("cache_control")) {
+            obj.putObject("cache_control").put("type", "ephemeral");
+        }
         byte[] next = JSON.writeValueAsBytes(obj);
         request.getHeaders().setContentLength(next.length);
         return execution.execute(request, next);
