@@ -70,7 +70,7 @@ A rule that nothing enforces is only advice. When a mistake repeats, enforce it 
 | No duplicate import line | `SourceHygieneTest` |
 | No field `@Autowired` (constructor injection) | `SourceHygieneTest` |
 | No batch ids (`g33`) in comments; history lives in commit messages | `CommentRulesTest` |
-| Unused code, duplicate code, null/`Optional` checks, `RoundingMode`, `@Transactional` self-call | Qodana report in CI only (not enforced; see Error Prone/NullAway proposal in the team notes) |
+| Unused code, duplicate code, null/`Optional` checks, `RoundingMode`, `@Transactional` self-call | Qodana report in CI only (not enforced; Error Prone/NullAway proposed, would affect every build) |
 | Everything else in this file | judgment, no check |
 
 ## DB migrations (Flyway) (MUST)
