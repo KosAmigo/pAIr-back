@@ -220,7 +220,8 @@ public class AdminStatsService {
         }
         List<ModelLine> scoringLines = new ArrayList<>();
         for (JudgeCallRepository.ModelUsage u : judgeCalls.sumBetween(start, end)) {
-            scoringLines.add(pricing.priced(u.getModel(), u.getCalls(), u.getInputTokens(), u.getOutputTokens(), u.getCachedTokens(), unpriced));
+            scoringLines.add(pricing.priced(u.getModel(), u.getCalls(), u.getInputTokens(), u.getOutputTokens(), u.getCachedTokens(),
+                    u.getBatchInputTokens(), u.getBatchOutputTokens(), unpriced));
         }
         Part selfChat = SessionAiCostService.sum(chat.get(Attempt.Mode.SELF));
         Part liveChat = SessionAiCostService.sum(chat.get(Attempt.Mode.LIVE));
