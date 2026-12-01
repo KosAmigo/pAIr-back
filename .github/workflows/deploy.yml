@@ -18,6 +18,8 @@ name: Deploy
 #     EC2_SSH_KEY      SSH 개인 키 전체 (-----BEGIN ... 부터 끝까지)
 #     EC2_KNOWN_HOSTS  서버 호스트 키 한 줄. `ssh-keyscan -t ed25519 <주소>` 결과에서 # 로 시작하지 않는 줄
 #     APP_SECRET_YML   서버의 application-secret.yml 전체 내용
+#   production 환경의 Variables(선택, 비밀 아닌 설정. 따옴표 없이 값만): PAIR_VISION_RUNPOD_IMAGE, PAIR_VISION_RUNPOD_GPU_IDS,
+#     PAIR_VISION_RUNPOD_GLOBAL_VOLUME_ID, PAIR_VISION_RUNPOD_CLOUD. 같은 이름을 APP_SECRET_YML 에도 두지 않는다.
 #     GRAFANA_ADMIN_PASSWORD  Grafana 관리자(admin) 비밀번호. 영문·숫자만 쓴다 (.env 에서 $ 나 따옴표가 있으면 값이 바뀐다). 충분히 길게 정한다
 #   GHCR 패키지 접근: pair-front 는 pAIr-front 저장소가 올린 패키지라, 이 저장소의 GITHUB_TOKEN 으로 받으려면
 #   패키지 설정(Package settings > Manage Actions access)에서 pAIr-back 저장소를 Read 로 추가하거나, 패키지를 Public 으로 바꾼다.
@@ -79,6 +81,10 @@ jobs:
           APP_SECRET_YML: ${{ secrets.APP_SECRET_YML }}
           GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # 비밀이 아닌 설정은 Variables 에 한 줄씩 둔다 (비어 있으면 백엔드 기본값을 쓴다)
+          PAIR_VISION_RUNPOD_IMAGE: ${{ vars.PAIR_VISION_RUNPOD_IMAGE }}
+          PAIR_VISION_RUNPOD_GPU_IDS: ${{ vars.PAIR_VISION_RUNPOD_GPU_IDS }}
+          PAIR_VISION_RUNPOD_GLOBAL_VOLUME_ID: ${{ vars.PAIR_VISION_RUNPOD_GLOBAL_VOLUME_ID }}
         run: |
           SSH="ssh -i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes $EC2_USER@$EC2_HOST"
           # 서버의 incoming/ 에 먼저 올린다. 제자리로 옮기는 일은 아래 단계에서 잠금을 잡고 한 번에 한다
@@ -90,6 +96,15 @@ jobs:
           printf '%s\n' "$APP_SECRET_YML" | $SSH 'umask 077 && cat > ~/pair/incoming/application-secret.yml'
           # compose 가 같은 폴더의 .env 를 읽는다. 값이 한 줄이 되도록 줄바꿈 없이 쓴다
           printf 'GRAFANA_ADMIN_PASSWORD=%s\n' "$GRAFANA_ADMIN_PASSWORD" | $SSH 'umask 077 && cat > ~/pair/incoming/.env'
+          # Variables 중 값이 있는 것만 vision.env 에 쓴다(백엔드 컨테이너 환경변수). 없으면 빈 파일이라 기본값이 쓰인다.
+          # 값 양쪽의 따옴표·공백·\r 은 지운다
+          : > vision.env.tmp
+          for NAME in PAIR_VISION_RUNPOD_IMAGE PAIR_VISION_RUNPOD_GPU_IDS PAIR_VISION_RUNPOD_GLOBAL_VOLUME_ID PAIR_VISION_RUNPOD_CLOUD; do
+            VALUE=$(printf '%s' "${!NAME}" | tr -d '\r\n' | sed -e 's/^[[:space:]"'"'"']*//' -e 's/[[:space:]"'"'"']*$//')
+            [ -n "$VALUE" ] && printf '%s=%s\n' "$NAME" "$VALUE" >> vision.env.tmp
+          done
+          $SSH 'umask 077 && cat > ~/pair/incoming/vision.env' < vision.env.tmp
+          rm -f vision.env.tmp
           # 이 실행이 끝나면 만료되는 토큰. 서버에서 GHCR 로그인에만 쓰고 바로 지운다
           printf '%s' "$GHCR_TOKEN" | $SSH 'umask 077 && cat > ~/pair/incoming/ghcr_token'
 
@@ -111,6 +126,7 @@ jobs:
           mv -f incoming/docker-compose.yml docker-compose.yml
           mv -f incoming/application-secret.yml application-secret.yml
           mv -f incoming/.env .env
+          mv -f incoming/vision.env vision.env
           rm -rf monitoring && mv incoming/monitoring monitoring
           export BACKEND_TAG
           # 자동 롤백 대비: 지금 정상으로 도는 백엔드 이미지에 rollback 태그를 붙여 둔다(이미지 정리에서도 지워지지 않는다).
