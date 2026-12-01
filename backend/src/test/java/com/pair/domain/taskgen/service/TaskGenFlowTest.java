@@ -1,5 +1,6 @@
 package com.pair.domain.taskgen.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Tag;
 
 import com.pair.domain.taskgen.dto.DevDraftDto;
@@ -233,11 +234,11 @@ class TaskGenFlowTest {
         generator.generate(TaskGenFixtures.form().withCompetencies(List.of("control", "delegation")), 1L, steps::add);
 
         var settings = json.readTree(settingsOf("flow-comp-req"));
-        assertThat(settings.get("competencies")).extracting(n -> n.asText()).containsExactly("control", "delegation");
+        assertThat(settings.get("competencies")).extracting(JsonNode::asText).containsExactly("control", "delegation");
         assertThat(settings.get("openFile").asText()).isEqualTo("test/shop/CartTest.java"); // 기존 키는 그대로(g8: 공개 테스트를 먼저 연다)
         assertThat(settings.has("d4Minutes")).isTrue();
         var report = json.readTree(writer.report("flow-comp-req"));
-        assertThat(report.get("form").get("competencies")).extracting(n -> n.asText()).containsExactly("control", "delegation");
+        assertThat(report.get("form").get("competencies")).extracting(JsonNode::asText).containsExactly("control", "delegation");
     }
 
     @Test
@@ -245,7 +246,7 @@ class TaskGenFlowTest {
     void draftCompetenciesSaved() throws Exception {
         ai.script.add(withCompetencies(good("flow-comp-draft"), List.of("Potential", "nope", "potential", "usage", "control")));
         generator.generate(TaskGenFixtures.form(), 1L, steps::add);
-        assertThat(json.readTree(settingsOf("flow-comp-draft")).get("competencies")).extracting(n -> n.asText())
+        assertThat(json.readTree(settingsOf("flow-comp-draft")).get("competencies")).extracting(JsonNode::asText)
                 .containsExactly("potential", "usage");
         assertThat(ai.users.getFirst()).doesNotContain("competencies");
 
@@ -265,7 +266,7 @@ class TaskGenFlowTest {
         generator.generate(TaskGenFixtures.form(), 1L, steps::add);
         String body = mvc.perform(as(get("/api/console/tasks"), "ADMIN")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         for (var n : json.readTree(body)) {
-            if (n.get("id").asText().equals("flow-comp-list")) assertThat(n.get("competencies")).extracting(c -> c.asText()).containsExactly("decomposition");
+            if (n.get("id").asText().equals("flow-comp-list")) assertThat(n.get("competencies")).extracting(JsonNode::asText).containsExactly("decomposition");
             else assertThat(n.get("competencies").isArray()).isTrue();
         }
     }

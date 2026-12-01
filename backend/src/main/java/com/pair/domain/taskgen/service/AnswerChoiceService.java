@@ -16,7 +16,7 @@ final class AnswerChoiceService {
 
     private AnswerChoiceService() {}
 
-    static GenCheckResultDto check(BlueprintDto b, List<BizDraftDto.QuestionDraft> questions) {
+    static GenCheckResultDto check(List<BizDraftDto.QuestionDraft> questions) {
         List<String> bad = new ArrayList<>();
         List<BizDraftDto.QuestionDraft> qs = questions == null ? List.of() : questions;
         for (int i = 0; i < qs.size(); i++) {

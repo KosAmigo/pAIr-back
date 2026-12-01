@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -119,7 +120,7 @@ class GradeAgentServiceTest {
         assertThat(def.getValue().name()).isEqualTo("grade-judge");
         assertThat(def.getValue().systemPrompt()).contains("채점 규칙 글").contains("investigator");
         var codes = def.getValue().verdictSchema().path("properties").path("verdicts").path("items").path("properties").path("code").path("enum");
-        assertThat(codes).extracting(n -> n.asText()).containsExactly("C1", "C2", "J3", "P3");
+        assertThat(codes).extracting(JsonNode::asText).containsExactly("C1", "C2", "J3", "P3");
         assertThat(def.getValue().tools()).contains("read_transcript", "list_events", "diff_files").doesNotContain("get_answer_key");
     }
 
