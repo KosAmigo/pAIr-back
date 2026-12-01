@@ -11,6 +11,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -25,6 +26,88 @@ final class BizQuestionService {
     private static final Pattern NUM = Pattern.compile("(\\d+)");
 
     private BizQuestionService() {}
+
+    /** 같은 답을 다르게 묻는 문항(어디 / 몇 개)을 가를 때 빼는 말 */
+    private static final Set<String> ASK_STOP = Set.of("어디", "무엇", "어느", "어떤", "누구", "몇", "얼마", "개수", "건수", "모두", "전체", "경우", "기준", "때문", "정한", "하는", "있는", "통해");
+    private static final Pattern COUNT_ASK = Pattern.compile("몇|개수|건수|수는|얼마나 많");
+    private static final Pattern WHICH_ASK = Pattern.compile("어디|어느|무엇|어떤|누구|이름|목록");
+    private static final Pattern PART_SPLIT = Pattern.compile("\\s*[,·/、]\\s*|\\s및\\s|(?<=[가-힣])[와과]\\s+(?=[가-힣])");
+    private static final Pattern UNIT_TAIL = Pattern.compile("[0-9.,]+\\s*([^0-9.,\\s]*)$");
+
+    /** 보기 한 개의 항목 수(쉼표·가운뎃점·"와/과"로 이은 이름의 수) */
+    static int parts(String choice) {
+        return choice == null || choice.isBlank() ? 0 : PART_SPLIT.split(choice.strip()).length;
+    }
+
+    /** 보기 한 개의 형식 표시: 숫자면 뒤에 붙은 단위("개", "원", "%"), 숫자가 아니면 "글" */
+    static String unitOf(String choice) {
+        String s = choice == null ? "" : choice.strip();
+        Matcher m = UNIT_TAIL.matcher(s);
+        return m.find() ? m.group(1) : "글";
+    }
+
+    /**
+     * 객관식 보기 모양 문제: 정답만 항목 수·단위·길이가 다르면 모양으로 정답이 드러난다(다른 보기는 모두 두 모임인데 정답만 한 모임 등). 없으면 null
+     */
+    static String choiceShapeProblem(BlueprintDto.Case c) {
+        List<String> choices = nz(c.choices());
+        int idx = choices.size() < 3 ? -1 : correctIndex(choices, c.expected());
+        if (idx < 0) return null;
+        List<String> others = new ArrayList<>(choices);
+        String right = others.remove(idx);
+        Set<Integer> otherParts = new java.util.LinkedHashSet<>();
+        Set<String> otherUnits = new java.util.LinkedHashSet<>();
+        int minLen = Integer.MAX_VALUE, maxLen = 0;
+        for (String o : others) {
+            otherParts.add(parts(o));
+            otherUnits.add(unitOf(o));
+            minLen = Math.min(minLen, o.strip().length());
+            maxLen = Math.max(maxLen, o.strip().length());
+        }
+        if (otherParts.size() == 1 && !otherParts.contains(parts(right))) {
+            return c.name() + " 보기 모양: 정답만 항목이 " + parts(right) + "개이고 오답은 모두 " + otherParts.iterator().next() + "개입니다(보기마다 항목 수를 같게)";
+        }
+        if (otherUnits.size() == 1 && !otherUnits.contains(unitOf(right))) {
+            return c.name() + " 보기 모양: 정답만 단위·형식이 \"" + unitOf(right) + "\"이고 오답은 모두 \"" + otherUnits.iterator().next() + "\"입니다(보기마다 단위·형식을 같게)";
+        }
+        int len = right.strip().length();
+        boolean text = otherUnits.contains("글");
+        if (text && len >= 6 && (len > maxLen * 1.8 + 2 || len * 1.8 + 2 < minLen)) {
+            return c.name() + " 보기 모양: 정답만 길이가 " + len + "자이고 오답은 " + minLen + "~" + maxLen + "자입니다(보기마다 길이를 비슷하게)";
+        }
+        return null;
+    }
+
+    private static Set<String> askWords(String ask) {
+        Set<String> out = new java.util.LinkedHashSet<>();
+        for (String w : String.valueOf(ask).split("[^가-힣A-Za-z0-9]+")) {
+            String t = w.replaceFirst("(은|는|이|가|을|를|의|에|도|로|와|과)$", "");
+            if (t.length() >= 2 && !ASK_STOP.contains(t)) out.add(t);
+        }
+        return out;
+    }
+
+    /** 같은 답을 다르게 묻는 문항 쌍(하나는 "어디/무엇", 하나는 "몇 개"인데 같은 대상을 묻고 개수가 앞 답의 항목 수와 같음). 없으면 빈 목록 */
+    static List<String> sameAnswerProblems(BlueprintDto b) {
+        List<String> bad = new ArrayList<>();
+        List<BlueprintDto.Case> cs = ordered(b);
+        for (int i = 0; i < cs.size(); i++) {
+            for (int j = i + 1; j < cs.size(); j++) {
+                BlueprintDto.Case x = cs.get(i), y = cs.get(j);
+                BlueprintDto.Case which = WHICH_ASK.matcher(String.valueOf(x.ask())).find() && COUNT_ASK.matcher(String.valueOf(y.ask())).find() ? x
+                        : WHICH_ASK.matcher(String.valueOf(y.ask())).find() && COUNT_ASK.matcher(String.valueOf(x.ask())).find() ? y : null;
+                if (which == null) continue;
+                BlueprintDto.Case count = which == x ? y : x;
+                Set<String> shared = new java.util.LinkedHashSet<>(askWords(x.ask()));
+                shared.retainAll(askWords(y.ask()));
+                boolean sameNumber = String.valueOf(count.expected()).strip().equals(String.valueOf(parts(which.expected())));
+                if (shared.size() >= 2 || (shared.size() >= 1 && sameNumber)) {
+                    bad.add(x.name() + "와 " + y.name() + " 가 같은 답을 다르게 묻습니다(\"어디\"와 \"몇 개\"로 같은 대상: " + String.join(", ", shared) + "). 하나는 다른 값(비교·합계·판단)을 묻도록 바꾸세요");
+                }
+            }
+        }
+        return bad;
+    }
 
     /** 객관식 사례: 보기 후보가 있는 사례 */
     static boolean single(BlueprintDto.Case c) {

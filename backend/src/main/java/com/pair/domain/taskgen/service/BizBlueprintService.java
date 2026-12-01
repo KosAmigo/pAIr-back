@@ -51,7 +51,12 @@ final class BizBlueprintService {
             if (n > 0 && ((judgment ? n < 2 : n != 4) || (!judgment && BizQuestionService.correctIndex(nz(c.choices()), c.expected()) < 0))) {
                 bad.add("사례 " + c.name() + " 의 보기(choices)는 정확히 4개이고 정답(expected)과 같은 값이 하나 있어야 합니다(판단 지점은 2개 이상)");
             }
+            if (!judgment) {
+                String shape = BizQuestionService.choiceShapeProblem(c);
+                if (shape != null) bad.add(shape);
+            }
         }
+        bad.addAll(BizQuestionService.sameAnswerProblems(b));
         bad.addAll(BizNumbersService.blueprintProblems(b));
         bad.addAll(optionConflicts(b));
         return bad;
