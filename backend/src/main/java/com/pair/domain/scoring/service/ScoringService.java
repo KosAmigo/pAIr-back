@@ -42,6 +42,7 @@ import com.pair.domain.scoring.dto.AgentShadowDto;
 import com.pair.domain.grader.repository.PromptVersionStateRepository;
 import com.pair.domain.grader.dto.PromptVersionStateDto;
 import com.pair.infra.sandbox.CodeRunner;
+import com.pair.infra.sandbox.SourceLanguage;
 import com.pair.domain.scoring.service.RubricService.Check;
 import com.pair.domain.scoring.service.RubricService.Method;
 import com.pair.domain.task.dto.TaskDefDto;
@@ -507,12 +508,16 @@ public class ScoringService {
         // ── 자동: 숨은 테스트 (D0~D4 개발) ─────────
         if (dev) {
             Map<String, String> sources = new HashMap<>();
+            Map<String, String> hiddenFiles = tasks.hiddenFiles(task.id());
+            SourceLanguage language = SourceLanguage.of(hiddenFiles.keySet());
             files.forEach((k, v) -> {
-                if (k.startsWith("src/") && k.endsWith(".java")) sources.put(k, v);
+                if (k.startsWith("src/") && language.isSource(k)) sources.put(k, v);
             });
-            tasks.hiddenFiles(task.id()).forEach((k, v) -> sources.put("hidden/" + k, v));
+            hiddenFiles.forEach((k, v) -> sources.put("hidden/" + k, v));
             CodeRunner.RunResult hr = runner.run(sources);
-            HiddenCount hc = countHidden(hr.compiled(), hr.tests());
+            // 리포트 없이 죽으면(세그폴트, 시간 초과) 테스트 목록이 비는데, 그대로 세면 감점이 없어진다
+            boolean noReport = hr.tests().isEmpty() && hr.failed() > 0;
+            HiddenCount hc = countHidden(hr.compiled() && !noReport, hr.tests());
             int reqTotal = hc.total();
             int reqFail = hc.failed();
             boolean optFail = hc.optionalFailed();
@@ -971,11 +976,7 @@ public class ScoringService {
         int n = 0;
         for (var e : files.entrySet()) {
             if (!e.getKey().startsWith("test/")) continue;
-            int i = 0;
-            while ((i = e.getValue().indexOf("@Test", i)) >= 0) {
-                n++;
-                i += 5;
-            }
+            n += SourceLanguage.of(List.of(e.getKey())).countTests(e.getValue());
         }
         return n;
     }

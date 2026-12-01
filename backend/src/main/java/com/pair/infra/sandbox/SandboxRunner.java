@@ -51,7 +51,7 @@ public class SandboxRunner implements CodeRunner {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(SandboxRunner.class);
     private static final int MAX_LINES = 400;
     private static final int MAX_REPORT_CHARS = 2_000_000;
-    private static final Pattern DIAGNOSTIC = Pattern.compile("^/workspace/src/(.+?\\.java):(\\d+): (error|warning): (.*)$");
+    private static final Pattern DIAGNOSTIC = Pattern.compile("^/workspace/src/(.+?\\.(?:java|py|cpp|h|hpp)):(\\d+):(?:(\\d+):)? (?:fatal )?(error|warning): (.*)$");
 
     private final int timeoutSeconds;
     private final String dockerBin;
@@ -107,7 +107,7 @@ public class SandboxRunner implements CodeRunner {
             failed = Math.max(1, failed);
         } else if (tests.isEmpty() && (e.exitCode != 0 || e.junitExit == null || e.junitExit != 0)) {
             // 리포트 없이 끝남: 테스트 실행기가 죽었다 (메모리 초과, 디스크 가득 참 등)
-            lines.add("[ERROR] 테스트 실행이 비정상 종료했습니다 (exit " + (e.junitExit != null ? e.junitExit : e.exitCode) + "). 메모리 초과나 저장공간 초과일 수 있습니다.");
+            lines.add("[ERROR] 테스트 실행이 비정상 종료했습니다 (exit " + (e.junitExit != null ? e.junitExit : e.exitCode) + "). 잘못된 메모리 접근, 메모리 초과, 저장공간 초과일 수 있습니다.");
             failed = 1;
         }
         return new RunResult(true, lines, passed, failed, tests, diags, e.millis);
@@ -261,7 +261,7 @@ public class SandboxRunner implements CodeRunner {
         chmod(src, "rwxr-xr-x");
         chmod(src.getParent(), "rwxr-xr-x");
         for (Map.Entry<String, String> e : sources.entrySet()) {
-            if (!e.getKey().endsWith(".java")) continue;
+            if (!SourceLanguage.isAnySource(e.getKey())) continue;
             Path p = src.resolve(e.getKey()).normalize();
             if (!p.startsWith(src)) continue; // ../ 로 작업 폴더 밖에 쓰지 못하게
             for (Path d = p.getParent(); !d.equals(src); d = d.getParent()) {
@@ -281,18 +281,18 @@ public class SandboxRunner implements CodeRunner {
         }
     }
 
-    /** javac 출력에서 오류/경고 위치를 뽑는다. 다음다음 줄의 ^ 위치가 열 번호. */
-    private static List<CompileDiagnostic> diagnosticsOf(List<String> compileLines) {
+    /** 컴파일 출력에서 오류/경고 위치를 뽑는다. 출력에 열 번호가 없으면(javac) 다음다음 줄의 ^ 위치가 열 번호. */
+    static List<CompileDiagnostic> diagnosticsOf(List<String> compileLines) {
         List<CompileDiagnostic> out = new ArrayList<>();
         for (int i = 0; i < compileLines.size(); i++) {
             Matcher m = DIAGNOSTIC.matcher(compileLines.get(i));
             if (!m.matches()) continue;
-            long column = 0;
-            if (i + 2 < compileLines.size()) {
+            long column = m.group(3) == null ? 0 : Long.parseLong(m.group(3));
+            if (column == 0 && i + 2 < compileLines.size()) {
                 String caretLine = compileLines.get(i + 2);
                 if (caretLine.trim().equals("^")) column = caretLine.indexOf('^') + 1;
             }
-            out.add(new CompileDiagnostic(m.group(1), Long.parseLong(m.group(2)), column, m.group(3), m.group(4)));
+            out.add(new CompileDiagnostic(m.group(1), Long.parseLong(m.group(2)), column, m.group(4), m.group(5)));
         }
         return out;
     }

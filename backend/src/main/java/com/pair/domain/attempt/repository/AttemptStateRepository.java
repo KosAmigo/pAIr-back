@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.pair.infra.sandbox.SourceLanguage;
 
 /**
  * 응시 기록(상태, 작업 파일, 대화, 작업 기록, 채점 리포트) 저장소.
@@ -93,9 +94,9 @@ public interface AttemptStateRepository {
         return path != null && (path.startsWith("logs/") || path.startsWith("자료/"));
     }
 
-    /** AI 수정 제안으로 새로 만들 수 있는 경로: .java, .md 만, logs/·자료/ 아래와 상위 경로(..)는 안 됨 */
+    /** AI 수정 제안으로 새로 만들 수 있는 경로: 소스(Java·Python·C++), .md 만, logs/·자료/ 아래와 상위 경로(..)는 안 됨 */
     static boolean creatable(String path) {
-        return path != null && (path.endsWith(".java") || path.endsWith(".md"))
+        return path != null && (SourceLanguage.isAnySource(path) || path.endsWith(".md"))
                 && !path.startsWith("/") && !path.contains("\\")
                 && !path.startsWith("logs/") && !path.startsWith("자료/") && !path.contains("..");
     }

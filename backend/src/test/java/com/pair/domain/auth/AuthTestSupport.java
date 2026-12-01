@@ -3,6 +3,7 @@ package com.pair.domain.auth;
 import com.pair.domain.auth.dto.AuthResponse;
 import com.pair.domain.auth.dto.SignupRequest;
 import com.pair.domain.auth.service.AuthService;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -14,6 +15,7 @@ import jakarta.mail.internet.MimeMessage;
 import org.mockito.ArgumentCaptor;
 import org.springframework.mail.javamail.JavaMailSender;
 
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -27,6 +29,7 @@ public final class AuthTestSupport {
 
     public static AuthResponse signup(AuthService auth, JavaMailSender mail, String name, String email) {
         prepareMail(mail);
+        clearInvocations(mail); // 앞 테스트가 남긴 발송 기록은 비우고 시작한다
         auth.requestEmailVerification(email);
         return auth.signup(new SignupRequest(name, email, "password123", sentCode(mail), null));
     }
@@ -36,15 +39,22 @@ public final class AuthTestSupport {
         when(mail.createMimeMessage()).thenAnswer(inv -> new MimeMessage((jakarta.mail.Session) null));
     }
 
-    /** 방금 보낸 인증 메일의 글자 본문에서 6자리 코드를 꺼내고, 발송 기록을 비운다 */
+    /**
+     * 방금 보낸 인증 메일의 글자 본문에서 6자리 코드를 꺼내고, 발송 기록을 비운다.
+     * 통합 테스트는 가짜 메일 발송기를 같이 써서, 앞 테스트가 비동기로 보낸 메일(시험 초대 등)이 늦게 섞일 수 있다.
+     * 그래서 "정확히 1번"이 아니라 보낸 메일 중 인증 코드가 든 가장 최근 메일을 쓴다(2026-12-01 CreditIntegrationTest 간헐 실패).
+     */
     public static String sentCode(JavaMailSender mail) {
         ArgumentCaptor<MimeMessage> message = ArgumentCaptor.forClass(MimeMessage.class);
-        verify(mail).send(message.capture());
+        verify(mail, atLeastOnce()).send(message.capture());
         clearInvocations(mail);
 
-        Matcher matcher = CODE_PATTERN.matcher(plainText(message.getValue()));
-        if (!matcher.find()) throw new AssertionError("인증 코드가 메일 본문에 없습니다.");
-        return matcher.group(1);
+        List<MimeMessage> sent = message.getAllValues();
+        for (int i = sent.size() - 1; i >= 0; i--) {
+            Matcher matcher = CODE_PATTERN.matcher(plainText(sent.get(i)));
+            if (matcher.find()) return matcher.group(1);
+        }
+        throw new AssertionError("인증 코드가 메일 본문에 없습니다.");
     }
 
     /** 메일 본문 중 글자(text/plain) 부분. 아직 저장하지 않은 메일이라 헤더가 아닌 데이터 핸들러의 종류를 본다 */
