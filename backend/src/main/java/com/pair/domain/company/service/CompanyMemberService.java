@@ -94,7 +94,7 @@ public class CompanyMemberService {
     @Transactional
     public ManagerReplacementResponse replaceManager(long companyId, CurrentUser admin,
             ReplaceManagerRequest request) {
-        requireAdmin(admin);
+        admin.requireAdmin();
         if (companies.findById(companyId).filter(c -> !c.isDeleted()).isEmpty()) throw new NoSuchElementException("회사를 찾을 수 없습니다.");
         String email = request.email().trim().toLowerCase(Locale.ROOT);
         if (accounts.existsByEmailIgnoreCase(email)) throw new ConflictException("이미 가입된 이메일입니다.");
@@ -120,7 +120,7 @@ public class CompanyMemberService {
 
     @Transactional
     public AuthAccount reissue(Long userId, CurrentUser admin) {
-        requireAdmin(admin);
+        admin.requireAdmin();
         // 잠그기 전 값으로 판단하면 그 사이 탈퇴·교체된 계정을 재발급할 수 있다
         AuthAccount account = accounts.lockById(userId)
                 .orElseThrow(() -> new NoSuchElementException("회원을 찾을 수 없습니다."));
@@ -140,9 +140,5 @@ public class CompanyMemberService {
         if (user.role() != Role.MANAGER || user.companyId() == null) {
             throw new ForbiddenException("매니저 권한이 필요합니다.");
         }
-    }
-
-    private static void requireAdmin(CurrentUser user) {
-        if (!user.isAdmin()) throw new ForbiddenException("관리자 권한이 필요합니다.");
     }
 }

@@ -252,10 +252,10 @@ final class ExampleLineService {
             String method = entry.getKey();
             String setup = setups.getOrDefault(method, "");
             Set<String> allNumbers = new LinkedHashSet<>();
-            entry.getValue().forEach(e -> allNumbers.addAll(numbers(e.input())));
+            entry.getValue().forEach(e -> allNumbers.addAll(looseNumbers(e.input())));
             for (var e : entry.getValue()) {
                 String input = GenTextService.norm(e.input());
-                Set<String> inputNumbers = numbers(e.input());
+                Set<String> inputNumbers = looseNumbers(e.input());
                 StringBuilder shownText = new StringBuilder(setup);
                 for (var a : nz(e.args())) {
                     if (a == null || a.size() < 2) continue;
@@ -263,7 +263,7 @@ final class ExampleLineService {
                     shownText.append(' ').append(v);
                     var w = WORD.matcher(v);
                     while (w.find()) if (!input.contains(GenTextService.norm(w.group()))) bad.add(mismatch(method, "표시값 '" + w.group() + "' 이 input 에 없습니다", e));
-                    for (String num : numbers(v)) if (!inputNumbers.contains(num)) bad.add(mismatch(method, "표시값 숫자 " + num + " 이 input 에 없습니다", e));
+                    for (String num : looseNumbers(v)) if (!inputNumbers.contains(num)) bad.add(mismatch(method, "표시값 숫자 " + num + " 이 input 에 없습니다", e));
                 }
                 shownText.append(' ').append(str(e.expected()));
                 String shown = GenTextService.norm(shownText.toString());
@@ -273,7 +273,7 @@ final class ExampleLineService {
                     while (w.find()) if (!shown.contains(GenTextService.norm(w.group()))) bad.add(mismatch(method, "input 의 값 '" + w.group() + "' 이 준비 문장·표시값에 없습니다", e));
                 }
             }
-            for (String num : numbers(setup)) if (!allNumbers.contains(num)) bad.add("예시 " + method + " 의 준비 문장 숫자 " + num + " 이 input 에 없습니다: " + setup + ". " + MISMATCH_RULE);
+            for (String num : looseNumbers(setup)) if (!allNumbers.contains(num)) bad.add("예시 " + method + " 의 준비 문장 숫자 " + num + " 이 input 에 없습니다: " + setup + ". " + MISMATCH_RULE);
         }
         return bad.stream().distinct().toList();
     }
@@ -283,7 +283,7 @@ final class ExampleLineService {
     }
 
     /** 글 속 숫자들을 값으로(쉼표·앞 0·끝 0 뺌): "2026-06-10" → 2026, 6, 10, "40,000" → 40000, "0.10" → 0.1 */
-    static Set<String> numbers(String text) {
+    static Set<String> looseNumbers(String text) {
         Set<String> out = new LinkedHashSet<>();
         var m = NUMBER.matcher(text == null ? "" : text);
         while (m.find()) {

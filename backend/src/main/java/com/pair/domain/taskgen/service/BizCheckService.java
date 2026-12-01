@@ -147,9 +147,9 @@ public final class BizCheckService {
                 }),
                 check(TRAP, d -> {
                     if (ctx.problem != null) return skipped();
-                    String ev = squash(d.trap().evidence().strip().replaceAll("^[\"'“”‘’]+|[\"'“”‘’]+$", ""));
+                    String ev = squashKeepCase(d.trap().evidence().strip().replaceAll("^[\"'“”‘’]+|[\"'“”‘’]+$", ""));
                     if (ev.length() < 8) return fail("함정 근거 문장이 너무 짧습니다.");
-                    return squash(ctx.corpus()).contains(ev) ? ok("함정 근거 문장이 자료에 그대로 있습니다.")
+                    return squashKeepCase(ctx.corpus()).contains(ev) ? ok("함정 근거 문장이 자료에 그대로 있습니다.")
                             : fail("함정 근거 문장을 자료(문서·CSV)에서 찾지 못했습니다: " + shorten(d.trap().evidence()));
                 }),
                 check(LEAK, d -> {
@@ -535,7 +535,7 @@ public final class BizCheckService {
                 while (m.find()) trap.add(Integer.parseInt(m.group(1)));
             }
         }
-        String all = squash(corpus);
+        String all = squashKeepCase(corpus);
         List<String> bad = new ArrayList<>();
         boolean cellSame = false; // 정답이 칸 값 그대로인 문제가 있는가(설계도의 정의 탓)
         for (int i = 0; i < d.questions().size(); i++) {
@@ -552,7 +552,7 @@ public final class BizCheckService {
                 }
             } else {
                 for (var c : q.choices()) {
-                    String t = squash(c.content());
+                    String t = squashKeepCase(c.content());
                     if (c.correct() && t.length() >= 10 && all.contains(t)) bad.add("Q" + (i + 1) + " 의 정답 보기가 자료 문장 그대로입니다");
                 }
             }
@@ -562,7 +562,7 @@ public final class BizCheckService {
                 var a = d.questions().get(i);
                 var b = d.questions().get(j);
                 if (a.type() != BizDraftDto.Type.SHORT || b.type() != BizDraftDto.Type.SHORT) continue;
-                if (squash(a.calc()).equals(squash(b.calc())) || close(BizTableService.num(a.accepted().getFirst()), BizTableService.num(b.accepted().getFirst()))) {
+                if (squashKeepCase(a.calc()).equals(squashKeepCase(b.calc())) || close(BizTableService.num(a.accepted().getFirst()), BizTableService.num(b.accepted().getFirst()))) {
                     bad.add("Q" + (i + 1) + " 와 Q" + (j + 1) + " 가 같은 계산입니다");
                 }
             }
@@ -817,7 +817,7 @@ public final class BizCheckService {
         return a != null && b != null && Math.abs(a - b) <= Math.max(0.01, Math.abs(b) * 0.005);
     }
 
-    private static String squash(String s) {
+    private static String squashKeepCase(String s) {
         return s.replaceAll("\\s+", "");
     }
 

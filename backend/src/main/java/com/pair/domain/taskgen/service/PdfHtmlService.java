@@ -185,7 +185,7 @@ public class PdfHtmlService {
             if (i == 0) {
                 if (kind.equals("report") || kind.equals("notice")) sb.append(APPROVAL);
                 if (!parsed.hasTitleHeading()) {
-                    sb.append("<h1>").append(PdfMarkdownService.esc(meta.getOrDefault("제목", title))).append("</h1>\n");
+                    sb.append("<h1>").append(PdfMarkdownService.escapeHtml(meta.getOrDefault("제목", title))).append("</h1>\n");
                 }
                 sb.append(metaTable(meta));
             }
@@ -214,7 +214,7 @@ public class PdfHtmlService {
     }
 
     private static String cell(String[] kv) {
-        return "<th>" + PdfMarkdownService.esc(kv[0]) + "</th><td>" + PdfMarkdownService.inline(kv[1]) + "</td>";
+        return "<th>" + PdfMarkdownService.escapeHtml(kv[0]) + "</th><td>" + PdfMarkdownService.inline(kv[1]) + "</td>";
     }
 
     // ----- 글 뽑기 -----

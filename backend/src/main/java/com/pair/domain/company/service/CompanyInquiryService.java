@@ -10,6 +10,7 @@ import com.pair.domain.company.entity.CompanyInquiryMember;
 import com.pair.domain.company.repository.CompanyInquiryMemberRepository;
 import com.pair.domain.company.repository.CompanyInquiryRepository;
 import com.pair.domain.company.repository.CompanyRepository;
+import com.pair.infra.xlsx.XlsxRosterService;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -175,9 +176,8 @@ public class CompanyInquiryService {
     }
 
     private static List<InquiryMemberInputDto> parseCsv(byte[] content) {
-        String csv = new String(content, StandardCharsets.UTF_8);
-        if (!csv.isEmpty() && csv.charAt(0) == '\uFEFF') csv = csv.substring(1);
-        List<List<String>> rows = parseRecords(csv);
+        List<List<String>> rows = XlsxRosterService.parseCsv(new String(content, StandardCharsets.UTF_8)).stream()
+                .filter(r -> !(r.size() == 1 && r.getFirst().isBlank())).toList(); // \uBE48 \uC904\uC740 \uAC74\uB108\uB6F4\uB2E4
         if (rows.isEmpty() || !rows.getFirst().stream().map(String::trim).toList()
                 .equals(List.of("회원명", "회원이메일", "역할"))) {
             throw new IllegalArgumentException("CSV 첫 줄은 회원명,회원이메일,역할 순서여야 합니다.");
@@ -185,7 +185,6 @@ public class CompanyInquiryService {
         List<InquiryMemberInputDto> result = new ArrayList<>();
         for (int i = 1; i < rows.size(); i++) {
             List<String> row = rows.get(i);
-            if (row.size() == 1 && row.getFirst().isBlank()) continue;
             if (row.size() != 3) throw new IllegalArgumentException("CSV %d번째 행은 3개 열이어야 합니다.".formatted(i + 1));
             CurrentUser.Role role;
             try {
@@ -196,45 +195,6 @@ public class CompanyInquiryService {
             result.add(new InquiryMemberInputDto(row.get(0).trim(), row.get(1).trim(), role));
         }
         return result;
-    }
-
-    private static List<List<String>> parseRecords(String input) {
-        List<List<String>> rows = new ArrayList<>();
-        List<String> row = new ArrayList<>();
-        StringBuilder field = new StringBuilder();
-        boolean quoted = false;
-        for (int i = 0; i < input.length(); i++) {
-            char c = input.charAt(i);
-            if (quoted) {
-                if (c == '"' && i + 1 < input.length() && input.charAt(i + 1) == '"') {
-                    field.append('"');
-                    i++;
-                } else if (c == '"') {
-                    quoted = false;
-                } else {
-                    field.append(c);
-                }
-            } else if (c == '"' && field.isEmpty()) {
-                quoted = true;
-            } else if (c == ',') {
-                row.add(field.toString());
-                field.setLength(0);
-            } else if (c == '\n' || c == '\r') {
-                if (c == '\r' && i + 1 < input.length() && input.charAt(i + 1) == '\n') i++;
-                row.add(field.toString());
-                field.setLength(0);
-                if (!(row.size() == 1 && row.getFirst().isBlank())) rows.add(List.copyOf(row));
-                row.clear();
-            } else {
-                field.append(c);
-            }
-        }
-        if (quoted) throw new IllegalArgumentException("CSV 따옴표가 닫히지 않았습니다.");
-        if (!row.isEmpty() || !field.isEmpty()) {
-            row.add(field.toString());
-            rows.add(List.copyOf(row));
-        }
-        return rows;
     }
 
     private static String required(String value, int maxLength, String label) {

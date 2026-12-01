@@ -60,19 +60,19 @@ public class TaskConsoleController {
 
     @GetMapping("/{taskId}")
     public TaskDetail detail(CurrentUser user, @PathVariable String taskId) {
-        requireAdmin(user);
+        user.requireAdmin();
         return new TaskDetail(console.get(taskId), tasks.definition(taskId));
     }
 
     @PostMapping("/{taskId}/publish")
     public TaskSummary publish(CurrentUser user, @PathVariable String taskId) {
-        requireAdmin(user);
+        user.requireAdmin();
         return console.changeStatus(taskId, Task.Status.OPEN);
     }
 
     @PostMapping("/{taskId}/hide")
     public TaskSummary hide(CurrentUser user, @PathVariable String taskId) {
-        requireAdmin(user);
+        user.requireAdmin();
         return console.changeStatus(taskId, Task.Status.HIDDEN);
     }
 
@@ -80,7 +80,7 @@ public class TaskConsoleController {
     @DeleteMapping("/{taskId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(CurrentUser user, @PathVariable String taskId) {
-        requireAdmin(user);
+        user.requireAdmin();
         deleter.delete(taskId);
     }
 
@@ -89,7 +89,7 @@ public class TaskConsoleController {
     /** 검수 전(HIDDEN) 원본 과제의 용도(SELF/LIVE) 바꾸기. 공개한 과제·실전 복사본은 409 */
     @PatchMapping("/{taskId}/usage")
     public TaskSummary changeUsage(CurrentUser user, @PathVariable String taskId, @RequestBody UsageRequest req) {
-        requireAdmin(user);
+        user.requireAdmin();
         if (req == null || req.usage() == null) throw new IllegalArgumentException("usage 는 SELF 또는 LIVE 여야 합니다.");
         return console.changeUsage(taskId, req.usage());
     }
@@ -97,28 +97,28 @@ public class TaskConsoleController {
     /** 검수용: 과제의 모든 파일(숨은 파일 포함). PDF 는 content 가 null (기존 /materials 로 본다) */
     @GetMapping("/{taskId}/files")
     public List<TaskReviewService.FileView> files(CurrentUser user, @PathVariable String taskId) {
-        requireAdmin(user);
+        user.requireAdmin();
         return review.files(taskId);
     }
 
     /** 검수용: 과제 문항과 정답·근거 (후속 질문 제외) */
     @GetMapping("/{taskId}/questions")
     public List<TaskReviewService.QuestionView> questions(CurrentUser user, @PathVariable String taskId) {
-        requireAdmin(user);
+        user.requireAdmin();
         return review.questions(taskId);
     }
 
     /** 검수용 PDF 자료 목록 (공개 전 과제 포함, 숨은 파일 제외) */
     @GetMapping("/{taskId}/materials")
     public List<TaskMaterialService.Material> materials(CurrentUser user, @PathVariable String taskId) {
-        requireAdmin(user);
+        user.requireAdmin();
         return materials.listForTask(taskId);
     }
 
     @GetMapping("/{taskId}/materials/file")
     public org.springframework.http.ResponseEntity<byte[]> materialFile(CurrentUser user, @PathVariable String taskId,
             @org.springframework.web.bind.annotation.RequestParam String path) {
-        requireAdmin(user);
+        user.requireAdmin();
         return com.pair.domain.task.service.MaterialPdfHeaderService.pdf(materials.fileForTask(taskId, path));
     }
 
@@ -126,11 +126,7 @@ public class TaskConsoleController {
     public List<TaskMaterialService.PageText> materialPages(CurrentUser user, @PathVariable String taskId,
             @org.springframework.web.bind.annotation.RequestParam String path,
             @org.springframework.web.bind.annotation.RequestParam(required = false) String pages) {
-        requireAdmin(user);
+        user.requireAdmin();
         return materials.pagesForTask(taskId, path, pages);
-    }
-
-    private static void requireAdmin(CurrentUser user) {
-        if (!user.isAdmin()) throw new ForbiddenException("과제 검수·공개는 관리자만 할 수 있습니다.");
     }
 }

@@ -33,6 +33,51 @@ public final class XlsxRosterService {
         T map(int excelRow, List<String> values);
     }
 
+    /**
+     * CSV 를 레코드(칸 목록)로 나눈다. RFC 4180: 칸 맨 앞의 따옴표만 따옴표 칸을 열고(칸 중간 따옴표는 글자 그대로),
+     * 따옴표 안에서는 쉼표·줄바꿈이 글자이며 ""는 따옴표 하나다. 맨 앞 BOM 은 버리고, 줄 끝은 LF·CRLF·CR 모두 된다.
+     * 빈 줄도 레코드(칸 하나, 빈 문자열)로 남겨 줄 번호가 어긋나지 않게 한다. 따옴표가 닫히지 않으면 IllegalArgumentException.
+     */
+    public static List<List<String>> parseCsv(String text) {
+        List<List<String>> out = new ArrayList<>();
+        List<String> row = new ArrayList<>();
+        StringBuilder cell = new StringBuilder();
+        boolean quoted = false;
+        int start = !text.isEmpty() && text.charAt(0) == '\uFEFF' ? 1 : 0;
+        for (int i = start; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (quoted) {
+                if (c == '"' && i + 1 < text.length() && text.charAt(i + 1) == '"') {
+                    cell.append('"');
+                    i++;
+                } else if (c == '"') {
+                    quoted = false;
+                } else {
+                    cell.append(c);
+                }
+            } else if (c == '"' && cell.isEmpty()) {
+                quoted = true;
+            } else if (c == ',') {
+                row.add(cell.toString());
+                cell.setLength(0);
+            } else if (c == '\n' || c == '\r') {
+                if (c == '\r' && i + 1 < text.length() && text.charAt(i + 1) == '\n') i++;
+                row.add(cell.toString());
+                cell.setLength(0);
+                out.add(row);
+                row = new ArrayList<>();
+            } else {
+                cell.append(c);
+            }
+        }
+        if (quoted) throw new IllegalArgumentException("CSV 따옴표가 닫히지 않았습니다.");
+        if (!cell.isEmpty() || !row.isEmpty()) {
+            row.add(cell.toString());
+            out.add(row);
+        }
+        return out;
+    }
+
     /** xlsx 는 ZIP 이라 "PK" 로 시작한다 */
     public static boolean isXlsx(byte[] bytes) {
         return bytes != null && bytes.length > 2 && bytes[0] == 'P' && bytes[1] == 'K';

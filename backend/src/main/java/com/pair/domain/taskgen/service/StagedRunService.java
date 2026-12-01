@@ -1,0 +1,159 @@
+package com.pair.domain.taskgen.service;
+
+import com.pair.domain.task.dto.AiLimitsDto;
+import com.pair.domain.taskgen.dto.BlueprintDto;
+import com.pair.domain.taskgen.dto.GenCheckResultDto;
+import com.pair.domain.taskgen.dto.StageUsageDto;
+import com.pair.domain.taskgen.dto.TaskGenRequest;
+import com.pair.domain.taskgen.service.TaskPipelineService.Run;
+import com.pair.domain.taskgen.service.TaskPipelineService.Stage;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Function;
+
+/**
+ * 단계별 생성(BIZ·DEV)이 같이 쓰는 Run 뼈대: 다시 만들기 계획(어느 단계부터), 이어 만들기, 설계도 형식 검사 재시도, 조기 점검.
+ * 단계 호출 자체(글·코드·문항·정답)와 단계 순서(execute)는 BizPipelineService·DevPipelineService 의 Run 이 맡는다.
+ * 스프링 빈이 아니다(Run 마다 새로 만든다)
+ */
+abstract class StagedRunService<D> implements Run<D> {
+
+    final TaskGenRequest form;
+    final StageCallService calls;
+    final boolean e6;
+    final AiLimitsDto limits;
+    BlueprintDto bp;
+    List<GenCheckResultDto> checks = List.of();
+    List<String> redone = List.of();
+    final List<List<String>> blueprintRetries = new ArrayList<>(); // 설계도 형식 검사로 다시 받은 이유(report.json details.blueprintRetries)
+    List<GenCheckResultDto> previous = List.of(); // 바로 앞 다시 만들기 때 실패한 검사(같은 이유의 되풀이를 알아내는 데 쓴다)
+
+    StagedRunService(TaskGenRequest form, StageCallService calls, boolean e6) {
+        this.form = form;
+        this.calls = calls;
+        this.e6 = e6;
+        this.limits = AiLimitsDto.forMinutes(form.minutes());
+    }
+
+    /** 이 종류의 전체 단계(E6·M6 가 켜지면 FILLER 가 들어간다) */
+    abstract Set<Stage> allStages();
+
+    /** 실패한 검사 하나를 고칠 단계들 */
+    abstract Function<GenCheckResultDto, Set<Stage>> owners();
+
+    /** 정답 쪽 검사 뒤에 같이 다시 돌 단계 기본값(BIZ 는 WRITING, DEV 는 CODE) */
+    abstract Stage answerFollows();
+
+    /** 설계도 코드 검사 문제 목록 */
+    abstract List<String> blueprintProblems(BlueprintDto b);
+
+    /** 단계 순서대로 부른다. plan 이 null 이면 처음부터 */
+    abstract D execute(StageRouteService.Plan plan, Consumer<String> onStep);
+
+    @Override
+    public D create(Consumer<String> onStep) {
+        return execute(null, onStep);
+    }
+
+    private StageRouteService.Plan plan(List<GenCheckResultDto> failed) {
+        return StageRouteService.plan(routed(failed), owners(), allStages(), EnumSet.of(answerFollows()));
+    }
+
+    private List<GenCheckResultDto> routed(List<GenCheckResultDto> failed) {
+        return failed.stream().map(c -> StageRouteService.reroute(bp, c, previous)).toList();
+    }
+
+    @Override
+    public Set<String> kinds(List<GenCheckResultDto> failed) {
+        return StageRouteService.kinds(routed(failed), owners());
+    }
+
+    @Override
+    public List<String> plannedStages(List<GenCheckResultDto> failed) {
+        return plan(failed).stages().stream().map(Enum::name).toList();
+    }
+
+    @Override
+    public boolean restartsFrom(List<GenCheckResultDto> failed) {
+        return plan(failed).fromBlueprint();
+    }
+
+    @Override
+    public D resumeFrom(Stage stage, Consumer<String> onStep) {
+        StageRouteService.Plan plan = StageRouteService.from(stage, allStages());
+        redone = plan.stages().stream().map(Enum::name).toList();
+        return execute(plan, onStep);
+    }
+
+    @Override
+    public D redo(List<GenCheckResultDto> failed, Consumer<String> onStep) {
+        StageRouteService.Plan plan = plan(failed);
+        redone = plan.stages().stream().map(Enum::name).toList();
+        previous = failed;
+        return execute(plan, onStep);
+    }
+
+    /** 이번에 돌릴 단계들 */
+    Set<Stage> stagesOf(StageRouteService.Plan plan) {
+        return plan == null ? allStages() : plan.stages();
+    }
+
+    /** 설계도부터 다시 만드는가(처음이거나 설계도 문제): 그러면 단계마다 이전 피드백 없이 쓴다 */
+    static boolean restarts(StageRouteService.Plan plan) {
+        return plan == null || plan.fromBlueprint();
+    }
+
+    /**
+     * 설계도를 받고 코드 검사 → (통과하면) 조기 점검 → 걸리면 최대 2번 이유를 알려 다시 받는다(다시 받은 것도 검사한다).
+     * 재시도를 다 쓰고도 남은 문제는 blueprintRetries 의 마지막 항목으로 남는다
+     */
+    <T> BlueprintDto blueprintWithRetries(String system, String user, Class<T> type, Function<T, BlueprintDto> toBlueprint, boolean biz) {
+        BlueprintDto b = BlueprintService.normalized(toBlueprint.apply(calls.call(Stage.BLUEPRINT, system, user, type)), biz);
+        List<String> problems = blueprintProblems(b);
+        if (problems.isEmpty()) problems = earlyReview(b); // 코드 검사를 통과하면 글에 들어갈 문장만 싸게 한 번 더 본다
+        for (int retry = 0; !problems.isEmpty() && retry < 2; retry++) {
+            blueprintRetries.add(List.copyOf(problems));
+            b = BlueprintService.normalized(toBlueprint.apply(calls.call(Stage.BLUEPRINT, system,
+                    user + "\n\n설계도가 아래 문제로 걸렸습니다. 고쳐서 다시 내세요:\n- " + String.join("\n- ", problems), type)), biz);
+            problems = blueprintProblems(b);
+        }
+        if (!problems.isEmpty()) blueprintRetries.add(List.copyOf(problems)); // 재시도를 다 쓰고도 남은 문제
+        return b;
+    }
+
+    private List<String> earlyReview(BlueprintDto b) {
+        try {
+            return new TaskReviewService(calls).blueprintProblems(b);
+        } catch (RuntimeException e) {
+            return List.of(); // 이 점검이 실패해도 과제를 버리지 않는다(관문이 다시 본다)
+        }
+    }
+
+    @Override
+    public BlueprintDto blueprint() {
+        return bp;
+    }
+
+    @Override
+    public List<GenCheckResultDto> checks() {
+        return checks;
+    }
+
+    @Override
+    public List<StageUsageDto> usage() {
+        return calls.usage();
+    }
+
+    @Override
+    public List<String> redone() {
+        return redone;
+    }
+
+    @Override
+    public List<List<String>> blueprintRetries() {
+        return List.copyOf(blueprintRetries);
+    }
+}

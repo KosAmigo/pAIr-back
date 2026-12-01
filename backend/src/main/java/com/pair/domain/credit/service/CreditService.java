@@ -46,11 +46,19 @@ public class CreditService {
     /** 크레딧 제한이 없는 회원인지 (관리자) */
     @Transactional(readOnly = true)
     public boolean isUnlimited(Long userId) {
+        return unlimited(userId);
+    }
+
+    private boolean unlimited(Long userId) {
         return accounts.findById(userId).map(a -> a.getRole() == CurrentUser.Role.ADMIN).orElse(false);
     }
 
     @Transactional(readOnly = true)
     public int balance(Long userId) {
+        return currentBalance(userId);
+    }
+
+    private int currentBalance(Long userId) {
         return ledger.findFirstByUserIdOrderByIdDesc(userId).map(CreditLedger::getBalanceAfter).orElse(0);
     }
 
@@ -65,13 +73,13 @@ public class CreditService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void checkAttempt(Long userId) {
-        if (isUnlimited(userId)) return;
+        if (unlimited(userId)) return;
         check(userId, attemptCost);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void chargeAttempt(Long userId, Long attemptId) {
-        if (isUnlimited(userId)) return;
+        if (unlimited(userId)) return;
         charge(userId, attemptCost, "ATTEMPT_START", attemptId, null);
     }
 
@@ -83,14 +91,18 @@ public class CreditService {
     /** AI 를 부르기 전에 잔액만 읽어 확인한다(잠금 없음). 실제 차감은 chargeChat 이 잠그고 다시 확인한다 */
     @Transactional(readOnly = true)
     public void checkChat(Long userId) {
-        checkChat(userId, 0);
+        requireChatCredit(userId, 0);
     }
 
     @Transactional(readOnly = true)
     public void checkChat(Long userId, int newAttachments) {
-        if (isUnlimited(userId)) return;
+        requireChatCredit(userId, newAttachments);
+    }
+
+    private void requireChatCredit(Long userId, int newAttachments) {
+        if (unlimited(userId)) return;
         int need = chatTotal(newAttachments);
-        int current = balance(userId);
+        int current = currentBalance(userId);
         if (current < need) {
             throw new InsufficientCreditException("크레딧이 부족합니다. 필요: " + need + ", 잔액: " + current);
         }
@@ -103,26 +115,26 @@ public class CreditService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void chargeChat(Long userId, Long turnId, int newAttachments) {
-        if (isUnlimited(userId)) return;
+        if (unlimited(userId)) return;
         charge(userId, chatTotal(newAttachments), "CHAT_TURN", null, turnId);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void checkRollback(Long userId) {
-        if (isUnlimited(userId)) return;
+        if (unlimited(userId)) return;
         check(userId, rollbackCost);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void chargeRollback(Long userId, Long attemptId) {
-        if (isUnlimited(userId)) return;
+        if (unlimited(userId)) return;
         charge(userId, rollbackCost, "ROLLBACK", attemptId, null);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void addPurchase(Long userId, int amount, Long purchaseId) {
         lock(userId);
-        int next = Math.addExact(balance(userId), amount);
+        int next = Math.addExact(currentBalance(userId), amount);
         ledger.save(CreditLedger.purchase(userId, amount, next, "PURCHASE", purchaseId));
     }
 
@@ -130,7 +142,7 @@ public class CreditService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void refundPurchase(Long userId, int amount, Long purchaseId) {
         lock(userId);
-        int current = balance(userId);
+        int current = currentBalance(userId);
         if (current < amount) {
             throw new InsufficientCreditException("남은 크레딧(" + current + ")이 구매한 크레딧(" + amount + ")보다 적어 환불할 수 없습니다.");
         }
@@ -141,7 +153,7 @@ public class CreditService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void undoPurchaseRefund(Long userId, int amount, Long purchaseId) {
         lock(userId);
-        int next = Math.addExact(balance(userId), amount);
+        int next = Math.addExact(currentBalance(userId), amount);
         ledger.save(CreditLedger.purchase(userId, amount, next, "PURCHASE_REFUND_UNDO", purchaseId));
     }
 
@@ -154,7 +166,7 @@ public class CreditService {
         if (amount <= 0) return false;
         lock(userId);
         if (ledger.findFirstByUserIdAndSeasonIdAndReason(userId, seasonId, "TIER_REWARD").isPresent()) return false;
-        int next = Math.addExact(balance(userId), amount);
+        int next = Math.addExact(currentBalance(userId), amount);
         ledger.save(CreditLedger.tierReward(userId, amount, next, seasonId));
         return true;
     }
@@ -178,7 +190,7 @@ public class CreditService {
 
     private int check(Long userId, int cost) {
         lock(userId);
-        int current = balance(userId);
+        int current = currentBalance(userId);
         if (current < cost) {
             throw new InsufficientCreditException("크레딧이 부족합니다. 필요: " + cost + ", 잔액: " + current);
         }

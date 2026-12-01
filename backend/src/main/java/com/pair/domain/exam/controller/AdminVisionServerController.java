@@ -13,7 +13,6 @@ import com.pair.domain.exam.dto.VisionServerBusyResponse;
 import com.pair.domain.exam.dto.VisionServerStatusResponse;
 import com.pair.domain.exam.exception.VisionServerBusyException;
 import com.pair.domain.exam.service.VisionServerService;
-import com.pair.global.error.ForbiddenException;
 import com.pair.global.security.CurrentUser;
 
 /** 관리자(ADMIN) 전용: 추론 서버(RunPod Pod)의 상태를 보고 켜고 끈다. 기업 담당자·감독관은 403 */
@@ -29,19 +28,19 @@ public class AdminVisionServerController {
 
     @GetMapping
     public VisionServerStatusResponse status(CurrentUser user) {
-        requireAdmin(user);
+        user.requireAdmin();
         return server.status();
     }
 
     @PostMapping("/start")
     public ResponseEntity<VisionServerStatusResponse> start(CurrentUser user) {
-        requireAdmin(user);
+        user.requireAdmin();
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(server.start());
     }
 
     @PostMapping("/stop")
     public ResponseEntity<VisionServerStatusResponse> stop(CurrentUser user, @RequestParam(defaultValue = "false") boolean force) {
-        requireAdmin(user);
+        user.requireAdmin();
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(server.stop(force));
     }
 
@@ -49,9 +48,5 @@ public class AdminVisionServerController {
     @ExceptionHandler(VisionServerBusyException.class)
     ResponseEntity<VisionServerBusyResponse> busy(VisionServerBusyException e) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(VisionServerBusyResponse.of(e.activeParticipants()));
-    }
-
-    private static void requireAdmin(CurrentUser user) {
-        if (!user.isAdmin()) throw new ForbiddenException("관리자 권한이 필요합니다.");
     }
 }
