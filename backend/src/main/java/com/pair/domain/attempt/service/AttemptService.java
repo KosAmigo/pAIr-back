@@ -416,9 +416,17 @@ public class AttemptService {
         return a;
     }
 
+    /** 제목이 줄 맨 앞에서 시작하는 첫 위치. 본문 중간에 같은 글자가 먼저 나와도 건너뛴다. 없으면 -1 */
+    private static int headingLine(String doc, String heading) {
+        for (int at = doc.indexOf(heading); at >= 0; at = doc.indexOf(heading, at + 1)) {
+            if (at == 0 || doc.charAt(at - 1) == '\n') return at;
+        }
+        return -1;
+    }
+
     static boolean sectionsFilled(String doc, List<String> headings) {
         for (String h : headings) {
-            int at = doc.indexOf(h);
+            int at = headingLine(doc, h);
             if (at < 0) return false;
             int lineEnd = doc.indexOf('\n', at);
             if (lineEnd < 0) return false;
