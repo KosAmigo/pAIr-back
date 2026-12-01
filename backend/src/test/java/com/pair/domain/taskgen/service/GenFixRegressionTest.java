@@ -193,6 +193,18 @@ class GenFixRegressionTest {
         assertThat(TaskPromptService.bizBlueprint(40, "", true)).contains("A past case never shows its own calculation").contains("No single document answers a question alone").contains("the AI would NOT pick by default").contains("Link names across documents");
     }
 
+    @Test
+    @DisplayName("NOTES 형식: 설계도·작성 프롬프트가 코드가 고른 형식을 따르게 하고, 시범 운영 반대 처리 판단을 금지한다")
+    void notesFormatAndJudgmentVariety() {
+        String bp = TaskPromptService.devBlueprint(40, "", true);
+        assertThat(bp).contains("NOTES form:").contains("Never fall back to the").contains("Never build a judgment from")
+                .contains("A쪽 시범 운영에서는 거절했고 B쪽 시범 운영에서는 받아들였다").contains("a question is left undecided in the thread");
+        assertThat(TaskPromptService.WRITING_DEV).contains("record form chosen by code").contains("Not always a title");
+        // 지금 지켜지는 규칙은 그대로
+        assertThat(TaskPromptService.WRITING_DEV).contains("Never add a record of a wrong output").contains("Keep it compact");
+        assertThat(bp).contains("never the input condition that triggers the flaw");
+    }
+
     // ── 6. 군더더기 문장 ─────────────────────────────
 
     private static final String FILLER = "담당자는 접수된 자료를 검토 중이다. 팀은 관련 부서에 의견을 요청한다. 담당자는 처리 경과가 기록되어 있지 않다고 적었다. 담당자는 확인을 마치지 않았다.";
