@@ -1,0 +1,93 @@
+package com.pair.infra.sandbox;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.HashMap;
+import java.util.Map;
+
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+import com.pair.global.config.PairProperties;
+
+/** 출력 비교형: 세 언어의 진입 파일을 실제 컨테이너에서 입력마다 돌린다(숫자 두 개의 합). 이미지를 새로 빌드해야 한다. */
+@Tag("slow")
+@EnabledIf("com.pair.infra.sandbox.SandboxRunnerTest#dockerReady")
+class SandboxOutputCasesTest {
+
+    private final CodeRunner runner = new SandboxRunner(new PairProperties(null, null, null, null, new PairProperties.Run(60), null, null));
+
+    private static final Map<String, String> TASK = Map.of(
+            "cases/sample_1.in", "1 2\n", "cases/sample_1.out", "3\n",
+            "cases/sample_2.in", "10 -4\n", "cases/sample_2.out", "6\n");
+
+    private static Map<String, String> program(String language, String operator) {
+        return switch (language) {
+            case "java" -> Map.of("src/Main.java", """
+                    public class Main {
+                        public static void main(String[] args) {
+                            var in = new java.util.Scanner(System.in);
+                            System.out.println(in.nextInt() %s in.nextInt());
+                        }
+                    }
+                    """.formatted(operator));
+            case "python" -> Map.of(
+                    "src/shop/calc.py", "def calc(a, b):\n    return a " + operator + " b\n",
+                    "src/main.py", "from shop.calc import calc\na, b = map(int, input().split())\nprint(calc(a, b))\n");
+            default -> Map.of("src/main.cpp", """
+                    #include <iostream>
+                    int main() { int a, b; std::cin >> a >> b; std::cout << a %s b << std::endl; }
+                    """.formatted(operator));
+        };
+    }
+
+    private static Map<String, String> withInputs(Map<String, String> program) {
+        Map<String, String> sources = new HashMap<>(program);
+        TASK.forEach((k, v) -> {
+            if (OutputCases.isInput(k)) sources.put(k, v);
+        });
+        return sources;
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "java", "python", "cpp" })
+    void 맞는_코드는_모두_일치하고_틀린_코드는_불일치다(String language) {
+        Map<String, String> right = withInputs(program(language, "+"));
+        var ok = OutputCases.judge(runner.run(right), TASK, right, true);
+        ok.lines().forEach(System.out::println);
+        assertThat(ok.compiled()).isTrue();
+        assertThat(ok.passed()).isEqualTo(2);
+        assertThat(ok.failed()).isZero();
+
+        Map<String, String> wrong = withInputs(program(language, "-"));
+        var bad = OutputCases.judge(runner.run(wrong), TASK, wrong, true);
+        assertThat(bad.passed()).isZero();
+        assertThat(bad.failed()).isEqualTo(2);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "java", "python", "cpp" })
+    void 빌드는_컴파일만_한다(String language) {
+        var r = runner.build(withInputs(program(language, "+")));
+        r.lines().forEach(System.out::println);
+        assertThat(r.compiled()).isTrue();
+    }
+
+    @org.junit.jupiter.api.Test
+    void 끝나지_않는_입력은_실패로_끝난다_그리고_기대_출력_파일은_컨테이너에_없다() {
+        Map<String, String> sources = withInputs(Map.of("src/main.py", """
+                import os, sys
+                if sys.stdin.read().startswith('1 '):
+                    while True:
+                        pass
+                print(sorted(os.listdir('/workspace/src/cases')))
+                """));
+        sources.put("cases/sample_1.out", "3\n"); // 실수로 보내도 쓰지 않는다
+        var r = runner.run(sources);
+        var judged = OutputCases.judge(r, TASK, sources, true);
+        assertThat(judged.failed()).isEqualTo(2);
+        assertThat(judged.lines()).anyMatch(l -> l.contains("['sample_1.in', 'sample_2.in']"));
+    }
+}

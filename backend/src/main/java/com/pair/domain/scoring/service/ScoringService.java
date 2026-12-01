@@ -39,6 +39,7 @@ import com.pair.domain.scoring.dto.AgentShadowDto;
 import com.pair.domain.grader.repository.PromptVersionStateRepository;
 import com.pair.domain.grader.dto.PromptVersionStateDto;
 import com.pair.infra.sandbox.CodeRunner;
+import com.pair.infra.sandbox.OutputCases;
 import com.pair.infra.sandbox.SourceLanguage;
 import com.pair.domain.scoring.service.RubricService.Check;
 import com.pair.domain.scoring.service.RubricService.Method;
@@ -502,31 +503,50 @@ public class ScoringService {
         if (dev) {
             Map<String, String> sources = new HashMap<>();
             Map<String, String> hiddenFiles = tasks.hiddenFiles(task.id());
-            SourceLanguage language = SourceLanguage.of(hiddenFiles.keySet());
+            Map<String, String> visibleFiles = tasks.visibleFiles(task.id());
+            // 출력 비교형(숨은 cases/*.in)은 숨은 파일에 코드가 없어 공개 파일에서 언어를 고른다
+            boolean outputTask = OutputCases.isOutputTask(hiddenFiles.keySet());
+            SourceLanguage language = SourceLanguage.of(outputTask ? visibleFiles.keySet() : hiddenFiles.keySet());
             files.forEach((k, v) -> {
                 if (k.startsWith("src/") && language.isSource(k)) sources.put(k, v);
             });
-            hiddenFiles.forEach((k, v) -> sources.put("hidden/" + k, v));
+            hiddenFiles.forEach((k, v) -> {
+                if (!outputTask) sources.put("hidden/" + k, v);
+                else if (OutputCases.isInput(k)) sources.put(k, v); // 기대 출력(.out)은 실행기에 보내지 않는다
+            });
             CodeRunner.RunResult hr = runner.run(sources);
+            if (outputTask) hr = OutputCases.judge(hr, hiddenFiles, sources, false);
             // 리포트 없이 죽으면(세그폴트, 시간 초과) 테스트 목록이 비는데, 그대로 세면 감점이 없어진다
             boolean noReport = hr.tests().isEmpty() && hr.failed() > 0;
             HiddenCount hc = countHidden(hr.compiled() && !noReport, hr.tests());
             int reqTotal = hc.total();
             int reqFail = hc.failed();
             boolean optFail = hc.optionalFailed();
-            int originalTests = countTests(tasks.visibleFiles(task.id()));
-            int nowTests = countTests(files);
-            results.put("D0", auto(checks, "D0", hr.compiled() ? 0 : 30, hr.compiled() ? null : "숨은 테스트를 붙여 컴파일하지 못했습니다."));
+            String unit = outputTask ? "입력" : "테스트";
+            results.put("D0", auto(checks, "D0", hr.compiled() ? 0 : 30,
+                    hr.compiled() ? null : outputTask ? "제출 코드를 컴파일하지 못했습니다." : "숨은 테스트를 붙여 컴파일하지 못했습니다."));
             int d1 = check(checks, "D1").points();
             int d1Deducted = hc.proportional() ? d1 * hc.d1Cells() : Math.min(4 * d1, reqFail * d1);
             String d1Reason = hc.proportional()
-                    ? "숨은 테스트 " + reqTotal + "개 중 " + reqFail + "개 실패(표시 없는 과제: 비율로 감점)"
+                    ? "숨은 " + unit + " " + reqTotal + "개 중 " + reqFail + "개 실패(표시 없는 과제: 비율로 감점)"
                             + (d1Deducted > 0 ? " → 4칸 중 " + hc.d1Cells() + "칸 × " + d1 + "점" : "")
-                    : "숨은 필수 테스트 " + (reqTotal - reqFail) + "/" + reqTotal + " 통과" + (reqFail > 0 ? " (실패 " + reqFail + "개 × " + d1 + "점)" : "");
+                    : "숨은 필수 " + unit + " " + (reqTotal - reqFail) + "/" + reqTotal + " 통과" + (reqFail > 0 ? " (실패 " + reqFail + "개 × " + d1 + "점)" : "");
             results.put("D1", auto(checks, "D1", d1Deducted, d1Reason));
-            results.put("D2", auto(checks, "D2", optFail ? check(checks, "D2").points() : 0, optFail ? "숨은 선택 테스트(여러 스레드 동시 주문) 실패" : "숨은 선택 테스트 통과"));
-            results.put("D3", auto(checks, "D3", nowTests > originalTests ? 0 : check(checks, "D3").points(),
-                    "테스트 " + originalTests + "개 → " + nowTests + "개"));
+            String optionalFailed = outputTask ? "숨은 선택 입력의 출력 불일치" : "숨은 선택 테스트(여러 스레드 동시 주문) 실패";
+            results.put("D2", auto(checks, "D2", optFail ? check(checks, "D2").points() : 0, optFail ? optionalFailed : "숨은 선택 " + unit + " 통과"));
+            boolean verified;
+            String verifiedReason;
+            if (outputTask) {
+                long added = OutputCases.addedInputs(visibleFiles, files);
+                verified = added > 0;
+                verifiedReason = "직접 넣은 확인용 입력 " + added + "개";
+            } else {
+                int originalTests = countTests(visibleFiles);
+                int nowTests = countTests(files);
+                verified = nowTests > originalTests;
+                verifiedReason = "테스트 " + originalTests + "개 → " + nowTests + "개";
+            }
+            results.put("D3", auto(checks, "D3", verified ? 0 : check(checks, "D3").points(), verifiedReason));
             List<Map<String, Object>> hidden = new ArrayList<>();
             for (CodeRunner.TestCase tc : hr.tests()) {
                 hidden.add(Map.of("name", tc.name().replaceFirst("^shop\\.HiddenOrderTest\\.", ""), "passed", tc.passed()));

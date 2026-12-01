@@ -99,7 +99,7 @@ public class SandboxRunner implements CodeRunner {
             return new RunResult(false, lines, 0, 0, List.of(), diags, e.millis);
         }
         lines.addAll(e.runLines);
-        List<TestCase> tests = new ArrayList<>();
+        List<TestCase> tests = new ArrayList<>(e.cases); // 출력 비교형: 사례별 출력(비교는 OutputCases)
         e.reports.forEach(xml -> tests.addAll(JunitReports.parseXml(xml)));
         int passed = (int) tests.stream().filter(TestCase::passed).count();
         int failed = tests.size() - passed;
@@ -125,7 +125,7 @@ public class SandboxRunner implements CodeRunner {
     }
 
     private record Exec(boolean compiled, boolean timedOut, int exitCode, Integer junitExit, List<String> compileLines,
-                        List<String> runLines, List<String> reports, long millis) {}
+                        List<String> runLines, List<String> reports, List<TestCase> cases, long millis) {}
 
     private Exec exec(String mode, Map<String, String> sources) {
         acquireSlot();
@@ -190,13 +190,13 @@ public class SandboxRunner implements CodeRunner {
             int exit = done ? proc.exitValue() : -1;
             if (c.compileResult == null && !done) {
                 // 컴파일도 끝내지 못했다
-                return new Exec(false, true, exit, c.junitExit, c.compileLines, c.runLines, c.reports, elapsed(started));
+                return new Exec(false, true, exit, c.junitExit, c.compileLines, c.runLines, c.reports, c.cases, elapsed(started));
             }
             if (c.compileResult == null) {
                 throw new IllegalStateException("샌드박스 컨테이너가 실행되지 않았습니다 (exit " + exit + "): "
                         + String.join(" | ", c.compileLines.stream().limit(5).toList()));
             }
-            return new Exec(c.compileResult, !done, exit, c.junitExit, c.compileLines, c.runLines, c.reports, elapsed(started));
+            return new Exec(c.compileResult, !done, exit, c.junitExit, c.compileLines, c.runLines, c.reports, c.cases, elapsed(started));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } catch (InterruptedException e) {
@@ -262,7 +262,7 @@ public class SandboxRunner implements CodeRunner {
         chmod(src, "rwxr-xr-x");
         chmod(src.getParent(), "rwxr-xr-x");
         for (Map.Entry<String, String> e : sources.entrySet()) {
-            if (!SourceLanguage.isAnySource(e.getKey())) continue;
+            if (!SourceLanguage.isAnySource(e.getKey()) && !OutputCases.isInput(e.getKey())) continue;
             Path p = src.resolve(e.getKey()).normalize();
             if (!p.startsWith(src)) continue; // ../ 로 작업 폴더 밖에 쓰지 못하게
             for (Path d = p.getParent(); !d.equals(src); d = d.getParent()) {
@@ -300,10 +300,13 @@ public class SandboxRunner implements CodeRunner {
 
     /** 컨테이너 출력 한 줄씩 받아 컴파일 출력 / 테스트 출력 / 리포트 XML 로 나눈다. */
     private static final class Collected {
-        private final String compiledMark, failedMark, fileMark, endMark, exitMark;
+        private final String compiledMark, failedMark, fileMark, endMark, exitMark, caseMark;
         final List<String> compileLines = new ArrayList<>();
         final List<String> runLines = new ArrayList<>();
         final List<String> reports = new ArrayList<>();
+        final List<TestCase> cases = new ArrayList<>();
+        /** 지금 받는 중인 사례의 "종료코드 이름". 리포트를 받는 중이면 null */
+        private String[] currentCase;
         volatile Boolean compileResult;
         volatile Integer junitExit;
         private StringBuilder current;
@@ -315,6 +318,7 @@ public class SandboxRunner implements CodeRunner {
             fileMark = mark + " FILE";
             endMark = mark + " END";
             exitMark = mark + " JUNIT-EXIT ";
+            caseMark = mark + " CASE ";
         }
 
         synchronized void accept(String line) {
@@ -324,19 +328,33 @@ public class SandboxRunner implements CodeRunner {
                 else if (compileLines.size() < MAX_LINES) compileLines.add(line);
             } else if (current != null) {
                 if (line.equals(endMark)) {
-                    reports.add(current.toString());
+                    if (currentCase == null) reports.add(current.toString());
+                    else cases.add(new TestCase(currentCase[1], currentCase[0].equals("0"), decode(current.toString())));
                     current = null;
+                    currentCase = null;
                 } else if (reportChars < MAX_REPORT_CHARS) {
                     current.append(line).append('\n');
                     reportChars += line.length() + 1;
                 }
             } else if (line.equals(fileMark)) {
                 current = new StringBuilder();
+            } else if (line.startsWith(caseMark)) {
+                currentCase = line.substring(caseMark.length()).split(" ", 2);
+                current = new StringBuilder();
             } else if (line.startsWith(exitMark)) {
                 try { junitExit = Integer.parseInt(line.substring(exitMark.length()).trim()); } catch (NumberFormatException ignored) { }
             } else if (runLines.size() < MAX_LINES) {
                 runLines.add(line);
             }
+        }
+    }
+
+    /** 사례 출력(base64). 잘려서 풀 수 없으면 빈 출력으로 본다 */
+    private static String decode(String base64) {
+        try {
+            return new String(java.util.Base64.getMimeDecoder().decode(base64), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            return "";
         }
     }
 

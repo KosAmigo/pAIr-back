@@ -162,6 +162,9 @@ public class LocalJvmRunner implements CodeRunner {
     }
 
     private static void requireJava(Map<String, String> sources) {
+        if (OutputCases.isOutputTask(sources.keySet())) {
+            throw new IllegalStateException("출력 비교형 과제는 pair.run.mode=docker 또는 remote 에서만 실행합니다.");
+        }
         if (SourceLanguage.of(sources.keySet()) != SourceLanguage.JAVA) {
             throw new IllegalStateException("Python·C++ 과제는 pair.run.mode=docker 또는 remote 에서만 실행합니다.");
         }
