@@ -32,8 +32,6 @@ final class LanguageVariantFixtures {
         return new FileDraft(path, content);
     }
 
-    // ── Java 원본 ─────────────────────────────
-
     static String javaSrc(String marker) {
         return "package shop;\npublic class Price {\n    " + marker + "\n    public static long total(long a, long b) { return a + b; }\n}\n";
     }
@@ -56,8 +54,6 @@ final class LanguageVariantFixtures {
                 List.of(), List.of(new HiddenFlaw("결함", "테스트", "pointsPerItem")));
     }
 
-    // ── Python 번역 ─────────────────────────────
-
     static String pySrc(String marker) {
         return marker + "\ndef total(a, b):\n    return a + b\n";
     }
@@ -75,8 +71,6 @@ final class LanguageVariantFixtures {
                 List.of(new WrongFix("x", List.of(f("src/shop/price.py", pySrc("# FAILS=bulkdiscount")))),
                         new WrongFix("y", List.of(f("src/shop/price.py", pySrc("# FAILS=pointsperitem FAILS=bulkdiscount"))))));
     }
-
-    // ── C++ 번역 ─────────────────────────────
 
     static final String CPP_HEADER = "#pragma once\nlong long total(long long a, long long b);\n";
 
@@ -98,8 +92,6 @@ final class LanguageVariantFixtures {
                 List.of(new WrongFix("x", List.of(f("src/shop/price.cpp", cppSrc("// FAILS=bulkdiscount")))),
                         new WrongFix("y", List.of(f("src/shop/price.cpp", cppSrc("// FAILS=pointsperitem FAILS=bulkdiscount"))))));
     }
-
-    // ── 가짜 실행기 ─────────────────────────────
 
     private static final Pattern CPP_CASE = Pattern.compile("TEST\\(\\s*(\\w+)\\s*,\\s*(\\w+)\\s*\\)");
 

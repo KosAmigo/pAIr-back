@@ -107,7 +107,7 @@ class TaskAutoServiceTest {
         assertThat(ai.users).hasSize(1);
         assertThat(ai.users.getFirst()).contains("40분").contains("4개");
         assertThat(ai.systems.getFirst()).contains("R4 적용 순서").contains("정확히 4개");
-        assertThat(ai.maxTokens.getFirst()).isGreaterThanOrEqualTo(4 * 450); // 주제가 많으면 출력 한도도 늘린다
+        assertThat(ai.maxTokens.getFirst()).isGreaterThanOrEqualTo(4 * 450);
     }
 
     @Test
@@ -120,7 +120,7 @@ class TaskAutoServiceTest {
         ai.script.add(result("정산 마감 시각 처리", "포인트 적립 반올림", "배송비 면제 기준"));
         List<AutoTopicDto> out = auto.preview(new TaskGenPreviewRequest("DEV", null, 4, List.of("방금 본 주제")), 1L);
 
-        assertThat(ai.users).hasSize(2); // 거르고 모자라서 한 번 더(두 번까지만)
+        assertThat(ai.users).hasSize(2);
         assertThat(out).extracting(AutoTopicDto::situation).containsExactly("정산 마감 시각 처리", "환불 가능 기간 판정", "포인트 적립 반올림", "배송비 면제 기준");
         // 빈 칸이던 R1·R3·R4 를 두 번째 호출이 순서대로 채우고, 유지된 2칸째는 R2 그대로
         assertThat(out).extracting(AutoTopicDto::trapType).containsExactly("R1 경계 포함 여부", "R2 업무 기준 시간대·마감", "R3 회사 반올림·절사 규칙", "R4 적용 순서");
@@ -186,7 +186,7 @@ class TaskAutoServiceTest {
         assertThat(ai.users).hasSize(1);
         List<TaskGenRequest> forms = captureForms(1L, null, null);
         assertThat(forms).extracting(TaskGenRequest::topic).containsExactly("주제 하나", "주제 둘");
-        assertThat(forms.getFirst().trap()).matches("(?s)\\[B\\d+ [^]]+] .*").doesNotStartWith("[B1 "); // BIZ 는 B 유형(B1 은 11-30 에 뺌)
+        assertThat(forms.getFirst().trap()).matches("(?s)\\[B\\d+ [^]]+] .*").doesNotStartWith("[B1 ");
         assertThat(forms).extracting(TaskGenRequest::usage).containsOnly("LIVE");
     }
 

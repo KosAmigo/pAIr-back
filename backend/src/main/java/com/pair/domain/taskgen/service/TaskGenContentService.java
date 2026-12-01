@@ -76,7 +76,6 @@ public class TaskGenContentService {
         TaskGenRequest f = read(job.getForm(), TaskGenRequest.class);
         boolean biz = f != null && "BIZ".equals(f.track());
         Form form = f == null ? null : new Form(f.track(), f.topic(), f.trap(), f.usage(), f.minutes(), job.getMode());
-        // 생성 단계 호출만, 가장 최근 것이 앞에 오게
         Map<String, List<TaskGenCall>> byStage = new LinkedHashMap<>();
         all.stream().filter(c -> TaskGenCall.DONE.equals(c.getStatus()) && c.getResult() != null && c.getLabel() == null)
                 .sorted(Comparator.comparing(TaskGenCall::getCreatedAt).reversed())
@@ -94,11 +93,9 @@ public class TaskGenContentService {
                 fillers(byStage.get("FILLER")));
     }
 
-    // ── 단계별 요약 (calls 는 최신순) ──
-
     private Blueprint blueprint(List<TaskGenCall> list, boolean biz) {
         if (list == null) return null;
-        for (TaskGenCall c : list) { // 가장 최근에 읽을 수 있는 것
+        for (TaskGenCall c : list) {
             BlueprintDto b = biz ? convert(read(c.getResult(), BizBlueprintDto.class), BizBlueprintDto::toBlueprint)
                     : convert(read(c.getResult(), DevBlueprintDto.class), DevBlueprintDto::toBlueprint);
             if (b == null) continue;
@@ -203,8 +200,6 @@ public class TaskGenContentService {
         }
         return byPath.isEmpty() ? null : new Code(new ArrayList<>(byPath.values()));
     }
-
-    // ── 도구 ──
 
     private static List<FileInfo> files(List<DevDraftDto.FileDraft> files) {
         return nz(files).stream().filter(Objects::nonNull).map(f -> new FileInfo(f.path(), f.content() == null ? 0 : f.content().length())).toList();

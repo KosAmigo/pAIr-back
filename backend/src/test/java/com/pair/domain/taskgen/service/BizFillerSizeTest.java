@@ -7,7 +7,7 @@ import com.pair.domain.taskgen.dto.BlueprintDto;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** BIZ 관련 적은 자료 분량: 헷갈리는 자료는 필요한 파일 하나 크기, 나머지가 남는 분량을 나눈다(크기로 필요한 파일을 고르지 못하게, 2026-11-27) */
+/** BIZ 관련 적은 자료 분량: 헷갈리는 자료는 필요한 파일 하나 크기, 나머지가 남는 분량을 나눈다(크기로 필요한 파일을 고르지 못하게) */
 class BizFillerSizeTest {
 
     private static BlueprintDto bp(List<BlueprintDto.Filler> fillers) {

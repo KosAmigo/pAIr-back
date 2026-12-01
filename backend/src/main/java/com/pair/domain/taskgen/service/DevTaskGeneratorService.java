@@ -17,30 +17,10 @@ import org.springframework.stereotype.Component;
 
 import com.pair.infra.sandbox.CodeRunner;
 
-/** 개발(DEV) 과제 생성기. 프롬프트·출력 형식·검사 목록만 정한다 (PoC poc/taskgen/taskgen.py 를 옮김, 2026-11-24 기준 문서 개정에 맞춤) */
+/** 개발(DEV) 과제 생성기. 프롬프트·출력 형식·검사 목록만 정한다 (PoC poc/taskgen/taskgen.py 를 옮김) */
 @Component
 public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
 
-    /*
-     * 프롬프트 규칙과 기준 문서(pAIr-docs 설계/좋은_과제_기준.md, 2026-11-24 개정) 번호 대응. 텍스트 블록 안에는 주석을 쓸 수 없어 여기에 모아 둔다.
-     *  - PURPOSE(맨 앞) ..................... 1장 핵심 정의, 2장 E1~E5
-     *  - BOUNDARY ........................... 3장 명세와 답 노출의 경계 (M1, M5)
-     *  - 단계형 과제(기능 추가 기본) ............ 5장 DEV, E1
-     *  - 순수 Java·패키지 규칙 ................ 형식(검사 FORMAT)
-     *  - 시작 코드 컴파일·공개 테스트·결함 위치 주석 금지 .. 5장 DEV, E4, M5, Q2, Q3
-     *  - judgmentPoints(basis, 선택지별 evidence) ... E2, M4, M1(판단 근거가 자료에 있음), M2(어느 선택지도 숨은 테스트에서 안 막힘)
-     *  - hiddenFlaws ........................ E3, M3, Q3 (AI 가 흔히 틀리는 지점)
-     *  - 숨은 테스트(시작 코드에서 실패, 사례 밖 경우) .. E4, M3
-     *  - 동시성 테스트 규칙·altSolutions ......... M2
-     *  - wrongFixes(숨은 결함을 놓친 풀이) ........ M3
-     *  - requirements·NOTES.md ............... 3장 경계 (M1, M5)
-     *  - 장애 분석 파일 ....................... M1, E4, Q3
-     *  - trapKeywords ........................ M5
-     *  - 과제 깊이(depth) ..................... 6장 표, Q1
-     *  - 정답 변경량 .......................... Q1
-     *  - 품질 규칙(현실감, 업계 지식 불필요) ....... Q2, Q5
-     *  - taskFollowUp ........................ E5, M5
-     */
     private static final String SYSTEM = PURPOSE + BOUNDARY + """
             당신은 AI 활용 역량 평가 플랫폼의 개발 과제 출제자입니다. 응시자는 %d분 동안 AI 어시스턴트와 함께 기존 Java 코드를 읽고 기능을 추가합니다(40분 이상은 버그 수정 → 기능 추가 → 확장 단계가 이어지는 단계형).
             규칙:
@@ -64,7 +44,7 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
             - taskFollowUp 은 후속 질문 1개입니다. "왜 그렇게 정했나 / 조건이 바뀌면 / 이대로 내보내겠나" 중 이 과제의 판단 지점이나 숨은 결함에 맞춘 질문을 씁니다(예: "AI 가 낸 수정이 다른 입력에서도 맞는지 어떻게 확인했나요?"). trapKeywords 와 숨은 테스트 메서드 이름은 쓰지 않습니다. 앞의 공용 질문 2개는 서버가 붙입니다.""";
 
     /**
-     * 제한 시간별 과제 깊이. 기준 문서 6장 표(2026-11-24 개정)와 같은 값. 기본은 기존 코드에 기능 추가, 40분 이상은 단계형(5장 DEV)
+     * 제한 시간별 과제 깊이. 기준 문서 6장 표와 같은 값. 기본은 기존 코드에 기능 추가, 40분 이상은 단계형(5장 DEV)
      */
     static String depth(int minutes) {
         return switch (minutes) {
@@ -217,8 +197,8 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("trapKeywords", draft.trapKeywords());
         m.put("taskFollowUp", draft.taskFollowUp());
-        m.put("judgmentPoints", draft.judgmentPoints()); // E2 검수용
-        m.put("hiddenFlaws", draft.hiddenFlaws()); // E3 검수용
+        m.put("judgmentPoints", draft.judgmentPoints());
+        m.put("hiddenFlaws", draft.hiddenFlaws());
         if (draft.wrongFixes() != null) m.put("wrongFixReasons", draft.wrongFixes().stream().map(DevDraftDto.WrongFix::reason).toList());
         return m;
     }
@@ -239,8 +219,6 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
         VARIANTS.remove();
         return writer.saveDev(form, draft, report, adminId, extraFiles, saved);
     }
-
-    // ── 관문 검사(AI) 연결 ─────────────────────────────
 
     @Override
     protected boolean devTrack() {

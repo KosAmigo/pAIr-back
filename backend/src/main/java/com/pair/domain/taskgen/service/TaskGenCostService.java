@@ -13,14 +13,14 @@ import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-/** 만들기 전 예상 비용: 같은 조건으로 최근 끝난 작업의 실제 비용 중앙값, 기록이 모자라면 상한에서 어림(2026-11-27) */
+/** 만들기 전 예상 비용: 같은 조건으로 최근 끝난 작업의 실제 비용 중앙값, 기록이 모자라면 상한에서 어림 */
 @Service
 @RequiredArgsConstructor
 public class TaskGenCostService {
 
     static final int MIN_SAMPLES = 3;
     static final int MAX_SAMPLES = 20;
-    /** 기록이 없을 때 상한 대비 어림 비율(BIZ 배치 g17~g19: 상한 $0.8 에 $0.24~0.42) */
+    /** 기록이 없을 때 상한 대비 어림 비율 */
     static final double DEFAULT_NOW_RATIO = 0.7;
     static final double DEFAULT_BATCH_RATIO = 0.4;
 

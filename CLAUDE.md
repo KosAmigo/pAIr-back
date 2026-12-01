@@ -54,10 +54,24 @@ Rules for IntelliJ warnings. The shared profile is `backend/.idea/inspectionProf
 - Close resources with try-with-resources. No `System.out` or `printStackTrace` in production code; use a logger.
 - Use Java 21 style: `getFirst()`/`getLast()`, `isEmpty()`, method references, `<>`.
 - Logging: `@Slf4j`.
-- Constructor injection: `private final` fields + `@RequiredArgsConstructor` (keep a hand-written constructor only when it does more than assign).
+- Constructor injection: `private final` fields + `@RequiredArgsConstructor` (keep a hand-written constructor only when it does more than assign). Field `@Autowired` fails the build (see the table below).
 - Entities: `@Getter` + `@NoArgsConstructor(access = PROTECTED)` only; never `@Data`/`@Setter`/`@EqualsAndHashCode`/`@ToString` on entities.
 - Don't call a `@Transactional` method from the same class (the transaction won't apply).
 - Before you finish, changed files must have no new warnings under the shared profile.
+
+### Rule ↔ what enforces it
+A rule that nothing enforces is only advice. When a mistake repeats, enforce it at the highest level that works (structure → types → check → test) and put the rule here. Checks that scan sources keep an allow-list of old violations and fail only on new ones; an error message names what to do instead.
+
+| Rule | Enforced by |
+| --- | --- |
+| Package folders and class-name suffixes | `PackageRulesConfig` (build, startup, `ArchitectureTest`) |
+| Spring-context tests carry `@Tag("slow")` | `ArchitectureTest` |
+| Flyway file name `V<n>__snake.sql`, unique number | `MigrationFilesTest` |
+| No duplicate import line | `SourceHygieneTest` |
+| No field `@Autowired` (constructor injection) | `SourceHygieneTest` |
+| No batch ids (`g33`) in comments; history lives in commit messages | `CommentRulesTest` |
+| Unused code, duplicate code, null/`Optional` checks, `RoundingMode`, `@Transactional` self-call | Qodana report in CI only (not enforced; see Error Prone/NullAway proposal in the team notes) |
+| Everything else in this file | judgment, no check |
 
 ## DB migrations (Flyway) (MUST)
 Summary for people: pAIr-docs `설계/DB_마이그레이션_규칙.md`.

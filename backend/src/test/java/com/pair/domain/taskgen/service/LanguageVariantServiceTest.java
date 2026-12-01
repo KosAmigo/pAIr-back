@@ -43,7 +43,7 @@ class LanguageVariantServiceTest {
             LanguageVariantDto v = of(o, lang);
             assertTrue(v.passed(), lang + " " + v.problems());
             assertEquals(1, v.attempts());
-            assertEquals(LanguageVariantFixtures.java().description(), v.draft().description()); // 설명은 번역하지 않음
+            assertEquals(LanguageVariantFixtures.java().description(), v.draft().description());
             assertEquals(LanguageVariantFixtures.java().answer(), v.draft().answer());
             assertTrue(v.draft().files().stream().anyMatch(f -> f.path().equals("NOTES.md")), "NOTES.md 는 그대로 따라온다");
         }
@@ -66,7 +66,7 @@ class LanguageVariantServiceTest {
         assertEquals(2, of(o, "PYTHON").attempts());
         assertEquals(1, of(o, "CPP").attempts());
         assertEquals(2, LanguageVariantFixtures.calls(ai, "Python"));
-        assertEquals(1, LanguageVariantFixtures.calls(ai, "C++")); // 통과한 언어는 다시 번역하지 않는다
+        assertEquals(1, LanguageVariantFixtures.calls(ai, "C++"));
         String retryInput = ai.inputs.stream().filter(i -> i.contains("Python 로 옮겨")).skip(1).findFirst().orElseThrow();
         assertTrue(retryInput.contains(EquivalenceCheckService.NAMES), "다시 번역할 때 실패한 검사 이름을 알려 준다");
     }
@@ -83,7 +83,7 @@ class LanguageVariantServiceTest {
         assertTrue(of(o, "PYTHON").passed());
         LanguageVariantDto cpp = of(o, "CPP");
         assertFalse(cpp.passed());
-        assertEquals(3, cpp.attempts()); // 첫 번역 + 다시 번역 2번
+        assertEquals(3, cpp.attempts());
         assertEquals(3, LanguageVariantFixtures.calls(ai, "C++"));
         assertTrue(cpp.problems().stream().anyMatch(p -> p.startsWith(EquivalenceCheckService.INPUTS)), cpp.problems().toString());
         assertEquals(3, cpp.log().size());
@@ -123,7 +123,7 @@ class LanguageVariantServiceTest {
         FakeTranslator ai = new FakeTranslator();
         var e = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> service(ai, false, 2, true).requireStartable());
         assertEquals("개발 과제는 세 언어 검사가 필요해 실행 방식이 docker 또는 remote여야 합니다.", e.getMessage());
-        service(ai, true, 2, true).requireStartable(); // docker·remote 면 시작할 수 있다
+        service(ai, true, 2, true).requireStartable();
         service(ai, false, 2, false).requireStartable(); // 테스트용 설정(require-docker=false)
     }
 

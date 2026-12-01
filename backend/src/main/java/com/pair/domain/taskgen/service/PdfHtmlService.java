@@ -26,10 +26,8 @@ import com.openhtmltopdf.outputdevice.helper.BaseRendererBuilder;
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
 
 /**
- * 마크다운 쪽별 글 → HTML(문서 종류별 틀) → PDF. 틀: resources/taskgen/pdf/{meeting,report,ledger,notice}.html.
- * 머리말(회사명·문서번호), 바닥글(쪽 번호·보안 등급), 보고서·공문의 결재란이 붙는다.
- * AI 가 쓴 쪽은 섹션으로만 쓰고 PDF 에는 이어 붙여 찍는다(표는 쪽 중간에서 잘리지 않고, 넘어가면 머리 행을 되풀이). 섹션마다 실제로 찍힌 PDF 쪽을 Result.sectionPages 에 담는다.
- * 쪽별 글(pageTexts)은 완성된 PDF 에서 뽑되, 머리말·바닥글·결재란은 뺀다.
+ * 마크다운 쪽별 글 → HTML(문서 종류별 틀) → PDF.
+ * 틀: resources/taskgen/pdf/{meeting,report,ledger,notice}.html.
  */
 @Component
 public class PdfHtmlService {
@@ -127,7 +125,7 @@ public class PdfHtmlService {
         List<String> out = new ArrayList<>();
         int idx = 0;
         long done = 0, cum = 0;
-        String header = null; // 지금 이어지는 표의 머리 행
+        String header = null;
         for (int p = 0; p < k; p++) {
             cum += pdfPageTexts.get(p).replaceAll("\\s", "").length();
             long goal = p == k - 1 ? total : Math.round((double) total * cum / Math.max(1, pdfTotal));
@@ -146,8 +144,6 @@ public class PdfHtmlService {
         }
         return out;
     }
-
-    // ----- 틀 고르기 -----
 
     static String kindOf(String type) {
         if (type == null) return "report";
@@ -308,8 +304,6 @@ public class PdfHtmlService {
         return "<th>" + PdfMarkdownService.escapeHtml(kv[0]) + "</th><td" + (span > 1 ? " colspan=\"" + span + "\"" : "") + ">" + PdfMarkdownService.inline(kv[1]) + "</td>";
     }
 
-    // ----- 글 뽑기 -----
-
     private static List<String> pageTextsOf(byte[] pdf) {
         try {
             return pageTexts(pdf);
@@ -327,10 +321,10 @@ public class PdfHtmlService {
                     protected void writeString(String text, List<TextPosition> positions) throws IOException {
                         if (!positions.isEmpty()) {
                             float y = positions.getFirst().getYDirAdj();
-                            if (y < TOP_PT || y > PAGE_H - BOTTOM_PT) return; // 머리말·바닥글
+                            if (y < TOP_PT || y > PAGE_H - BOTTOM_PT) return;
                         }
                         String t = text.strip();
-                        if (!t.isEmpty() && Arrays.stream(t.split("\\s+")).allMatch(APPROVAL_WORDS::contains)) return; // 결재란
+                        if (!t.isEmpty() && Arrays.stream(t.split("\\s+")).allMatch(APPROVAL_WORDS::contains)) return;
                         super.writeString(text, positions);
                     }
                 };
@@ -342,8 +336,6 @@ public class PdfHtmlService {
             return out;
         }
     }
-
-    // ----- 자원 -----
 
     private static void checkGlyphs(String s) {
         if (s == null || s.isEmpty()) return;

@@ -38,22 +38,22 @@ final class GenReportService {
         List<StageUsageDto> usage = in.usage();
         Map<String, Object> detail = new LinkedHashMap<>(in.draftDetails());
         detail.putAll(extra.details());
-        detail.put("solo", soloOutcome(extra.checks())); // 난이도 참고 지표(AI 단독 풀이): missed·caught·skipped(이유)·error(이유)
+        detail.put("solo", soloOutcome(extra.checks()));
         detail.put("timing", timing(usage, in.runTally()));
         Map<String, Object> soloTokens = extra.details().get("soloTokens") instanceof Map<?, ?> m ? castTokens(m) : Map.of();
         double soloCost = soloTokens.isEmpty() ? 0 : props.cost(props.soloModel() == null || props.soloModel().isBlank() ? "gpt-6-luna" : props.soloModel(),
                 ((Number) soloTokens.get("input")).longValue(), ((Number) soloTokens.get("output")).longValue());
-        if (in.staged()) { // 단계별 모델·토큰·시간(비용 확인용), 관문 결과, 다시 만든 이력
+        if (in.staged()) {
             detail.put("stages", usage);
-            Map<String, Object> limit = new LinkedHashMap<>(); // 출력 한도 끊김: 추론 강도를 낮춰 받은 호출 수, 낮춰도 끊긴 단계 수, 이어 만든 기록
+            Map<String, Object> limit = new LinkedHashMap<>();
             limit.put("effortLowered", usage.stream().filter(u -> StageCallService.OUTPUT_LIMIT_LOWERED.equals(u.outputLimit())).count());
             limit.put("stageFailures", usage.stream().filter(u -> StageCallService.OUTPUT_LIMIT_FAILED.equals(u.outputLimit())).count());
             limit.put("resumes", in.outputLimitLog());
             detail.put("outputLimit", limit);
             JobCallService batchJob = JobCallService.current();
-            if (batchJob != null && batchJob.window() != null) detail.put("batch", batchSummary(usage, batchJob.deadlineAt())); // 배치 작업: 배치로 받은 호출 수, 바로 호출로 바꾼 수와 이유
-            detail.put("blueprintRetries", in.runBlueprintRetries()); // 설계도 형식 검사로 다시 받은 이유(점검: taskgen-runs/_verify/prompt-audit-2026-11-26.md)
-            Map<String, Object> cost = new LinkedHashMap<>(); // 호출 비용 = 토큰 × 가격. byStage 는 단계(점검)별 합계
+            if (batchJob != null && batchJob.window() != null) detail.put("batch", batchSummary(usage, batchJob.deadlineAt()));
+            detail.put("blueprintRetries", in.runBlueprintRetries());
+            Map<String, Object> cost = new LinkedHashMap<>();
             Map<String, Double> byStageCost = new LinkedHashMap<>();
             for (StageUsageDto u : usage) byStageCost.merge(u.stage(), round4(StageCallService.cost(props, u)), Double::sum);
             if (soloCost > 0) byStageCost.put("SOLO", round4(soloCost));
@@ -154,7 +154,7 @@ final class GenReportService {
         if (d.startsWith("건너뜀: ")) {
             m.put("status", "skipped");
             m.put("reason", d.substring("건너뜀: ".length()));
-        } else if (d.startsWith(SoloSolveService.INVALID_PREFIX)) { // 컴파일 실패·결함과 상관없는 테스트 실패: 놓침 비율 분모에서 뺀다
+        } else if (d.startsWith(SoloSolveService.INVALID_PREFIX)) {
             m.put("status", "invalid");
             m.put("reason", d.substring(SoloSolveService.INVALID_PREFIX.length()));
         } else if (d.contains("지나쳤")) m.put("status", "missed");

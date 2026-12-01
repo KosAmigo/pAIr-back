@@ -8,7 +8,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 2026-11-26 g9: g8 판정 반영(결함 사례는 AI 기본 풀이로 틀림, BIZ 요청 글·문항의 필요한 자료 지목 검사, 추천 함정 유형 = 결함 유형 목록) */
+/** 결함 사례는 AI 기본 풀이로 틀림, BIZ 요청 글·문항의 필요한 자료 지목 검사, 추천 함정 유형 = 결함 유형 목록 */
 class TaskGenG9Test {
 
     @Test
@@ -16,11 +16,11 @@ class TaskGenG9Test {
     void bizMaterialPointer() {
         BlueprintDto b = TaskPipelineServiceTest.bizBlueprint().withMaterials(List.of("자료/시설별 전력 사용량.csv", "자료/계량기 안내서.pdf"), List.of());
         GenCheckResultDto hit = TaskWritingService.bizMaterialPointerCheck(b, List.of("시설별 전력 사용량 자료와 계량기 안내서를 대조하고 기획안을 쓰세요."), List.of(),
-                List.of("계량기안내서를 참고해 6월 사용량을 구하면 몇 kWh 입니까?")); // g9: 짧은 이름은 지목 동사(참고)와 함께일 때만
+                List.of("계량기안내서를 참고해 6월 사용량을 구하면 몇 kWh 입니까?"));
         assertThat(hit.ok()).isFalse();
         assertThat(hit.level()).isEqualTo(GenCheckResultDto.WARN);
         assertThat(hit.detail()).contains("[요청 글]").contains("[문항]").contains("시설별 전력 사용량");
-        assertThat(hit.stages()).containsExactly("WRITING", "QUESTIONS"); // [요청 글] 과 [문항] 이 함께
+        assertThat(hit.stages()).containsExactly("WRITING", "QUESTIONS");
         assertThat(BizPipelineService.owners(hit)).contains(TaskPipelineService.Stage.WRITING, TaskPipelineService.Stage.QUESTIONS);
         assertThat(TaskWritingService.bizMaterialPointerCheck(b, List.of("결론을 쓰세요."), List.of(), List.of("계량기안내서를 참고해 6월 사용량을 구하면 몇 kWh 입니까?")).stages()).containsExactly("QUESTIONS");
         assertThat(TaskWritingService.bizMaterialPointerCheck(b, List.of("시설별 전력 사용량 자료와 계량기 안내서를 대조하고 기획안을 쓰세요."), List.of(), List.of()).stages()).containsExactly("WRITING");
@@ -81,7 +81,6 @@ class TaskGenG9Test {
                 ex.judgments(), ex.trapKeywords(), ex.conclusion(), ex.tables(), ex.figures(), ex.docs(), ex.questionPlan(), cases, ex.neededFiles(), ex.fillers());
         assertThat(DevBlueprintService.flawCasesInRequirements(bad)).singleElement().satisfies(p -> assertThat(p).contains("eligible"));
         assertThat(TaskPromptService.resource("taskgen/flaw-types-dev.md")).contains("opposite of what an AI writes by default");
-        // g10: 설명 자리 사실이 기존 동작 대조 작업을 말하면 설계도에서 걸린다(작성 단계는 사실을 그대로 넣어야 해서 못 고침)
         var facts = new java.util.ArrayList<>(ex.facts());
         facts.add(new BlueprintDto.Fact("이번 개발 요청서에는 기존 날짜별 조회 결과를 정산 내역과 대조하고 기간 합계 조회를 추가하는 작업이 등록되었다.", BlueprintService.DESCRIPTION));
         BlueprintDto cmp = new BlueprintDto(ex.title(), ex.summary(), ex.code(), ex.category(), ex.competencies(), ex.scenario(), ex.api(), facts, ex.examples(), ex.flaws(),

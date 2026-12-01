@@ -19,10 +19,8 @@ import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.springframework.stereotype.Component;
 
 /**
- * AI 가 쓴 쪽별 글로 PDF 를 만든다 (PDFBox). 한글 글꼴은 Pretendard(resources/fonts, OFL).
- * 글 한 쪽이 PDF 한 쪽이 되게 만든다. 한 쪽 글이 한 장에 다 안 들어가면 다음 장으로 넘기며, 그때는 쪽 수가 늘어난다
- * (결과의 pageTexts 가 실제 PDF 쪽별 글이라 쪽 수를 비교해 알 수 있다).
- * 글꼴에 없는 글자(이모지 등)가 있으면 IllegalArgumentException.
+ * AI 가 쓴 쪽별 글로 PDF 를 만든다 (PDFBox).
+ * 한글 글꼴은 Pretendard(resources/fonts, OFL).
  */
 @Component
 public class PdfService {
@@ -64,7 +62,6 @@ public class PdfService {
 
     /** title 은 첫 쪽 맨 위에 굵게 쓴다 */
     public Result make(String title, List<String> pages) {
-        // 마크다운 표시(머리 정보·소제목·표·굵게)가 있으면 회사 문서 틀로, 없으면 옛 방식(제목 + 글)으로 찍는다
         if (PdfMarkdownService.isMarkdown(pages)) return new PdfHtmlService().make(title, pages);
         return makePlain(title, pages);
     }

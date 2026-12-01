@@ -45,9 +45,9 @@ class StageCallServiceTest {
         assertThat(PROPS.cost("claude-sonnet-5-5", 1000, 200, 800)).isCloseTo((200 * 2.0 + 800 * 0.10 + 200 * 10.0) / 1_000_000, offset);
         assertThat(PROPS.cost("claude-haiku-5-5", 1000, 0, 1000)).isCloseTo(1000 * 0.01 / 1_000_000, offset);
         assertThat(PROPS.cost("gpt-6.1-sol", 1000, 200, 500)).isCloseTo((500 * 2.0 + 500 * 0.2 + 200 * 10.0) / 1_000_000, offset);
-        assertThat(PROPS.cost("gpt-6.1-sol", 1000, 200, 0)).isCloseTo((1000 * 2.0 + 200 * 10.0) / 1_000_000, offset); // 캐시 없음은 예전과 같다
+        assertThat(PROPS.cost("gpt-6.1-sol", 1000, 200, 0)).isCloseTo((1000 * 2.0 + 200 * 10.0) / 1_000_000, offset);
         var u = new com.pair.domain.taskgen.dto.StageUsageDto("REVIEW", "claude-sonnet-5-5", "low", 1000, 200, 1, "", "BATCH", 0, "", 800);
-        assertThat(StageCallService.cost(PROPS, u)).isCloseTo((200 * 2.0 + 800 * 0.10 + 200 * 10.0) / 1_000_000 / 2, offset); // 배치는 50%
+        assertThat(StageCallService.cost(PROPS, u)).isCloseTo((200 * 2.0 + 800 * 0.10 + 200 * 10.0) / 1_000_000 / 2, offset);
     }
 
     @Test

@@ -47,7 +47,7 @@ class FeatureCheckServiceTest {
         assertThat(failed.detail()).contains("countDue").contains("src/billing/Schedule.java").startsWith(FeatureCheckService.WRITING_STAGE);
 
         assertThat(FeatureCheckService.check(bp(), ask, code(STUB)).ok()).isTrue();
-        assertThat(FeatureCheckService.check(bp(), ask, code(IMPLEMENTED.replace("return n + 1;", ""))).ok()).isTrue(); // 빈 본문
+        assertThat(FeatureCheckService.check(bp(), ask, code(IMPLEMENTED.replace("return n + 1;", ""))).ok()).isTrue();
         assertThat(FeatureCheckService.check(bp(), "기존 countDue(int)를 점검하고 고치세요.", code(IMPLEMENTED)).ok()).isTrue();
         assertThat(FeatureCheckService.check(bp(), "합계를 구하세요.", code(IMPLEMENTED)).ok()).isTrue();
     }
@@ -75,7 +75,6 @@ class FeatureCheckServiceTest {
         assertThat(FeatureCheckService.asked("UsagePeriod.usageDays(ZonedDateTime a, ZonedDateTime b)에 더해 통계를 추가하세요.")).isEmpty();
         assertThat(FeatureCheckService.asked("이미 있는 usageDays(ZonedDateTime a, ZonedDateTime b)를 확장해 구현하세요.")).isEmpty();
         assertThat(FeatureCheckService.asked("usageDays(ZonedDateTime a, ZonedDateTime b)를 추가하세요.")).containsExactly("usageDays");
-        // 앞 호출이 기존이어도 뒤 호출에 붙은 추가는 그대로
         assertThat(FeatureCheckService.asked("기존 A.find(int a)를 쓰는 B.count(int b)를 추가하세요.")).containsExactly("count");
     }
 
@@ -86,7 +85,7 @@ class FeatureCheckServiceTest {
         String basis = b.cases().getFirst().basis();
 
         assertThat(TaskWritingService.basisCheck(b, "앞 글. " + basis + " 뒤 글.").ok()).isTrue();
-        assertThat(TaskWritingService.basisCheck(b, basis.replace(" ", "  ").replace(".", " .")).ok()).isTrue(); // 띄어쓰기·문장부호 차이
+        assertThat(TaskWritingService.basisCheck(b, basis.replace(" ", "  ").replace(".", " .")).ok()).isTrue();
         var missing = TaskWritingService.basisCheck(b, "근거 문장이 빠진 글입니다.");
         assertThat(missing.ok()).isFalse();
         assertThat(missing.detail()).contains("totalsExactly");
@@ -110,12 +109,10 @@ class FeatureCheckServiceTest {
         String missing = TaskReviewService.devInput(TaskReviewService.Check.BACKING, TaskGenFixtures.form(), b, d);
         assertThat(missing).contains("(이 이름의 테스트 없음)");
         assertThat(TaskPromptService.check("backing-cases")).contains("기대 결과를 직접 정하는가").contains("사례를 바꾸거나 뺀다");
-        // 설계도 사례가 없으면 사례별 점검은 하지 않는다: 숨은 테스트 전체만 주고 단정별 프롬프트로 본다
         String noCases = Objects.requireNonNull(TaskReviewService.devInput(TaskReviewService.Check.BACKING, TaskGenFixtures.form(), null, withTests));
         assertThat(in).contains(TaskReviewService.CASES_MARK);
         assertThat(noCases).doesNotContain(TaskReviewService.CASES_MARK).contains("[숨은 테스트 test/shop/H.java]");
         assertThat(TaskPromptService.check("backing")).doesNotContain("기대 결과를 직접 정하는가").contains("null").contains("정렬").contains("예외").contains("경계값");
-        // 프롬프트도 입력에 맞춰 고른다
         var ai = new TaskPipelineServiceTest.StageAi().add(ReviewResultDto.class, new ReviewResultDto(List.of()));
         var reviewer = new TaskReviewService(new StageCallService(ai, new TaskGenProperties(null, null, null, null, null), true));
         reviewer.run(TaskReviewService.Check.BACKING, TaskPipelineService.Stage.REVIEW, in);
@@ -132,7 +129,6 @@ class FeatureCheckServiceTest {
         assertThat(TaskPromptService.WRITING_BIZ_BRIEF).contains("generic frame").contains("no hint where to look");
         assertThat(TaskPromptService.code("깊이")).contains("must exist in the starter code as a stub");
         assertThat(TaskPromptService.check("leak-dev")).contains("결함이 있는 곳을 콕 집어 확인하라고 한다").contains("후속 질문과 문항 문구 포함");
-        // 후속 질문은 답 노출 점검 입력에 들어 있다(DEV·BIZ)
         DevDraftDto dev = TaskGenFixtures.edit(TaskGenFixtures.good(), x -> x.taskFollowUp("후속 질문입니다 비고란을 함께 확인하세요"));
         assertThat(TaskReviewService.devInput(TaskReviewService.Check.LEAK, TaskGenFixtures.form(), TaskPipelineServiceTest.devBlueprint(), dev)).contains("[후속 질문]").contains("비고란을 함께 확인하세요");
         var biz = BizFixtures.good("x");

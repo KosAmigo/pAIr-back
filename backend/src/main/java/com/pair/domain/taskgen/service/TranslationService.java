@@ -67,7 +67,7 @@ public class TranslationService {
 
     /**
      * 필러 파일(src 중 테스트·정답·오답·다른 풀이가 직접·간접으로 쓰지 않는 파일)은 따로 번역한다.
-     * 한 번에 옮기면 출력이 한도를 넘어 JSON 이 잘렸다(g35 C++: 출력 약 6만 자에서 끊김). 없으면 빈 목록
+     * 한 번에 옮기면 출력이 한도를 넘어 JSON 이 잘렸다. 없으면 빈 목록
      */
     static List<DevDraftDto.FileDraft> fillerFiles(DevDraftDto java) {
         List<DevDraftDto.FileDraft> src = javaSources(java.files()).stream().filter(f -> f.path().startsWith("src/") && f.content() != null).toList();

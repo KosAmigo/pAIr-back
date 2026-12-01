@@ -29,7 +29,6 @@ final class ValueService {
                 out.add(v);
                 if (percent) out.add(v.movePointLeft(2).stripTrailingZeros());
             } catch (NumberFormatException ignored) {
-                // 숫자가 아니면 건너뛴다
             }
         }
         return out;

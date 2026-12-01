@@ -6,8 +6,8 @@ import java.util.List;
 
 /**
  * AI 단독 풀이를 과제의 AI 제한 안에서 돌리는 도구(E6·M6, 기준 문서 3장 난이도 목표).
- * 2026-11-26 g8부터 기본은 pick: AI 가 과제 글과 파일 목록(경로·글자 수)을 보고 붙일 파일을 직접 고르고, 그 순서대로 첨부 개수·맥락 글자 한도까지 붙인다
- * (사람 없이 AI 만 쓰는 응시자 흉내, 질문 한 번). 고르기가 실패하면 attach(이름순 앞에서부터, 모델 안 부름)로 붙인다.
+ * 기본은 pick: AI 가 과제 글과 파일 목록(경로·글자 수)을 보고 붙일 파일을 직접 고르고, 그 순서대로 첨부 개수·맥락 글자 한도까지 붙인다.
+ * 고르기가 실패하면 attach(이름순 앞에서부터, 모델 안 부름)로 붙인다.
  */
 final class SoloLimitService {
 
@@ -72,8 +72,6 @@ final class SoloLimitService {
                 + a.attached().stream().map(Material::path).toList() + (a.omitted().isEmpty() ? "" : ", 못 붙인 파일 " + a.omitted()) + ". ";
     }
 
-    // ── 2026-11-26 g8: AI 가 파일 목록을 보고 직접 골라 붙인다(사람 없이 AI 만 쓰는 응시자 흉내). 이름순 앞에서부터 붙이면 BIZ 는 필요한 자료를 하나도 못 붙였다(g7) ──
-
     /** AI 가 고른 결과: 붙인 자료, 고른 경로(받은 그대로), 고르기에 쓴 토큰, 고르기가 실패해 이름순으로 붙였는지 */
     record Picked(Attached attached, List<String> chosen, long inputTokens, long outputTokens, boolean fallback) {}
 
@@ -114,7 +112,7 @@ final class SoloLimitService {
     static Picked pick(TaskGenAiService ai, String model, String system, int maxTokens, String effort, String taskText, List<Material> files, AiLimitsDto limits) {
         if (limits == null) return new Picked(attach(files, null), List.of(), 0, 0, false);
         int total = files.stream().filter(m -> m != null && m.text() != null).mapToInt(m -> m.text().length()).sum();
-        if (files.size() <= limits.maxAttach() && total <= limits.contextChars()) { // 다 붙일 수 있으면 고를 것이 없다(모델을 부르지 않는다)
+        if (files.size() <= limits.maxAttach() && total <= limits.contextChars()) {
             Attached all = attach(files, limits);
             return new Picked(all, all.attached().stream().map(Material::path).toList(), 0, 0, false);
         }

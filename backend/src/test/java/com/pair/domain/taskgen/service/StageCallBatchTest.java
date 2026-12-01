@@ -78,7 +78,7 @@ class StageCallBatchTest {
         sendNow();
         finishBatchAfterPoll();
         assertThat(f.join()).isEqualTo(new ReviewResultDto(List.of()));
-        assertThat(direct.models).isEmpty(); // 바로 호출은 없다
+        assertThat(direct.models).isEmpty();
         double full = (1000 * 2.0 + 2000 * 10.0) / 1_000_000; // sol $2 / $10
         assertThat(s.cost()).isCloseTo(full / 2, within(1e-12));
         assertThat(s.usage()).singleElement().satisfies(u -> {
@@ -92,7 +92,7 @@ class StageCallBatchTest {
             assertThat(c.getWaitedMs()).isEqualTo(30_000);
             assertThat(c.getResult()).isNotNull();
         });
-        assertThat(JobCallService.current().costUsd()).isCloseTo(full / 2, within(1e-12)); // 과제당 비용 상한은 이 실제 비용으로 센다
+        assertThat(JobCallService.current().costUsd()).isCloseTo(full / 2, within(1e-12));
     }
 
     @Test
@@ -119,7 +119,7 @@ class StageCallBatchTest {
     @DisplayName("대기 상한을 넘으면 그 호출만 바로 호출로 바꾸고(이유 wait), 같은 기록 행이 DONE + DIRECT 가 된다")
     void waitLimitFallsBackToDirect() {
         var s = stageCalls(Duration.ofHours(6));
-        var f = callAsync(s, Stage.REVIEW, "u"); // 관문: 10분
+        var f = callAsync(s, Stage.REVIEW, "u");
         sendNow();
         clock.advance(Duration.ofMinutes(10));
         window.tick();
@@ -139,7 +139,7 @@ class StageCallBatchTest {
     @Test
     @DisplayName("마감이 모자라면 그 작업의 이후 모든 호출을 바로 호출로 한다(창구에 맡기지 않는다)")
     void deadlineMakesRestDirect() {
-        var s = stageCalls(Duration.ofMinutes(5)); // 15분 여유도 없다
+        var s = stageCalls(Duration.ofMinutes(5));
         s.call(Stage.BLUEPRINT, "sys", "u1", ReviewResultDto.class);
         s.call(Stage.REVIEW, "sys", "u2", ReviewResultDto.class);
         assertThat(batch.created).isEmpty();
@@ -162,7 +162,7 @@ class StageCallBatchTest {
         f.join();
         clock.advance(Duration.ofMinutes(50)); // 남은 시간 약 9분 30초
         s.call(Stage.ANSWER, "sys", "u2", ReviewResultDto.class);
-        clock.advance(Duration.ofMinutes(-30)); // 시계가 되돌아가도 한 번 바로 호출로 돌린 작업은 계속 바로 호출
+        clock.advance(Duration.ofMinutes(-30));
         s.call(Stage.REVIEW, "sys", "u3", ReviewResultDto.class);
         assertThat(batch.created).hasSize(1);
         assertThat(s.usage()).extracting(StageUsageDto::via).containsExactly("BATCH", "DIRECT", "DIRECT");
@@ -184,7 +184,7 @@ class StageCallBatchTest {
         assertThat(s.usage().get(0).directReason()).isEqualTo("length");
         assertThat(s.usage().get(1).via()).isEqualTo("DIRECT");
         assertThat(s.usage().get(1).directReason()).isEqualTo("length");
-        double expected = (500 * 2.0 + 16000 * 10.0) / 1_000_000 / 2 + (100 * 2.0 + 200 * 10.0) / 1_000_000; // 버린 배치 호출 50% + 바로 호출 전액
+        double expected = (500 * 2.0 + 16000 * 10.0) / 1_000_000 / 2 + (100 * 2.0 + 200 * 10.0) / 1_000_000;
         assertThat(s.cost()).isCloseTo(expected, within(1e-12));
     }
 
@@ -213,7 +213,7 @@ class StageCallBatchTest {
         finishBatchAfterPoll();
         f.join();
         JobCallService.unbind();
-        var again = stageCalls(Duration.ofHours(3)); // 서버를 다시 켠 뒤 같은 작업
+        var again = stageCalls(Duration.ofHours(3));
         again.call(Stage.REVIEW, "sys", "u", ReviewResultDto.class);
         assertThat(batch.created).hasSize(1);
         assertThat(direct.models).isEmpty();

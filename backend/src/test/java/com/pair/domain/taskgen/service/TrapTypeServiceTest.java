@@ -44,12 +44,11 @@ class TrapTypeServiceTest {
     void missRateFirst() {
         List<TrapType> dev = TrapTypeService.types("DEV");
         Map<String, SoloRecord> history = Map.of(
-                "R2", new SoloRecord(4, 1),   // 놓침 80%
-                "R4", new SoloRecord(1, 4),   // 20%
-                "R5", new SoloRecord(5, 5),   // 50%
-                "R1", new SoloRecord(2, 1),   // 기록 3개: 아직 믿을 수 없음
-                "R3", new SoloRecord(0, 1));  // 기록 1개
-        // R2(80) R5(50) R4(20) 다음에 기록 적은 순: R6(0) R3(1) R1(3)
+                "R2", new SoloRecord(4, 1),
+                "R4", new SoloRecord(1, 4),
+                "R5", new SoloRecord(5, 5),
+                "R1", new SoloRecord(2, 1),
+                "R3", new SoloRecord(0, 1));
         assertThat(ids(TrapTypeService.assign(dev, history, 6))).containsExactly("R2", "R5", "R4", "R6", "R3", "R1");
         assertThat(ids(TrapTypeService.assign(dev, history, 2))).containsExactly("R2", "R5");
     }

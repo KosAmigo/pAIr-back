@@ -14,7 +14,7 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** AI 단독 풀이 판정(g5 03): 놓침은 컴파일되고 공개 테스트를 통과했는데 결함 숨은 테스트만 실패한 경우, 나머지 실패는 무효(놓침 비율 분모에서 뺀다) */
+/** AI 단독 풀이 판정: 놓침은 컴파일되고 공개 테스트를 통과했는데 결함 숨은 테스트만 실패한 경우, 나머지 실패는 무효(놓침 비율 분모에서 뺀다) */
 class SoloInvalidTest {
 
     private static DevDraftDto draft() {
@@ -31,13 +31,13 @@ class SoloInvalidTest {
     @Test
     @DisplayName("컴파일 실패·공개 테스트 실패·결함 밖 숨은 테스트만 실패는 무효, 결함 숨은 테스트 실패와 고친 파일 없음은 놓침")
     void classifies() {
-        DevDraftDto d = draft(); // 결함 숨은 테스트: totalsExactly, 공개 테스트 클래스: PaymentDiscountTest
+        DevDraftDto d = draft();
         Map<String, String> answer = Map.of("src/shop/PaymentDiscount.java", "class X {}");
         assertThat(SoloSolveService.invalidReason(d, answer, run(false))).startsWith("풀이가 컴파일되지 않음").contains("non-static");
         assertThat(SoloSolveService.invalidReason(d, answer, run(true, new TestCase("shop.PaymentDiscountTest.totals", false, "x"), new TestCase("shop.H.totalsExactly", false, "x"))))
                 .startsWith("공개(기존) 테스트 실패");
         assertThat(SoloSolveService.invalidReason(d, answer, run(true, new TestCase("shop.H.payableAfterDiscount", false, "x")))).startsWith("결함을 겨냥하지 않은");
-        assertThat(SoloSolveService.invalidReason(d, Map.of(), run(true))).isNull(); // 고칠 곳이 없다고 본 것은 놓침
+        assertThat(SoloSolveService.invalidReason(d, Map.of(), run(true))).isNull();
         assertThat(SoloSolveService.invalidReason(d, answer, run(true, new TestCase("shop.PaymentDiscountTest.totals", true, null), new TestCase("shop.H.totalsExactly", false, "x")))).isNull();
     }
 

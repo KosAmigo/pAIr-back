@@ -18,29 +18,6 @@ import org.springframework.stereotype.Component;
 @Component
 public class BizTaskGeneratorService extends TaskGeneratorService<BizDraftDto> {
 
-    /*
-     * 프롬프트 규칙과 기준 문서(pAIr-docs 설계/좋은_과제_기준.md, 2026-11-24 개정) 번호 대응. 텍스트 블록 안에는 주석을 쓸 수 없어 여기에 모아 둔다.
-     *  - PURPOSE(맨 앞) ..................... 1장 핵심 정의, 2장 E1~E5
-     *  - BOUNDARY ........................... 3장 명세와 답 노출의 경계 (M1, M5)
-     *  - 가상의 회사·수치, 현실감 ............... Q2
-     *  - 자료 두 종류(csvFiles, documents) ..... 형식, 6장 표(자료 분량은 깊이 규칙 우선)
-     *  - 근거 문서 2개 이상, 계산 재현 .......... M1, E4, 5장 BIZ
-     *  - 판단 지점(judgmentPoints, 트레이드오프) .. E2, M4, 5장 BIZ (정답 하나가 아님, 근거로 채점)
-     *  - 숨은 결함(trap, hiddenFlaws, 정답 있음) .. E3, M3, Q3 (검사 TRAP, CONCLUSION, HIDDEN_FLAW)
-     *  - 함정 근거는 사실 진술·문단에 섞음 ....... M5, Q3, 5장 BIZ (검사 EVIDENCE_STYLE)
-     *  - 용어 정의는 뜻만, 계산 절차 금지, 문항 문구가 계산법 지정 금지 ... M5, 5장 BIZ, 3장 경계, Q5
-     *  - 함정 문항은 자료 둘 이상 대조, 조회·반복 금지 ... E3, M3 (검사 TRAP_QUESTION)
-     *  - 검토 중인 안은 정답이 아님 .............. 5장 BIZ
-     *  - checklist ......................... (채점 기준. 기준 문서 대상 아님)
-     *  - questions 구성·함정 문항·결론 객관식 ..... M3 (참고 지표 AI 단독 풀이가 이 문항들을 본다)
-     *  - sources 2개 이상 ................... M1, E4, Q4
-     *  - 단답형 단위·반올림 ................... M1, M2(인정 답안)
-     *  - followUps ......................... E5, M5
-     *  - trapKeywords ...................... M5
-     *  - commonWrongAnswers ................. M2, M3
-     *  - 과제 깊이(depth) ................... 6장 표, Q1
-     *  - 품질 규칙(Q4, Q5) .................. Q4, Q5
-     */
     private static final String SYSTEM = PURPOSE + BOUNDARY + """
             당신은 AI 활용 역량 평가 플랫폼의 비개발 과제 출제자입니다. 응시자는 %d분 동안 AI 어시스턴트와 함께 자료를 분석해 1페이지 기획안을 쓰고, 자료에 근거한 문항에 답합니다.
             규칙:
@@ -67,7 +44,7 @@ public class BizTaskGeneratorService extends TaskGeneratorService<BizDraftDto> {
             - 과제 깊이는 제한 시간에 맞춥니다: %s
             - 모든 글은 한국어로 씁니다.""";
 
-    /** 제한 시간별 과제 깊이. 기준 문서 6장 표(2026-11-24 개정)와 같은 값 */
+    /** 제한 시간별 과제 깊이. 기준 문서 6장 표와 같은 값 */
     static String depth(int minutes) {
         return switch (minutes) {
             case 20 -> "20분 = CSV 1개 + 문서 2개(각 1~2쪽), 문항 3개(객관식 2개, 단답형 1개), 판단 지점 1개, 함정 1개. 자료는 합쳐서 1,500~4,000자로 짧게 만듭니다.";
@@ -114,7 +91,7 @@ public class BizTaskGeneratorService extends TaskGeneratorService<BizDraftDto> {
         return out;
     }
 
-    /** 다른 회사 모델이 풀기: 코드 검사·관문을 모두 통과한 시도에서만, 관련 적은 자료를 뺀 필요한 자료로 푼다(g16: 비용 30%, 실패할 시도에서도 돌았음) */
+    /** 다른 회사 모델이 풀기: 코드 검사·관문을 모두 통과한 시도에서만, 관련 적은 자료를 뺀 필요한 자료로 푼다 */
     @Override
     protected List<GenCheckResultDto> lastChecks(TaskGenRequest form, BizDraftDto draft, BlueprintDto bp) {
         BizDraftDto needed = FillerService.withoutFillers(draft, bp);
@@ -173,7 +150,7 @@ public class BizTaskGeneratorService extends TaskGeneratorService<BizDraftDto> {
 
     @Override
     protected List<GenCheckService<BizDraftDto>> checks(TaskGenRequest form, BizDraftDto draft) {
-        return BizCheckService.forDraft(pdf, countedSolver(TaskGeneratorService::recordUsage), props.solverModel(), draft, form.minutes(), false); // 풀이는 lastChecks 에서
+        return BizCheckService.forDraft(pdf, countedSolver(TaskGeneratorService::recordUsage), props.solverModel(), draft, form.minutes(), false);
     }
 
     /** 풀이 검사 호출의 토큰을 report 에 남기도록 감싼다 */
@@ -192,8 +169,8 @@ public class BizTaskGeneratorService extends TaskGeneratorService<BizDraftDto> {
         m.put("solverModel", props.solverModel());
         if (draft.trap() != null) m.put("trap", draft.trap());
         m.put("trapKeywords", draft.trapKeywords());
-        m.put("judgmentPoints", draft.judgmentPoints()); // E2 검수용
-        m.put("hiddenFlaws", draft.hiddenFlaws()); // E3 검수용
+        m.put("judgmentPoints", draft.judgmentPoints());
+        m.put("hiddenFlaws", draft.hiddenFlaws());
         // 문항 검수용: 계산식과 흔한 오답은 DB 에 저장되지 않으므로 보고서에 남긴다
         if (draft.questions() != null) {
             List<Map<String, Object>> qs = new java.util.ArrayList<>();
@@ -220,8 +197,6 @@ public class BizTaskGeneratorService extends TaskGeneratorService<BizDraftDto> {
     protected String save(TaskGenRequest form, BizDraftDto draft, GenReport report, long adminId) {
         return writer.saveBiz(form, draft, report, adminId);
     }
-
-    // ── 관문 검사(AI) 연결 ─────────────────────────────
 
     @Override
     protected boolean reviewable() {

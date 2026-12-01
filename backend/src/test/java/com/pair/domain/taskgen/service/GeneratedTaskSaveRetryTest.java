@@ -68,7 +68,6 @@ class GeneratedTaskSaveRetryTest {
 
     @Test
     void savedSettingsKeepAiLimitsByMinutes() throws Exception {
-        // E6: 생성기가 저장할 때 과제별 AI 제한(제한시간 기본값)을 settings 에 함께 넣는다
         var form = TaskGenFixtures.form();
         String code = writer.saveDev(form, draft("limits-solo"), report(), 1L);
         var settings = new com.fasterxml.jackson.databind.ObjectMapper().readTree(realFind(code).orElseThrow().getSettings());
@@ -80,7 +79,6 @@ class GeneratedTaskSaveRetryTest {
 
     @Test
     void savesPassedLanguageVariantsLinkedToBaseTask() {
-        // 세 언어 출제: 번역을 통과한 언어판만 기준 과제와 함께 저장하고 base_task_id 로 기준 과제를 가리킨다
         var py = new com.pair.domain.taskgen.dto.LanguageVariantDto("PYTHON", true, 1,
                 TranslationService.assemble(LanguageVariantFixtures.java(), LanguageVariantFixtures.python()), List.of(), List.of());
         var dropped = new com.pair.domain.taskgen.dto.LanguageVariantDto("CPP", false, 3, null, List.of("실패"), List.of());
@@ -114,7 +112,6 @@ class GeneratedTaskSaveRetryTest {
         Task first = records.findByCode("retry-solo").orElseThrow();
         Task second = records.findByCode("retry-solo-2").orElseThrow();
         assertThat(second.getId()).isNotEqualTo(first.getId());
-        // 실패한 시도의 파일이 남지 않았다: 과제마다 같은 수의 파일
         long n1 = files.findAll().stream().filter(f -> first.getId().equals(f.getTaskId())).count();
         long n2 = files.findAll().stream().filter(f -> second.getId().equals(f.getTaskId())).count();
         assertThat(n2).isEqualTo(n1);

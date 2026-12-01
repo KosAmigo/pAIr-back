@@ -53,18 +53,18 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
         Set<Stage> gate = StageRouteService.gateOwners(c, false);
         if (gate != null) return gate;
         String n = c.name(), d = c.detail() == null ? "" : c.detail();
-        if (n.equals(TaskPipelineService.M6_TOTAL_CHECK)) return EnumSet.of(Stage.FILLER); // 자료 전체가 모자람: 관련 적은 자료를 다시
+        if (n.equals(TaskPipelineService.M6_TOTAL_CHECK)) return EnumSet.of(Stage.FILLER);
         if (!fillerPaths.isEmpty() && fillerPaths.stream().anyMatch(d::contains)
                 && (n.equals(DevCheckService.START_PASSES) || n.equals(DevCheckService.HIDDEN_CATCHES) || n.equals(DevCheckService.SOLVED_PASSES)
                 || n.equals(DevCheckService.WRONG_FIXES) || n.equals(DevCheckService.ALT_SOLUTIONS) || n.equals(DevCheckService.TIME)
                 || n.equals(DevCheckService.NO_HINT) || n.equals(DevCheckService.FORMAT))) {
             return EnumSet.of(Stage.FILLER);
         }
-        Set<Stage> given = StageRouteService.given(c); // 검사를 만든 쪽이 결과에 담은 단계
+        Set<Stage> given = StageRouteService.given(c);
         if (given != null) return given;
         if (n.equals(TaskPipelineService.MENTION_CHECK) || n.equals(TaskPipelineService.GEN_META_CHECK) || n.equals(TaskPipelineService.FLAW_POINTER_CHECK)) return EnumSet.of(Stage.WRITING);
-        if (n.equals(DevCheckService.AMOUNT)) return EnumSet.of(Stage.BLUEPRINT); // 정답이 목표 줄 수의 80% 미만: 추가 메서드 논리·단계 구조가 얇은 설계도 문제
-        if (n.equals(DevCheckService.FAKE_IMPL)) return EnumSet.of(Stage.BLUEPRINT); // 반대 결과 사례가 없다: 사례를 더해야 하는 설계도 문제
+        if (n.equals(DevCheckService.AMOUNT)) return EnumSet.of(Stage.BLUEPRINT);
+        if (n.equals(DevCheckService.FAKE_IMPL)) return EnumSet.of(Stage.BLUEPRINT);
         if (n.equals(DevCheckService.NO_HINT) || n.equals(DevCheckService.START_PASSES) || n.equals(TaskPipelineService.STUB_CHECK)) return EnumSet.of(Stage.CODE);
         if (n.equals(DevCheckService.HIDDEN_CATCHES) || n.equals(DevCheckService.SOLVED_PASSES) || n.equals(DevCheckService.WRONG_FIXES)
                 || n.equals(DevCheckService.TIME) || n.equals(DevCheckService.ALT_SOLUTIONS)
@@ -77,7 +77,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
     }
 
     /**
-     * 설계도 단계만 돌린다(형식 검사·조기 점검과 그 재시도 포함, 2026-11-28: 예시 표만 싸게 확인하는 라이브 테스트용).
+     * 설계도 단계만 돌린다(형식 검사·조기 점검과 그 재시도 포함).
      * 돌려준 Run 의 blueprint()·usage()·blueprintRetries() 로 결과를 본다. 글·코드·정답 단계는 돌지 않는다
      */
     Run<DevDraftDto> blueprintOnly(TaskGenRequest form) {
@@ -103,7 +103,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
         private DevAnswerDto answer;
         private FillerDto filler;
 
-        private final String notesFormat = NotesFormatService.pick(new java.util.Random()); // NOTES.md 기록 형식(과제마다 코드가 무작위로 고른다)
+        private final String notesFormat = NotesFormatService.pick(new java.util.Random());
 
         DevRun(TaskGenRequest form, StageCallService calls, boolean e6) {
             super(form, calls, e6);
@@ -164,7 +164,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
             if (bp.fillers().isEmpty()) return new FillerDto(List.of());
             int neededChars = MaterialGateService.bundleChars(materials(TaskAssemblyService.dev(form, bp, writing, code, answer, null)), bp.neededFiles());
             int per = MaterialGateService.perFillerChars(bp, neededChars, limits);
-            FillerDto raw = FillerService.merge(calls.callParallel(Stage.FILLER, TaskPromptService.filler(false), FillerService.inputs(bp, per, feedback), FillerDto.class)); // 파일마다 동시에
+            FillerDto raw = FillerService.merge(calls.callParallel(Stage.FILLER, TaskPromptService.filler(false), FillerService.inputs(bp, per, feedback), FillerDto.class));
             return FillerService.sanitized(raw, bp);
         }
 
@@ -199,7 +199,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
 
         private DevCodeDto writeCode(String feedback) {
             String user = StageCallService.json(bp) + (feedback.isEmpty() ? "" : "\n\n" + feedback) + LanguageRuleService.codeLine();
-            int notesChars = writing == null || writing.notes() == null ? TaskPromptService.ASSUMED_NOTES_CHARS : writing.notes().length(); // 작성 단계가 먼저 돈다
+            int notesChars = writing == null || writing.notes() == null ? TaskPromptService.ASSUMED_NOTES_CHARS : writing.notes().length();
             DevCodeDto c = calls.call(Stage.CODE, TaskPromptService.code(TaskPromptService.stageDepth(false, form.minutes(), e6), e6, form.minutes(), notesChars), user, DevCodeDto.class);
             return new DevCodeDto(nz(c.files()));
         }
@@ -237,15 +237,15 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
             out.add(TaskWritingService.mentionedFilesCheck(String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()), visible));
             out.add(TaskWritingService.genMetaCheck(String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()) + "\n" + writing.notes()));
             out.add(TaskWritingService.flawPointerCheck(bp, writing.description(), writing.requirements()));
-            out.add(TaskWritingService.featureLinesCheck(bp, writing.requirements())); // 경고만
-            out.add(ExampleLineService.shapeCheck(bp)); // 경고만(Q7)
+            out.add(TaskWritingService.featureLinesCheck(bp, writing.requirements()));
+            out.add(ExampleLineService.shapeCheck(bp));
             out.add(CaseCheckService.stubs(bp, code.files())); // 틀이 없으면 숨은 테스트가 컴파일되지 않으니 이 검사가 먼저 시작 코드 단계를 가리킨다
             out.add(CaseCheckService.addedCalled(bp, answer.hiddenTests()));
-            out.add(CaseCheckService.addedTraps(bp)); // 경고만(g33)
+            out.add(CaseCheckService.addedTraps(bp));
             StringBuilder others = new StringBuilder(String.join("\n", writing.description())).append('\n').append(String.join("\n", writing.requirements()));
             code.files().forEach(f -> others.append('\n').append(f.content()));
-            out.add(CaseCheckService.notesOnlyFormats(answer.hiddenTests(), writing.notes(), others.toString())); // 경고만(g33)
-            java.util.Map<String, String> han = new java.util.LinkedHashMap<>(); // 숨은 글(정답·오답 사유 등)까지 모든 글 칸
+            out.add(CaseCheckService.notesOnlyFormats(answer.hiddenTests(), writing.notes(), others.toString()));
+            java.util.Map<String, String> han = new java.util.LinkedHashMap<>();
             han.put("[설계도]", StageCallService.json(bp));
             han.put("[작성]", StageCallService.json(writing));
             han.put("[코드]", StageCallService.json(code));
@@ -253,7 +253,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
             if (e6 && filler != null) han.put("[관련 적은 자료]", StageCallService.json(filler));
             out.add(TaskWritingService.hanCheck(han));
             out.add(FeatureCheckService.check(bp, String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()), code.files()));
-            if (e6) { // E6·M6: 필요한 묶음은 한도의 70% 이하, 자료 전체는 한도의 2배 이상
+            if (e6) {
                 var mats = materials(draft);
                 out.add(MaterialGateService.needed(bp, mats, limits));
                 out.add(MaterialGateService.neededMin(bp, mats, limits));

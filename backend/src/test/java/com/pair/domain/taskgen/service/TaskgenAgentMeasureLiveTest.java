@@ -39,7 +39,6 @@ import com.pair.infra.sandbox.LocalJvmRunner;
 /**
  * 실측(돈이 든다, 꺼 둠): 이미 만들어 둔 과제(taskgen-runs 폴더)로 "AI 단독 풀이" 한 번 호출 대 에이전트를 비교한다.
  * 켜는 법: PAIR_LIVE_AI=1, OPENAI_API_KEY, PAIR_MEASURE_ROOT=…/taskgen-runs, PAIR_MEASURE_OUT=결과를 쓸 파일.
- * PAIR_MEASURE_BIZ, PAIR_MEASURE_DEV 에 쉼표로 과제 폴더(루트 기준)를 준다.
  */
 @Tag("slow")
 @EnabledIfEnvironmentVariable(named = "PAIR_LIVE_AI", matches = "1")
@@ -55,7 +54,7 @@ class TaskgenAgentMeasureLiveTest {
     private final ModelClient model = new ModelClient(props, new AiKeyProperties(System.getenv("OPENAI_API_KEY"), ""));
     private final CodeRunner runner = new LocalJvmRunner(pair);
 
-    @SuppressWarnings("unchecked") // 목 저장소를 CrudRepository 로 다룬다
+    @SuppressWarnings("unchecked")
     private static <T> T repo(Class<T> type) {
         T r = mock(type);
         when(((org.springframework.data.repository.CrudRepository<Object, Object>) r).save(any())).thenAnswer(i -> i.getArgument(0));
@@ -93,8 +92,6 @@ class TaskgenAgentMeasureLiveTest {
         String v = System.getenv(env);
         return v == null || v.isBlank() ? List.of() : List.of(v.split(","));
     }
-
-    // ── 비개발 ─────────────────────────────
 
     private void bizTask(Path dir) throws Exception {
         BizDraftDto d = loadBiz(dir);
@@ -162,8 +159,6 @@ class TaskgenAgentMeasureLiveTest {
         return out;
     }
 
-    // ── 개발 ─────────────────────────────
-
     private void devTask(Path dir) throws Exception {
         DevDraftDto d = loadDev(dir);
         int minutes = JSON.readTree(dir.resolve("task.json").toFile()).path("timeLimitMin").asInt(40);
@@ -175,7 +170,7 @@ class TaskgenAgentMeasureLiveTest {
         var ag = soloAgent();
         long t = System.currentTimeMillis();
         var s = ag.solveDev(d, limits, runner);
-        var graded = new SoloSolveService(model, props, pair, runner, ag).run(d, limits); // 같은 에이전트로 채점까지(비용은 위 s 와 따로 한 번 더 든다)
+        var graded = new SoloSolveService(model, props, pair, runner, ag).run(d, limits);
         log("- 에이전트: decided=" + s.solve().decided() + " reason=" + s.solve().reason() + " 질문 " + s.solve().questions() + " 읽은 파일 " + s.solve().readFiles() + " 모델호출 " + s.solve().steps() + " 도구 " + s.solve().toolCalls()
                 + " 토큰 " + s.solve().inputTokens() + "/" + s.solve().outputTokens() + " $" + String.format("%.4f", lunaCost(s.solve().inputTokens(), s.solve().outputTokens())) + " " + (System.currentTimeMillis() - t) / 1000
                 + "초 고친 파일 " + s.files().keySet());

@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * g34 에서 사람이 KEEP 으로 본 과제 3개(subscription·partner·agency)의 실제 파일(taskgen-runs/g34)에 g34 새 검사를 돌려 좋은 과제를 죽이지 않는지 본다.
+ * 사람이 KEEP 으로 본 과제 3개의 실제 파일에 새 검사를 돌려 좋은 과제를 죽이지 않는지 본다.
  * 파일이 없는 컴퓨터(CI)에서는 건너뛴다. 새 검사 중 다시 만들기를 부르는 것은 날짜 마스크(실패를 줄이는 쪽)뿐이고, 나머지는 경고다
  */
 @Tag("slow")
@@ -72,7 +72,6 @@ class G34KeepFilesTest {
             assumeTrue(Files.exists(dir.resolve("pages.txt")), task + " 없음");
             Map<String, List<String>> docs = docs(dir);
             assertThat(docs).isNotEmpty();
-            // 날짜: 문서 속 날짜 모양 조각은 숫자표에 없다고 실패 처리되지 않는다(문서의 다른 숫자는 이 시험에서 모르므로 날짜 조각만 본다)
             var base = TaskPipelineServiceTest.bizBlueprint();
             BlueprintDto bp = new BlueprintDto(base.title(), base.summary(), base.code(), base.category(), base.competencies(), base.scenario(), base.api(), base.facts(), base.examples(),
                     base.flaws(), base.judgments(), base.trapKeywords(), base.conclusion(), csvTables(dir), base.figures(), base.docs(), base.questionPlan(), base.cases(), List.of(), List.of());
@@ -82,13 +81,11 @@ class G34KeepFilesTest {
                 String part = dateMatch.group();
                 assertThat(numbers.detail()).as(task + " 날짜 조각 " + part).doesNotContain(part + "(");
             }
-            // 문서 종류별 말투: 경고뿐
             var voice = DocKindService.voiceCheck(new BlueprintDto(base.title(), base.summary(), base.code(), base.category(), base.competencies(), base.scenario(), base.api(), base.facts(), base.examples(),
                     base.flaws(), base.judgments(), base.trapKeywords(), base.conclusion(), csvTables(dir), base.figures(),
                     drafts.stream().map(d -> new BlueprintDto.Doc(d.path(), "")).toList(), base.questionPlan(), base.cases(), List.of(), List.of()), drafts);
             assertThat(voice.needsRegeneration()).as(task + " 말투").isFalse();
             System.out.println("[g34 keep] " + task + " 말투 경고=" + !voice.ok() + " " + voice.detail());
-            // 군더더기 새 검사: 경고 등급이라 다시 만들기를 부르지 않는다
             for (var doc : docs.entrySet()) {
                 var r = TaskWritingService.fillerCheck(String.join("\n", doc.getValue()));
                 assertThat(r.needsRegeneration()).as(task + " " + doc.getKey()).isFalse();

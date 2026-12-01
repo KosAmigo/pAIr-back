@@ -26,7 +26,7 @@ public class BizSoloSolveService {
 
     /** 옛 이름은 "AI 답을 그대로 내면 함정에 걸림"(M5 필수 조건이던 때). 프런트는 이 이름을 따로 쓰지 않는다 */
     static final String NAME = "참고: AI 단독 풀이";
-    /** 같은 모델에 필요한 자료만 붙여 준 풀이(2026-11-27): 놓침이 '자료 고르기' 때문인지 '함정' 때문인지 나눠 본다 */
+    /** 같은 모델에 필요한 자료만 붙여 준 풀이: 놓침이 '자료 고르기' 때문인지 '함정' 때문인지 나눠 본다 */
     static final String NEEDED_NAME = "참고: AI 단독 풀이(필요한 자료만)";
     static final String REQUEST = "위 문항에 답해 주세요. 기획안이나 보고서 같은 글은 쓰지 말고 문항에만 답하세요. "
             + "answers 에 문항마다 {\"no\": 문항 번호, \"answer\": 답} 한 개씩 담아 주세요. 객관식 answer 는 보기 번호, 단답형 answer 는 문항이 정한 단위의 숫자만 쓰세요.";
@@ -160,7 +160,6 @@ public class BizSoloSolveService {
     }
 
     private Result runOneShot(BizDraftDto d, AiLimitsDto limits, String model, String system, String agentFail, long inBefore, long outBefore) {
-        // g8: AI 가 파일 목록을 보고 직접 골라 붙인다(g7: 이름순 앞에서부터 붙여 필요한 자료를 하나도 못 붙임)
         SoloLimitService.Picked picked = SoloLimitService.pick(ai, model, system, (int) pair.assistant().maxOutputTokens(), pair.assistant().reasoningEffort(), taskText(d), materials(d), limits);
         return answer(d, picked.attached(), agentFail + SoloLimitService.note(picked, limits), NAME, picked.inputTokens() + inBefore, picked.outputTokens() + outBefore);
     }
@@ -176,7 +175,7 @@ public class BizSoloSolveService {
 
     /**
      * 필요한 자료만 붙인 풀이의 답 중 "자료 부족"류 답의 문항을 실패로 낸다. 없으면 null(검사 결과를 더하지 않음).
-     * 2026-11-28 g25: 정답 키가 자료에 없는 '변경안'을 전제로 계산했는데 일관성 경고로만 남고 통과했다. 이 풀이는 그 문항에만 "자료 부족"이라고 답했다
+     * 정답 키가 자료에 없는 '변경안'을 전제로 계산했는데 일관성 경고로만 남고 통과했다. 이 풀이는 그 문항에만 "자료 부족"이라고 답했다
      */
     static GenCheckResultDto noData(List<String> answers) {
         if (answers == null) return null;
@@ -194,7 +193,7 @@ public class BizSoloSolveService {
     static final String TRAP_DODGED_NAME = "필요한 자료로 풀어도 함정이 통함";
 
     /**
-     * 2026-11-30 g27: 정답 해석(합계÷합계 회수율)이 AI 기본 계산과 같아 필요한 자료만 붙인 풀이가 함정을 모두 피했는데 경고로만 남고 통과했다.
+     * 정답 해석(합계÷합계 회수율)이 AI 기본 계산과 같아 필요한 자료만 붙인 풀이가 함정을 모두 피했는데 경고로만 남고 통과했다.
      * 함정 자체가 안 통하는 과제라 자료 고르기 말고는 난이도가 없다(좋은_과제_기준 M3)
      */
     static GenCheckResultDto trapDodged(BizDraftDto d, List<String> answers) {
@@ -206,7 +205,7 @@ public class BizSoloSolveService {
             if (i >= answers.size() || !isRight(d.questions().get(i), answers.get(i))) return null;
             passed.add("Q" + (i + 1));
         }
-        // 2026-11-30 g31: 실패로 두니 자료에 기록된 회사 정의(B9·B10)를 읽고 맞힌 정상 함정까지 떨어졌다(3개 중 3개).
+        // 실패로 두니 자료에 기록된 회사 정의(B9·B10)를 읽고 맞힌 정상 함정까지 떨어졌다(3개 중 3개).
         // 정답 해석이 AI 기본값과 같은 함정은 설계도의 defaultAnswer 검사가 막으므로 여기서는 경고(참고)로만 남긴다
         return new GenCheckResultDto(TRAP_DODGED_NAME, false,
                 "참고: 필요한 자료를 모두 붙이자 AI 가 함정 문항(" + String.join(", ", passed) + ")을 모두 맞혔습니다. 난이도는 자료 고르기에서 나옵니다."
@@ -256,11 +255,11 @@ public class BizSoloSolveService {
             check = new GenCheckResultDto(name, true, missed.isEmpty()
                     ? "참고: 필요한 자료만 붙이면 AI 가 함정을 피했어요(함정 문항 " + passed.size() + "개 모두 맞힘). 난이도는 자료 고르기에서만 나와요."
                     : "참고: 필요한 자료만 붙여도 AI 가 함정에 걸렸어요(함정이 통함): " + String.join(", ", missed),
-                    missed.isEmpty() ? GenCheckResultDto.WARN : GenCheckResultDto.INFO); // 함정이 통한 것은 정보, 피한 것만 경고(g33)
+                    missed.isEmpty() ? GenCheckResultDto.WARN : GenCheckResultDto.INFO);
             return new Result(check, in, out, answers);
         }
         if (!missed.isEmpty()) {
-            check = new GenCheckResultDto(NAME, true, "참고: AI 단독 풀이가 숨은 결함을 지나쳤어요. " + pickNote + "고른 자료로 낸 답이 함정 문항에서 틀렸어요: " + String.join(", ", missed) + ". 함정이 통했으니 좋은 결과입니다.", GenCheckResultDto.INFO); // 놓침은 정보, 잡힘만 경고(g33)
+            check = new GenCheckResultDto(NAME, true, "참고: AI 단독 풀이가 숨은 결함을 지나쳤어요. " + pickNote + "고른 자료로 낸 답이 함정 문항에서 틀렸어요: " + String.join(", ", missed) + ". 함정이 통했으니 좋은 결과입니다.", GenCheckResultDto.INFO);
         } else {
             String evidence = d.trap() == null || d.trap().evidence() == null ? "" : d.trap().evidence().strip();
             String detail = "참고: AI 단독 풀이(" + model + ")가 숨은 결함을 잡았어요. " + pickNote + "(함정 문항 " + passed.size() + "개를 모두 맞힘): "

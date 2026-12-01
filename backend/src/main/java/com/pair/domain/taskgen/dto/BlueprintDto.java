@@ -92,7 +92,7 @@ public record BlueprintDto(
 
     /**
      * 입력 → 기대 출력 예. input 은 정확한 Java 호출(준비 호출 포함, 숨은 테스트·사례 근거용, 응시자에게는 안 보임).
-     * 응시자는 method·args·expected 로 만든 표(매개변수 | 결과)를 본다(Q7, 2026-11-28). args 는 [매개변수 이름, 짧은 표시값] 쌍, 시그니처 순서
+     * 응시자는 method·args·expected 로 만든 표(매개변수 | 결과)를 본다(Q7). args 는 [매개변수 이름, 짧은 표시값] 쌍, 시그니처 순서
      */
     public record Example(String input, String expected, String method, List<List<String>> args) {
 

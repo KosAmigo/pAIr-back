@@ -81,7 +81,6 @@ class PdfHtmlServiceTest {
         String all = String.join(nl, r.pageTexts());
         assertThat(all).contains("| 1 | 행 1 내용 |").contains("| 70 | 행 70 내용 |").contains("둘째");
         assertThat(r.pageTexts().get(1)).startsWith("| 번호 | 내용 |");
-        // 섹션 → 실제 쪽: 표 섹션은 첫 쪽부터, 둘째 섹션은 마지막 쪽에서 끝난다
         assertThat(r.sectionPages().getFirst().getFirst()).isEqualTo(1);
         assertThat(r.sectionPages().get(1).getLast()).isEqualTo(pdfPages);
     }
@@ -93,7 +92,7 @@ class PdfHtmlServiceTest {
         assertThat(r.actualPages("2")).isEqualTo("1,2");
         assertThat(r.actualPages("2,3")).isEqualTo("1,2,3");
         assertThat(r.actualPages("1")).isEqualTo("1");
-        assertThat(r.actualPages("9")).isEqualTo("9"); // 없는 쪽은 그대로(근거 검사가 따로 잡는다)
+        assertThat(r.actualPages("9")).isEqualTo("9");
         assertThat(r.actualPages("")).isEmpty();
     }
 }

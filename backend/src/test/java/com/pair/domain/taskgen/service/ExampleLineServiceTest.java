@@ -29,7 +29,7 @@ class ExampleLineServiceTest {
                 .isEqualTo("예시: {\"method\":\"PassRegistry.availableCodes\",\"args\":[[\"visitDate\",\"2026-06-10\"]],\"expected\":\"[\\\"POOL-A\\\"]\"}");
         assertThat(ExampleLineService.setupLine(new BlueprintDto.ExampleSetup("PassRegistry.availableCodes", "등록된 이용권: POOL-A 2026-06-30 만료")))
                 .isEqualTo("예시 준비: {\"method\":\"PassRegistry.availableCodes\",\"text\":\"등록된 이용권: POOL-A 2026-06-30 만료\"}");
-        assertThat(ExampleLineService.line(new BlueprintDto.Example("f(1)", "2"))).isEqualTo("f(1) → 2"); // 표 칸 없는 옛 설계도
+        assertThat(ExampleLineService.line(new BlueprintDto.Example("f(1)", "2"))).isEqualTo("f(1) → 2");
     }
 
     @Test
@@ -120,7 +120,6 @@ class ExampleLineServiceTest {
                 List.of(new BlueprintDto.Example(in, "300", "SettlementBatch.feeFor", List.of(List.of("reference", "바일")))))))
                 .containsExactly("예시 SettlementBatch.feeFor 의 준비 문장 숫자 25000 이 input 에 없습니다: 수신 파일에는 바일 10,000원과 바이 25,000원이 들어 있다.. " + ExampleLineService.MISMATCH_RULE);
 
-        // 오탐 없음: 같은 이름·숫자를 짧게 쓴 것
         var ok = new BlueprintDto.Example(in, "300", "SettlementBatch.feeFor", List.of(List.of("reference", "바일")));
         assertThat(ExampleLineService.mismatches(batch("수신 파일에는 바일 10,000원과 바이 20,000원이 들어 있다.", List.of(ok)))).isEmpty();
         var setup = new BlueprintDto.ExampleSetup("PassRegistry.availableCodes", "등록된 이용권: POOL-A 2026-06-30 만료, GYM-B 2026-06-01 만료");

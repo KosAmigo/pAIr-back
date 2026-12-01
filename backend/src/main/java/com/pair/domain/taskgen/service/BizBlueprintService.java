@@ -14,7 +14,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * BIZ 설계도 형식 검사(2026-11-26 g6: 직군별 설계도). 체크리스트는 TaskPromptService.bizBlueprint 끝의 목록과 1:1 이다.
+ * BIZ 설계도 형식 검사. 체크리스트는 TaskPromptService.bizBlueprint 끝의 목록과 1:1 이다.
  * 공통 검사는 BlueprintService.commonProblems. 모델을 부르지 않는다
  */
 final class BizBlueprintService {
@@ -25,7 +25,6 @@ final class BizBlueprintService {
     static List<String> problems(BlueprintDto b) {
         List<String> bad = new ArrayList<>(BlueprintService.commonProblems(b));
         List<String> caseNames = b.cases().stream().map(BlueprintDto.Case::name).toList();
-        // caughtBy 는 문항 번호나 "결론"(결론 문항)
         if (b.flaws().stream().anyMatch(f -> !blank(f.caughtBy()) && !f.caughtBy().contains("결론") && caseNames.stream().noneMatch(n -> n != null && f.caughtBy().contains(n)))) {
             bad.add("결함의 caughtBy 는 사례(cases)의 name 중 하나여야 합니다");
         }
@@ -49,7 +48,6 @@ final class BizBlueprintService {
             if (blank(c.ask())) bad.add("사례 " + c.name() + " 에 구할 값(ask)이 있어야 합니다");
             int n = nz(c.choices()).size();
             boolean judgment = BizQuestionService.isJudgment(b, c);
-            // 객관식은 보기 4개(BizCheckService 형식 검사와 같다, g6-biz 06: 3개라 형식에서 떨어짐)
             if (n > 0 && ((judgment ? n < 2 : n != 4) || (!judgment && BizQuestionService.correctIndex(nz(c.choices()), c.expected()) < 0))) {
                 bad.add("사례 " + c.name() + " 의 보기(choices)는 정확히 4개이고 정답(expected)과 같은 값이 하나 있어야 합니다(판단 지점은 2개 이상)");
             }
@@ -63,7 +61,7 @@ final class BizBlueprintService {
     static List<String> materialProblems(BlueprintDto b, int minutes) {
         List<String> bad = new ArrayList<>();
         int[] r = BlueprintService.materialRange(true, minutes);
-        List<String> planned = new ArrayList<>(); // 설계도가 이미 정한 파일(문서·표)
+        List<String> planned = new ArrayList<>();
         nz(b.docs()).forEach(d -> planned.add(d.path()));
         nz(b.tables()).forEach(t -> planned.add(t.path()));
         BlueprintService.neededCount(bad, b, r, minutes);
@@ -95,8 +93,6 @@ final class BizBlueprintService {
         return bad.stream().distinct().toList();
     }
 
-    // ── 품질 검사(2026-11-30 감사): 프롬프트 문장으로 못 막던 반복 결함을 코드로 막는다. 기준 문서 5장 BIZ ──
-
     private static final Pattern VALUE_NUM = Pattern.compile("(?<![\\d.,])\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|(?<![\\d.,])\\d+(?:\\.\\d+)?");
     private static final Pattern NOT_VALUE = Pattern.compile("^\\s*(월|일|년|분기|쪽|페이지|번째|차|시)");
     private static final Pattern TYPE_TAG = Pattern.compile("^\\s*\\[?([RB]\\d+)");
@@ -127,7 +123,6 @@ final class BizBlueprintService {
     /** 함정이 AI 기본 해석과 같지 않은지, 한 자료로 풀리지 않는지, 군더더기 사실이 없는지 본다. formTrap 은 "[B8 적용 순서] …" 꼴 */
     static List<String> qualityProblems(BlueprintDto b, int minutes, String formTrap) {
         List<String> bad = new ArrayList<>();
-        // 1. 기본 해석 답: 정답과 달라야 하고 객관식이면 보기에 있어야 한다
         for (var f : nz(b.flaws())) {
             String ref = f.caughtBy() == null ? "" : f.caughtBy();
             if (blank(f.wrongAnswer())) {
@@ -176,7 +171,6 @@ final class BizBlueprintService {
         } else if (noNumber > MAX_BACKGROUND_WITHOUT_NUMBER) {
             bad.add("숫자가 없는 배경 사실이 " + noNumber + "개입니다(" + MAX_BACKGROUND_WITHOUT_NUMBER + "개까지). 기록 값·항목 이름이 있는 사실로 바꾸거나 줄이세요");
         }
-        // 5. 누계 대 월별 값(B5)은 배정된 과제에서만(2026-11-30: 거의 모든 과제가 같은 누계 문장 틀로 쏠림)
         String assigned = tag(formTrap);
         for (var f : nz(b.flaws())) {
             String code = tag(f.what());
@@ -203,8 +197,7 @@ final class BizBlueprintService {
     static final int EVIDENCE_COLUMN_WORDS = 3;
 
     /**
-     * 함정 근거 문장이 제외·차감 동사와 함께 CSV 열 이름의 낱말을 여러 개 그대로 말하면 계산 규칙이 드러난다(g34 quarterly: "취소된 원주문과 그 대체 재주문을 제외한 거래 목록을
-     * 실적 원장으로 사용했다" = 열 '취소 원주문 건수'·'대체 재주문 건수' 를 빼라는 규칙. 설계도 사실이라 답 노출 점검이 예외로 두었다).
+     * 함정 근거 문장이 제외·차감 동사와 함께 CSV 열 이름의 낱말을 여러 개 그대로 말하면 계산 규칙이 드러난다.
      * 근거는 출처·시스템·기준 이름만 말하고 무엇을 뺐는지는 다른 자료와 대조해야 알 수 있어야 한다
      */
     static List<String> evidenceNamesRuleProblems(BlueprintDto b) {
@@ -222,7 +215,7 @@ final class BizBlueprintService {
         return bad;
     }
 
-    /** 함정 근거 사실(결함 근거 문장 + 문항 사례의 근거 문장) 3개 이상이 문서 한 곳에만 있으면 그 문서 하나만 붙여도 풀린다(2026-12-01 g33 popup-monthly-review) */
+    /** 함정 근거 사실(결함 근거 문장 + 문항 사례의 근거 문장) 3개 이상이 문서 한 곳에만 있으면 그 문서 하나만 붙여도 풀린다 */
     static final int TRAP_FACTS_SPLIT_MIN = 3;
 
     static List<String> trapFactProblems(BlueprintDto b) {
@@ -241,7 +234,7 @@ final class BizBlueprintService {
                 : List.of();
     }
 
-    /** 같은 함정에서 나온 문항(단답과 객관식을 합쳐)은 2개까지, 다른 단답들의 합·차인 합산 문항 금지(g33: popup Q2·Q3·Q5. g34: 5문항 중 3개가 같은 함정 계산) */
+    /** 같은 함정에서 나온 문항(단답과 객관식을 합쳐)은 2개까지, 다른 단답들의 합·차인 합산 문항 금지 */
     static final int MAX_SAME_TRAP_SHORTS = 2;
 
     /** 함정이 답을 바꾸는 문항: 함정의 caughtBy 가 그 문항이거나, 근거 문장이 같거나, 객관식 보기에 함정에 빠진 답(wrongAnswer)이 있다 */
@@ -270,7 +263,7 @@ final class BizBlueprintService {
                 bad.add("같은 함정에서 나온 문항(단답·객관식)이 " + names.size() + "개입니다(" + names + "). " + MAX_SAME_TRAP_SHORTS + "개까지만 두고 나머지는 다른 계산이나 판단 문항으로 바꾸세요");
             }
         }
-        int limit = MAX_SAME_TRAP_SHORTS + Math.max(0, nz(b.flaws()).size() - 1); // 함정이 늘면 하나씩 더
+        int limit = MAX_SAME_TRAP_SHORTS + Math.max(0, nz(b.flaws()).size() - 1);
         if (all.size() > limit && bad.isEmpty()) {
             bad.add("함정에서 나온 문항(단답·객관식)이 " + all.size() + "개입니다(" + all + "). 함정 문항은 " + limit + "개까지, 나머지는 다른 계산이나 판단을 묻게 바꾸세요");
         }

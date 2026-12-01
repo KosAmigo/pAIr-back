@@ -15,9 +15,6 @@ import java.util.regex.Pattern;
 /**
  * 번역본이 그 언어답게 쓰였는지 보는 경고 검사(설계 pAIr-docs 설계/같은_과제_여러_언어.md, 번역 프롬프트의 언어별 규칙과 같은 내용).
  * Python: snake_case, Java식 getter(get_x()·getX()) 금지, 레코드는 dataclass, List&lt;…&gt;·ArrayList 같은 Java 타입 금지.
- * C++: 큰 인자(vector·map·string 등)는 const&amp;, new·delete 직접 사용 금지, Java식 getter 금지.
- * 오탐을 줄이려고 주석·문자열은 지우고 보며, 결과는 경고(warn)라 다시 번역을 일으키지 않는다(다시 번역할 때 모델에 알리기만 한다).
- * 이름 규칙은 EquivalenceCheckService 의 비교 이름(밑줄 제거·소문자)과 충돌하지 않는다: snake_case 로 바꿔도 같은 이름으로 대응된다.
  */
 final class LanguageStyleService {
 

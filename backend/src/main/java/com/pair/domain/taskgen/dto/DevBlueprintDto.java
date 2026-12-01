@@ -4,7 +4,7 @@ import java.util.Objects;
 import java.util.List;
 
 /**
- * DEV 설계도 단계가 모델에게 받는 모양(2026-11-26 g6: 직군별 설계도). BIZ 칸(숫자표·문서·문항)이 없어 모델이 상관없는 칸을 보지 않는다.
+ * DEV 설계도 단계가 모델에게 받는 모양. BIZ 칸(숫자표·문서·문항)이 없어 모델이 상관없는 칸을 보지 않는다.
  * 받은 뒤 toBlueprint() 로 공통 BlueprintDto 로 바꿔 뒤 단계·관문이 그대로 쓴다
  */
 public record DevBlueprintDto(

@@ -18,8 +18,8 @@ import java.util.stream.Collectors;
  */
 final class RegenBudgetService {
 
-    static final int MAX_TEXT_REGENS = 2; // 글 문제(답 노출·일관성 등: 작성·문항 글 단계)
-    static final int MAX_TEST_REGENS = 2; // 테스트·정답 문제(실행 검사·정답 키·테스트 근거 등: 정답 쪽·시작 코드 단계)
+    static final int MAX_TEXT_REGENS = 2;
+    static final int MAX_TEST_REGENS = 2;
     static final int MAX_RESTARTS = 1;
 
     /** 다음 다시 만들기 방법 */
@@ -35,7 +35,7 @@ final class RegenBudgetService {
     private final TaskGenProperties props;
     private final double cap;
     private int textRegens, testRegens, restarts, stageRegens;
-    private final List<Map<String, Object>> costEstimates = new ArrayList<>(); // 다시 만들기 전 비용 어림과 근거
+    private final List<Map<String, Object>> costEstimates = new ArrayList<>();
     private boolean capStopped;
     private String capDetail = "";
 
@@ -61,8 +61,6 @@ final class RegenBudgetService {
         return costEstimates;
     }
 
-    // ── 다시 만들기 방법 정하기 ─────────────────────────────
-
     /**
      * 실패를 낸 단계만(종류별 예산 안에서), 설계도 문제거나 예산이 다했으면 설계도부터(1번), 그것도 다했으면 멈춤.
      * natural: 실패가 설계도 문제를 가리킴. kinds: 실패의 종류(text·test)
@@ -82,8 +80,6 @@ final class RegenBudgetService {
             if (kinds.contains("test")) testRegens++;
         } else restarts++;
     }
-
-    // ── 출력 한도 끊김으로 단계부터 이어 만들기(같은 예산을 쓴다) ─────────────────────────────
 
     /** 작성·문항 글은 글 예산, 시작 코드·정답 쪽·관련 적은 자료는 테스트 예산, 설계도는 처음부터 예산 */
     boolean canResume(Stage stage) {
@@ -107,8 +103,6 @@ final class RegenBudgetService {
         return stage == Stage.BLUEPRINT ? 2 : stage == Stage.WRITING || stage == Stage.QUESTIONS ? 0 : 1;
     }
 
-    // ── 비용 어림과 상한 ─────────────────────────────
-
     /**
      * 다음 다시 만들기 비용 = 다시 돌 단계들이 바로 앞 시도에서 쓴 비용 + 검사 비용(다시 돌 단계를 모르면 처음부터 만든 비용).
      * 어림 근거를 costEstimates 에 남기고, 지금까지 쓴 비용과 합쳐 상한을 넘으면 true(capDetail 에 이유를 적는다)
@@ -119,7 +113,7 @@ final class RegenBudgetService {
         for (String st : planned) stageUsd.put(st, lastStageCost(usage, st));
         double regenCost = planned.isEmpty() ? createCost : stageUsd.values().stream().mapToDouble(Double::doubleValue).sum();
         double estimate = regenCost + checkCost;
-        Map<String, Object> est = new LinkedHashMap<>(); // report.json 에 남기는 어림 근거
+        Map<String, Object> est = new LinkedHashMap<>();
         est.put("attempt", attempt);
         est.put("method", planned.isEmpty() ? "처음부터 만든 비용 + 검사 비용" : "다시 돌 단계가 바로 앞 시도에서 쓴 비용 + 검사 비용");
         est.put("stages", planned);
@@ -144,8 +138,6 @@ final class RegenBudgetService {
         }
         return 0;
     }
-
-    // ── report ─────────────────────────────
 
     /** report gates.budget: 종류별로 쓴 다시 만들기(글 문제 text, 테스트·정답 문제 test, 설계도부터 restarts) */
     Map<String, Object> budgetRecord() {

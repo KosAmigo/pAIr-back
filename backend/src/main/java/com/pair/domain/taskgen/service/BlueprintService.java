@@ -42,7 +42,7 @@ final class BlueprintService {
             for (var o : nz(j.options())) required.add(o.fact());
         }
         for (var f : nz(b.flaws())) required.add(f.evidence());
-        for (var c : nz(b.cases())) { // 사례의 근거는 반드시 응시자 자료에 들어간다(M2)
+        for (var c : nz(b.cases())) {
             var example = biz ? null : ExampleLineService.basisExample(b, c);
             if (ExampleLineService.shown(b, example)) continue; // 근거가 예면 코드가 요구사항 예 줄로 넣는다(Q7: 설명에 Java 호출 문장을 넣지 않는다)
             required.add(c.basis());
@@ -55,7 +55,7 @@ final class BlueprintService {
             nz(b.flaws()).forEach(f -> evidence.add(GenTextService.norm(f.evidence())));
             facts = facts.stream().map(f -> DESCRIPTION.equals(f.place()) && evidence.contains(GenTextService.norm(f.text())) ? new BlueprintDto.Fact(f.text(), fallback) : f).toList();
         }
-        List<String> api = nz(b.api()).stream().map(a -> a != null && a.contains("{") ? FeatureCheckService.stripBody(a) : a).toList(); // 시그니처에 본문이 붙어 있으면 뗀다
+        List<String> api = nz(b.api()).stream().map(a -> a != null && a.contains("{") ? FeatureCheckService.stripBody(a) : a).toList();
         return new BlueprintDto(b.title(), b.summary(), b.code(), b.category(), nz(b.competencies()), b.scenario(), api, facts,
                 nz(b.examples()), nz(b.flaws()), nz(b.judgments()), nz(b.trapKeywords()), b.conclusion(), nz(b.tables()), nz(b.figures()), docs,
                 nz(b.questionPlan()), nz(b.cases()), nz(b.neededFiles()).stream().filter(x -> !blank(x)).map(String::strip).distinct().toList(), fillers(b),

@@ -12,8 +12,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * C++ 번역본의 풀이 묶음(정답·다른 풀이·오답)에서 .cpp 의 멤버 함수 정의가 헤더 선언과 맞는지 컴파일 전에 본다
- * (g36 parcel-ledger-settlement: 다른 풀이가 .cpp 의 생성자 인자만 바꾸고 .h 는 안 바꿔 3번 모두 컴파일 실패).
+ * C++ 번역본의 풀이 묶음(정답·다른 풀이·오답)에서 .cpp 의 멤버 함수 정의가 헤더 선언과 맞는지 컴파일 전에 본다.
  * 묶음에 같은 경로의 .h 가 있으면 그것을, 없으면 시작 코드의 .h 를 기준으로 한다. 어긋나면 번역을 다시 하게 하는 실패를 돌려준다.
  */
 final class CppHeaderService {
@@ -76,7 +75,7 @@ final class CppHeaderService {
             } else {
                 t = String.join(" ", tokens);
             }
-            if (t.matches(".*[&*]\\s*[A-Za-z_]\\w*$")) t = t.replaceAll("\\s*[A-Za-z_]\\w*$", ""); // "const T& x" 의 이름 (이미 위에서 처리되나 "T &x" 꼴 대비)
+            if (t.matches(".*[&*]\\s*[A-Za-z_]\\w*$")) t = t.replaceAll("\\s*[A-Za-z_]\\w*$", "");
             sb.append(t.replaceAll("\\s+", "")).append(',');
         }
         return sb.toString();

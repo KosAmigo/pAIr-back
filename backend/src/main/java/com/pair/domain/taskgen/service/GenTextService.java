@@ -73,7 +73,7 @@ final class GenTextService {
     private static boolean similar(String pattern, String target) {
         if (target.length() < pattern.length() / 2) return false;
         int allowed = (int) Math.floor(pattern.length() * (1 - SIMILAR));
-        if (Collections.indexOfSubList(digitRuns(target), digitRuns(pattern)) < 0) return false; // 숫자는 그대로여야 한다
+        if (Collections.indexOfSubList(digitRuns(target), digitRuns(pattern)) < 0) return false;
         // Sellers: 목표 글 안에서 pattern 과 가장 가까운 부분까지의 고친 횟수
         int m = pattern.length();
         int[] prev = new int[m + 1];
@@ -162,7 +162,7 @@ final class GenTextService {
         List<String> bad = new ArrayList<>();
         List<String> warns = new ArrayList<>();
         int i = 0;
-        boolean[] pointer = {false}; // 근거 사실이 "자료가 있다"고만 가리킨 문제가 있는가(설계도가 쓴 문장 탓)
+        boolean[] pointer = {false};
         for (var p : points) {
             i++;
             if (p == null || p.question() == null || p.question().isBlank()) {

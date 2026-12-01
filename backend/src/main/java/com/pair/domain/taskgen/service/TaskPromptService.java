@@ -5,16 +5,15 @@ import com.pair.domain.taskgen.dto.TaskGenRequest;
 
 /**
  * 단계별 생성의 프롬프트(설계 pAIr-docs 설계/과제_생성_파이프라인.md 3장, 기준 설계/좋은_과제_기준.md 의 E·M·Q 번호).
- * 2026-11-26 g5: 지시는 영어로 짧게, 응시자에게 보이는 글(사실·예·근거 문장·문서·문항)과 말투 예는 한국어로 둔다.
+ * 지시는 영어로 짧게, 응시자에게 보이는 글(사실·예·근거 문장·문서·문항)과 말투 예는 한국어로 둔다.
  * 설계도 프롬프트 끝의 체크리스트는 형식 검사(BlueprintService.problems·materialProblems, BizNumbersService.blueprintProblems)와 1:1 로 맞춘다.
- * 점검 기록: taskgen-runs/_verify/prompt-audit-2026-11-26.md
  * 과제를 한 번에 쓰던 옛 프롬프트(DevTaskGeneratorService·BizTaskGeneratorService 의 SYSTEM)는 pipeline=oneshot 일 때만 쓴다.
  */
 final class TaskPromptService {
 
     private TaskPromptService() {}
 
-    /** 모든 생성 단계가 같이 쓰는 한국어 말투 규칙(한자·일본어 섞임: g2 11 설계도, g3 04 코드, g4 01 4', g4 08 정답) */
+    /** 모든 생성 단계가 같이 쓰는 한국어 말투 규칙(한자·일본어 섞임 방지) */
     static final String KOREAN_STYLE = """
             Korean output rules (every Korean text you write):
             - Natural Korean as written at a real company. Keep one sentence ending style per document (~다/~했다 or ~합니다).
@@ -90,15 +89,13 @@ final class TaskPromptService {
                 "20 minutes = 1 추가 method, 1 judgment point, 1 hidden flaw in 기존 code, about 4–6 cases (hidden tests). Keep it small enough to read and solve quickly.",
                 "40 minutes = 1–2 추가 methods, 1–2 judgment points, 1–2 hidden flaws in 기존 code, about 5–8 cases (hidden tests). The correct solution changes at least 18 lines, so each 추가 method has real logic (loops, branches, parsing, several steps), not a one-line delegate.",
                 "60 minutes = 2–3 추가 methods, 2 judgment points, 2 hidden flaws in 기존 code, about 7–10 cases (hidden tests). The solver must follow several files; one textbook pattern must not solve it. Three stages: the 기존 code passes through the hidden flaw; 추가 methods carry real logic that reuses the 기존 rule (each at least ~10 lines, not a one-line delegate); an extension adds an input kind or rule to a 추가 method. The correct solution changes at least 35 lines."};
-        // 결함은 기존 코드에 숨어 있고 설명은 추가할 기능만 말한다(g10). 예전 "bug fix → feature" 단계는 설명이 결함을 가리키게 해서 뺐다(g12)
+        // 결함은 기존 코드에 숨어 있고 설명은 추가할 기능만 말한다. 예전 "bug fix → feature" 단계는 설명이 결함을 가리키게 해서 뺐다
         String[] bizDepth = {
                 "20 minutes = 1 CSV + 2 documents, 3 questions (2 multiple choice, 1 short answer), 1 judgment point, 1 trap (at most 2 questions changed by it).",
                 "40 minutes = 1–2 CSVs + 2–3 documents, 4 questions (2 multiple choice, 2 short answer), 1–2 judgment points, 1–2 traps.",
                 "60 minutes = 1–2 CSVs + 2–3 documents, 4–6 questions (2–3 multiple choice, 2–3 short answer), 2 judgment points, 2 traps."};
         return (biz ? bizDepth : dev)[band] + " File counts and sizes follow the E6·M6 section.";
     }
-
-    // ── 설계도(1단계): 직군별 프롬프트(g6). 공용 조각(목적·사실·판단 지점·사례 공통·E6 공통·말투·체크리스트 1~6)을 양쪽이 끼워 쓴다 ──
 
     /** 공용: 과제의 목적과 출력(직군 말 없음) */
     private static final String BP_INTRO = """
@@ -328,7 +325,7 @@ final class TaskPromptService {
             - taskFollowUp: one follow-up question built from "the thing to decide" and a generic frame (why you chose it, what if conditions change, would you ship it as is), phrased for this task. No fact values, records, file fields or columns, and no hint where to look.
             """ + KOREAN_STYLE;
 
-    /** 2단계(BIZ) 작성 ① 요청 글: 설명·요구사항·후속 질문만(문서는 문서별 호출이 쓴다, g6) */
+    /** 2단계(BIZ) 작성 ① 요청 글: 설명·요구사항·후속 질문만(문서는 문서별 호출이 쓴다) */
     static final String WRITING_BIZ_BRIEF = """
             You write the task request a candidate reads, in Korean. You receive the situation, the decisions the candidate must make, the material names and the facts whose place is description. Write description, requirements and taskFollowUp; leave documents as [].
             Rules:
@@ -340,13 +337,13 @@ final class TaskPromptService {
             - taskFollowUp: one follow-up question built from "the thing to decide" and a generic frame (why you chose it, what if conditions change, would you ship it as is), phrased for this task. No fact values or material fields/columns, and no hint where to look.
             """ + KOREAN_STYLE;
 
-    /** 2단계(BIZ) 작성 ② 문서 하나: 그 문서 자리의 사실만 받아 그 문서의 쪽들만 쓴다(문서마다 동시에, g6). docCount 는 문서 계획의 문서 수 */
+    /** 2단계(BIZ) 작성 ② 문서 하나: 그 문서 자리의 사실만 받아 그 문서의 쪽들만 쓴다(문서마다 동시에). docCount 는 문서 계획의 문서 수 */
     public static String writingBizDoc(int minutes, boolean e6, int docCount, int csvChars) {
         int n = Math.max(1, docCount);
         String size;
         if (e6) {
             int ctx = AiLimitsDto.forMinutes(minutes).contextChars();
-            // 필요한 묶음(문서+CSV)이 한도의 45~55% 가 되도록, CSV 가 이미 차지한 만큼을 뺀 나머지를 문서가 나눈다(2026-12-01: CSV 를 빼지 않아 문서가 사실보다 훨씬 길어졌고 군더더기로 채워졌다)
+            // 필요한 묶음(문서+CSV)이 한도의 45~55% 가 되도록, CSV 가 이미 차지한 만큼을 뺀 나머지를 문서가 나눈다
             int lo = Math.max(1200, (int) (ctx * 0.45) - csvChars);
             int hi = Math.max(lo + 600, (int) (ctx * 0.55) - csvChars);
             size = "This document is " + lo / n + "–" + hi / n + " characters (the candidate must attach it; too short fails), 1–3 pages.";
@@ -384,12 +381,12 @@ final class TaskPromptService {
     private static final int BUNDLE_MARGIN = 300;
     /** src 합계의 가장 작은 범위 끝(NOTES 가 커도 코드가 너무 작아지지 않게) */
     private static final int MIN_SRC_CHARS = 1500;
-    /** 필요한 묶음 하한(40%)에 더하는 여유(맥락 한도의 비율). 모델이 목표보다 짧게 써서 하한 바로 아래(39.6%, 37.7%)로 떨어졌다(g36) */
+    /** 필요한 묶음 하한(40%)에 더하는 여유(맥락 한도의 비율). 모델이 목표보다 짧게 써서 하한 바로 아래(39.6%, 37.7%)로 떨어졌다 */
     private static final double LOWER_MARGIN_RATIO = 0.10;
 
     /**
      * src 파일 합계의 글자 수 범위. 필요한 묶음(src + NOTES.md)이 맥락 한도의 40~70% 안에 들도록, 작성 단계가 이미 쓴 NOTES.md 길이를 뺀다
-     * (2026-11-27 g14: NOTES 를 1,000자로 가정해 src 를 잡았는데 실제 NOTES 가 2,400~3,500자라 묶음이 70%를 넘음, g13 01 도 같음)
+     *
      */
     static int[] srcRange(int minutes, int notesChars) {
         int ctx = AiLimitsDto.forMinutes(minutes).contextChars();

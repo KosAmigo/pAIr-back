@@ -20,7 +20,7 @@ final class TaskWritingService {
     private TaskWritingService() {}
 
     /**
-     * 설명(description)에서 요구사항 줄과 똑같은 줄을 뺀다(g12·g13 판정 Q2: 작성 모델이 예를 요구사항과 설명 끝에 두 번 씀).
+     * 설명(description)에서 요구사항 줄과 똑같은 줄을 뺀다.
      * 줄 단위로 띄어쓰기·문장부호를 무시하고 같을 때만 빼며, 빈 문단은 남기지 않는다
      */
     static List<String> withoutRequirementLines(List<String> description, List<String> requirements) {
@@ -67,7 +67,7 @@ final class TaskWritingService {
         return sb.toString();
     }
 
-    /** BIZ 작성 ① 요청 글 입력: 정해야 할 것, 자료 이름, place=description 사실만(문서 자리 사실·CSV 값은 주지 않는다, g6) */
+    /** BIZ 작성 ① 요청 글 입력: 정해야 할 것, 자료 이름, place=description 사실만(문서 자리 사실·CSV 값은 주지 않는다) */
     static String bizBriefInput(BlueprintDto b, int minutes, String feedback) {
         StringBuilder sb = new StringBuilder("제한 시간: ").append(minutes).append("분\n상황: ").append(b.scenario()).append('\n');
         List<String> questions = b.judgments().stream().map(BlueprintDto.Judgment::question).toList();
@@ -81,7 +81,7 @@ final class TaskWritingService {
     }
 
     /** BIZ 작성 ② 문서 하나의 입력: 이 문서 경로·역할, 다른 자료 이름, CSV 표, 이 문서 자리의 사실만. mark 는 문서 호출 표시(가짜 AI 가 가른다) */
-    @SuppressWarnings("SameParameterValue") // 표시 값은 호출하는 쪽(BizPipelineService)이 정한다
+    @SuppressWarnings("SameParameterValue")
     static String bizDocInput(BlueprintDto b, BlueprintDto.Doc doc, int minutes, String feedback, String mark) {
         StringBuilder sb = new StringBuilder(mark).append("\n제한 시간: ").append(minutes).append("분\n상황: ").append(b.scenario()).append('\n');
         sb.append("이 문서: ").append(doc.path()).append(" (").append(doc.role()).append(")\n");
@@ -186,7 +186,7 @@ final class TaskWritingService {
     private static final Pattern FEATURE_LINE = Pattern.compile("^\\s*만들 기능\\s*:");
 
     /**
-     * 추가 메서드마다 요구사항에 "만들 기능: `시그니처` — …" 줄이 있는지(2026-11-27: 예시만 있으면 숫자 뜻을 알 수 없었다).
+     * 추가 메서드마다 요구사항에 "만들 기능: `시그니처` — …" 줄이 있는지.
      * 새 검사라 경고로만 알린다(다시 만들지 않는다)
      */
     @SuppressWarnings("ConstantValue") // 모델 JSON 배열에 null 원소가 올 수 있어 남긴다
@@ -231,7 +231,7 @@ final class TaskWritingService {
     private static final String BS_R = "\\R";
     private static final java.util.regex.Pattern HAN = java.util.regex.Pattern.compile("\\p{IsHan}+");
 
-    /** 메일 머리 줄(보낸 사람·받는 사람·제목·날짜)과 문서 머리 정보 줄(문서 종류·문서번호 …): "키: 값" 꼴이라 문서끼리 같아도 되풀이가 아니다(2026-12-01 g33 오탐) */
+    /** 메일 머리 줄(보낸 사람·받는 사람·제목·날짜)과 문서 머리 정보 줄(문서 종류·문서번호 …): "키: 값" 꼴이라 문서끼리 같아도 되풀이가 아니다 */
     private static final Pattern HEADER_LINE = Pattern.compile("^\\s*[-*]?\\s*(보낸\\s*(사람|이)|받는\\s*(사람|이)|발신|수신|참조|제목|날짜|일시|장소|참석자|첨부|문서\\s*종류|회사명|문서\\s*번호|작성\\s*일|작성\\s*부서|작성자|시행일|보안\\s*등급|보존\\s*기한)\\s*[:：]");
 
     static String withoutHeaderLines(String text) {
@@ -309,7 +309,7 @@ final class TaskWritingService {
                     + "|(자료|파일|문서)\\s*\\d+\\s*개|\\d+\\s*개(의)?\\s*(자료|파일|문서)");
 
     /**
-     * 응시자에게 보이는 글(설명·요구사항·NOTES·문서)에 생성기 내부 정보가 있으면 실패(2026-11-26 g6: NOTES 에 파일 수·글자 수가 샘). 처음엔 경고만
+     * 응시자에게 보이는 글(설명·요구사항·NOTES·문서)에 생성기 내부 정보가 있으면 실패. 처음엔 경고만
      */
     static GenCheckResultDto genMetaCheck(String visibleText) {
         List<String> bad = new ArrayList<>();
@@ -322,7 +322,7 @@ final class TaskWritingService {
     }
 
     private static final Pattern REVIEW_VERB = Pattern.compile("검토|대조|확인|점검|살펴|검증|비교");
-    /** ④ g9 판정: "기존 마감일 계산을 확정 대장과 대조", "기존 조회 결과 점검", "지급 내역을 대조하는 작업" (g9-dev 10개 중 6개, 오탐 0) */
+    /** ④ "기존 마감일 계산을 확정 대장과 대조", "기존 조회 결과 점검", "지급 내역을 대조하는 작업" */
     private static final Pattern EXISTING_NOUN = Pattern.compile("기존[^.。\n]{0,40}?(계산|동작|결과|합계|처리|로직|구현|코드|기능|조회|판정|지급액|금액|산정|집계|마감일|발급|규칙)");
     private static final Pattern CHECK_VERB = Pattern.compile("(대조|검토|확인|점검|검증|비교|살펴)(?!하는 기능|할 수 있는 기능|하는 조회)");
     /** ④ 기존 동작을 기록과 대조·검토하라는 문장인가(작성 결과 검사와 설계도 형식 검사가 같이 쓴다) */
@@ -334,7 +334,7 @@ final class TaskWritingService {
     private static final Pattern QUOTED = Pattern.compile("\"([^\"]{2,})\"");
 
     /**
-     * 설명·요구사항이 결함 위치를 지목하는가(DEV, 경고만, 2026-11-26 g7 판정 01·10). 결정적으로 세 가지를 본다:
+     * 설명·요구사항이 결함 위치를 지목하는가(DEV, 경고만). 결정적으로 세 가지를 본다:
      * ① 결함 클래스 이름(flaws.where), ② 기존 메서드를 검토·대조 대상으로 지목하는 설명 문장("기존 X.f 의 결과를 기록과 대조하세요"),
      * ③ 결함 사례(caughtBy·separatedBy)의 따옴표 입력값이 설명에 그대로 있음. 요구사항의 예 줄("→" 가 있는 줄)은 ②에서 뺀다
      */
@@ -366,7 +366,7 @@ final class TaskWritingService {
         }
         boolean strong = !hits.isEmpty(); // ①②④ 는 실패, 아래 ③ 만 있으면 경고
         java.util.Set<String> flawCases = CaseCheckService.flawCaseNames(bp);
-        // ③ 결함 사례 입력값: 예(요구사항·설명의 "→" 줄, 설계도 examples)에 이미 나온 값은 뺀다(g8 경고 5개가 모두 예와 같은 이름이라 오탐)
+        // ③ 결함 사례 입력값: 예(요구사항·설명의 "→" 줄, 설계도 examples)에 이미 나온 값은 뺀다
         StringBuilder exampleText = new StringBuilder();
         for (String line : requirements) exampleText.append(line).append('\n');
         for (String line : description) if (line.contains("→")) exampleText.append(line).append('\n');
@@ -384,14 +384,14 @@ final class TaskWritingService {
         }
         if (hits.isEmpty()) return new GenCheckResultDto(TaskPipelineService.FLAW_POINTER_CHECK, true, "설명·요구사항이 결함 클래스·검토할 기존 메서드·결함 사례 입력을 지목하지 않습니다.", GenCheckResultDto.WARN);
         String detail = "설명·요구사항이 결함 위치를 지목합니다: " + String.join(" / ", hits.stream().distinct().limit(5).toList());
-        return strong ? new GenCheckResultDto(TaskPipelineService.FLAW_POINTER_CHECK, false, detail) // g10: 실패로 바꿈(작성 단계 다시)
+        return strong ? new GenCheckResultDto(TaskPipelineService.FLAW_POINTER_CHECK, false, detail)
                 : new GenCheckResultDto(TaskPipelineService.FLAW_POINTER_CHECK, false, detail, GenCheckResultDto.WARN);
     }
 
     /**
-     * BIZ: 요청 글(설명·요구사항)과 문항이 필요한 자료를 지목하는가(경고만, 2026-11-26 g8 판정 07: "시설별 전력 사용량 자료와 계량기 안내서를 대조하고").
+     * BIZ: 요청 글(설명·요구사항)과 문항이 필요한 자료를 지목하는가(경고만).
      * 필요한 파일(neededFiles)의 이름(폴더·확장자 뺌)이 띄어쓰기를 빼고 그대로 있거나, 이름의 낱말(2글자 이상, 2개 이상)이 한 문장에 모두 있으면 지목으로 본다.
-     * g9: 짧은 이름(띄어쓰기 뺀 7자 미만, 예: '문의 이력', '생산 마감')이나 낱말 일치는 같은 문장에 지목 동사(대조·확인·참고·비교·살펴·보고)가 있을 때만 건다
+     * 짧은 이름(띄어쓰기 뺀 7자 미만, 예: '문의 이력', '생산 마감')이나 낱말 일치는 같은 문장에 지목 동사(대조·확인·참고·비교·살펴·보고)가 있을 때만 건다
      */
     private static final Pattern POINTING_VERB = Pattern.compile("대조|확인|참고|비교|살펴|보고(?!서)|검토");
     /** 자료 이름 속 부서명(…팀, …본부, …센터, …실) */
@@ -414,12 +414,12 @@ final class TaskWritingService {
             if (name.isEmpty()) continue;
             String flat = name.replaceAll("\\s+", "");
             List<String> words = java.util.Arrays.stream(name.split("[\\s_()\\-]+")).filter(w -> w.length() >= 2).toList();
-            // 이름 속 부서명("고객경험팀 검토 메일" 의 고객경험팀): 요청 글·문항이 그 부서를 말하면 어느 자료인지 짐작된다(g33)
+            // 이름 속 부서명("고객경험팀 검토 메일" 의 고객경험팀): 요청 글·문항이 그 부서를 말하면 어느 자료인지 짐작된다
             List<String> depts = java.util.Arrays.stream(name.split("[\\s_()\\-]+")).filter(w -> DEPARTMENT.matcher(w).matches()).toList();
             for (var e : parts.entrySet()) {
                 for (String s : sentences(String.join("\n", e.getValue()))) {
                     String sf = s.replaceAll("\\s+", "");
-                    // 부분 일치도 지목: "서비스기획팀" 이름이면 설명의 "서비스기획 담당자"도 잡는다(g34). 줄기(팀·본부 등을 뺀 말)가 3글자 이상일 때만
+                    // 부분 일치도 지목: "서비스기획팀" 이름이면 설명의 "서비스기획 담당자"도 잡는다. 줄기(팀·본부 등을 뺀 말)가 3글자 이상일 때만
                     String dept = depts.stream().filter(d -> sf.contains(d) || (deptStem(d).length() >= 3 && sf.contains(deptStem(d)))).findFirst().orElse(null);
                     if (dept != null) {
                         hits.add("[" + e.getKey() + "] 필요한 자료 '" + name + "' 의 부서명 '" + dept + "': " + s.strip());
@@ -454,7 +454,7 @@ final class TaskWritingService {
         var m = FILE_MENTION.matcher(instructionText == null ? "" : instructionText);
         while (m.find()) {
             String name = m.group().toLowerCase(java.util.Locale.ROOT);
-            if (name.matches("\\d+\\.\\w+")) continue; // "1.5" 같은 숫자
+            if (name.matches("\\d+\\.\\w+")) continue;
             if (visible.stream().noneMatch(p -> p.endsWith(name))) missing.add(m.group());
         }
         if (missing.isEmpty()) return new GenCheckResultDto(TaskPipelineService.MENTION_CHECK, true, "설명이 말한 파일이 모두 보이는 파일에 있습니다.");
@@ -464,7 +464,7 @@ final class TaskWritingService {
 
     private static final Pattern FILLER = Pattern.compile("(펼쳤|펼쳐 [놓두]|정돈했|정리해 [놓두]|묶어 [두놓]|옮겨 [적놓]|옮겼|꺼내 [놓두]|훑어보았|넘겨 보았|올려 [놓두])[가-힣 ]{0,6}[.]?$");
 
-    /** 내용 없는 덧붙임 문장("…를 업무 표기로 남겼다", "…에 함께 적었다"): 무엇을 했는지 없이 어디에 남겼는지만 말한다(g34) */
+    /** 내용 없는 덧붙임 문장("…를 업무 표기로 남겼다", "…에 함께 적었다"): 무엇을 했는지 없이 어디에 남겼는지만 말한다 */
     private static final Pattern EMPTY_NOTE = Pattern.compile("(함께|따로|같이|별도로)\\s*(적었|남겼|적어|기록했|표기했)|(표기|메모|기록|업무 표기|비고)(로|으로)\\s*(남겼|적었|옮겼|적어)[가-힣 ]{0,6}[.]?$");
 
     private static final Pattern PERSON_SUBJECT = Pattern.compile("(담당자|팀장|[가-힣]{0,6}팀)(은|는|이|가|에서는)\\s");
@@ -490,7 +490,7 @@ final class TaskWritingService {
         for (String s : sentences(documentText)) if (FILLER.matcher(s.strip()).find() || (!s.matches(".*\\d.*") && EMPTY_NOTE.matcher(s.strip()).find())) hits.add(s);
         List<String> repeated = repeatedFiller(documentText);
         repeated.stream().filter(r -> !hits.contains(r)).forEach(hits::add);
-        // g34: "…에는 …로 등록되어 있다/기재되어 있다" 한 틀의 반복, 사실 뒤에 덧붙이는 부정문("…참고 금액은 아니었다", "…요청은 남아 있지 않다")
+        // "…에는 …로 등록되어 있다/기재되어 있다" 한 틀의 반복, 사실 뒤에 덧붙이는 부정문("…참고 금액은 아니었다", "…요청은 남아 있지 않다")
         List<String> frames = repeatedFrame(documentText);
         List<String> negations = appendedNegations(documentText);
         frames.stream().filter(r -> !hits.contains(r)).forEach(hits::add);
@@ -534,10 +534,7 @@ final class TaskWritingService {
             + "|[을를]\\s*(다루는|다룬|담은|정리한)\\s*(문서|자료|표|항목)(이다|입니다)");
     /** 항목 이름을 가리키는 말: 한 문장에 서로 다른 것이 둘 이상 있으면(숫자·날짜 없이) 사건이 아니라 문서 설명이다 */
     private static final Pattern META_NOUN = Pattern.compile("안건|의제|범위|대상|항목|구성|바탕|배경|흐름|연결 관계|논의|담는|다뤘|다루");
-    /**
-     * 한 문서에서 이 비율(%) 이상이 그런 문장이고 3개 이상이면 실패. g33 실제 문서로 잰 값: 필요한 문서 22~45%, 헷갈리는 자료 0~2%
-     * (2026-12-01 g33 regional-survey-review: 사실 3~4개를 쪽당 1000자로 부풀린 문장이 본문 대부분인데 군더더기 검사는 통과)
-     */
+    /** 한 문서에서 이 비율(%) 이상이 그런 문장이고 3개 이상이면 실패 */
     static final int CIRCULAR_RATIO_PERCENT = 20;
     static final int CIRCULAR_MIN = 3;
 
