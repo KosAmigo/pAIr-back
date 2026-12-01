@@ -7,6 +7,7 @@ import com.pair.domain.taskgen.dto.TaskGenRequest;
 import java.util.ArrayList;
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Component;
  * 함정 유형 배정은 TrapTypeService, 주제 받기는 TaskSuggestionService, 대기열은 TaskGenJobService 가 맡는다.
  */
 @Component
+@RequiredArgsConstructor
 public class TaskAutoService {
 
     static final int DEFAULT_COUNT = 10;
@@ -21,12 +23,6 @@ public class TaskAutoService {
     private final TaskSuggestionService suggestions;
     private final TrapTypeService trapTypes;
     private final TaskGenJobService jobs;
-
-    public TaskAutoService(TaskSuggestionService suggestions, TrapTypeService trapTypes, TaskGenJobService jobs) {
-        this.suggestions = suggestions;
-        this.trapTypes = trapTypes;
-        this.jobs = jobs;
-    }
 
     /** 주제 count 개를 미리 보여 준다. 잘못된 입력은 IllegalArgumentException(400) */
     public List<AutoTopicDto> preview(TaskGenPreviewRequest req, long adminId) {

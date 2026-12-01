@@ -10,6 +10,7 @@ import java.util.HexFormat;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import com.pair.global.config.VisionProperties;
@@ -20,6 +21,7 @@ import com.pair.global.config.VisionProperties;
  * 비밀은 키 번호(k1, k2)로 고르고 둘이 동시에 유효하다(무중단 교체). 비밀·서명은 로그에 남기지 않는다.
  */
 @Service
+@RequiredArgsConstructor
 public class VisionSignatureService {
 
     public static final long TOLERANCE_SECONDS = 60;
@@ -28,11 +30,6 @@ public class VisionSignatureService {
 
     private final VisionProperties props;
     private final Clock clock;
-
-    public VisionSignatureService(VisionProperties props, Clock clock) {
-        this.props = props;
-        this.clock = clock;
-    }
 
     public Result verify(String keyId, String timestamp, String signature, byte[] body) {
         if (blank(keyId) || blank(timestamp) || blank(signature)) return Result.MISSING;

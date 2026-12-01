@@ -3,6 +3,7 @@ package com.pair.domain.task.controller;
 import com.pair.domain.task.service.MaterialPdfHeaderService;
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -20,13 +21,10 @@ import com.pair.domain.task.service.TaskMaterialService.PageText;
  */
 @RestController
 @RequestMapping("/api/attempts/{id}/materials")
+@RequiredArgsConstructor
 public class MaterialController {
 
     private final TaskMaterialService materials;
-
-    public MaterialController(TaskMaterialService materials) {
-        this.materials = materials;
-    }
 
     @GetMapping
     public List<Material> list(@PathVariable long id) {

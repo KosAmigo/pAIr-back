@@ -4,6 +4,7 @@ import com.pair.domain.company.dto.InquiryResponse;
 import com.pair.domain.company.service.CompanyInquiryService;
 import java.nio.charset.StandardCharsets;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -17,15 +18,12 @@ import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/company-inquiries")
+@RequiredArgsConstructor
 public class CompanyInquiryController {
 
     static final String CSV_TEMPLATE = "\uFEFF회원명,회원이메일,역할\r\n홍길동,manager@example.com,MANAGER\r\n";
 
     private final CompanyInquiryService inquiries;
-
-    public CompanyInquiryController(CompanyInquiryService inquiries) {
-        this.inquiries = inquiries;
-    }
 
     @GetMapping("/members-template.csv")
     public ResponseEntity<byte[]> memberTemplate() {
@@ -54,9 +52,7 @@ public class CompanyInquiryController {
             @RequestParam String contactEmail,
             @RequestParam(required = false) String message,
             @RequestParam("members") MultipartFile membersFile) {
-        if (membersFile == null || membersFile.isEmpty()) throw new IllegalArgumentException("회원 명단 파일(엑셀 또는 CSV)을 올려 주세요.");
-        String filename = membersFile.getOriginalFilename() == null ? "" : membersFile.getOriginalFilename().toLowerCase();
-        if (!filename.endsWith(".csv") && !filename.endsWith(".xlsx")) throw new IllegalArgumentException("회원 명단은 엑셀(.xlsx) 또는 CSV 파일만 올릴 수 있습니다.");
+        CompanyInquiryService.requireRosterFile(membersFile);
         try {
             return ResponseEntity.status(201).body(inquiries.submit(companyName, businessNo, contactName, contactEmail,
                     message, membersFile.getBytes()));

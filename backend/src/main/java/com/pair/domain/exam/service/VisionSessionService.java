@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +25,7 @@ import com.pair.global.security.InviteTokenService;
  * 하나라도 거짓이면 /ws/vision 은 닫혀 있고 기존 PC 분석 동작이 그대로다.
  */
 @Service
+@RequiredArgsConstructor
 public class VisionSessionService {
 
     /** 서버 추론 회차가 요구하는 동의 문구 버전 */
@@ -37,15 +39,6 @@ public class VisionSessionService {
     private final VisionProperties props;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
-
-    public VisionSessionService(ExamParticipantRepository participants, ProctorConsentRepository consents, AttemptRepository attempts,
-            VisionProperties props, Clock clock) {
-        this.participants = participants;
-        this.consents = consents;
-        this.attempts = attempts;
-        this.props = props;
-        this.clock = clock;
-    }
 
     /** 이 회차가 지금 서버 추론 감독을 쓰는지 (세 조건이 모두 참) */
     public boolean isActive(ExamSession s) {

@@ -1,5 +1,6 @@
 package com.pair.domain.taskgen.service;
 
+import static com.pair.domain.taskgen.service.GenTextService.nz;
 import com.pair.domain.taskgen.dto.BizAnswerDto;
 import com.pair.domain.taskgen.dto.BizDraftDto;
 import com.pair.domain.taskgen.dto.BizWritingDto;
@@ -150,10 +151,6 @@ final class TaskAssemblyService {
         List<DevDraftDto.FileDraft> out = new ArrayList<>();
         for (var f : nz(files)) if (f != null && seen.add(String.valueOf(f.path()))) out.add(f);
         return out;
-    }
-
-    private static <T> List<T> nz(List<T> l) {
-        return l == null ? List.of() : l;
     }
 
     /** 판단 지점: 선택지별 근거 사실이 evidence(글에 그대로 들어가 있음, M4) */

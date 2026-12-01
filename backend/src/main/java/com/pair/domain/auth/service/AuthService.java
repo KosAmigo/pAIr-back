@@ -27,6 +27,7 @@ import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -40,6 +41,7 @@ import com.pair.domain.exam.repository.ExamSessionRepository;
 
 /** 계정 생성·비밀번호 검증과 JWT 발급, 확인, 재발급 및 폐기를 처리한다. */
 @Service
+@RequiredArgsConstructor
 public class AuthService {
 
     private static final PasswordEncoder PASSWORD_ENCODER = new BCryptPasswordEncoder(12);
@@ -54,22 +56,6 @@ public class AuthService {
     private final CompanyRepository companies;
     private final TransactionTemplate tx;
     private final NicknameService nicknames;
-
-    public AuthService(AuthAccountRepository accounts, RefreshSessionRepository sessions, JwtTokens tokens,
-            CreditService credits, EmailVerificationService emailVerification, ExamSessionRepository examSessions,
-            WithdrawnEmailHashService withdrawnEmailHasher, CompanyRepository companies, TransactionTemplate tx,
-            NicknameService nicknames) {
-        this.tx = tx;
-        this.nicknames = nicknames;
-        this.accounts = accounts;
-        this.sessions = sessions;
-        this.tokens = tokens;
-        this.credits = credits;
-        this.emailVerification = emailVerification;
-        this.examSessions = examSessions;
-        this.withdrawnEmailHasher = withdrawnEmailHasher;
-        this.companies = companies;
-    }
 
     public void requestEmailVerification(String email) {
         String normalizedEmail = normalizeEmail(email);

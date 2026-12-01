@@ -8,10 +8,15 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 /** 추론 서버 켜기 요청 1건. 서버 추론 감독 회차마다 하나이고, 서버가 준비됨이 되면 처리됨(handledAt)이 된다. */
 @Entity
 @Table(name = "vision_server_requests")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class VisionServerRequest {
 
     @Id
@@ -28,16 +33,10 @@ public class VisionServerRequest {
     @Column(name = "handled_at")
     private Instant handledAt;
 
-    protected VisionServerRequest() {}
-
     public VisionServerRequest(Long sessionId, Instant createdAt) {
         this.sessionId = sessionId;
         this.createdAt = createdAt;
     }
 
-    public Long getId() { return id; }
-    public Long getSessionId() { return sessionId; }
-    public Instant getCreatedAt() { return createdAt; }
-    public Instant getHandledAt() { return handledAt; }
     public boolean isHandled() { return handledAt != null; }
 }

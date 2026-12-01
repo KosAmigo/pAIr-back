@@ -8,12 +8,14 @@ import com.pair.global.security.IpRateLimitInterceptor;
 import com.pair.global.security.OnboardingAccessInterceptor;
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 @Configuration
+@RequiredArgsConstructor
 public class AuthWebConfig implements WebMvcConfigurer {
 
     private final CurrentUserArgumentResolver currentUser;
@@ -22,17 +24,6 @@ public class AuthWebConfig implements WebMvcConfigurer {
     private final CompanyAccountAccessInterceptor companyAccountAccess;
     private final AdminAccessInterceptor adminAccess;
     private final IpRateLimitInterceptor ipRateLimit;
-
-    public AuthWebConfig(CurrentUserArgumentResolver currentUser, AttemptOwnerInterceptor attemptOwner,
-            OnboardingAccessInterceptor onboardingAccess, CompanyAccountAccessInterceptor companyAccountAccess,
-            AdminAccessInterceptor adminAccess, IpRateLimitInterceptor ipRateLimit) {
-        this.currentUser = currentUser;
-        this.attemptOwner = attemptOwner;
-        this.onboardingAccess = onboardingAccess;
-        this.companyAccountAccess = companyAccountAccess;
-        this.adminAccess = adminAccess;
-        this.ipRateLimit = ipRateLimit;
-    }
 
     @Override
     public void addArgumentResolvers(List<HandlerMethodArgumentResolver> resolvers) {

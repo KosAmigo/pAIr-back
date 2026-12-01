@@ -1,6 +1,6 @@
 package com.pair.domain.taskgen.service;
 
-import static com.pair.domain.taskgen.service.BlueprintService.blank;
+import static com.pair.domain.taskgen.service.GenTextService.blank;
 import static com.pair.domain.taskgen.service.BlueprintService.nz;
 
 import com.pair.domain.taskgen.dto.BlueprintDto;

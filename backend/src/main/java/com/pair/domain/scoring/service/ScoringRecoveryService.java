@@ -9,8 +9,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -36,9 +35,9 @@ import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
  * 실전 시험 배치 채점 중(scoring_batches WAITING)인 응시는 건드리지 않는다. 배치 서비스가 DB 상태로 마감·대체 채점까지 이어 간다.
  */
 @Service
+@Slf4j
 public class ScoringRecoveryService {
 
-    private static final Logger log = LoggerFactory.getLogger(ScoringRecoveryService.class);
     private static final Duration WINDOW = Duration.ofDays(1);
     /** 맡은 곳 없는 SCORING 응시를 다시 맡기기까지 기다리는 시간 */
     static final Duration ORPHAN_AFTER = Duration.ofMinutes(5);

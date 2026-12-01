@@ -8,8 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -37,8 +36,8 @@ import com.pair.infra.storage.SnapshotStorage;
  * 백그라운드 점검과 콘솔이 /clip 을 열 때(lazy) 두 곳에서 호출되며, 같은 이벤트를 동시에 승격해도 UNIQUE 제약으로 한 번만 저장된다.
  */
 @Service
+@Slf4j
 public class VisionPromotionService {
-    private static final Logger log = LoggerFactory.getLogger(VisionPromotionService.class);
     /** 이벤트 시작 기준 앞 8초(포함) ~ 뒤 4초(미포함): 초 단위 -8..3, 12칸 */
     static final int FIRST_SEC = -8;
     static final int LAST_SEC = 3;

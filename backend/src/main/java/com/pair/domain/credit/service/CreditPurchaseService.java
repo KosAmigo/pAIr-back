@@ -13,20 +13,25 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.pair.global.error.ConflictException;
 
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class CreditPurchaseService {
-    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(CreditPurchaseService.class);
     /** 결제 승인 후 환불할 수 있는 기간 (7일을 시각으로 센다) */
     public static final Duration REFUND_WINDOW = Duration.ofHours(168);
     private static final String REFUND_REASON = "고객 요청 환불";
@@ -40,14 +45,6 @@ public class CreditPurchaseService {
     private final CreditService credits;
     private final TossPaymentClient toss;
     private final TransactionTemplate transactions;
-
-    public CreditPurchaseService(CreditPurchaseRepository purchases, CreditService credits,
-                                 TossPaymentClient toss, TransactionTemplate transactions) {
-        this.purchases = purchases;
-        this.credits = credits;
-        this.toss = toss;
-        this.transactions = transactions;
-    }
 
     public List<ProductResponse> products() { return PRODUCTS; }
 
@@ -74,7 +71,7 @@ public class CreditPurchaseService {
 
     public PurchaseResponse confirm(Long userId, String orderId, String paymentKey, int amount) {
         toss.requireKey();
-        ConfirmationDto info = transactions.execute(status -> {
+        ConfirmationDto info = inTx(status -> {
             CreditPurchase p = owned(userId, orderId);
             if (p.getAmountKrw() != amount) throw new IllegalArgumentException("주문 금액이 일치하지 않습니다.");
             if (p.getStatus() == CreditPurchase.Status.PAID && paymentKey.equals(p.getPaymentKey())) {
@@ -113,7 +110,7 @@ public class CreditPurchaseService {
             throw new PaymentRejectedException("결제가 취소되었거나 만료되었습니다. 새 주문으로 다시 시도해 주세요.");
         }
         verify(result, info.orderId(), info.paymentKey(), info.amount(), "DONE");
-        return transactions.execute(status -> {
+        return inTx(status -> {
             CreditPurchase p = owned(userId, orderId);
             if (p.getStatus() == CreditPurchase.Status.PAID) return PurchaseResponse.from(p);
             if (p.getStatus() != CreditPurchase.Status.CONFIRMING || !paymentKey.equals(p.getPaymentKey())) {
@@ -126,7 +123,7 @@ public class CreditPurchaseService {
     }
 
     public PurchaseResponse recover(Long userId, String orderId) {
-        ConfirmationDto info = transactions.execute(status -> {
+        ConfirmationDto info = inTx(status -> {
             CreditPurchase p = owned(userId, orderId);
             if (p.getStatus() != CreditPurchase.Status.CONFIRMING && p.getStatus() != CreditPurchase.Status.PAID) {
                 throw new ConflictException("확인할 수 없는 주문입니다.");
@@ -148,7 +145,7 @@ public class CreditPurchaseService {
      */
     public PurchaseResponse refund(Long userId, String orderId) {
         toss.requireKey();
-        RefundDto info = transactions.execute(status -> {
+        RefundDto info = inTx(status -> {
             CreditPurchase p = owned(userId, orderId);
             if (p.getStatus() == CreditPurchase.Status.REFUNDED) return new RefundDto(orderId, p.getPaymentKey(), p.getRefundKey(), true);
             if (p.getStatus() == CreditPurchase.Status.REFUNDING) {
@@ -188,7 +185,7 @@ public class CreditPurchaseService {
             throw new PaymentUnavailableException("토스 환불 상태가 예상과 다릅니다. 잠시 후 다시 환불을 눌러 확인해 주세요.");
         }
         // 토스가 이 결제의 취소를 확인했으므로 키가 바뀌었어도(동시에 다시 누름) 환불 완료로 둔다
-        PurchaseResponse done = transactions.execute(status -> {
+        PurchaseResponse done = inTx(status -> {
             CreditPurchase p = owned(userId, orderId);
             if (p.getStatus() == CreditPurchase.Status.REFUNDED) return PurchaseResponse.from(p);
             if (p.getStatus() != CreditPurchase.Status.REFUNDING) throw new ConflictException("주문 상태가 변경되었습니다.");
@@ -242,7 +239,7 @@ public class CreditPurchaseService {
     }
 
     private PurchaseResponse view(Long userId, String orderId) {
-        return transactions.execute(status -> PurchaseResponse.from(owned(userId, orderId)));
+        return inTx(status -> PurchaseResponse.from(owned(userId, orderId)));
     }
 
     private CreditPurchase owned(Long userId, String orderId) {
@@ -257,4 +254,9 @@ public class CreditPurchaseService {
     }
 
     private static String uuid() { return UUID.randomUUID().toString(); }
+
+    /** 콜백은 항상 값을 돌려주므로 null 은 올 수 없다(TransactionTemplate 의 @Nullable 계약만 걸러낸다). */
+    private <T> T inTx(TransactionCallback<T> callback) {
+        return Objects.requireNonNull(transactions.execute(callback), "트랜잭션 결과가 없습니다.");
+    }
 }

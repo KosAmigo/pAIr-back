@@ -11,6 +11,9 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 /**
  * 회원 계정. ERD 의 users 테이블(V1)을 그대로 쓴다. 응시·회차가 가리키는 user_id 와 같은 ID 라서 따로 계정 테이블을 두지 않는다.
@@ -18,6 +21,8 @@ import jakarta.persistence.Table;
  */
 @Entity
 @Table(name = "users")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class AuthAccount {
 
     @Id
@@ -74,8 +79,6 @@ public class AuthAccount {
     @Column(name = "ranking_public", nullable = false)
     private boolean rankingPublic;
 
-    protected AuthAccount() {}
-
     public AuthAccount(String email, String name, String passwordHash) {
         this.email = email;
         this.name = name;
@@ -90,46 +93,31 @@ public class AuthAccount {
         startCompanyOnboarding(role, companyId);
     }
 
-    /** 기업 계정으로 배정하고 이메일 인증과 비밀번호 변경을 요구한다. */
-    public void startCompanyOnboarding(CurrentUser.Role role, Long companyId) {
+    private void assignCompanyRole(CurrentUser.Role role, Long companyId) {
         if (role != CurrentUser.Role.MANAGER && role != CurrentUser.Role.PROCTOR) {
             throw new IllegalArgumentException("기업 계정 역할이 올바르지 않습니다.");
         }
         if (companyId == null) throw new IllegalArgumentException("기업 계정은 회사가 있어야 합니다.");
         this.role = role;
         this.companyId = companyId;
+    }
+
+    /** 기업 계정으로 배정하고 이메일 인증과 비밀번호 변경을 요구한다. */
+    public void startCompanyOnboarding(CurrentUser.Role role, Long companyId) {
+        assignCompanyRole(role, companyId);
         this.emailVerified = false;
         this.passwordChangeRequired = true;
         this.onboardingMailStatus = "PENDING";
     }
 
     public void activateAsCompanyMember(CurrentUser.Role role, Long companyId) {
-        if (role != CurrentUser.Role.MANAGER && role != CurrentUser.Role.PROCTOR) {
-            throw new IllegalArgumentException("기업 계정 역할이 올바르지 않습니다.");
-        }
-        if (companyId == null) throw new IllegalArgumentException("기업 계정은 회사가 있어야 합니다.");
-        this.role = role;
-        this.companyId = companyId;
+        assignCompanyRole(role, companyId);
         this.emailVerified = true;
         this.passwordChangeRequired = false;
         this.onboardingMailStatus = "SENT";
     }
 
-    public Long getId() { return id; }
-    public String getEmail() { return email; }
-    public String getName() { return name; }
-    public String getPasswordHash() { return passwordHash; }
-    public String getMemberStatus() { return memberStatus; }
-    public CurrentUser.Role getRole() { return role; }
-    public Long getCompanyId() { return companyId; }
-    public java.time.Instant getCreatedAt() { return createdAt; }
     public boolean isActive() { return "ACTIVE".equals(memberStatus); }
-    public long getTokenVersion() { return tokenVersion; }
-    public boolean isEmailVerified() { return emailVerified; }
-    public boolean isPasswordChangeRequired() { return passwordChangeRequired; }
-    public String getOnboardingMailStatus() { return onboardingMailStatus; }
-    public String getNickname() { return nickname; }
-    public boolean isRankingPublic() { return rankingPublic; }
 
     /** 닉네임을 정한다. key 는 부르는 쪽이 만든 중복 검사용 값(NicknameService.key) */
     public void changeNickname(String nickname, String key) {

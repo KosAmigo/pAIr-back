@@ -22,8 +22,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import jakarta.annotation.PreDestroy;
@@ -47,9 +46,9 @@ import com.fasterxml.jackson.databind.SerializationFeature;
  * 응시는 두 곳에서 고른다: 샘플(grader/samples, git 공유)과 내 응시(DB, 후속 질문까지 마친 응시).
  */
 @Service
+@Slf4j
 public class GraderService {
 
-    private static final Logger log = LoggerFactory.getLogger(GraderService.class);
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneId.of("Asia/Seoul"));
     /** 예상 시간: 채점 한 번에 걸리는 대략의 시간(분). 두 채점 모델을 동시에 부른 기준. */
     private static final double MINUTES_PER_SCORING = 0.8;
@@ -427,8 +426,7 @@ public class GraderService {
                 BatchState bs = readBatch(runId);
                 for (var e : bs.batches().entrySet()) {
                     try {
-                        if (e.getKey().equals("claude")) batch.anthropicCancel(e.getValue());
-                        else batch.openaiCancel(e.getValue());
+                        BatchClient.cancelGroup(batch, e.getKey(), e.getValue());
                     } catch (RuntimeException ex) {
                         log.warn("배치 취소 실패: {} {}", e.getValue(), ex.getMessage());
                     }
@@ -487,7 +485,7 @@ public class GraderService {
                 boolean allDone = true;
                 Map<String, BatchClient.Status> statuses = new LinkedHashMap<>();
                 for (var e : bs.batches().entrySet()) {
-                    BatchClient.Status st = e.getKey().equals("claude") ? batch.anthropicStatus(e.getValue()) : batch.openaiStatus(e.getValue());
+                    BatchClient.Status st = BatchClient.statusGroup(batch, e.getKey(), e.getValue());
                     statuses.put(e.getKey(), st);
                     String model = e.getKey().equals("claude") ? props.judge().claude().model() : e.getKey().substring("openai:".length());
                     states.add(model + " " + st.label() + (st.total() > 0 ? " " + st.finished() + "/" + st.total() : ""));
@@ -507,14 +505,13 @@ public class GraderService {
                         String bid = bs.batches().get(e.getKey());
                         if (!e.getValue().done()) {
                             try {
-                                if (e.getKey().equals("claude")) batch.anthropicCancel(bid);
-                                else batch.openaiCancel(bid);
+                                BatchClient.cancelGroup(batch, e.getKey(), bid);
                             } catch (RuntimeException ex) {
                                 log.warn("배치 취소 실패: {} {}", bid, ex.getMessage());
                             }
                             continue;
                         }
-                        collect(e.getKey(), e.getValue(), known);
+                        BatchClient.collect(batch, e.getKey(), e.getValue(), known);
                     }
                     bs = new BatchState(bs.round(), bs.units(), new LinkedHashMap<>(), known, bs.errors(), bs.roundStartedAt(), bs.waitMinutes(), true);
                     writeBatch(runId, bs);
@@ -526,7 +523,7 @@ public class GraderService {
                 }
                 Map<String, BatchClient.Answer> known = new LinkedHashMap<>(bs.known());
                 for (var e : statuses.entrySet()) {
-                    collect(e.getKey(), e.getValue(), known);
+                    BatchClient.collect(batch, e.getKey(), e.getValue(), known);
                 }
                 bs = new BatchState(bs.round(), bs.units(), new LinkedHashMap<>(), known, bs.errors(), bs.roundStartedAt(), bs.waitMinutes(), bs.fallback());
                 writeBatch(runId, bs);
@@ -552,12 +549,12 @@ public class GraderService {
             }
             Map<String, List<BatchClient.Req>> groups = new LinkedHashMap<>();
             for (BatchCallService.Pending p : pending) {
-                String g = p.kind().equals("claude") ? "claude" : "openai:" + p.model();
+                String g = BatchClient.groupOf(p.kind(), p.model());
                 groups.computeIfAbsent(g, k -> new ArrayList<>()).add(new BatchClient.Req(p.customId(), p.body()));
             }
             Map<String, String> sent = new LinkedHashMap<>();
             for (var e : groups.entrySet()) {
-                String bid = e.getKey().equals("claude") ? batch.anthropicCreate(e.getValue()) : batch.openaiCreate(e.getValue());
+                String bid = BatchClient.createGroup(batch, e.getKey(), e.getValue());
                 sent.put(e.getKey(), bid);
             }
             int round = bs.round() + 1;
@@ -566,15 +563,6 @@ public class GraderService {
                     .map(k -> (k.equals("claude") ? props.judge().claude().model() : k.substring("openai:".length())) + " 접수").toList();
             setPhase(s, round + "단계 배치 보냄 (" + pending.size() + "건) · " + String.join(" · ", models));
             log.info("배치 {}단계 보냄: {} {}", round, runId, sent);
-        }
-    }
-
-    /** 배치 결과를 known 에 모은다. */
-    private void collect(String group, BatchClient.Status st, Map<String, BatchClient.Answer> known) {
-        if (group.equals("claude")) {
-            if (st.resultsUrl() != null) batch.anthropicResults(st.resultsUrl()).forEach((k, v) -> known.put(k, BatchClient.fromAnthropic(v)));
-        } else {
-            batch.openaiResults(st).forEach((k, v) -> known.put(k, BatchClient.fromOpenai(v)));
         }
     }
 

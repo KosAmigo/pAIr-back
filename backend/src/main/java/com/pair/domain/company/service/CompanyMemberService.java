@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.NoSuchElementException;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +30,7 @@ import com.pair.global.error.ForbiddenException;
 import com.pair.domain.auth.repository.RefreshSessionRepository;
 
 @Service
+@RequiredArgsConstructor
 public class CompanyMemberService {
 
     private final CompanyRepository companies;
@@ -37,17 +39,6 @@ public class CompanyMemberService {
     private final CorporateAccountService corporateAccounts;
     private final CompanyAccountEventRepository events;
     private final EmailVerificationService emailVerification;
-
-    public CompanyMemberService(CompanyRepository companies, AuthAccountRepository accounts,
-            RefreshSessionRepository sessions, CorporateAccountService corporateAccounts,
-            CompanyAccountEventRepository events, EmailVerificationService emailVerification) {
-        this.companies = companies;
-        this.accounts = accounts;
-        this.sessions = sessions;
-        this.corporateAccounts = corporateAccounts;
-        this.events = events;
-        this.emailVerification = emailVerification;
-    }
 
     @Transactional(readOnly = true)
     public MemberListResponse membersForManager(CurrentUser user) {
@@ -94,7 +85,7 @@ public class CompanyMemberService {
     @Transactional
     public ManagerReplacementResponse replaceManager(long companyId, CurrentUser admin,
             ReplaceManagerRequest request) {
-        requireAdmin(admin);
+        admin.requireAdmin();
         if (companies.findById(companyId).filter(c -> !c.isDeleted()).isEmpty()) throw new NoSuchElementException("회사를 찾을 수 없습니다.");
         String email = request.email().trim().toLowerCase(Locale.ROOT);
         if (accounts.existsByEmailIgnoreCase(email)) throw new ConflictException("이미 가입된 이메일입니다.");
@@ -120,7 +111,7 @@ public class CompanyMemberService {
 
     @Transactional
     public AuthAccount reissue(Long userId, CurrentUser admin) {
-        requireAdmin(admin);
+        admin.requireAdmin();
         // 잠그기 전 값으로 판단하면 그 사이 탈퇴·교체된 계정을 재발급할 수 있다
         AuthAccount account = accounts.lockById(userId)
                 .orElseThrow(() -> new NoSuchElementException("회원을 찾을 수 없습니다."));
@@ -140,9 +131,5 @@ public class CompanyMemberService {
         if (user.role() != Role.MANAGER || user.companyId() == null) {
             throw new ForbiddenException("매니저 권한이 필요합니다.");
         }
-    }
-
-    private static void requireAdmin(CurrentUser user) {
-        if (!user.isAdmin()) throw new ForbiddenException("관리자 권한이 필요합니다.");
     }
 }

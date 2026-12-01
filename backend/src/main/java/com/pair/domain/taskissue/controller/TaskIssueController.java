@@ -1,5 +1,6 @@
 package com.pair.domain.taskissue.controller;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -13,12 +14,9 @@ import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api/task-issues")
+@RequiredArgsConstructor
 public class TaskIssueController {
     private final TaskIssueService issues;
-
-    public TaskIssueController(TaskIssueService issues) {
-        this.issues = issues;
-    }
 
     @PostMapping
     public TaskIssueResponse submit(CurrentUser user, @Valid @RequestBody TaskIssueRequest request) {

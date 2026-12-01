@@ -5,6 +5,7 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import com.pair.infra.xlsx.XlsxRosterService;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -19,15 +20,13 @@ public final class ParticipantCsvService {
     public record CsvRow(int line, String name, String email) {}
 
     private static final Charset MS949 = Charset.forName("MS949");
-    private static final char BOM = '﻿';
 
     private ParticipantCsvService() {}
 
     public static List<CsvRow> parse(byte[] bytes, int maxRows) {
         if (ParticipantWorkbookService.isXlsx(bytes)) return ParticipantWorkbookService.readParticipants(bytes, maxRows);
         String text = decode(bytes);
-        if (!text.isEmpty() && text.charAt(0) == BOM) text = text.substring(1);
-        List<List<String>> records = records(text);
+        List<List<String>> records = XlsxRosterService.parseCsv(text);
         if (records.isEmpty()) throw new IllegalArgumentException("CSV 가 비어 있습니다.");
 
         List<String> header = records.getFirst();
@@ -56,46 +55,6 @@ public final class ParticipantCsvService {
         } catch (CharacterCodingException e) {
             return new String(bytes, MS949);
         }
-    }
-
-    /** RFC 4180 모양. 줄 번호를 맞추려고 레코드 단위로 나눈다 (따옴표 안 줄바꿈도 한 레코드) */
-    static List<List<String>> records(String text) {
-        List<List<String>> out = new ArrayList<>();
-        List<String> row = new ArrayList<>();
-        StringBuilder cell = new StringBuilder();
-        boolean quoted = false;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (quoted) {
-                if (c == '"' && i + 1 < text.length() && text.charAt(i + 1) == '"') {
-                    cell.append('"');
-                    i++;
-                } else if (c == '"') {
-                    quoted = false;
-                } else {
-                    cell.append(c);
-                }
-            } else if (c == '"') {
-                quoted = true;
-            } else if (c == ',') {
-                row.add(cell.toString());
-                cell.setLength(0);
-            } else if (c == '\n' || c == '\r') {
-                if (c == '\r' && i + 1 < text.length() && text.charAt(i + 1) == '\n') i++;
-                row.add(cell.toString());
-                cell.setLength(0);
-                out.add(row);
-                row = new ArrayList<>();
-            } else {
-                cell.append(c);
-            }
-        }
-        if (quoted) throw new IllegalArgumentException("CSV 따옴표가 닫히지 않았습니다.");
-        if (!cell.isEmpty() || !row.isEmpty()) {
-            row.add(cell.toString());
-            out.add(row);
-        }
-        return out;
     }
 
     static int findColumn(List<String> header, String... names) {

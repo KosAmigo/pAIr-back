@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.NoSuchElementException;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +26,7 @@ import com.pair.domain.exam.dto.RetentionResponse;
  * 어느 쪽이든 누가 언제 늘렸는지 이력을 남긴다. 상시 저장분(웹캠·휴대폰 전체 사진)은 연장하지 않고 StreamRecorderService 가 지운다.
  */
 @Service
+@RequiredArgsConstructor
 public class SnapshotRetentionService {
 
     /** 서버 추론이 아닌 회차의 연장 규칙 (기존 동작) */
@@ -38,15 +40,6 @@ public class SnapshotRetentionService {
     private final ExamProperties props;
     private final VisionProperties vision;
     private final Clock clock;
-
-    public SnapshotRetentionService(ExamSessionRepository sessions, SnapshotRetentionExtensionRepository extensions,
-            ExamProperties props, VisionProperties vision, Clock clock) {
-        this.sessions = sessions;
-        this.extensions = extensions;
-        this.props = props;
-        this.vision = vision;
-        this.clock = clock;
-    }
 
     /** 삭제 예정 시각 = 종료 + 기본 보관일 + 연장 횟수 x 연장 일수 (회차의 서버 추론 여부에 따라 값이 다르다) */
     public Instant expiryOf(ExamSession s, long extensionsUsed) {

@@ -3,6 +3,9 @@ package com.pair.domain.exam.entity;
 import java.math.BigDecimal;
 import java.time.Instant;
 
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -18,6 +21,8 @@ import jakarta.persistence.Table;
 /** 감독 이벤트 1건. 카메라 이벤트는 사진 1장(snapshotKey)이 붙을 수 있다. */
 @Entity
 @Table(name = "proctor_events")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ProctorEvent {
 
     /* 브라우저 이벤트(frontend/anti-cheating)와 카메라 이벤트(cam-proctor)를 함께 받는다 */
@@ -133,8 +138,6 @@ public class ProctorEvent {
     @Column(name = "reviewed_at")
     private Instant reviewedAt;
 
-    protected ProctorEvent() {}
-
     public ProctorEvent(Long participantId, Type type, Instant startedAt, int durationMs,
             BigDecimal confidence, String detail, Instant receivedAt) {
         this.participantId = participantId;
@@ -178,22 +181,5 @@ public class ProctorEvent {
         this.reviewedAt = review == null ? null : at;
     }
 
-    public Long getId() { return id; }
-    public Long getParticipantId() { return participantId; }
-    public Type getType() { return type; }
     public Source getSource() { return type.source(); }
-    public Instant getStartedAt() { return startedAt; }
-    public int getDurationMs() { return durationMs; }
-    public BigDecimal getConfidence() { return confidence; }
-    public String getDetail() { return detail; }
-    public String getSnapshotKey() { return snapshotKey; }
-    public int getSnapshotBytes() { return snapshotBytes; }
-    public Instant getSnapshotDeletedAt() { return snapshotDeletedAt; }
-    public SnapshotSkipReason getSnapshotSkipReason() { return snapshotSkipReason; }
-    public Instant getReceivedAt() { return receivedAt; }
-    public String getClientId() { return clientId; }
-    public Review getReview() { return review; }
-    public String getReviewNote() { return reviewNote; }
-    public Long getReviewedBy() { return reviewedBy; }
-    public Instant getReviewedAt() { return reviewedAt; }
 }

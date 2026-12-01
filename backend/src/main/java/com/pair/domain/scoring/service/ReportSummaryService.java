@@ -4,8 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -18,9 +17,8 @@ import com.pair.infra.ai.ModelClient;
  * 값싼 모델을 한 번 부르고, 실패해도 채점은 막지 않는다(요약 없이 저장). 토큰은 리포트 summaryUsage 에 따로 남긴다.
  */
 @Service
+@Slf4j
 public class ReportSummaryService {
-
-    private static final Logger log = LoggerFactory.getLogger(ReportSummaryService.class);
 
     /** 모델이 돌려주는 형식. 각각 한국어 한 문장 */
     public record SummaryOutput(String strength, String weakness, String next) {}

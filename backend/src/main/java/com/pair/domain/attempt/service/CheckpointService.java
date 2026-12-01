@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.TreeMap;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +25,7 @@ import com.pair.domain.task.repository.TaskDefRepository;
  * 내용이 다른 파일만 저장하고, 질문 k 시점 복원은 과제 원본 위에 turn_no ≤ k 인 변경분을 순서대로 덮어 만든다.
  */
 @Service
+@RequiredArgsConstructor
 public class CheckpointService {
 
     /** checkpoints.label 길이 (VARCHAR 100) */
@@ -36,15 +38,6 @@ public class CheckpointService {
     private final CheckpointRepository checkpoints;
     private final CheckpointFileRepository checkpointFiles;
     private final AttemptRepository records;
-
-    public CheckpointService(AttemptStateRepository store, TaskDefRepository tasks, CheckpointRepository checkpoints,
-                             CheckpointFileRepository checkpointFiles, AttemptRepository records) {
-        this.store = store;
-        this.tasks = tasks;
-        this.checkpoints = checkpoints;
-        this.checkpointFiles = checkpointFiles;
-        this.records = records;
-    }
 
     /** 질문 턴과 그 체크포인트를 한 트랜잭션에 저장한다. files: 질문을 보낸 순간의 작업 파일 전체 */
     @Transactional

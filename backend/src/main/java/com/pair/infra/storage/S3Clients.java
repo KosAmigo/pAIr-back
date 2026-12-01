@@ -2,9 +2,8 @@ package com.pair.infra.storage;
 
 import java.net.URI;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
+import lombok.extern.slf4j.Slf4j;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
@@ -18,9 +17,8 @@ import software.amazon.awssdk.services.s3.S3ClientBuilder;
  * access-key 와 secret-key 가 둘 다 있으면 그 키를 쓰고, 둘 다 비면 AWS 기본 방식(환경 변수, ~/.aws, IAM 역할)을 쓴다.
  * 키 값은 로그·오류 메시지에 절대 남기지 않는다.
  */
+@Slf4j
 public final class S3Clients {
-
-    private static final Logger log = LoggerFactory.getLogger(S3Clients.class);
 
     private S3Clients() {}
 

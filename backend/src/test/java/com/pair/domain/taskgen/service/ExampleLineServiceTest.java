@@ -131,7 +131,7 @@ class ExampleLineServiceTest {
         var decimal = new BlueprintDto.Example("새 PaymentDiscount에 add(new BigDecimal(\"0.10\")) 뒤 availableCodes(LocalDate.of(2026, 6, 10))", "[]", "PassRegistry.availableCodes",
                 List.of(List.of("visitDate", "2026-06-10")));
         assertThat(ExampleLineService.mismatches(bp(List.of(decimal), List.of(new BlueprintDto.ExampleSetup("PassRegistry.availableCodes", "할인 0.1 등록")), ""))).isEmpty();
-        assertThat(ExampleLineService.numbers("2026-06-10 40,000원 0.10 [1,2]")).containsExactly("2026", "6", "10", "40000", "0.1", "1", "2");
+        assertThat(ExampleLineService.looseNumbers("2026-06-10 40,000원 0.10 [1,2]")).containsExactly("2026", "6", "10", "40000", "0.1", "1", "2");
     }
 
     @Test

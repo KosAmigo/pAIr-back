@@ -13,8 +13,8 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 
@@ -33,9 +33,9 @@ import com.pair.infra.ai.EmbeddingClient;
  * 저장된 조각이 없거나 내용(해시)·모델이 다르면 그때 채운다(chunkSource = filled, 아니면 db).
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor
 public class ReferenceDocService {
-
-    private static final Logger log = LoggerFactory.getLogger(ReferenceDocService.class);
 
     static final int TOP_K = 3;
     static final int MAX_QUERIES = 40;
@@ -45,11 +45,6 @@ public class ReferenceDocService {
 
     private final EmbeddingClient embeddings;
     private final DocumentChunkRepository chunkStore;
-
-    public ReferenceDocService(EmbeddingClient embeddings, DocumentChunkRepository chunkStore) {
-        this.embeddings = embeddings;
-        this.chunkStore = chunkStore;
-    }
 
     /**
      * 채점 프롬프트에 넣을 글과 기록용 수치. embedTokens 는 chunkEmbedTokens + queryEmbedTokens 합계.

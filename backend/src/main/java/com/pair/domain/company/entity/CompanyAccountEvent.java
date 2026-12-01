@@ -8,9 +8,14 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "company_account_events")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class CompanyAccountEvent {
 
     @Id
@@ -35,8 +40,6 @@ public class CompanyAccountEvent {
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
-
-    protected CompanyAccountEvent() {}
 
     public CompanyAccountEvent(Long companyId, String eventType, Long actorUserId, Long targetUserId,
             String details, Instant createdAt) {

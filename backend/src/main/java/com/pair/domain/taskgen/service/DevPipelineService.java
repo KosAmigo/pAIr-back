@@ -1,6 +1,6 @@
 package com.pair.domain.taskgen.service;
 
-import com.pair.domain.task.dto.AiLimitsDto;
+import static com.pair.domain.taskgen.service.GenTextService.nz;
 import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.DevAnswerDto;
 import com.pair.domain.taskgen.dto.DevCodeDto;
@@ -8,7 +8,6 @@ import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.dto.DevWritingDto;
 import com.pair.domain.taskgen.dto.FillerDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
-import com.pair.domain.taskgen.dto.StageUsageDto;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import com.pair.global.config.TaskGenProperties;
 import java.util.Objects;
@@ -17,7 +16,9 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.pair.domain.taskgen.service.TaskPipelineService.Stage;
@@ -27,6 +28,7 @@ import com.pair.domain.taskgen.service.TaskPipelineService.Stage;
  * 실행 검사가 실패하면 그 검사를 낸 단계부터 다시 돌린다(설계 3·4장).
  */
 @Component
+@RequiredArgsConstructor
 public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
 
     private static final Set<Stage> ALL = EnumSet.of(Stage.BLUEPRINT, Stage.WRITING, Stage.CODE, Stage.ANSWER);
@@ -35,11 +37,6 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
 
     private final TaskGenAiService ai;
     private final TaskGenProperties props;
-
-    public DevPipelineService(TaskGenAiService ai, TaskGenProperties props) {
-        this.ai = ai;
-        this.props = props;
-    }
 
     @Override
     public Run<DevDraftDto> start(TaskGenRequest form) {
@@ -100,28 +97,16 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
         return TaskWritingService.input(bp, false, minutes, feedback) + NotesFormatService.writingLine(notesFormat);
     }
 
-    private static final class DevRun implements Run<DevDraftDto> {
-        private final TaskGenRequest form;
-        private final StageCallService calls;
-        private final boolean e6;
-        private final AiLimitsDto limits;
-        private BlueprintDto bp;
+    private static final class DevRun extends StagedRunService<DevDraftDto> {
         private DevWritingDto writing;
         private DevCodeDto code;
         private DevAnswerDto answer;
         private FillerDto filler;
-        private List<GenCheckResultDto> checks = List.of();
-        private List<String> redone = List.of();
-        private final List<List<String>> blueprintRetries = new ArrayList<>(); // 설계도 형식 검사로 다시 받은 이유(report.json details.blueprintRetries)
-        private List<GenCheckResultDto> previous = List.of(); // 바로 앞 다시 만들기 때 실패한 검사(같은 이유의 되풀이를 알아내는 데 쓴다)
 
         private final String notesFormat = NotesFormatService.pick(new java.util.Random()); // NOTES.md 기록 형식(과제마다 코드가 무작위로 고른다)
 
         DevRun(TaskGenRequest form, StageCallService calls, boolean e6) {
-            this.form = form;
-            this.calls = calls;
-            this.e6 = e6;
-            this.limits = AiLimitsDto.forMinutes(form.minutes());
+            super(form, calls, e6);
         }
 
         private List<String> fillerPaths() {
@@ -129,53 +114,26 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
         }
 
         @Override
-        public DevDraftDto create(Consumer<String> onStep) {
-            return execute(null, onStep);
+        Set<Stage> allStages() {
+            return e6 ? ALL_E6 : ALL;
         }
 
-        private StageRouteService.Plan plan(List<GenCheckResultDto> failed) {
+        @Override
+        Function<GenCheckResultDto, Set<Stage>> owners() {
             List<String> paths = code == null || code.files() == null ? List.of() : code.files().stream().map(DevDraftDto.FileDraft::path).toList();
-            return StageRouteService.plan(routed(failed), c -> owners(c, paths, fillerPaths()), e6 ? ALL_E6 : ALL, EnumSet.of(Stage.CODE));
-        }
-
-        private List<GenCheckResultDto> routed(List<GenCheckResultDto> failed) {
-            return failed.stream().map(c -> StageRouteService.reroute(bp, c, previous)).toList();
+            List<String> fillers = fillerPaths();
+            return c -> DevPipelineService.owners(c, paths, fillers);
         }
 
         @Override
-        public Set<String> kinds(List<GenCheckResultDto> failed) {
-            List<String> paths = code == null || code.files() == null ? List.of() : code.files().stream().map(DevDraftDto.FileDraft::path).toList();
-            return StageRouteService.kinds(routed(failed), c -> owners(c, paths, fillerPaths()));
+        Stage answerFollows() {
+            return Stage.CODE;
         }
 
         @Override
-        public List<String> plannedStages(List<GenCheckResultDto> failed) {
-            return plan(failed).stages().stream().map(Enum::name).toList();
-        }
-
-        @Override
-        public boolean restartsFrom(List<GenCheckResultDto> failed) {
-            return plan(failed).fromBlueprint();
-        }
-
-        @Override
-        public DevDraftDto resumeFrom(Stage stage, Consumer<String> onStep) {
-            StageRouteService.Plan plan = StageRouteService.from(stage, e6 ? ALL_E6 : ALL);
-            redone = plan.stages().stream().map(Enum::name).toList();
-            return execute(plan, onStep);
-        }
-
-        @Override
-        public DevDraftDto redo(List<GenCheckResultDto> failed, Consumer<String> onStep) {
-            StageRouteService.Plan plan = plan(failed);
-            redone = plan.stages().stream().map(Enum::name).toList();
-            previous = failed;
-            return execute(plan, onStep);
-        }
-
-        private DevDraftDto execute(StageRouteService.Plan plan, Consumer<String> onStep) {
-            Set<Stage> st = plan == null ? (e6 ? ALL_E6 : ALL) : plan.stages();
-            boolean restart = plan == null || plan.fromBlueprint();
+        DevDraftDto execute(StageRouteService.Plan plan, Consumer<String> onStep) {
+            Set<Stage> st = stagesOf(plan);
+            boolean restart = restarts(plan);
             if (st.contains(Stage.BLUEPRINT)) {
                 onStep.accept(STEP_BLUEPRINT);
                 bp = blueprint(plan == null ? "" : StageRouteService.feedback(plan.all()));
@@ -221,33 +179,15 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
         private BlueprintDto blueprint(String feedback) {
             String system = TaskPromptService.blueprint(false, form.minutes(), TaskPromptService.stageDepth(false, form.minutes(), e6), e6);
             String user = blueprintInput(form, notesFormat, feedback);
-            BlueprintDto b = BlueprintService.normalized(calls.call(Stage.BLUEPRINT, system, user, com.pair.domain.taskgen.dto.DevBlueprintDto.class).toBlueprint(), false);
-            List<String> problems = blueprintProblems(b);
-            if (problems.isEmpty()) problems = earlyReview(b); // 코드 검사를 통과하면 글에 들어갈 문장만 싸게 한 번 더 본다
-            // 설계도가 모자라면 뒤 단계를 돌리기 전에 설계도만 다시 받는다(코드 검사에 걸리면 최대 2번, 다시 받은 것도 검사한다)
-            for (int retry = 0; !problems.isEmpty() && retry < 2; retry++) {
-                blueprintRetries.add(List.copyOf(problems));
-                b = BlueprintService.normalized(calls.call(Stage.BLUEPRINT, system,
-                        user + "\n\n설계도가 아래 문제로 걸렸습니다. 고쳐서 다시 내세요:\n- " + String.join("\n- ", problems), com.pair.domain.taskgen.dto.DevBlueprintDto.class).toBlueprint(), false);
-                problems = blueprintProblems(b);
-            }
-            if (!problems.isEmpty()) blueprintRetries.add(List.copyOf(problems)); // 재시도를 다 쓰고도 남은 문제
-            return b;
+            return blueprintWithRetries(system, user, com.pair.domain.taskgen.dto.DevBlueprintDto.class, com.pair.domain.taskgen.dto.DevBlueprintDto::toBlueprint, false);
         }
 
         /** 설계도 코드 검사 + (E6·M6 켜짐) 필요한 묶음·관련 적은 자료 목록 검사 */
-        private List<String> blueprintProblems(BlueprintDto b) {
+        @Override
+        List<String> blueprintProblems(BlueprintDto b) {
             List<String> problems = new ArrayList<>(BlueprintService.problems(b, false));
             if (e6) problems.addAll(BlueprintService.materialProblems(b, false, form.minutes()));
             return problems;
-        }
-
-        private List<String> earlyReview(BlueprintDto b) {
-            try {
-                return new TaskReviewService(calls).blueprintProblems(b);
-            } catch (RuntimeException e) {
-                return List.of(); // 이 점검이 실패해도 과제를 버리지 않는다(관문이 다시 본다)
-            }
         }
 
         private DevWritingDto write(String feedback) {
@@ -325,37 +265,10 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
             return out;
         }
 
-        @Override
-        public BlueprintDto blueprint() {
-            return bp;
-        }
-
-        @Override
-        public List<GenCheckResultDto> checks() {
-            return checks;
-        }
-
-        @Override
-        public List<StageUsageDto> usage() {
-            return calls.usage();
-        }
-
-        @Override
-        public List<String> redone() {
-            return redone;
-        }
-
-        @Override
-        public List<List<String>> blueprintRetries() {
-            return List.copyOf(blueprintRetries);
-        }
     }
 
     private static List<DevDraftDto.FileDraft> srcOnly(List<DevDraftDto.FileDraft> files) {
         return nz(files).stream().filter(f -> f != null && f.path() != null && f.path().startsWith("src/")).toList();
     }
 
-    private static <T> List<T> nz(List<T> l) {
-        return l == null ? List.of() : l;
-    }
 }

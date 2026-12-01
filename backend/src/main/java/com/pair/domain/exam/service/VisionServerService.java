@@ -7,8 +7,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -33,8 +33,9 @@ import com.pair.infra.ai.VisionReadyProbe;
  * 비밀(API 키, 추론 서버 키)은 응답·로그에 남기지 않는다.
  */
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class VisionServerService {
-    private static final Logger log = LoggerFactory.getLogger(VisionServerService.class);
     /** RunPod 조회를 이 간격 안에서는 다시 하지 않는다 (화면이 몇 초마다 물어도 RunPod 를 덜 부른다) */
     private static final Duration CACHE = Duration.ofSeconds(3);
     /** 켜진 Pod 를 이름으로 다시 찾는 최소 간격 */
@@ -61,16 +62,6 @@ public class VisionServerService {
     private boolean everReady;
     private Boolean lastProbe;
     private Instant probedAt = Instant.MIN;
-
-    public VisionServerService(RunPodClient runpod, RunPodProperties props, InferenceEndpoint endpoint, VisionReadyProbe probe,
-            ExamParticipantRepository participants, Clock clock) {
-        this.runpod = runpod;
-        this.props = props;
-        this.endpoint = endpoint;
-        this.probe = probe;
-        this.participants = participants;
-        this.clock = clock;
-    }
 
     public synchronized VisionServerStatusResponse status() {
         Instant now = clock.instant();

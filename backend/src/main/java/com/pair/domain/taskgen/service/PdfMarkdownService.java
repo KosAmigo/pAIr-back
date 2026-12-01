@@ -211,10 +211,10 @@ public final class PdfMarkdownService {
 
     /** HTML 로 이스케이프한 뒤 **굵게** 만 바꾼다 */
     static String inline(String s) {
-        return BOLD.matcher(esc(s)).replaceAll("<strong>$1</strong>");
+        return BOLD.matcher(escapeHtml(s)).replaceAll("<strong>$1</strong>");
     }
 
-    static String esc(String s) {
+    static String escapeHtml(String s) {
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 }

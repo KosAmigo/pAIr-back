@@ -2,6 +2,7 @@ package com.pair.domain.taskissue.service;
 
 import java.time.Instant;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -22,16 +23,11 @@ import com.pair.global.error.ForbiddenException;
 import com.pair.global.security.CurrentUser;
 
 @Service
+@RequiredArgsConstructor
 public class TaskIssueService {
     private final TaskIssueRepository issues;
     private final TaskRepository tasks;
     private final AuthAccountRepository accounts;
-
-    public TaskIssueService(TaskIssueRepository issues, TaskRepository tasks, AuthAccountRepository accounts) {
-        this.issues = issues;
-        this.tasks = tasks;
-        this.accounts = accounts;
-    }
 
     @Transactional
     public TaskIssueResponse submit(CurrentUser user, TaskIssueRequest request) {

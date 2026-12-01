@@ -2,6 +2,7 @@ package com.pair.domain.question.controller;
 
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -13,13 +14,10 @@ import com.pair.domain.question.service.QuestionService;
 
 @RestController
 @RequestMapping("/api")
+@RequiredArgsConstructor
 public class QuestionController {
 
     private final QuestionService questions;
-
-    public QuestionController(QuestionService questions) {
-        this.questions = questions;
-    }
 
     /** 풀이 화면의 문항(객관식·단답형)과 저장한 답. 정답 정보는 내보내지 않는다 */
     @GetMapping("/attempts/{id}/questions")

@@ -13,4 +13,18 @@ public interface GenCheckService<D> {
     default String level() {
         return GenCheckResultDto.FAIL;
     }
+
+    // 검사 본문에서 쓰는 결과 만들기(이름은 check() 가 채운다)
+
+    static GenCheckResultDto ok(String detail) {
+        return new GenCheckResultDto("", true, detail);
+    }
+
+    static GenCheckResultDto fail(String detail) {
+        return new GenCheckResultDto("", false, detail);
+    }
+
+    static GenCheckResultDto warnResult(String detail) {
+        return new GenCheckResultDto("", false, detail, GenCheckResultDto.WARN);
+    }
 }

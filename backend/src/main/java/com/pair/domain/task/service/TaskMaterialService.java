@@ -14,8 +14,8 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,9 +28,10 @@ import com.pair.infra.storage.TaskFileStorage;
  * 숨은 파일(HIDDEN)과 목록에 없는 경로는 "없는 자료"(404)다.
  */
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class TaskMaterialService {
 
-    private static final Logger log = LoggerFactory.getLogger(TaskMaterialService.class);
     static final String PDF = "application/pdf";
     /** 쪽 글을 한 번에 줄 수 있는 최대 쪽수 */
     public static final int MAX_PAGES = 20;
@@ -47,15 +48,6 @@ public class TaskMaterialService {
     private final TaskFileRepository files;
     private final DocumentPageRepository pages;
     private final TaskFileStorage storage;
-
-    public TaskMaterialService(AttemptRepository attempts, TaskCatalogService catalog, TaskFileRepository files,
-            DocumentPageRepository pages, TaskFileStorage storage) {
-        this.attempts = attempts;
-        this.catalog = catalog;
-        this.files = files;
-        this.pages = pages;
-        this.storage = storage;
-    }
 
     /** 이 응시 과제의 PDF 자료 목록 (경로 순) */
     @Transactional(readOnly = true)

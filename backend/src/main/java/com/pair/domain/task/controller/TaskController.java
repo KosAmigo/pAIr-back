@@ -2,6 +2,7 @@ package com.pair.domain.task.controller;
 
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -13,13 +14,10 @@ import com.pair.domain.task.dto.TaskDefDto;
 
 @RestController
 @RequestMapping("/api")
+@RequiredArgsConstructor
 public class TaskController {
 
     private final TaskCatalogService catalog;
-
-    public TaskController(TaskCatalogService catalog) {
-        this.catalog = catalog;
-    }
 
     /** 자가진단 과제 목록 (응시자용). track=dev|biz 로 직군을 거를 수 있다 */
     @GetMapping("/tasks")

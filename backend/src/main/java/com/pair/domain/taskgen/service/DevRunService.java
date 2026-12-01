@@ -1,5 +1,6 @@
 package com.pair.domain.taskgen.service;
 
+import static com.pair.domain.taskgen.service.GenTextService.nz;
 import com.pair.domain.taskgen.dto.DevDraftDto;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -199,10 +200,6 @@ final class DevRunService {
         List<DevDraftDto.FileDraft> out = new ArrayList<>();
         for (var l : lists) out.addAll(nz(l));
         return out;
-    }
-
-    private static <T> List<T> nz(List<T> l) {
-        return l == null ? List.of() : l;
     }
 
     private static boolean isBlank(String s) {

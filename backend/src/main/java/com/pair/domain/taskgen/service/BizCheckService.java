@@ -1,5 +1,12 @@
 package com.pair.domain.taskgen.service;
 
+import static com.pair.domain.taskgen.service.GenTextService.nz;
+import static com.pair.domain.taskgen.service.GenTextService.shorten;
+import static com.pair.domain.taskgen.service.BizNumbersService.trim;
+import static com.pair.domain.taskgen.service.GenCheckService.ok;
+import static com.pair.domain.taskgen.service.GenCheckService.fail;
+import static com.pair.domain.taskgen.service.GenCheckService.warnResult;
+import static com.pair.domain.taskgen.service.GenTextService.blank;
 import com.pair.domain.taskgen.dto.BizDraftDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
@@ -140,9 +147,9 @@ public final class BizCheckService {
                 }),
                 check(TRAP, d -> {
                     if (ctx.problem != null) return skipped();
-                    String ev = squash(d.trap().evidence().strip().replaceAll("^[\"'“”‘’]+|[\"'“”‘’]+$", ""));
+                    String ev = squashKeepCase(d.trap().evidence().strip().replaceAll("^[\"'“”‘’]+|[\"'“”‘’]+$", ""));
                     if (ev.length() < 8) return fail("함정 근거 문장이 너무 짧습니다.");
-                    return squash(ctx.corpus()).contains(ev) ? ok("함정 근거 문장이 자료에 그대로 있습니다.")
+                    return squashKeepCase(ctx.corpus()).contains(ev) ? ok("함정 근거 문장이 자료에 그대로 있습니다.")
                             : fail("함정 근거 문장을 자료(문서·CSV)에서 찾지 못했습니다: " + shorten(d.trap().evidence()));
                 }),
                 check(LEAK, d -> {
@@ -481,7 +488,7 @@ public final class BizCheckService {
         for (var q : d.questions()) {
             if (q.type() != BizDraftDto.Type.SHORT) continue;
             n++;
-            List<BizDraftDto.WrongAnswer> wrong = q.commonWrongAnswers() == null ? List.of() : q.commonWrongAnswers();
+            List<BizDraftDto.WrongAnswer> wrong = nz(q.commonWrongAnswers());
             if (wrong.isEmpty()) {
                 bad.add("'" + shorten(q.content()) + "' 에 흔한 오답(commonWrongAnswers)이 없습니다");
                 continue;
@@ -528,7 +535,7 @@ public final class BizCheckService {
                 while (m.find()) trap.add(Integer.parseInt(m.group(1)));
             }
         }
-        String all = squash(corpus);
+        String all = squashKeepCase(corpus);
         List<String> bad = new ArrayList<>();
         boolean cellSame = false; // 정답이 칸 값 그대로인 문제가 있는가(설계도의 정의 탓)
         for (int i = 0; i < d.questions().size(); i++) {
@@ -545,7 +552,7 @@ public final class BizCheckService {
                 }
             } else {
                 for (var c : q.choices()) {
-                    String t = squash(c.content());
+                    String t = squashKeepCase(c.content());
                     if (c.correct() && t.length() >= 10 && all.contains(t)) bad.add("Q" + (i + 1) + " 의 정답 보기가 자료 문장 그대로입니다");
                 }
             }
@@ -555,7 +562,7 @@ public final class BizCheckService {
                 var a = d.questions().get(i);
                 var b = d.questions().get(j);
                 if (a.type() != BizDraftDto.Type.SHORT || b.type() != BizDraftDto.Type.SHORT) continue;
-                if (squash(a.calc()).equals(squash(b.calc())) || close(BizTableService.num(a.accepted().getFirst()), BizTableService.num(b.accepted().getFirst()))) {
+                if (squashKeepCase(a.calc()).equals(squashKeepCase(b.calc())) || close(BizTableService.num(a.accepted().getFirst()), BizTableService.num(b.accepted().getFirst()))) {
                     bad.add("Q" + (i + 1) + " 와 Q" + (j + 1) + " 가 같은 계산입니다");
                 }
             }
@@ -647,9 +654,9 @@ public final class BizCheckService {
     static String formatProblem(BizDraftDto d, PdfService pdf, int minutes) {
         if (d == null) return "과제가 비어 있습니다.";
         if (blank(d.title())) return "제목이 비어 있습니다.";
-        if (isEmpty(d.description()) || d.description().stream().anyMatch(BizCheckService::blank)) return "설명(description)이 비어 있습니다.";
-        if (isEmpty(d.requirements()) || d.requirements().stream().anyMatch(BizCheckService::blank)) return "요구사항(requirements)이 비어 있습니다.";
-        if (d.followUps() == null || d.followUps().size() != 3 || d.followUps().stream().anyMatch(BizCheckService::blank)) return "후속 질문은 3개여야 합니다.";
+        if (isEmpty(d.description()) || d.description().stream().anyMatch(GenTextService::blank)) return "설명(description)이 비어 있습니다.";
+        if (isEmpty(d.requirements()) || d.requirements().stream().anyMatch(GenTextService::blank)) return "요구사항(requirements)이 비어 있습니다.";
+        if (d.followUps() == null || d.followUps().size() != 3 || d.followUps().stream().anyMatch(GenTextService::blank)) return "후속 질문은 3개여야 합니다.";
         if (blank(d.checklist()) || !d.checklist().contains("필수 항목")) return "체크리스트에 '필수 항목'이 없습니다.";
         if (d.trap() == null || blank(d.trap().description()) || blank(d.trap().evidence())) return "함정 정보(trap)가 비어 있습니다.";
         if (isEmpty(d.csvFiles())) return "CSV 가 1개 이상 있어야 합니다.";
@@ -663,7 +670,7 @@ public final class BizCheckService {
         for (var doc : d.documents()) {
             if (doc == null || doc.path() == null || !NAME.matcher(doc.path()).matches() || !doc.path().endsWith(".pdf")) return "문서 경로 형식이 맞지 않습니다: " + (doc == null ? null : doc.path()) + " (자료/이름.pdf)";
             if (!paths.add(doc.path())) return "같은 경로가 두 번 있습니다: " + doc.path();
-            if (isEmpty(doc.pages()) || doc.pages().stream().anyMatch(BizCheckService::blank)) return "문서 쪽 글이 비어 있습니다: " + doc.path();
+            if (isEmpty(doc.pages()) || doc.pages().stream().anyMatch(GenTextService::blank)) return "문서 쪽 글이 비어 있습니다: " + doc.path();
             try {
                 int made = pdf.make(titleOf(doc.path()), doc.pages()).pageTexts().size();
                 if (made != doc.pages().size()) return "문서 한 쪽의 글이 너무 길어 PDF 에서 쪽이 늘어납니다 (" + doc.path() + ": " + doc.pages().size() + "쪽 → " + made + "쪽). 쪽마다 900자 이내로 쓰세요.";
@@ -680,7 +687,7 @@ public final class BizCheckService {
                 if (q.choices() == null || q.choices().size() != 4 || q.choices().stream().anyMatch(c -> c == null || blank(c.content()))) return "객관식은 보기가 4개여야 합니다: " + shorten(q.content());
             } else {
                 shorts++;
-                if (isEmpty(q.accepted()) || q.accepted().stream().anyMatch(BizCheckService::blank)) return "단답형에 인정 답안이 없습니다: " + shorten(q.content());
+                if (isEmpty(q.accepted()) || q.accepted().stream().anyMatch(GenTextService::blank)) return "단답형에 인정 답안이 없습니다: " + shorten(q.content());
                 if (BizTableService.num(q.accepted().getFirst()) == null) return "단답형 인정 답안 첫 번째는 숫자여야 합니다: " + q.accepted().getFirst();
                 if (blank(q.calc())) return "단답형에 계산식(calc)이 없습니다: " + shorten(q.content());
             }
@@ -810,20 +817,8 @@ public final class BizCheckService {
         return a != null && b != null && Math.abs(a - b) <= Math.max(0.01, Math.abs(b) * 0.005);
     }
 
-    private static String squash(String s) {
+    private static String squashKeepCase(String s) {
         return s.replaceAll("\\s+", "");
-    }
-
-    private static String trim(double v) {
-        return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v);
-    }
-
-    private static String shorten(String s) {
-        return s == null ? "" : s.length() > 40 ? s.substring(0, 40) + "…" : s;
-    }
-
-    private static boolean blank(String s) {
-        return s == null || s.isBlank();
     }
 
     private static boolean isEmpty(List<?> l) {
@@ -850,19 +845,7 @@ public final class BizCheckService {
         return check(name, body);
     }
 
-    private static GenCheckResultDto ok(String detail) {
-        return new GenCheckResultDto("", true, detail);
-    }
-
-    private static GenCheckResultDto fail(String detail) {
-        return new GenCheckResultDto("", false, detail);
-    }
-
     /** 통과하지 못했지만 다시 생성하지 않고 알리기만 하는 결과 */
-    private static GenCheckResultDto warnResult(String detail) {
-        return new GenCheckResultDto("", false, detail, GenCheckResultDto.WARN);
-    }
-
     private static GenCheckResultDto skipped() {
         return fail("형식이 맞지 않아 확인하지 않았습니다.");
     }

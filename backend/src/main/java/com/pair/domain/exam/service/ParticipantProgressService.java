@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +26,7 @@ import com.pair.domain.task.service.TaskCatalogService;
  *   제출 = 회차의 모든 과제를 제출했으면 마지막 제출 시각
  */
 @Component
+@RequiredArgsConstructor
 public class ParticipantProgressService {
 
     /**
@@ -46,11 +48,6 @@ public class ParticipantProgressService {
 
     private final AttemptRepository records;
     private final TaskCatalogService catalog;
-
-    public ParticipantProgressService(AttemptRepository records, TaskCatalogService catalog) {
-        this.records = records;
-        this.catalog = catalog;
-    }
 
     @Transactional(readOnly = true)
     public Progress of(ExamParticipant p) {

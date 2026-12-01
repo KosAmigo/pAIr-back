@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -26,6 +27,7 @@ import com.pair.domain.task.repository.TaskRepository;
  * 목록·상태는 ERD tasks 테이블, 과제 내용(정의·파일)은 TaskDefRepository 가 맡는다.
  */
 @Service
+@RequiredArgsConstructor
 public class TaskConsoleService {
 
     /**
@@ -44,16 +46,6 @@ public class TaskConsoleService {
     private final TaskFileRepository files;
     private final ObjectMapper json;
     private final TaskChunkIndexService chunkIndex;
-
-    public TaskConsoleService(TaskRepository records, TaskCatalogService catalog, Clock clock, TaskFileRepository files,
-            ObjectMapper json, TaskChunkIndexService chunkIndex) {
-        this.chunkIndex = chunkIndex;
-        this.files = files;
-        this.json = json;
-        this.records = records;
-        this.catalog = catalog;
-        this.clock = clock;
-    }
 
     @Transactional(readOnly = true)
     public List<TaskSummary> list() {
@@ -116,7 +108,7 @@ public class TaskConsoleService {
         return rows;
     }
 
-    private static void afterCommit(Runnable r) {
+    static void afterCommit(Runnable r) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             r.run();
             return;

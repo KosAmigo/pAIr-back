@@ -1,5 +1,6 @@
 package com.pair.domain.exam.controller;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,6 +26,7 @@ import com.pair.infra.ai.InferenceEndpoint;
  * - /internal/vision/register: 추론 서버 자기 주소 등록 (pair.vision.inference-registration 이 켜졌을 때만)
  */
 @RestController
+@RequiredArgsConstructor
 public class VisionInternalController {
 
     /** 요청 본문 상한 (넘으면 413 TOO_LARGE) */
@@ -35,15 +37,6 @@ public class VisionInternalController {
     private final VisionEventService eventService;
     private final InferenceEndpoint endpoint;
     private final ObjectMapper json;
-
-    public VisionInternalController(VisionProperties props, VisionSignatureService signatures, VisionEventService eventService,
-                                    InferenceEndpoint endpoint, ObjectMapper json) {
-        this.props = props;
-        this.signatures = signatures;
-        this.eventService = eventService;
-        this.endpoint = endpoint;
-        this.json = json;
-    }
 
     @PostMapping("/internal/vision/events")
     public ResponseEntity<VisionEventResponse> event(

@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -27,15 +28,12 @@ import com.pair.domain.taskgen.service.CalcParserService;
  * 과제 생성의 검산식 파서(CalcParserService)와 CSV 읽기(BizTableService)를 그대로 쓰므로, 생성 때와 같은 방식으로 다시 계산한다.
  */
 @Service
+@RequiredArgsConstructor
 public class CalcToolService implements AgentToolService {
 
     private static final int ROWS_MAX = 40;
 
     private final TaskDefRepository defs;
-
-    public CalcToolService(TaskDefRepository defs) {
-        this.defs = defs;
-    }
 
     @Override
     public List<AgentToolDto> tools() {

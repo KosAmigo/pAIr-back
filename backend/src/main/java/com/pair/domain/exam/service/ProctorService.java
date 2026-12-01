@@ -1,6 +1,5 @@
 package com.pair.domain.exam.service;
 
-import com.pair.global.security.InviteTokenService;
 import com.pair.infra.storage.SnapshotStorage;
 import java.time.Clock;
 import java.time.Duration;
@@ -122,7 +121,7 @@ public class ProctorService {
 
     /** 1단계: 검증 + 이벤트 저장. 이미 저장된 같은 clientId 이벤트가 있으면 새로 만들지 않는다 */
     private Stored store(String token, ProctorEventRequest req, Instant now) {
-        ExamParticipant p = findParticipant(token);
+        ExamParticipant p = participants.requireByInviteToken(token);
         ExamSession s = p.getSession();
         if (!s.isProctoring()) throw new IllegalStateException("감독을 쓰지 않는 회차입니다.");
         // 서버 추론 회차의 카메라 이벤트는 추론 서버가 만든다. 응시자 PC 가 보내는 브라우저·화면 공유 이벤트는 그대로 받는다
@@ -254,11 +253,6 @@ public class ProctorService {
         ExamParticipant p = participants.findById(e.getParticipantId()).orElseThrow();
         if (!p.getSession().getId().equals(sessionId)) throw new NoSuchElementException("없는 이벤트입니다.");
         return e;
-    }
-
-    private ExamParticipant findParticipant(String token) {
-        if (!InviteTokenService.looksValid(token)) throw new NoSuchElementException("입장 링크가 올바르지 않습니다.");
-        return participants.findByInviteTokenHash(InviteTokenService.hash(token)).orElseThrow(() -> new NoSuchElementException("입장 링크가 올바르지 않습니다."));
     }
 
     private String detail(ProctorEventRequest req) {

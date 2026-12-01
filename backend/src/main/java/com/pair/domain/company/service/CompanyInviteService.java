@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -57,7 +58,7 @@ public class CompanyInviteService {
 
     /** 초대 저장(짧은 트랜잭션) → 메일 발송(트랜잭션 밖). 발송이 실패하면 방금 만든 초대를 취소한다. */
     public void inviteProctor(CurrentUser manager, String rawEmail) {
-        Invited invited = tx.execute(status -> createInvite(manager, rawEmail));
+        Invited invited = Objects.requireNonNull(tx.execute(status -> createInvite(manager, rawEmail)));
         try {
             mailer.sendProctorInvite(invited.email(), invited.email(), inviteUrl(invited.token()));
         } catch (RuntimeException e) {

@@ -12,8 +12,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.LongSupplier;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -40,11 +39,11 @@ import jakarta.annotation.PreDestroy;
  * 모든 실행은 agent_runs / agent_steps 에 남는다.
  */
 @Service
+@Slf4j
 public class AgentRunnerService {
 
     public static final String VERDICT_TOOL = "submit_verdict";
 
-    private static final Logger log = LoggerFactory.getLogger(AgentRunnerService.class);
     private static final int OUTPUT_HARD_LIMIT = 24000;
 
     /** 모든 에이전트 시스템 글 뒤에 붙는 공통 규칙 */

@@ -4,8 +4,8 @@ import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.function.Consumer;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
@@ -22,21 +22,15 @@ import com.pair.domain.company.dto.CredentialsIssuedDto;
  * 서버가 중간에 꺼지면 남은 계정은 PENDING 이고, 온보딩 재발급으로 다시 보낼 수 있다.
  */
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class CorporateCredentialService {
 
-    private static final Logger log = LoggerFactory.getLogger(CorporateCredentialService.class);
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final AuthAccountRepository accounts;
     private final CompanyAccountMailService mailer;
     private final TransactionTemplate tx;
-
-    public CorporateCredentialService(AuthAccountRepository accounts, CompanyAccountMailService mailer,
-            TransactionTemplate tx) {
-        this.accounts = accounts;
-        this.mailer = mailer;
-        this.tx = tx;
-    }
 
     @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)

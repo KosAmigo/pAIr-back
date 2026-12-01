@@ -2,6 +2,9 @@ package com.pair.domain.exam.entity;
 
 import java.time.Instant;
 
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -13,6 +16,8 @@ import jakarta.persistence.Table;
 /** 감독 동의와 환경 점검 결과. 대상자당 1건. */
 @Entity
 @Table(name = "proctor_consents")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ProctorConsent {
 
     @Id
@@ -30,8 +35,6 @@ public class ProctorConsent {
     @Column(name = "consented_at", nullable = false)
     private Instant consentedAt;
 
-    protected ProctorConsent() {}
-
     public ProctorConsent(Long participantId, String consentVersion, String envCheck, Instant consentedAt) {
         this.participantId = participantId;
         this.consentVersion = consentVersion;
@@ -39,8 +42,4 @@ public class ProctorConsent {
         this.consentedAt = consentedAt;
     }
 
-    public Long getParticipantId() { return participantId; }
-    public String getConsentVersion() { return consentVersion; }
-    public String getEnvCheck() { return envCheck; }
-    public Instant getConsentedAt() { return consentedAt; }
 }

@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.NoSuchElementException;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,6 +35,7 @@ import com.pair.domain.task.entity.Task;
  * 시작 가능 여부는 서버 시각으로만 판단한다. 응시자 PC 시계가 틀려도 모두 같은 순간에 시작한다.
  */
 @Service
+@RequiredArgsConstructor
 public class ExamEntryService {
 
     private static final int MAX_ENV_CHECK_CHARS = 20_000;
@@ -52,34 +54,15 @@ public class ExamEntryService {
     private final VisionSessionService vision;
     private final PhoneSetupPhotoService phoneSetupPhotos;
 
-    public ExamEntryService(ExamParticipantRepository participants, ProctorConsentRepository consents,
-            AttemptSubmitService attempts, AttemptRegistryService registry, ParticipantProgressService progress, ConnectionGraceService grace, TaskCatalogService catalog,
-            CompanyRepository companies, PairProperties props, ObjectMapper json, Clock clock, VisionSessionService vision,
-            PhoneSetupPhotoService phoneSetupPhotos) {
-        this.phoneSetupPhotos = phoneSetupPhotos;
-        this.companies = companies;
-        this.vision = vision;
-        this.participants = participants;
-        this.consents = consents;
-        this.attempts = attempts;
-        this.registry = registry;
-        this.progress = progress;
-        this.grace = grace;
-        this.catalog = catalog;
-        this.props = props;
-        this.json = json;
-        this.clock = clock;
-    }
-
     @Transactional(readOnly = true)
     public EntryInfoResponse info(String token) {
-        return view(find(token), clock.instant());
+        return view(participants.requireByInviteToken(token), clock.instant());
     }
 
     @Transactional
     public EntryInfoResponse consent(String token, ConsentRequest req) {
         Instant now = clock.instant();
-        ExamParticipant p = find(token);
+        ExamParticipant p = participants.requireByInviteToken(token);
         requireNotEnded(p.getSession(), now);
         if (vision.isActive(p.getSession()) && !VisionSessionService.CONSENT_VERSION.equals(req.consentVersion())) {
             throw new com.pair.global.error.CodedException(org.springframework.http.HttpStatus.BAD_REQUEST, "CONSENT_VERSION_MISMATCH",
@@ -209,11 +192,6 @@ public class ExamEntryService {
         if (!pr.finished() && p.getSession().phase(now) == ExamSession.Phase.ENDED) {
             throw new IllegalStateException("종료 시각이 지나 자동 제출을 기다리는 중입니다.");
         }
-    }
-
-    ExamParticipant find(String token) {
-        if (!InviteTokenService.looksValid(token)) throw new NoSuchElementException("입장 링크가 올바르지 않습니다.");
-        return participants.findByInviteTokenHash(InviteTokenService.hash(token)).orElseThrow(() -> new NoSuchElementException("입장 링크가 올바르지 않습니다."));
     }
 
     private ExamParticipant lock(String token) {

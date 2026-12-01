@@ -12,6 +12,7 @@ import com.pair.domain.company.service.CompanyInquiryService;
 import com.pair.domain.company.service.CompanyMemberService;
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.validation.annotation.Validated;
@@ -32,38 +33,30 @@ import jakarta.validation.Valid;
 @RestController
 @RequestMapping("/api/admin")
 @Validated
+@RequiredArgsConstructor
 public class AdminCompanyController {
 
     private final CompanyInquiryService inquiries;
     private final CompanyMemberService members;
     private final CompanyDeletionService deletion;
 
-    public AdminCompanyController(CompanyInquiryService inquiries, CompanyMemberService members,
-            CompanyDeletionService deletion) {
-        this.inquiries = inquiries;
-        this.members = members;
-        this.deletion = deletion;
-    }
-
     @GetMapping("/company-inquiries")
     public List<InquiryResponse> inquiries(CurrentUser user) {
-        requireAdmin(user);
+        user.requireAdmin();
         return inquiries.list();
     }
 
     @PostMapping("/company-inquiries/{inquiryId}/approve")
     public CompanyResponse approve(CurrentUser user, @PathVariable Long inquiryId) {
-        requireAdmin(user);
+        user.requireAdmin();
         return inquiries.approve(inquiryId, user.userId());
     }
 
     @PostMapping(value = "/company-inquiries/{inquiryId}/members", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public InquiryResponse replaceMembers(CurrentUser user, @PathVariable Long inquiryId,
             @org.springframework.web.bind.annotation.RequestParam("file") MultipartFile file) throws java.io.IOException {
-        requireAdmin(user);
-        if (file == null || file.isEmpty()) throw new IllegalArgumentException("회원 명단 파일(엑셀 또는 CSV)을 올려 주세요.");
-        String filename = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase();
-        if (!filename.endsWith(".csv") && !filename.endsWith(".xlsx")) throw new IllegalArgumentException("회원 명단은 엑셀(.xlsx) 또는 CSV 파일만 올릴 수 있습니다.");
+        user.requireAdmin();
+        CompanyInquiryService.requireRosterFile(file);
         return inquiries.replaceRoster(inquiryId, file.getBytes());
     }
 
@@ -71,7 +64,7 @@ public class AdminCompanyController {
     @PostMapping("/company-inquiries/{inquiryId}/dismiss")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void dismiss(CurrentUser user, @PathVariable Long inquiryId) {
-        requireAdmin(user);
+        user.requireAdmin();
         inquiries.dismiss(inquiryId, true);
     }
 
@@ -79,33 +72,33 @@ public class AdminCompanyController {
     @PostMapping("/company-inquiries/{inquiryId}/restore")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void restore(CurrentUser user, @PathVariable Long inquiryId) {
-        requireAdmin(user);
+        user.requireAdmin();
         inquiries.dismiss(inquiryId, false);
     }
 
     @PostMapping("/company-inquiries/{inquiryId}/reject")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void reject(CurrentUser user, @PathVariable Long inquiryId) {
-        requireAdmin(user);
+        user.requireAdmin();
         inquiries.reject(inquiryId, user.userId());
     }
 
     @GetMapping("/companies")
     public List<CompanyResponse> companies(CurrentUser user) {
-        requireAdmin(user);
+        user.requireAdmin();
         return members.allCompanies();
     }
 
     @GetMapping("/companies/{companyId}")
     public CompanyDetailResponse company(CurrentUser user, @PathVariable Long companyId) {
-        requireAdmin(user);
+        user.requireAdmin();
         return members.company(companyId);
     }
 
     /** 회사 삭제(소프트 삭제): 진행 중 회차가 있으면 409. 예정 회차 취소, 대기 초대 무효, 멤버 탈퇴 처리 */
     @DeleteMapping("/companies/{companyId}")
     public CompanyDeletionResponse delete(CurrentUser user, @PathVariable long companyId) {
-        requireAdmin(user);
+        user.requireAdmin();
         return deletion.delete(companyId, user);
     }
 
@@ -118,9 +111,5 @@ public class AdminCompanyController {
     @PostMapping("/members/{userId}/onboarding/reissue")
     public CompanyMemberResponse reissueOnboarding(CurrentUser user, @PathVariable long userId) {
         return CompanyMemberResponse.from(members.reissue(userId, user));
-    }
-
-    private static void requireAdmin(CurrentUser user) {
-        if (!user.isAdmin()) throw new com.pair.global.error.ForbiddenException("관리자 권한이 필요합니다.");
     }
 }

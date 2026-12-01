@@ -1,7 +1,6 @@
 package com.pair.domain.attempt.service;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -21,7 +20,6 @@ import com.pair.global.config.PairProperties;
 @Service
 public class RunRateLimitService {
 
-    private static final Duration WINDOW = Duration.ofMinutes(1);
     /** 키가 이만큼 쌓이면 1분이 지나 비어 있는 키를 한 번 쓸어 낸다(끝난 응시의 키가 메모리에 남지 않게) */
     private static final int SWEEP_AT = 1000;
 
@@ -40,9 +38,9 @@ public class RunRateLimitService {
         synchronized (calls) {
             if (calls.size() >= SWEEP_AT) sweep(now);
             Deque<Instant> q = calls.computeIfAbsent(key, k -> new ArrayDeque<>());
-            prune(q, now);
+            RateWindowService.prune(q, now);
             if (!q.isEmpty() && q.size() >= perMinute) {
-                long wait = Math.max(1, Duration.between(now, q.peekFirst().plus(WINDOW)).toSeconds() + 1);
+                long wait = RateWindowService.waitSeconds(q, now);
                 throw new TooManyRunsException("빌드·실행을 너무 자주 눌렀습니다. 1분에 " + perMinute + "번까지 할 수 있습니다. "
                         + wait + "초 뒤에 다시 시도해 주세요.");
             }
@@ -50,12 +48,8 @@ public class RunRateLimitService {
         }
     }
 
-    private static void prune(Deque<Instant> q, Instant now) {
-        while (!q.isEmpty() && Duration.between(q.peekFirst(), now).compareTo(WINDOW) >= 0) q.pollFirst();
-    }
-
     private void sweep(Instant now) {
-        calls.values().forEach(q -> prune(q, now));
+        calls.values().forEach(q -> RateWindowService.prune(q, now));
         calls.values().removeIf(Deque::isEmpty);
     }
 }

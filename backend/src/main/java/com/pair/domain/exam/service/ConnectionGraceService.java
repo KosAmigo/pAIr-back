@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.NoSuchElementException;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +25,7 @@ import com.pair.domain.exam.dto.ParticipantResponse;
  * 돌아오지 않는 경우도 주기 점검(expireAbsent)이 기록을 남긴다. 자동 탈락은 없고 감독 담당자가 확인하는 기록이다.
  */
 @Component
+@RequiredArgsConstructor
 public class ConnectionGraceService {
     static final Duration GRACE = Duration.ofMinutes(5);
     /** 이보다 오래 신호가 없다 돌아오면 "끊김"으로 본다 (잠깐의 네트워크 지연·브라우저 타이머 지연은 넘긴다) */
@@ -33,13 +35,6 @@ public class ConnectionGraceService {
     private final ProctorEventRepository events;
     private final ParticipantProgressService progress;
     private final Clock clock;
-
-    public ConnectionGraceService(ExamParticipantRepository participants, ProctorEventRepository events, ParticipantProgressService progress, Clock clock) {
-        this.participants = participants;
-        this.events = events;
-        this.progress = progress;
-        this.clock = clock;
-    }
 
     /** 이 대상자의 링크가 유예를 넘겨 쓸 수 없는 상태인가 (아직 기록되지 않았어도 판단한다) */
     public static boolean isExpired(ExamParticipant p, boolean started, boolean finished, Instant now) {

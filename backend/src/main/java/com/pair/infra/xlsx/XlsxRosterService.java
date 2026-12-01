@@ -14,7 +14,11 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.apache.poi.ss.usermodel.HorizontalAlignment;
 import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.xssf.usermodel.XSSFCellStyle;
+import org.apache.poi.xssf.usermodel.XSSFSheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 /**
  * 명단 엑셀(대상자·기업 회원)이 함께 쓰는 읽기·인쇄·저장 코드. 다른 부분(열 이름, 한 행을 DTO로 바꾸기)은 호출하는 쪽이 넘긴다.
@@ -27,6 +31,51 @@ public final class XlsxRosterService {
     @FunctionalInterface
     public interface RowMapper<T> {
         T map(int excelRow, List<String> values);
+    }
+
+    /**
+     * CSV 를 레코드(칸 목록)로 나눈다. RFC 4180: 칸 맨 앞의 따옴표만 따옴표 칸을 열고(칸 중간 따옴표는 글자 그대로),
+     * 따옴표 안에서는 쉼표·줄바꿈이 글자이며 ""는 따옴표 하나다. 맨 앞 BOM 은 버리고, 줄 끝은 LF·CRLF·CR 모두 된다.
+     * 빈 줄도 레코드(칸 하나, 빈 문자열)로 남겨 줄 번호가 어긋나지 않게 한다. 따옴표가 닫히지 않으면 IllegalArgumentException.
+     */
+    public static List<List<String>> parseCsv(String text) {
+        List<List<String>> out = new ArrayList<>();
+        List<String> row = new ArrayList<>();
+        StringBuilder cell = new StringBuilder();
+        boolean quoted = false;
+        int start = !text.isEmpty() && text.charAt(0) == '\uFEFF' ? 1 : 0;
+        for (int i = start; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (quoted) {
+                if (c == '"' && i + 1 < text.length() && text.charAt(i + 1) == '"') {
+                    cell.append('"');
+                    i++;
+                } else if (c == '"') {
+                    quoted = false;
+                } else {
+                    cell.append(c);
+                }
+            } else if (c == '"' && cell.isEmpty()) {
+                quoted = true;
+            } else if (c == ',') {
+                row.add(cell.toString());
+                cell.setLength(0);
+            } else if (c == '\n' || c == '\r') {
+                if (c == '\r' && i + 1 < text.length() && text.charAt(i + 1) == '\n') i++;
+                row.add(cell.toString());
+                cell.setLength(0);
+                out.add(row);
+                row = new ArrayList<>();
+            } else {
+                cell.append(c);
+            }
+        }
+        if (quoted) throw new IllegalArgumentException("CSV 따옴표가 닫히지 않았습니다.");
+        if (!cell.isEmpty() || !row.isEmpty()) {
+            row.add(cell.toString());
+            out.add(row);
+        }
+        return out;
     }
 
     /** xlsx 는 ZIP 이라 "PK" 로 시작한다 */
@@ -107,6 +156,47 @@ public final class XlsxRosterService {
         sh.getFooter().setLeft(footerLeft);
         sh.getFooter().setRight("&P / &N");
         if (repeatHeaderRow > 0) sh.setRepeatingRows(new CellRangeAddress(repeatHeaderRow, repeatHeaderRow, -1, -1));
+    }
+
+    /** "작성 안내" 시트: 제목 띠, 머리(순서·항목·내용), rows 의 {항목, 내용} 행. 인쇄 설정은 부르는 쪽이 한다. */
+    public static XSSFSheet guideSheet(XSSFWorkbook wb, XlsxStyleService st, String[][] rows) {
+        XSSFSheet sh = wb.createSheet("작성 안내");
+        sh.setDisplayGridlines(false);
+        sh.setTabColor(XlsxStyleService.MUTED);
+        widths(sh, 8, 24, 70);
+
+        XSSFCellStyle title = st.style(st.font(18, true, XlsxStyleService.WHITE, false), XlsxStyleService.BRAND, HorizontalAlignment.LEFT, false, false);
+        title.setIndention((short) 1);
+        st.band(sh, 0, 2, "작성 안내", title, 40);
+        sh.createRow(1).setHeightInPoints(8);
+
+        XSSFCellStyle head = st.style(st.font(11, true, XlsxStyleService.WHITE, false), XlsxStyleService.INK, HorizontalAlignment.CENTER, true, false);
+        XSSFCellStyle num = st.style(st.font(11, true, XlsxStyleService.BRAND, false), XlsxStyleService.BRAND_SOFT, HorizontalAlignment.CENTER, true, false);
+        XSSFCellStyle key = st.style(st.font(11, true, XlsxStyleService.INK, false), XlsxStyleService.ZEBRA, HorizontalAlignment.LEFT, true, true);
+        XSSFCellStyle text = st.style(st.font(11, false, XlsxStyleService.INK, false), XlsxStyleService.WHITE, HorizontalAlignment.LEFT, true, true);
+
+        Row h = sh.createRow(2);
+        h.setHeightInPoints(26);
+        String[] heads = {"순서", "항목", "내용"};
+        for (int c = 0; c < heads.length; c++) {
+            Cell cell = h.createCell(c);
+            cell.setCellValue(heads[c]);
+            cell.setCellStyle(head);
+        }
+        for (int i = 0; i < rows.length; i++) {
+            Row r = sh.createRow(3 + i);
+            r.setHeightInPoints(rows[i][1].length() > 60 ? 44 : 26);
+            Cell a = r.createCell(0);
+            a.setCellValue(i + 1);
+            a.setCellStyle(num);
+            Cell b = r.createCell(1);
+            b.setCellValue(rows[i][0]);
+            b.setCellStyle(key);
+            Cell c = r.createCell(2);
+            c.setCellValue(rows[i][1]);
+            c.setCellStyle(text);
+        }
+        return sh;
     }
 
     public static byte[] toBytes(Workbook wb) throws IOException {

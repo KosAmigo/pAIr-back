@@ -6,6 +6,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -14,17 +15,13 @@ import com.pair.global.config.VisionProperties;
 
 /** 추론 서버 /readyz 를 한 번 확인한다: 200 이고 modelsLoaded·gpu 가 모두 true 일 때만 준비됨. 키는 헤더로만 보낸다 */
 @Component
+@RequiredArgsConstructor
 public class VisionReadyProbe {
     private static final Duration TIMEOUT = Duration.ofSeconds(3);
 
     private final VisionProperties props;
     private final ObjectMapper json;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
-
-    public VisionReadyProbe(VisionProperties props, ObjectMapper json) {
-        this.props = props;
-        this.json = json;
-    }
 
     public boolean isReady(String baseUrl) {
         try {

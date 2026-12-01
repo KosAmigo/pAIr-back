@@ -13,8 +13,8 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
@@ -28,8 +28,9 @@ import jakarta.annotation.PreDestroy;
 /** HTTP session control and persistent /v1/stream connection to pair-vision. */
 @Component
 @Conditional(InferenceUrlConfigured.class)
+@Slf4j
+@RequiredArgsConstructor
 public class RunPodInferenceClient implements InferenceClient {
-    private static final Logger log = LoggerFactory.getLogger(RunPodInferenceClient.class);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(5);
     private static final int FRAME_HEADER_BYTES = 30;
 
@@ -41,12 +42,6 @@ public class RunPodInferenceClient implements InferenceClient {
     /** 지금 열린 스트림이 연결된 주소. 등록으로 주소가 바뀌면 옛 스트림을 닫고 새로 연다 */
     private volatile String socketBase = "";
     private volatile Listener listener;
-
-    public RunPodInferenceClient(VisionProperties props, InferenceEndpoint endpoint, ObjectMapper json) {
-        this.props = props;
-        this.endpoint = endpoint;
-        this.json = json;
-    }
 
     @Override
     public StartResult start(String sessionKey, Mode mode, long startedAtMs, boolean recalibrate) {

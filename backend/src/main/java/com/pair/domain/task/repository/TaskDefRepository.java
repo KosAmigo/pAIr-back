@@ -21,6 +21,7 @@ import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,6 +34,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * 실전(LIVE) 복사본은 내용 행이 없어 여기서 찾지 못한다. TaskCatalogService 가 원본 code 로 바꿔 부른다.
  */
 @Component
+@RequiredArgsConstructor
 public class TaskDefRepository {
 
     /** 직군별 안내 문구. 과제 내용이 아니라 평가 방식 안내라 코드에 둔다 */
@@ -54,17 +56,6 @@ public class TaskDefRepository {
     private final DocumentPageRepository pages;
     private final QuestionSourceRepository sources;
     private final ObjectMapper json;
-
-    public TaskDefRepository(TaskRepository records, TaskFileRepository files,
-            TaskQuestionRepository questions, DocumentPageRepository pages,
-            QuestionSourceRepository sources, ObjectMapper json) {
-        this.records = records;
-        this.files = files;
-        this.questions = questions;
-        this.pages = pages;
-        this.sources = sources;
-        this.json = json;
-    }
 
     /** 내용이 DB 에 있는 모든 과제 (원본만, 번호 순). 관리자 과제 콘솔 목록용 */
     @Transactional(readOnly = true)

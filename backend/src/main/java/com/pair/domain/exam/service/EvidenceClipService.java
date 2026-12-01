@@ -1,6 +1,5 @@
 package com.pair.domain.exam.service;
 
-import com.pair.global.security.InviteTokenService;
 import com.pair.infra.storage.SnapshotStorage;
 import java.time.Clock;
 import java.time.Duration;
@@ -15,6 +14,7 @@ import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.TreeSet;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,6 +39,7 @@ import com.pair.domain.exam.dto.ClipResponse;
  * 보관·삭제는 감독 사진과 같은 규칙(회차 종료 7일, 연장 반영)을 따른다 (ProctorService.purgeExpiredSnapshots).
  */
 @Service
+@RequiredArgsConstructor
 public class EvidenceClipService {
 
     public static final int MAX_FRAMES_PER_EVENT = 24;
@@ -65,26 +66,10 @@ public class EvidenceClipService {
     private final VisionPromotionService promotion;
     private final ExamSessionRepository sessions;
 
-    public EvidenceClipService(ExamParticipantRepository participants, ProctorEventRepository events, ProctorEventFrameRepository frames,
-            SnapshotValidationService validator, SnapshotStorage storage, Clock clock, VisionProperties vision,
-            VisionPromotionService promotion, ExamSessionRepository sessions) {
-        this.vision = vision;
-        this.promotion = promotion;
-        this.sessions = sessions;
-        this.participants = participants;
-        this.events = events;
-        this.frames = frames;
-        this.validator = validator;
-        this.storage = storage;
-        this.clock = clock;
-    }
-
     /** 응시자 PC 가 이벤트(clientId)에 증거 사진을 올린다. 같은 (출처, 시점)은 한 장만 있고 다시 보내면 건너뛴다 */
     @Transactional
     public void upload(String token, String clientId, ClipUploadRequest req) {
-        if (!InviteTokenService.looksValid(token)) throw new NoSuchElementException("입장 링크가 올바르지 않습니다.");
-        ExamParticipant p = participants.findByInviteTokenHash(InviteTokenService.hash(token))
-                .orElseThrow(() -> new NoSuchElementException("입장 링크가 올바르지 않습니다."));
+        ExamParticipant p = participants.requireByInviteToken(token);
         ExamSession s = p.getSession();
         if (!s.isProctoring()) throw new IllegalStateException("감독을 쓰지 않는 회차입니다.");
         // 서버 추론 회차의 증거 구간은 백엔드가 상시 저장분에서 승격한다. 응시자 PC 가 올리는 것은 받지 않는다

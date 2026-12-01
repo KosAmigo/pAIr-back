@@ -57,7 +57,7 @@ jobs:
           echo "::error::배포는 main 에서만 실행한다 (현재 ${GITHUB_REF})"
           exit 1
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # Windows 에서 붙여 넣은 값에 섞이는 \r(CRLF)을 지운다. known hosts 는 EC2_HOST 이름으로 다시 쓴다 (이름이 달라서 못 찾는 일을 막는다)
       - name: SSH setup

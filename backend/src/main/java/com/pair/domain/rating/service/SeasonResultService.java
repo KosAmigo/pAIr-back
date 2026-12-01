@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
  * </ul>
  */
 @Service
+@RequiredArgsConstructor
 public class SeasonResultService {
 
     private static final int MAX_SIZE = 100;
@@ -41,15 +43,6 @@ public class SeasonResultService {
     private final SeasonResultRepository results;
     private final AuthAccountRepository accounts;
     private final com.pair.domain.credit.service.CreditService credits;
-
-    public SeasonResultService(RatingService ratings, RatingEventRepository events, SeasonResultRepository results,
-                               AuthAccountRepository accounts, com.pair.domain.credit.service.CreditService credits) {
-        this.credits = credits;
-        this.ratings = ratings;
-        this.events = events;
-        this.results = results;
-        this.accounts = accounts;
-    }
 
     /** 끝난 시즌 목록(최근 것부터). 아직 저장하지 않은 끝난 시즌이 있으면 먼저 저장한다 */
     @Transactional
@@ -105,13 +98,18 @@ public class SeasonResultService {
     synchronized void closeFinished() {
         int current = ratings.currentSeason();
         for (int s : events.findSeasonIds()) {
-            if (s >= 1 && s < current && !results.existsBySeason(s)) close(s);
+            if (s >= 1 && s < current && !results.existsBySeason(s)) closeSeason(s);
         }
     }
 
     /** 시즌 하나를 원장에서 다시 계산해 저장한다(같은 시즌의 이전 결과는 지운다) */
     @Transactional
     public int close(int season) {
+        return closeSeason(season);
+    }
+
+    /** close 의 본문. seasons()/page() 가 이미 연 트랜잭션 안에서 부르므로(같은 전파·읽기 설정) 같은 클래스 호출이어도 트랜잭션이 이어진다 */
+    private int closeSeason(int season) {
         results.deleteBySeason(season);
         // 사람마다 그 시즌 이하 원장을 시간순으로: 마지막 값이 시즌 끝 MMR, 개수가 누적 반영 횟수
         Map<Long, List<RatingEvent>> byUser = new LinkedHashMap<>();

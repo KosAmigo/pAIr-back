@@ -2,8 +2,8 @@ package com.pair.domain.exam.service;
 
 import java.util.List;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -16,8 +16,9 @@ import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
  */
 @Component
 @ConditionalOnProperty(name = "pair.exam.scheduler-enabled", havingValue = "true", matchIfMissing = true)
+@Slf4j
+@RequiredArgsConstructor
 public class ExamSchedulerService {
-    private static final Logger log = LoggerFactory.getLogger(ExamSchedulerService.class);
     private static final long ONE_HOUR_MS = 3_600_000;
     private static final long FIVE_MINUTES_MS = 300_000;
 
@@ -28,17 +29,6 @@ public class ExamSchedulerService {
     private final ConnectionGraceService grace;
     private final EnvCheckPhotoService envPhotos;
     private final StreamRecorderService streams;
-
-    public ExamSchedulerService(AutoSubmitService autoSubmit, ProctorService proctor, ReminderService reminders,
-            InviteMailService mailer, ConnectionGraceService grace, EnvCheckPhotoService envPhotos, StreamRecorderService streams) {
-        this.envPhotos = envPhotos;
-        this.streams = streams;
-        this.grace = grace;
-        this.autoSubmit = autoSubmit;
-        this.proctor = proctor;
-        this.reminders = reminders;
-        this.mailer = mailer;
-    }
 
     @Scheduled(fixedDelayString = "${pair.exam.auto-submit-interval-ms:2000}")
     @SchedulerLock(name = "examCloseEndedSessions", lockAtMostFor = "PT1M", lockAtLeastFor = "PT1S")

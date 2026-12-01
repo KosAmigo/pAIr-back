@@ -1,7 +1,7 @@
 package com.pair.domain.taskgen.service;
 
+import static com.pair.domain.taskgen.service.GenTextService.nz;
 import com.pair.domain.taskgen.dto.BizDraftDto;
-import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -18,7 +18,7 @@ final class AnswerChoiceService {
 
     static GenCheckResultDto check(List<BizDraftDto.QuestionDraft> questions) {
         List<String> bad = new ArrayList<>();
-        List<BizDraftDto.QuestionDraft> qs = questions == null ? List.of() : questions;
+        List<BizDraftDto.QuestionDraft> qs = nz(questions);
         for (int i = 0; i < qs.size(); i++) {
             var q = qs.get(i);
             if (q == null || q.type() != BizDraftDto.Type.SINGLE || q.choices() == null) continue;

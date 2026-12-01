@@ -15,9 +15,8 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.DoubleAdder;
+import lombok.extern.slf4j.Slf4j;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * 생성 작업 하나가 부른 모델 호출을 저장하고 다시 꺼내 쓴다(이어 가기, 설계 7장). 작업마다 하나 만든다.
@@ -25,9 +24,9 @@ import org.slf4j.LoggerFactory;
  * 관문 검사처럼 동시에 도는 호출의 순서가 매번 달라도 같은 입력은 같은 자리를 찾는다.
  * 작업을 돌리는 스레드에 bind 해 두면 StageCallService 가 만들어질 때 이 객체를 집어 간다.
  */
+@Slf4j
 public final class JobCallService {
 
-    private static final Logger log = LoggerFactory.getLogger(JobCallService.class);
     private static final ThreadLocal<JobCallService> CURRENT = new ThreadLocal<>();
 
     private final String jobId;
@@ -136,7 +135,7 @@ public final class JobCallService {
      */
     void save(String hash, int nth, String stage, String label, String model, Object value, long inputTokens, long outputTokens, String via, long waitedMs) {
         try {
-            String vendor = vendorOf(model);
+            String vendor = vendorOrEmpty(model);
             String result = json.writeValueAsString(value);
             var existing = repo.findByJobIdAndInputHashAndNth(jobId, hash, nth);
             if (existing.isPresent()) {
@@ -153,7 +152,8 @@ public final class JobCallService {
         }
     }
 
-    static String vendorOf(String model) {
+    /** 모르는 모델이면 빈 글(ModelClient.vendorOf 는 예외를 던진다) */
+    static String vendorOrEmpty(String model) {
         return model == null ? "" : model.startsWith("claude") ? "anthropic" : model.startsWith("gpt") ? "openai" : "";
     }
 

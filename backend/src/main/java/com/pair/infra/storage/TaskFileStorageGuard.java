@@ -3,8 +3,7 @@ package com.pair.infra.storage;
 import java.net.URI;
 import java.util.Locale;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -16,9 +15,8 @@ import org.springframework.stereotype.Component;
  * 개발(DEV) 과제는 PDF 가 없어서 막지 않는다.
  */
 @Component
+@Slf4j
 public class TaskFileStorageGuard {
-
-    private static final Logger log = LoggerFactory.getLogger(TaskFileStorageGuard.class);
 
     private final String storage;
     private final String dbUrl;

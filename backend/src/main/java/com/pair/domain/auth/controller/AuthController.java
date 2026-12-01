@@ -18,6 +18,7 @@ import com.pair.domain.auth.service.AuthService;
 import com.pair.domain.auth.service.LoginAttemptService;
 import com.pair.global.error.UnauthorizedException;
 import com.pair.global.security.ClientIpResolver;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
@@ -38,17 +39,12 @@ import jakarta.validation.Valid;
 @RestController
 @RequestMapping("/api/auth")
 @Validated
+@RequiredArgsConstructor
 public class AuthController {
 
     private final AuthService auth;
     private final LoginAttemptService loginAttempts;
     private final ClientIpResolver clientIp;
-
-    public AuthController(AuthService auth, LoginAttemptService loginAttempts, ClientIpResolver clientIp) {
-        this.auth = auth;
-        this.loginAttempts = loginAttempts;
-        this.clientIp = clientIp;
-    }
 
     /** 가입 이메일로 인증 코드를 발송한다. */
     @PostMapping("/email-verifications")

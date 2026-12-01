@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +20,7 @@ import com.pair.domain.exam.repository.ExamParticipantRepository;
  * 그래서 메일이 실패해도 다시 보내지 않는다 (알림은 덤이고, 입장 링크는 초대 메일에 있다).
  */
 @Service
+@RequiredArgsConstructor
 public class ReminderService {
 
     static final Duration BEFORE_START = Duration.ofHours(24);
@@ -26,11 +28,6 @@ public class ReminderService {
 
     private final ExamParticipantRepository participants;
     private final Clock clock;
-
-    public ReminderService(ExamParticipantRepository participants, Clock clock) {
-        this.participants = participants;
-        this.clock = clock;
-    }
 
     /** @return 알림을 보낼 대상자 ID (이미 reminded_at 을 찍었다) */
     @Transactional

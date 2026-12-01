@@ -15,8 +15,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.BinaryMessage;
@@ -49,8 +49,9 @@ import jakarta.annotation.PreDestroy;
  * 방(room)과 짝 코드는 메모리에만 있다: 서버가 여러 대가 되면 같은 응시자가 같은 서버로 붙어야 한다(지금은 한 대 기준).
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor
 public class VisionRelayService extends AbstractWebSocketHandler implements InferenceClient.Listener {
-    private static final Logger log = LoggerFactory.getLogger(VisionRelayService.class);
     private static final Pattern PAIR_CODE = Pattern.compile("[A-Za-z0-9_-]{16,64}");
     private static final Pattern HINT = Pattern.compile("[A-Z_]{1,32}");
     private static final Pattern ITEM = Pattern.compile("[A-Za-z_]{1,24}");
@@ -137,20 +138,6 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
     private final AtomicInteger connections = new AtomicInteger();
     private final ExecutorService worker = Executors.newVirtualThreadPerTaskExecutor();
     private int sweeps;
-
-    public VisionRelayService(VisionSessionService sessions, StreamRecorderService recorder, InferenceClient inference,
-            VisionHealthService health, SupervisionPauseService pauses, VisionProperties props, ExamProperties examProps,
-            ObjectMapper json, Clock clock) {
-        this.sessions = sessions;
-        this.recorder = recorder;
-        this.inference = inference;
-        this.health = health;
-        this.pauses = pauses;
-        this.props = props;
-        this.examProps = examProps;
-        this.json = json;
-        this.clock = clock;
-    }
 
     @PostConstruct
     void register() {
@@ -259,6 +246,8 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
         log.info("서버 추론: 웹캠 연결 (대상자 {}, {})", room.participantId, room.exam ? "exam" : "check");
     }
 
+    // 잠그는 room 은 byCode 맵에서 꺼낸 공유 객체라 모두 같은 인스턴스다. removed 플래그로 정리와의 경합도 막는다
+    @SuppressWarnings("SynchronizationOnLocalVariableOrMethodParameter")
     private void helloPhone(WebSocketSession raw, String code) {
         Room room = PAIR_CODE.matcher(code).matches() ? byCode.get(code) : null;
         if (room == null) {

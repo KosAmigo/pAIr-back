@@ -1,5 +1,6 @@
 package com.pair.domain.taskgen.service;
 
+import static com.pair.domain.taskgen.service.GenTextService.blank;
 import com.pair.domain.taskgen.dto.BlueprintDto;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -156,10 +157,6 @@ final class BlueprintService {
         return new BlueprintDto(b.title(), b.summary(), b.code(), b.category(), b.competencies(), b.scenario(), b.api(), List.of(), b.examples(),
                 b.flaws(), b.judgments(), b.trapKeywords(), b.conclusion(), b.tables(), b.figures(), b.docs(), b.questionPlan(), b.cases(),
                 b.neededFiles(), b.fillers(), b.exampleSetups(), b.exampleNote());
-    }
-
-    static boolean blank(String s) {
-        return s == null || s.isBlank();
     }
 
     static <T> List<T> nz(List<T> l) {

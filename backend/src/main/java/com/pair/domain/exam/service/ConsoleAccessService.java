@@ -2,6 +2,7 @@ package com.pair.domain.exam.service;
 
 import java.util.NoSuchElementException;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.pair.domain.company.repository.CompanyRepository;
@@ -16,15 +17,11 @@ import com.pair.global.error.ForbiddenException;
  * 다른 회사의 회차는 있는지조차 알리지 않도록 404 로 막는다.
  */
 @Component
+@RequiredArgsConstructor
 public class ConsoleAccessService {
 
     private final ExamSessionRepository sessions;
     private final CompanyRepository companies;
-
-    public ConsoleAccessService(ExamSessionRepository sessions, CompanyRepository companies) {
-        this.sessions = sessions;
-        this.companies = companies;
-    }
 
     /** 회차 생성은 회사 매니저만 가능 */
     public void requireSessionCreation(CurrentUser user) {

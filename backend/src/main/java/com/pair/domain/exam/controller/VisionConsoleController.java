@@ -2,6 +2,7 @@ package com.pair.domain.exam.controller;
 
 import java.time.Instant;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -23,15 +24,11 @@ import com.pair.global.security.CurrentUser;
  */
 @RestController
 @RequestMapping("/api/console/sessions")
+@RequiredArgsConstructor
 public class VisionConsoleController {
 
     private final VisionStreamViewService streams;
     private final ConsoleAccessService access;
-
-    public VisionConsoleController(VisionStreamViewService streams, ConsoleAccessService access) {
-        this.streams = streams;
-        this.access = access;
-    }
 
     @GetMapping("/{sessionId}/participants/{participantId}/stream")
     public StreamListResponse list(CurrentUser user, @PathVariable Long sessionId, @PathVariable Long participantId,

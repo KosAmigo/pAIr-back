@@ -5,8 +5,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.NoSuchElementException;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,9 +35,9 @@ import com.pair.global.security.CurrentUser;
  * 감독 사진은 지우지 않는다: 회차 종료 뒤 보관 기간이 지나면 기존 주기 작업이 지운다.
  */
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class CompanyDeletionService {
-
-    private static final Logger log = LoggerFactory.getLogger(CompanyDeletionService.class);
 
     private final CompanyRepository companies;
     private final AuthAccountRepository accounts;
@@ -47,19 +47,6 @@ public class CompanyDeletionService {
     private final ExamSessionService examSessions;
     private final CompanyAccountEventRepository events;
     private final Clock clock;
-
-    public CompanyDeletionService(CompanyRepository companies, AuthAccountRepository accounts, AuthService auth,
-            CompanyInviteRepository invites, ExamSessionRepository sessions, ExamSessionService examSessions,
-            CompanyAccountEventRepository events, Clock clock) {
-        this.companies = companies;
-        this.accounts = accounts;
-        this.auth = auth;
-        this.invites = invites;
-        this.sessions = sessions;
-        this.examSessions = examSessions;
-        this.events = events;
-        this.clock = clock;
-    }
 
     @Transactional
     public CompanyDeletionResponse delete(long companyId, CurrentUser admin) {

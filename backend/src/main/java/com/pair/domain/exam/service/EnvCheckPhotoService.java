@@ -1,6 +1,5 @@
 package com.pair.domain.exam.service;
 
-import com.pair.global.security.InviteTokenService;
 import com.pair.infra.storage.SnapshotStorage;
 import java.time.Clock;
 import java.time.Duration;
@@ -8,6 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.NoSuchElementException;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +28,7 @@ import com.pair.global.config.ExamProperties;
  * 보관 기간은 감독 사진과 같다 (회차 종료 후 기본 7일, 지나면 파일만 지우고 기록은 남긴다).
  */
 @Service
+@RequiredArgsConstructor
 public class EnvCheckPhotoService {
     private static final Duration LATE_GRACE = Duration.ofMinutes(5);
     private static final int PURGE_BATCH = 500;
@@ -39,20 +40,10 @@ public class EnvCheckPhotoService {
     private final ExamProperties props;
     private final Clock clock;
 
-    public EnvCheckPhotoService(ExamParticipantRepository participants, EnvCheckPhotoRepository photos, SnapshotValidationService validator,
-            SnapshotStorage storage, ExamProperties props, Clock clock) {
-        this.participants = participants;
-        this.photos = photos;
-        this.validator = validator;
-        this.storage = storage;
-        this.props = props;
-        this.clock = clock;
-    }
-
     @Transactional
     public EnvCheckPhotoResponse upload(String token, EnvCheckPhotoRequest req) {
         Instant now = clock.instant();
-        ExamParticipant p = findParticipant(token);
+        ExamParticipant p = participants.requireByInviteToken(token);
         ExamSession s = p.getSession();
         if (!s.isProctoring()) throw new IllegalStateException("감독을 쓰지 않는 회차입니다.");
         if (s.getCanceledAt() != null) throw new IllegalStateException("취소된 회차입니다.");
@@ -122,10 +113,5 @@ public class EnvCheckPhotoService {
             total += batch.size();
         } while (batch.size() == PURGE_BATCH);
         return total;
-    }
-
-    private ExamParticipant findParticipant(String token) {
-        if (!InviteTokenService.looksValid(token)) throw new NoSuchElementException("입장 링크가 올바르지 않습니다.");
-        return participants.findByInviteTokenHash(InviteTokenService.hash(token)).orElseThrow(() -> new NoSuchElementException("입장 링크가 올바르지 않습니다."));
     }
 }

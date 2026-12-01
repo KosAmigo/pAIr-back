@@ -45,7 +45,29 @@ class RunPodClientTest {
     }
 
     @Test
-    @DisplayName("Pod 생성 요청: 기본 PyTorch 이미지·GPU 1장·8000/http·디스크·Global 볼륨·시작 명령·Secrets 참조 환경 변수, 키는 헤더로만")
+    @DisplayName("볼륨 ID 가 없으면 볼륨을 붙이지 않고 VISION_VOLUME 도 보내지 않는다. 시작 명령도 보내지 않는다(이미지 기본 사용)")
+    void createBodyWithoutVolume() {
+        RunPodProperties props = new RunPodProperties(KEY, "https://runpod.test", "", "", null, List.of("GPU-A"),
+                null, 0, null, null, "https://cb.test/internal/vision/events", null, null, true, 60, 30_000, 10);
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer noVolumeServer = MockRestServiceServer.bindTo(builder).build();
+        RunPodClient noVolumeClient = new RunPodClient(props, RunPodClient.configure(props, builder, false), new ObjectMapper());
+        noVolumeServer.expect(requestTo("https://runpod.test/v2/pods")).andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.image").value("ghcr.io/kosamigo/pair-vision:gpu"))
+                .andExpect(jsonPath("$.mounts").doesNotExist())
+                .andExpect(jsonPath("$.env.VISION_VOLUME").doesNotExist())
+                .andExpect(jsonPath("$.entrypoint").doesNotExist())
+                .andExpect(jsonPath("$.cmd").doesNotExist())
+                .andExpect(jsonPath("$.registry").doesNotExist())
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body(POD_JSON));
+
+        noVolumeClient.create(List.of("GPU-A"), "https://cb.test/internal/vision/events");
+
+        noVolumeServer.verify();
+    }
+
+    @Test
+    @DisplayName("Pod 생성 요청: 기본 이미지·GPU 1장·8000/http·디스크·Global 볼륨(있을 때)·Secrets 참조 환경 변수, 키는 헤더로만")
     void createBody() {
         server.expect(requestTo("https://runpod.test/v2/pods")).andExpect(method(HttpMethod.POST))
                 .andExpect(header("Authorization", "Bearer " + KEY))
@@ -53,8 +75,7 @@ class RunPodClientTest {
                 .andExpect(jsonPath("$.mounts.global[0].volumeId").value("vol-123"))
                 .andExpect(jsonPath("$.mounts.global[0].path").value("/vol"))
                 .andExpect(jsonPath("$.env.VISION_VOLUME").value("/vol"))
-                .andExpect(jsonPath("$.entrypoint[0]").value("/bin/bash")).andExpect(jsonPath("$.entrypoint[1]").value("-c"))
-                .andExpect(jsonPath("$.cmd[0]").value(RunPodClient.START_SCRIPT))
+                .andExpect(jsonPath("$.entrypoint").doesNotExist()).andExpect(jsonPath("$.cmd").doesNotExist())
                 .andExpect(jsonPath("$.gpu.id").value("GPU-A")).andExpect(jsonPath("$.gpu.count").value(1))
                 .andExpect(jsonPath("$.ports[0]").value("8000/http")).andExpect(jsonPath("$.disk").value(40))
                 .andExpect(jsonPath("$.registry").value("reg-auth-id"))

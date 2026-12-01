@@ -7,6 +7,9 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 /**
  * 티어 경계값 (tier_cutoffs). 계산할 때마다 한 줄 추가한다(지난 값도 남김).
@@ -14,6 +17,8 @@ import java.time.Instant;
  */
 @Entity
 @Table(name = "tier_cutoffs")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class TierCutoff {
 
     @Id
@@ -34,8 +39,6 @@ public class TierCutoff {
     @Column(name = "computed_at", nullable = false)
     private Instant computedAt;
 
-    protected TierCutoff() {}
-
     public TierCutoff(int seasonId, int population, String cutoffs, Instant computedAt) {
         this.seasonId = seasonId;
         this.population = population;
@@ -43,8 +46,4 @@ public class TierCutoff {
         this.computedAt = computedAt;
     }
 
-    public int getSeasonId() { return seasonId; }
-    public int getPopulation() { return population; }
-    public String getCutoffs() { return cutoffs; }
-    public Instant getComputedAt() { return computedAt; }
 }
