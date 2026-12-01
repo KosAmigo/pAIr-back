@@ -38,6 +38,12 @@ public class PdfService {
 
     /** title 은 첫 쪽 맨 위에 굵게 쓴다 */
     public Result make(String title, List<String> pages) {
+        // 마크다운 표시(머리 정보·소제목·표·굵게)가 있으면 회사 문서 틀로, 없으면 옛 방식(제목 + 글)으로 찍는다
+        if (PdfMarkdownService.isMarkdown(pages)) return new PdfHtmlService().make(title, pages);
+        return makePlain(title, pages);
+    }
+
+    private Result makePlain(String title, List<String> pages) {
         try (PDDocument doc = new PDDocument()) {
             PDFont regular = font(doc, "Regular");
             PDFont bold = font(doc, "Bold");

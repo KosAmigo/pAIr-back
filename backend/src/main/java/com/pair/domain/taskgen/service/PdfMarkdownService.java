@@ -1,0 +1,220 @@
+package com.pair.domain.taskgen.service;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 쪽별 글의 제한된 마크다운을 읽는다. 허용: # / ## 소제목, - 목록, | 표 |, **굵게**,
+ * 첫 쪽 맨 앞의 머리 정보 블록(문서 종류: 보고서 같은 "키: 값" 줄). 그 밖의 문법은 일반 글이다.
+ * plain() 은 기호를 걷어 낸 일반 글을 돌려준다 (검사·글자 수 예산이 기호 때문에 부풀지 않게).
+ */
+public final class PdfMarkdownService {
+
+    private PdfMarkdownService() {}
+
+    /** 머리 정보 블록에서 인정하는 키 */
+    static final List<String> META_KEYS = List.of("문서 종류", "회사명", "문서번호", "작성일", "작성 부서", "작성자", "보안 등급", "수신", "참조", "제목", "일시", "장소", "참석자");
+
+    private static final Pattern HEADING = Pattern.compile("^(#{1,2})\\s+(.+)$");
+    private static final Pattern BULLET = Pattern.compile("^-\\s+(.+)$");
+    private static final Pattern BOLD = Pattern.compile("\\*\\*(.+?)\\*\\*");
+    private static final Pattern SEPARATOR = Pattern.compile("^\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)*\\|?$");
+    private static final Pattern NUMBER = Pattern.compile("^[+\\-−]?[\\d,]+(\\.\\d+)?\\s*(%|원|건|명|개|일|시간|회|점|배|만원|억원|천원)?$");
+
+    /** 읽은 결과: 머리 정보 + 쪽별 HTML 조각 */
+    public record Parsed(Map<String, String> meta, List<String> pageHtml, boolean hasTitleHeading) {}
+
+    /** 마크다운 표시가 하나라도 있는지 (없으면 옛 방식으로 찍는다) */
+    public static boolean isMarkdown(List<String> pages) {
+        if (pages.isEmpty()) return false;
+        if (!metaOf(lines(pages.get(0))).isEmpty()) return true;
+        for (String p : pages) {
+            for (String l : lines(p)) {
+                String t = l.strip();
+                if (HEADING.matcher(t).matches() || t.startsWith("|") || BOLD.matcher(t).find()) return true;
+            }
+        }
+        return false;
+    }
+
+    public static Parsed parse(List<String> pages) {
+        Map<String, String> meta = metaOf(lines(pages.get(0)));
+        List<String> html = new ArrayList<>();
+        boolean title = false;
+        for (int i = 0; i < pages.size(); i++) {
+            List<String> ls = lines(pages.get(i));
+            if (i == 0) {
+                ls = ls.subList(metaLineCount(ls), ls.size());
+                for (String l : ls) if (l.strip().matches("^#\\s+.+")) title = true;
+            }
+            html.add(toHtml(ls));
+        }
+        return new Parsed(meta, html, title);
+    }
+
+    /** # / ## 소제목 글(기호 뺀 것) 목록 */
+    public static List<String> headings(String page) {
+        List<String> out = new ArrayList<>();
+        for (String l : lines(page == null ? "" : page)) {
+            Matcher h = HEADING.matcher(l.strip());
+            if (h.matches()) out.add(h.group(2).replace("**", "").strip());
+        }
+        return out;
+    }
+
+    /** 기호를 걷어 낸 일반 글 */
+    public static String plain(String page) {
+        if (page == null) return "";
+        List<String> out = new ArrayList<>();
+        List<String> all = lines(page);
+        // 머리 정보(문서번호·작성일 같은 번호·날짜 줄)는 검사용 글에서 뺀다. 소제목·목록 앞 번호("1. ", "붙임 1.")도 뺀다
+        for (String l : all.subList(metaLineCount(all), all.size())) {
+            String t = l.strip();
+            if (t.startsWith("|") && SEPARATOR.matcher(t).matches() && t.contains("-")) continue;
+            if (t.startsWith("|")) {
+                out.add(String.join(" ", cells(t)).replace("**", "").strip());
+                continue;
+            }
+            Matcher h = HEADING.matcher(t);
+            if (h.matches()) { out.add(h.group(2).replace("**", "")); continue; }
+            Matcher b = BULLET.matcher(t);
+            if (b.matches()) { out.add(b.group(1).replace("**", "")); continue; }
+            out.add(l.replace("**", ""));
+        }
+        out.replaceAll(x -> x.replaceFirst("^\\s*(붙임\\s*)?\\d+[.)]\\s+", ""));
+        return String.join("\n", out);
+    }
+
+    /**
+     * 쪽별 글 저장용(RAG 가 그대로 임베딩): 표는 파이프 행 그대로(머리 행 포함, 구분선은 뺌), 소제목은 그냥 줄,
+     * 머리 정보는 "키: 값" 줄, ** 같은 꾸밈 기호는 뺀다.
+     */
+    public static String ragText(String page) {
+        if (page == null) return "";
+        List<String> out = new ArrayList<>();
+        for (String l : lines(page)) {
+            String t = l.strip();
+            if (t.startsWith("|")) {
+                if (SEPARATOR.matcher(t).matches() && t.contains("-")) continue;
+                out.add("| " + String.join(" | ", cells(t)).replace("**", "") + " |");
+                continue;
+            }
+            Matcher h = HEADING.matcher(t);
+            if (h.matches()) { out.add(h.group(2).replace("**", "")); continue; }
+            out.add(l.replace("**", "").stripTrailing());
+        }
+        return String.join("\n", out).strip();
+    }
+
+    // ----- 내부 -----
+
+    private static List<String> lines(String s) {
+        return new ArrayList<>(List.of(s.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1)));
+    }
+
+    private static int metaLineCount(List<String> ls) {
+        int n = 0;
+        while (n < ls.size() && !ls.get(n).strip().isEmpty() && keyOf(ls.get(n)) != null) n++;
+        return n;
+    }
+
+    private static Map<String, String> metaOf(List<String> ls) {
+        Map<String, String> m = new LinkedHashMap<>();
+        int n = metaLineCount(ls);
+        for (int i = 0; i < n; i++) {
+            String l = ls.get(i);
+            m.put(keyOf(l), l.substring(colon(l) + 1).strip());
+        }
+        return m;
+    }
+
+    private static int colon(String l) {
+        int a = l.indexOf(':'), b = l.indexOf('：');
+        return a < 0 ? b : b < 0 ? a : Math.min(a, b);
+    }
+
+    private static String keyOf(String l) {
+        int c = colon(l);
+        if (c <= 0) return null;
+        String k = l.substring(0, c).strip().replace("**", "");
+        return META_KEYS.contains(k) ? k : null;
+    }
+
+    private static String toHtml(List<String> ls) {
+        StringBuilder sb = new StringBuilder();
+        int i = 0;
+        while (i < ls.size()) {
+            String t = ls.get(i).strip();
+            if (t.isEmpty()) { i++; continue; }
+            Matcher h = HEADING.matcher(t);
+            if (h.matches()) {
+                String tag = h.group(1).length() == 1 ? "h1" : "h2";
+                sb.append('<').append(tag).append('>').append(inline(h.group(2))).append("</").append(tag).append(">\n");
+                i++;
+            } else if (BULLET.matcher(t).matches()) {
+                sb.append("<ul>");
+                while (i < ls.size()) {
+                    Matcher b = BULLET.matcher(ls.get(i).strip());
+                    if (!b.matches()) break;
+                    sb.append("<li>").append(inline(b.group(1))).append("</li>");
+                    i++;
+                }
+                sb.append("</ul>\n");
+            } else if (t.startsWith("|")) {
+                List<List<String>> rows = new ArrayList<>();
+                boolean header = false;
+                while (i < ls.size() && ls.get(i).strip().startsWith("|")) {
+                    String r = ls.get(i).strip();
+                    if (SEPARATOR.matcher(r).matches() && r.contains("-")) { if (rows.size() == 1) header = true; }
+                    else rows.add(cells(r));
+                    i++;
+                }
+                sb.append(table(rows, header));
+            } else {
+                sb.append("<p>").append(inline(t)).append("</p>\n");
+                i++;
+            }
+        }
+        return sb.toString();
+    }
+
+    private static List<String> cells(String row) {
+        String r = row.strip();
+        if (r.startsWith("|")) r = r.substring(1);
+        if (r.endsWith("|")) r = r.substring(0, r.length() - 1);
+        List<String> out = new ArrayList<>();
+        for (String c : r.split("\\|", -1)) out.add(c.strip());
+        return out;
+    }
+
+    private static String table(List<List<String>> rows, boolean header) {
+        if (rows.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder("<table>");
+        for (int r = 0; r < rows.size(); r++) {
+            boolean th = header && r == 0;
+            if (th) sb.append("<thead>");
+            sb.append("<tr>");
+            for (String c : rows.get(r)) {
+                String tag = th ? "th" : "td";
+                sb.append('<').append(tag);
+                if (!th && NUMBER.matcher(c.replace("**", "")).matches()) sb.append(" class=\"num\"");
+                sb.append('>').append(inline(c)).append("</").append(tag).append('>');
+            }
+            sb.append(th ? "</tr></thead>" : "</tr>");
+        }
+        return sb.append("</table>\n").toString();
+    }
+
+    /** HTML 로 이스케이프한 뒤 **굵게** 만 바꾼다 */
+    static String inline(String s) {
+        return BOLD.matcher(esc(s)).replaceAll("<strong>$1</strong>");
+    }
+
+    static String esc(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+    }
+}
