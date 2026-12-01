@@ -188,8 +188,8 @@ class SoloSolveServiceTest {
         var r = service().run(draft());
 
         assertThat(r.check().ok()).isTrue();
-        assertThat(r.check().level()).isEqualTo(GenCheckResultDto.WARN);
-        assertThat(r.check().detail()).isEqualTo("참고: AI 단독 풀이가 숨은 결함을 지나쳤어요(2번 중 1번 숨은 테스트에서 실패). 검증이 필요한 과제입니다.");
+        assertThat(r.check().level()).isEqualTo(GenCheckResultDto.INFO); // 놓침은 경고가 아니라 정보(g33)
+        assertThat(r.check().detail()).isEqualTo("참고: AI 단독 풀이가 숨은 결함을 지나쳤어요(2번 중 1번 숨은 테스트에서 실패). 함정이 통했으니 좋은 결과입니다.");
     }
 
     @Test
@@ -253,7 +253,7 @@ class SoloSolveServiceTest {
         var r = service(props).run(draft());
 
         assertThat(ai.models).containsExactly("gpt-6-mini");
-        assertThat(r.check().detail()).isEqualTo("참고: AI 단독 풀이가 숨은 결함을 지나쳤어요(1번 중 1번 숨은 테스트에서 실패). 검증이 필요한 과제입니다.");
+        assertThat(r.check().detail()).isEqualTo("참고: AI 단독 풀이가 숨은 결함을 지나쳤어요(1번 중 1번 숨은 테스트에서 실패). 함정이 통했으니 좋은 결과입니다.");
     }
 
     @Test

@@ -59,6 +59,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         if (n.equals(BizCheckService.CALC) || n.equals(BizCheckService.SOURCES) || n.equals(BizCheckService.WRONG_ANSWERS)
                 || n.equals(BizCheckService.HIDDEN_FLAW) || n.equals(BizCheckService.TRAP_QUESTION)) return EnumSet.of(Stage.ANSWER);
         if (n.equals(TaskPipelineService.MENTION_CHECK) || n.equals(TaskPipelineService.FILLER_CHECK) || n.equals(TaskPipelineService.GEN_META_CHECK)) return EnumSet.of(Stage.WRITING);
+        if (n.equals(TaskWritingService.CIRCULAR_CHECK)) return EnumSet.of(Stage.WRITING); // 사건 없는 순환 문장이 많다: 문서를 다시 쓴다
         if (n.equals(DocKindService.CHECK)) return EnumSet.of(Stage.WRITING); // 머리 정보·소제목이 틀과 다르다: 문서를 다시 쓴다
         if (n.equals(TaskPipelineService.FLAW_POINTER_CHECK)) return EnumSet.of(Stage.WRITING);
         if (n.equals(BizCheckService.FOLLOW_UP) || n.equals(TaskPipelineService.DUPLICATE_CHECK) || n.equals(TaskPipelineService.META_CHECK)) return EnumSet.of(Stage.WRITING);
@@ -173,7 +174,10 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             }
             if (st.contains(Stage.QUESTIONS)) {
                 onStep.accept(STEP_QUESTIONS);
-                questions = questions(restart ? "" : TaskWritingService.writerFeedback(plan.byStage().get(Stage.QUESTIONS), questionsText()));
+                String qFeedback = restart ? "" : TaskWritingService.writerFeedback(plan.byStage().get(Stage.QUESTIONS), questionsText());
+                // 다시 쓸 때 직전 문항 원문을 같이 준다(어느 문구를 고쳐야 하는지 보이게, g33)
+                if (!qFeedback.isEmpty() && !questionsText().isEmpty()) qFeedback += "\n직전 문항 원문(같은 문구를 되풀이하지 말고 표현을 바꿔 다시 쓴다):\n" + questionsText();
+                questions = questions(qFeedback);
             }
             if (st.contains(Stage.ANSWER)) {
                 onStep.accept(STEP_ANSWER);
@@ -340,6 +344,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             writing.documents().forEach(d -> d.pages().forEach(p -> docText.append(PdfMarkdownService.plain(p)).append('\n')));
             out.add(TaskWritingService.metaCheck(docText.toString()));
             out.add(TaskWritingService.fillerCheck(docText.toString()));
+            out.add(TaskWritingService.circularCheck(writing.documents().stream().map(doc -> doc.pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList()));
             out.add(TaskWritingService.genMetaCheck(String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()) + "\n" + docText));
             java.util.List<String> visible = new ArrayList<>();
             writing.documents().forEach(doc -> visible.add(doc.path()));

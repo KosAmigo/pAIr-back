@@ -164,12 +164,18 @@ final class TaskWritingService {
         for (GenCheckResultDto c : failed) {
             sb.append("- ").append(c.name()).append(": ").append(rule(c.name())).append('\n');
             // 숫자·쪽·경로를 말하는 상세는 결함 정보가 아니니 그대로 준다(어느 숫자·어느 쪽인지 알아야 고친다)
-            if (c.name().equals(BizNumbersService.NAME) || c.name().equals(BizCheckService.FORMAT)) sb.append("  상세: ").append(c.detail()).append('\n');
+            if (c.name().equals(BizNumbersService.NAME) || c.name().equals(BizCheckService.FORMAT)
+                    || c.name().equals(TaskPipelineService.CHOICE_CHECK) || c.name().equals(BizQuestionService.CHECK)) sb.append("  상세: ").append(c.detail()).append('\n');
             String detail = GenTextService.norm(c.detail());
+            List<String> quotes = StageRouteService.quotes(c.detail());
             int shown = 0;
             for (String s : sentences(previousText)) {
                 String n = GenTextService.norm(s);
-                if (n.length() >= 10 && detail.contains(n) && shown++ < 5) sb.append("  고칠 문장: ").append(s).append('\n');
+                // 점검이 문장의 일부만 인용해도 그 문장을 보인다(인용이 문장 안에 들어 있는 경우)
+                if (n.length() >= 10 && (detail.contains(n) || quotes.stream().anyMatch(n::contains)) && shown++ < 5) sb.append("  고칠 문장: ").append(s).append('\n');
+            }
+            if (shown == 0) { // 이전 글에서 문장을 못 찾았어도 점검이 지적한 문구는 알려 준다(같은 문구를 또 쓰지 않게)
+                for (String q : StageRouteService.rawQuotes(c.detail()).stream().limit(3).toList()) sb.append("  지적된 문구(같은 문구와 같은 뜻의 말을 다시 쓰지 않는다): ").append(q).append('\n');
             }
         }
         return sb.toString();
@@ -206,6 +212,7 @@ final class TaskWritingService {
         if (check.equals(TaskPipelineService.FLAW_POINTER_CHECK)) return "설명은 상황과 '추가:' 기능, 정할 것만 쓴다. 기존 계산·동작·결과를 기록·대장과 대조·검토·점검하라는 문장은 배경으로도 쓰지 않고, api 밖 클래스 이름은 쓰지 않는다.";
         if (check.equals(TaskPipelineService.GEN_META_CHECK)) return "파일 수, 글자 수, 맥락·첨부 한도, 필요한 자료 같은 과제 생성 정보는 쓰지 않는다.";
         if (check.equals(DocKindService.CHECK)) return "문서마다 첫 쪽 맨 앞에 머리 정보 줄(문서 종류, 문서번호, 작성일, 작성 부서 …)을 쓰고, 문서 종류 틀의 ## 소제목(번호 붙임)을 그대로 따른다. 소제목 아래는 그 소제목의 실제 내용만 쓴다.";
+        if (check.equals(CIRCULAR_CHECK)) return "'안건으로 다뤘다·범위에 포함됐다·항목으로 구성됐다' 꼴로 항목 이름만 되풀이하지 않는다. 모든 사실을 구체적 사건(날짜, 사람, 숫자, 무엇을 했는지) 안에 넣어 쓴다.";
         if (check.equals(TaskPipelineService.DUPLICATE_CHECK)) return "같은 문장은 한 번만 쓴다. 각 사실은 가장 자연스러운 한 곳에 둔다.";
         if (check.equals(TaskPipelineService.HAN_CHECK)) return "한자(漢字)와 중국어 글자 없이 한글로만 쓴다.";
         if (check.equals(TaskPipelineService.FACTS_CHECK)) return "사실 목록의 문장을 하나도 빼지 말고 그대로 넣는다.";
@@ -221,12 +228,22 @@ final class TaskWritingService {
     private static final String BS_R = "\\R";
     private static final java.util.regex.Pattern HAN = java.util.regex.Pattern.compile("\\p{IsHan}+");
 
+    /** 메일 머리 줄(보낸 사람·받는 사람·제목·날짜)과 문서 머리 정보 줄(문서 종류·문서번호 …): "키: 값" 꼴이라 문서끼리 같아도 되풀이가 아니다(2026-12-01 g33 오탐) */
+    private static final Pattern HEADER_LINE = Pattern.compile("^\\s*[-*]?\\s*(보낸\\s*(사람|이)|받는\\s*(사람|이)|발신|수신|참조|제목|날짜|일시|장소|참석자|첨부|문서\\s*종류|회사명|문서\\s*번호|작성\\s*일|작성\\s*부서|작성자|시행일|보안\\s*등급|보존\\s*기한)\\s*[:：]");
+
+    static String withoutHeaderLines(String text) {
+        if (text == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (String line : text.split(BS_R)) if (!HEADER_LINE.matcher(line).find()) sb.append(line).append('\n');
+        return sb.toString();
+    }
+
     /** 같은 문장(띄어쓰기·문장부호 무시)이 자료에 두 번 이상 나오면 실패: 사실은 가장 자연스러운 한 곳에 한 번만 둔다. 짧은 줄(제목 등)은 세지 않는다 */
     static GenCheckResultDto duplicateCheck(List<String> pages, String briefText, BlueprintDto bp) {
         Map<String, List<String>> seen = new LinkedHashMap<>();
         for (String page : pages) { // 문서끼리는 모든 문장을 센다. 쪽 제목(첫 줄)은 세지 않는다
             String[] lines = page.split(BS_R, 2);
-            String body = lines.length > 1 ? lines[1] : "";
+            String body = lines.length > 1 ? withoutHeaderLines(lines[1]) : "";
             for (String s : sentences(body)) {
                 String n = GenTextService.norm(s);
                 if (n.length() >= MIN_SENTENCE_CHARS) seen.computeIfAbsent(n, k -> new ArrayList<>()).add(s);
@@ -377,6 +394,8 @@ final class TaskWritingService {
      * g9: 짧은 이름(띄어쓰기 뺀 7자 미만, 예: '문의 이력', '생산 마감')이나 낱말 일치는 같은 문장에 지목 동사(대조·확인·참고·비교·살펴·보고)가 있을 때만 건다
      */
     private static final Pattern POINTING_VERB = Pattern.compile("대조|확인|참고|비교|살펴|보고(?!서)|검토");
+    /** 자료 이름 속 부서명(…팀, …본부, …센터, …실) */
+    private static final Pattern DEPARTMENT = Pattern.compile("[가-힣]{2,}(팀|본부|센터|부서|실)");
     /** 이 길이(띄어쓰기 뺀 글자 수)보다 짧은 자료 이름은 지목 동사가 있을 때만 지목으로 본다 */
     private static final int SHORT_NAME = 7;
 
@@ -391,9 +410,16 @@ final class TaskWritingService {
             if (name.isEmpty()) continue;
             String flat = name.replaceAll("\\s+", "");
             List<String> words = java.util.Arrays.stream(name.split("[\\s_()\\-]+")).filter(w -> w.length() >= 2).toList();
+            // 이름 속 부서명("고객경험팀 검토 메일" 의 고객경험팀): 요청 글·문항이 그 부서를 말하면 어느 자료인지 짐작된다(g33)
+            List<String> depts = java.util.Arrays.stream(name.split("[\\s_()\\-]+")).filter(w -> DEPARTMENT.matcher(w).matches()).toList();
             for (var e : parts.entrySet()) {
                 for (String s : sentences(String.join("\n", e.getValue()))) {
                     String sf = s.replaceAll("\\s+", "");
+                    String dept = depts.stream().filter(sf::contains).findFirst().orElse(null);
+                    if (dept != null) {
+                        hits.add("[" + e.getKey() + "] 필요한 자료 '" + name + "' 의 부서명 '" + dept + "': " + s.strip());
+                        break;
+                    }
                     boolean pointing = POINTING_VERB.matcher(s).find();
                     boolean exact = flat.length() >= 3 && sf.contains(flat) && (flat.length() >= SHORT_NAME || pointing);
                     boolean byWords = words.size() >= 2 && words.stream().allMatch(sf::contains) && pointing;
@@ -459,6 +485,51 @@ final class TaskWritingService {
         if (hits.isEmpty()) return new GenCheckResultDto(TaskPipelineService.FILLER_CHECK, true, "동작만 서술하는 문장이 없습니다.");
         return new GenCheckResultDto(TaskPipelineService.FILLER_CHECK, false, "문서에 사람의 동작만 서술하거나 같은 꼴로 되풀이되는 문장이 있습니다(" + hits.size() + "개): "
                 + String.join(" / ", hits.subList(0, Math.min(3, hits.size()))), GenCheckResultDto.WARN);
+    }
+
+    static final String CIRCULAR_CHECK = "문서가 사건 없이 항목만 나열하지 않음";
+    /** 사실 몇 개를 부풀리는 메타·순환 문장("X팀은 Y를 안건으로 다뤘다", "범위에 포함됐다", "항목으로 구성됐다"). 날짜·숫자가 든 문장(사건)은 세지 않는다 */
+    private static final Pattern CIRCULAR = Pattern.compile("(안건|논의\\s*사항|검토\\s*항목|점검\\s*항목|확인\\s*항목)(으로|에)\\s*(다뤘|다루었|다뤄|다룬|올렸|올라|포함|상정|들어)"
+            + "|(범위|대상|목록|항목)에\\s*(포함|들어|해당)|항목으로\\s*(구성|이루어|정리|나뉘)|(구성|포함)(됐|되었|되어\\s*있|돼\\s*있)"
+            + "|(을|를)\\s*(다루는|다룬|담은|정리한)\\s*(문서|자료|표|항목)(이다|입니다)");
+    /** 항목 이름을 가리키는 말: 한 문장에 서로 다른 것이 둘 이상 있으면(숫자·날짜 없이) 사건이 아니라 문서 설명이다 */
+    private static final Pattern META_NOUN = Pattern.compile("안건|의제|범위|대상|항목|구성|바탕|배경|흐름|연결 관계|논의|담는|다뤘|다루");
+    /**
+     * 한 문서에서 이 비율(%) 이상이 그런 문장이고 3개 이상이면 실패. g33 실제 문서로 잰 값: 필요한 문서 22~45%, 헷갈리는 자료 0~2%
+     * (2026-12-01 g33 regional-survey-review: 사실 3~4개를 쪽당 1000자로 부풀린 문장이 본문 대부분인데 군더더기 검사는 통과)
+     */
+    static final int CIRCULAR_RATIO_PERCENT = 20;
+    static final int CIRCULAR_MIN = 3;
+
+    /** 문서 하나의 글에서 순환·메타 문장의 밀도를 본다. 문서마다 따로 보고 하나라도 높으면 실패(작성 단계를 다시 한다) */
+    static GenCheckResultDto circularCheck(List<String> documentTexts) {
+        List<String> bad = new ArrayList<>(), samples = new ArrayList<>();
+        for (int d = 0; d < documentTexts.size(); d++) {
+            List<String> all = new ArrayList<>(), hits = new ArrayList<>();
+            for (String line : withoutHeaderLines(documentTexts.get(d)).split(BS_R)) {
+                String t = line.strip();
+                if (t.isEmpty() || t.startsWith("#") || t.startsWith("|")) continue;
+                for (String s : sentences(t.replaceFirst("^[-*]\\s+", ""))) {
+                    if (s.length() < 8) continue;
+                    all.add(s);
+                    if (!s.matches(".*\\d.*") && (CIRCULAR.matcher(s).find() || distinctNouns(s) >= 2)) hits.add(s);
+                }
+            }
+            if (hits.size() >= CIRCULAR_MIN && hits.size() * 100 >= all.size() * CIRCULAR_RATIO_PERCENT) {
+                bad.add("문서 " + (d + 1) + ": 문장 " + all.size() + "개 중 " + hits.size() + "개");
+                samples.addAll(hits.subList(0, Math.min(3, hits.size())));
+            }
+        }
+        if (bad.isEmpty()) return new GenCheckResultDto(CIRCULAR_CHECK, true, "항목만 나열하는 순환 문장이 많지 않습니다.");
+        return new GenCheckResultDto(CIRCULAR_CHECK, false, String.join(", ", bad) + "가 사건 없이 항목만 나열합니다('안건으로 다뤘다·범위에 포함됐다·항목으로 구성됐다' 꼴): "
+                + String.join(" / ", samples.subList(0, Math.min(5, samples.size()))));
+    }
+
+    private static int distinctNouns(String s) {
+        java.util.Set<String> found = new java.util.LinkedHashSet<>();
+        var m = META_NOUN.matcher(s);
+        while (m.find()) found.add(m.group());
+        return found.size();
     }
 
     /** 반복 군더더기를 작성 단계에 되돌릴 때 붙이는 안내(결함 정보 없이 이전 글의 문장만 인용) */

@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-/** 비개발 과제 검사 14개 (설계 6장 + 검수 결과로 더한 3개 + E2·E3 검사 2개) */
+/** 비개발 과제 검사 16개 (설계 6장 + 검수 결과로 더한 3개 + E2·E3 검사 2개 + g33 로 더한 2개) */
 public final class BizCheckService {
 
     // 기준 문서(pAIr-docs 설계/좋은_과제_기준.md, 2026-11-24 개정) 번호 대응.
@@ -40,6 +40,8 @@ public final class BizCheckService {
     static final String TRAP_QUESTION = "함정 문항이 자료 대조를 요구함"; // E3, M3 (단순 조회·같은 계산 반복 금지)
     static final String CSV_SIZE = "CSV가 짧은 값 표임"; // M6 (CSV 에 메모 문장 칸·과한 행이 들어가면 필요한 묶음이 한도를 넘는다)
     static final String CSV_COPY = "문서가 CSV를 옮겨 적지 않음"; // M6, Q4 (한 문서로 풀리면 CSV·다른 문서가 필요 없다)
+    static final String TRAP_REPEAT = "같은 함정 단답이 많지 않음"; // M3, Q3 (같은 함정 계산을 반복하는 단답: 하나를 알면 다 맞힘, g33)
+    static final String ROUND_WORDING = "단답 자릿수 지시가 정답과 맞음"; // M1, M2 (문항이 소수 N째 자리를 요구하는데 정답은 정수: 모순, g33 B11)
 
     /** 근거 문장이 응시자에게 해석을 지시하는 말투 */
     private static final Pattern DIRECTIVE = Pattern.compile("판단하지\\s*않|해서는\\s*안|하면\\s*안\\s*된|혼동하지|만으로.*하지\\s*않"
@@ -238,6 +240,14 @@ public final class BizCheckService {
                 check(CSV_COPY, d -> {
                     if (ctx.problem != null) return skipped();
                     return csvCopy(d);
+                }),
+                check(TRAP_REPEAT, d -> {
+                    if (ctx.problem != null) return skipped();
+                    return trapRepeat(d);
+                }),
+                check(ROUND_WORDING, d -> {
+                    if (ctx.problem != null) return skipped();
+                    return roundWording(d);
                 }));
     }
 
@@ -301,13 +311,105 @@ public final class BizCheckService {
 
     // ── 새 검사들 ─────────────────────────────
 
+    /** 같은 열 묶음(둘 이상)을 읽는 단답이 이 수를 넘으면 같은 함정 계산의 반복이다 */
+    static final int MAX_SAME_TRAP_SHORTS = BizBlueprintService.MAX_SAME_TRAP_SHORTS;
+
+    /** 계산식이 읽는 (파일, 열) 묶음. 열이 둘 미만이면 빈 집합(칸 하나 읽기는 같은 계산으로 보지 않는다) */
+    static Set<String> columnSignature(String calc) {
+        Set<String> cols = new java.util.TreeSet<>();
+        if (calc == null) return cols;
+        Matcher m = CALC_REF.matcher(calc);
+        while (m.find()) cols.add(m.group(1) + "#" + m.group(3));
+        return cols.size() >= 2 ? cols : new java.util.TreeSet<>();
+    }
+
+    /** values[i] 가 다른 값 둘 또는 셋의 합이나 차인가(작은 값은 우연히 같기 쉬워 100 미만은 보지 않는다) */
+    static boolean isSumOfOthers(List<Double> values, int i) {
+        Double target = values.get(i);
+        if (target == null || Math.abs(target) < 100) return false;
+        List<Double> others = new ArrayList<>();
+        for (int k = 0; k < values.size(); k++) if (k != i && values.get(k) != null && Math.abs(values.get(k)) >= 10) others.add(values.get(k));
+        for (int a = 0; a < others.size(); a++) {
+            for (int b = a + 1; b < others.size(); b++) {
+                if (close(target, others.get(a) + others.get(b)) || close(target, Math.abs(others.get(a) - others.get(b)))) return true;
+                for (int c = b + 1; c < others.size(); c++) {
+                    if (close(target, others.get(a) + others.get(b) + others.get(c))) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * M3: 같은 함정 계산을 되풀이하는 단답. (1) 같은 열 묶음을 읽는 단답이 3개 이상, (2) 답이 다른 단답들의 합·차인 합산 문항이면 fail.
+     * 단답을 새로 쓰는 일은 설계도의 문항 계획이라 설계도부터 다시 한다(2026-12-01 g33: popup Q2·Q3·Q5, regional Q2·Q3)
+     */
+    static GenCheckResultDto trapRepeat(BizDraftDto d) {
+        List<String> bad = new ArrayList<>();
+        Map<Set<String>, List<Integer>> bySig = new LinkedHashMap<>();
+        List<Double> values = new ArrayList<>();
+        List<Integer> shortNo = new ArrayList<>();
+        for (int i = 0; i < d.questions().size(); i++) {
+            var q = d.questions().get(i);
+            if (q.type() != BizDraftDto.Type.SHORT) continue;
+            shortNo.add(i + 1);
+            values.add(q.accepted().isEmpty() ? null : BizTableService.num(q.accepted().get(0)));
+            Set<String> sig = columnSignature(q.calc());
+            if (!sig.isEmpty()) bySig.computeIfAbsent(sig, k -> new ArrayList<>()).add(i + 1);
+        }
+        bySig.forEach((sig, qs) -> {
+            if (qs.size() > MAX_SAME_TRAP_SHORTS) bad.add("Q" + qs.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining("·Q")) + " 가 같은 열(" + sig + ")로 같은 함정 계산을 되풀이합니다");
+        });
+        for (int k = 0; k < values.size(); k++) {
+            if (isSumOfOthers(values, k)) bad.add("Q" + shortNo.get(k) + " 의 답이 다른 단답들의 합·차입니다(합산 문항)");
+        }
+        return bad.isEmpty() ? ok("같은 함정 계산을 되풀이하거나 합산하는 단답이 없습니다.")
+                : fail(String.join(" / ", bad) + ". 같은 함정을 묻는 단답은 " + MAX_SAME_TRAP_SHORTS + "개까지, 나머지는 다른 계산이나 판단 문항으로 바꾸세요.").withStages("BLUEPRINT");
+    }
+
+    private static final Pattern DECIMAL_WORDING = Pattern.compile("소수\\s*(첫|둘|셋)\\s*째\\s*자리");
+    private static final Pattern CALC_ROUND = Pattern.compile("round\\(.*,\\s*(-?\\d)\\s*\\)\\s*$");
+
+    /**
+     * M1·M2: 단답 문구가 소수 N째 자리를 요구하는데 계산식의 round 자릿수가 다르면(정답은 정수 버림값 등) 문구와 정답이 모순이다.
+     * 2026-12-01 g33 consultation-bonus-review: "소수 첫째 자리까지 반올림"을 요구하는데 정답은 정수. 문구를 고치면 되므로 문항 글 단계를 다시 한다
+     */
+    static GenCheckResultDto roundWording(BizDraftDto d) {
+        List<String> bad = new ArrayList<>();
+        for (int i = 0; i < d.questions().size(); i++) {
+            var q = d.questions().get(i);
+            if (q.type() != BizDraftDto.Type.SHORT) continue;
+            Matcher w = DECIMAL_WORDING.matcher(q.content());
+            if (!w.find()) continue;
+            int want = w.group(1).equals("첫") ? 1 : w.group(1).equals("둘") ? 2 : 3;
+            Matcher r = CALC_ROUND.matcher(q.calc().strip());
+            boolean intAnswer = q.accepted().stream().noneMatch(a -> a.contains("."));
+            int digits = r.find() ? Integer.parseInt(r.group(1)) : -99;
+            if ((digits != -99 && digits != want) || (digits == -99 && intAnswer && !q.accepted().isEmpty() && want > 0 && isWhole(q.accepted().get(0)) && usesFloorTrick(q.calc()))) {
+                bad.add("Q" + (i + 1) + " 문구는 소수 " + want + "째 자리를 요구하는데 정답 계산은 " + (digits == -99 ? "정수 처리" : "소수 " + digits + "자리") + "입니다");
+            }
+        }
+        return bad.isEmpty() ? ok("단답 문구의 자릿수 지시가 정답과 맞습니다.")
+                : fail(String.join(" / ", bad) + ". 반올림·자릿수 지시를 문구에서 빼고 '~에 기재되는 값'으로 물으세요.").withStages("QUESTIONS");
+    }
+
+    private static boolean isWhole(String s) {
+        Double v = BizTableService.num(s);
+        return v != null && v == Math.rint(v);
+    }
+
+    /** 계산식이 x-0.5·x+0.5 꼴로 반올림·버림을 흉내 내는가 */
+    private static boolean usesFloorTrick(String calc) {
+        return calc != null && calc.matches(".*[-+]\\s*0\\.5.*");
+    }
+
     /** 계산식의 v(...) 조회 */
     private static final Pattern CALC_LOOKUP = Pattern.compile("v\\(\"[^\"]*\"\\s*,\\s*\"[^\"]*\"\\s*,\\s*\"[^\"]*\"\\s*\\)");
     /** round(식, 자릿수) 의 자릿수 */
     private static final Pattern ROUND_DIGITS = Pattern.compile(",\\s*\\d\\s*\\)");
     private static final Pattern CALC_LITERAL = Pattern.compile("(?<![\\w.])\\d+(?:\\.\\d+)?(?![\\w.])");
-    /** 단위 바꾸기·기간에 흔히 쓰는 수(퍼센트, 천·만 단위, 12달, 365일 등)는 자료에 없어도 된다 */
-    private static final Set<String> CALC_UNIT = Set.of("0", "1", "2", "7", "12", "24", "30", "52", "60", "100", "365", "1000", "10000", "1000000");
+    /** 단위 바꾸기·기간에 흔히 쓰는 수(퍼센트, 천·만 단위, 12달, 365일 등)와 반올림용 0.5(x+0.5, x-0.5)는 자료에 없어도 된다(2026-12-01 g33: 0.5 를 오탐) */
+    private static final Set<String> CALC_UNIT = Set.of("0", "0.5", "1", "2", "7", "10", "12", "24", "30", "52", "60", "100", "365", "1000", "10000", "1000000");
 
     /**
      * 단답형 계산식에 v(...) 조회가 아닌 숫자를 직접 쓰면 그 숫자가 응시자에게 보이는 글(설명·요구사항·자료)이나 문항 문구에 있어야 한다.

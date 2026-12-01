@@ -106,11 +106,17 @@ final class DevBlueprintService {
                 if (!blank(e.input()) && call.matcher(e.input()).find()) exampleLiterals.add(literals(e.input()));
             }
             if (!exampleLiterals.isEmpty()) {
-                int mirrors = 0;
+                int mirrors = 0, others = 0;
                 for (var c : nz(b.cases())) {
                     String raw = (c.situation() == null ? "" : c.situation()) + " " + (c.basis() == null ? "" : c.basis());
                     String t = GenTextService.norm(raw);
-                    if (call.matcher(raw).find() && exampleLiterals.stream().anyMatch(lits -> lits.stream().allMatch(l -> t.contains(GenTextService.norm(l))))) mirrors++;
+                    if (!call.matcher(raw).find()) continue;
+                    if (exampleLiterals.stream().anyMatch(lits -> lits.stream().allMatch(l -> t.contains(GenTextService.norm(l))))) mirrors++;
+                    else others++;
+                }
+                // g33: 새 함수의 숨은 테스트가 예시 하나뿐이면 함정 데이터를 지나지 않아 정책은 고치고 새 함수는 대충 짜도 통과한다
+                if (mirrors >= 1 && others == 0) {
+                    bad.add("추가 메서드 " + name + "() 의 숨은 테스트가 예시를 되풀이하는 사례뿐입니다. 함정 데이터(결함 사례가 쓰는 입력 종류)를 지나는 사례를 1개 이상 더하세요(판단 지점이 정하는 값은 피함)");
                 }
                 if (mirrors == 0) bad.add("추가 메서드 " + name + "() 의 예 '" + nz(b.examples()).stream().filter(e -> !blank(e.input()) && call.matcher(e.input()).find()).map(e -> e.input() + " → " + e.expected()).findFirst().orElse("") + "' 를 확인하는 사례(cases)가 없습니다. 예 하나와 같은 입력(따옴표 값·숫자)으로 " + name + "() 를 부르는 사례를 1개 두세요");
                 if (mirrors > 1) bad.add("추가 메서드 " + name + "() 의 예를 그대로 되풀이하는 사례가 " + mirrors + "개입니다. 1개까지만 두고 나머지는 결함·흔한 오답·자료가 정한 경계를 보는 사례로 바꾸거나 빼세요");
@@ -250,7 +256,7 @@ final class DevBlueprintService {
     private static final Pattern LITERAL = Pattern.compile("\"[^\"]*\"|\\d+(?:[.,]\\d+)*");
 
     /** 입력 글 속 따옴표 값과 숫자("GRID", 1.25 …) */
-    private static List<String> literals(String input) {
+    static List<String> literals(String input) {
         List<String> out = new ArrayList<>();
         var m = LITERAL.matcher(input);
         while (m.find()) out.add(m.group().replace("\"", ""));

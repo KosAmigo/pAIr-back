@@ -301,6 +301,10 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
             out.add(ExampleLineService.shapeCheck(bp)); // 경고만(Q7)
             out.add(CaseCheckService.stubs(bp, code.files())); // 틀이 없으면 숨은 테스트가 컴파일되지 않으니 이 검사가 먼저 시작 코드 단계를 가리킨다
             out.add(CaseCheckService.addedCalled(bp, answer.hiddenTests()));
+            out.add(CaseCheckService.addedTraps(bp)); // 경고만(g33)
+            StringBuilder others = new StringBuilder(String.join("\n", writing.description())).append('\n').append(String.join("\n", writing.requirements()));
+            code.files().forEach(f -> others.append('\n').append(f.content()));
+            out.add(CaseCheckService.notesOnlyFormats(answer.hiddenTests(), writing.notes(), others.toString())); // 경고만(g33)
             java.util.Map<String, String> han = new java.util.LinkedHashMap<>(); // 숨은 글(정답·오답 사유 등)까지 모든 글 칸
             han.put("[설계도]", StageCallService.json(bp));
             han.put("[작성]", StageCallService.json(writing));

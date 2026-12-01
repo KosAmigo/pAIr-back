@@ -193,7 +193,7 @@ public class SoloSolveService {
             check = new GenCheckResultDto(NAME, true, INVALID_PREFIX + invalidWhy + " (" + attempts + "번 중 " + invalid + "번). " + pickNote.strip(), GenCheckResultDto.WARN);
         } else if (failedHidden > 0) {
             check = new GenCheckResultDto(NAME, true, "참고: AI 단독 풀이가 숨은 결함을 지나쳤어요" + (limits == null ? "" : ". " + pickNote.strip() + " ") + "(" + attempts + "번 중 " + failedHidden
-                    + "번 숨은 테스트에서 실패). 검증이 필요한 과제입니다." + invalidNote, GenCheckResultDto.WARN);
+                    + "번 숨은 테스트에서 실패). 함정이 통했으니 좋은 결과입니다." + invalidNote, GenCheckResultDto.INFO); // 놓침은 정보, 잡힘만 경고(g33)
         } else if (callFailed > 0) {
             check = new GenCheckResultDto(NAME, true, "AI 단독 풀이를 확인하지 못했어요(" + failure + ")", GenCheckResultDto.WARN);
         } else {

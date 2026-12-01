@@ -56,6 +56,69 @@ final class CaseCheckService {
                 + ". 설계도 시그니처 그대로 선언하고 본문은 throw new UnsupportedOperationException(\"TODO\"); 한 줄로 둡니다.");
     }
 
+    private static final String TRAP_DATA_NAME = "추가 메서드 테스트가 함정 데이터를 지남";
+    private static final String NOTES_ONLY_NAME = "숨은 테스트 입력 형식이 요구사항·코드에도 있음";
+
+    /**
+     * 추가 메서드마다 예시를 되풀이하지 않는 사례 중 하나는 결함 사례가 쓰는 입력(따옴표 값·숫자, 예시에는 없는 것)을 지나야 한다.
+     * 경고만(2026-12-01 g33: 새 함수 테스트가 기본값(회원 0%, 포장비 0)만 써서 정책은 고쳐도 새 함수는 대충 짜도 통과). 예시만 되풀이하는 경우는 설계도 형식 검사가 실패로 막는다
+     */
+    static GenCheckResultDto addedTraps(BlueprintDto b) {
+        Set<String> exampleLits = new LinkedHashSet<>();
+        for (var e : b.examples() == null ? List.<BlueprintDto.Example>of() : b.examples()) if (e.input() != null) exampleLits.addAll(DevBlueprintService.literals(e.input()));
+        Set<String> flawCases = new LinkedHashSet<>();
+        for (var f : b.flaws() == null ? List.<BlueprintDto.Flaw>of() : b.flaws()) {
+            if (f.caughtBy() != null) flawCases.add(f.caughtBy().strip());
+            if (f.separatedBy() != null) flawCases.add(f.separatedBy().strip());
+        }
+        Set<String> trapLits = new LinkedHashSet<>();
+        for (var c : b.cases()) {
+            if (c.name() == null || !flawCases.contains(c.name().strip()) || c.situation() == null) continue;
+            for (String l : DevBlueprintService.literals(c.situation())) if (l.replaceAll("[^\\p{L}\\p{N}]", "").length() >= 2 && !exampleLits.contains(l)) trapLits.add(l);
+        }
+        if (trapLits.isEmpty()) return new GenCheckResultDto(TRAP_DATA_NAME, true, "확인할 함정 입력이 없어 보지 않았습니다.", GenCheckResultDto.WARN);
+        List<String> bad = new ArrayList<>();
+        for (String api : b.api()) {
+            var m = ADDED.matcher(api);
+            if (!m.find()) continue;
+            String name = m.group(1);
+            var call = java.util.regex.Pattern.compile("(?<![\\w])" + java.util.regex.Pattern.quote(name) + "\\s*\\(");
+            boolean through = false;
+            for (var c : b.cases()) {
+                if (c.situation() == null || !call.matcher(c.situation()).find()) continue;
+                String t = GenTextService.norm(c.situation());
+                if (trapLits.stream().anyMatch(l -> t.contains(GenTextService.norm(l)))) through = true;
+            }
+            if (!through) bad.add(name + "()");
+        }
+        return bad.isEmpty() ? new GenCheckResultDto(TRAP_DATA_NAME, true, "추가 메서드의 숨은 테스트가 함정 입력을 지납니다.", GenCheckResultDto.WARN)
+                : new GenCheckResultDto(TRAP_DATA_NAME, false, "함정 입력(" + trapLits.stream().limit(4).toList() + " 같은 값)을 지나는 숨은 테스트가 없는 추가 메서드: " + bad
+                        + ". 새 함수 테스트가 기본값만 쓰면 정책은 고치고 새 함수는 대충 짜도 통과합니다.", GenCheckResultDto.WARN).withStages("BLUEPRINT");
+    }
+
+    private static final java.util.regex.Pattern STRING_LITERAL = java.util.regex.Pattern.compile("\"([^\"\\n]{2,20})\"");
+
+    /**
+     * 숨은 테스트가 쓰는 문자열 입력(숫자가 든 것, 예: "10%") 중 NOTES 에만 있고 요구사항·설명·시작 코드에는 없는 것이 있으면 경고
+     * (2026-12-01 g33 workshop: 입력 형식 "10%" 가 NOTES 에만 있어 요구사항만 읽으면 형식을 알 수 없다). 낮은 우선순위라 경고만
+     */
+    static GenCheckResultDto notesOnlyFormats(List<DevDraftDto.FileDraft> hiddenTests, String notes, String visibleOther) {
+        if (notes == null || notes.isBlank()) return new GenCheckResultDto(NOTES_ONLY_NAME, true, "NOTES 가 없습니다.", GenCheckResultDto.WARN);
+        Set<String> hits = new LinkedHashSet<>();
+        for (var f : hiddenTests == null ? List.<DevDraftDto.FileDraft>of() : hiddenTests) {
+            if (f == null || f.content() == null) continue;
+            var m = STRING_LITERAL.matcher(f.content());
+            while (m.find()) {
+                String lit = m.group(1);
+                if (!lit.matches(".*\\d.*") || lit.matches("\\d+")) continue;
+                if (notes.contains(lit) && !visibleOther.contains(lit)) hits.add(lit);
+            }
+        }
+        return hits.isEmpty() ? new GenCheckResultDto(NOTES_ONLY_NAME, true, "숨은 테스트 입력 형식이 NOTES 에만 있지 않습니다.", GenCheckResultDto.WARN)
+                : new GenCheckResultDto(NOTES_ONLY_NAME, false, "숨은 테스트가 쓰는 입력 형식이 NOTES 에만 있습니다: " + hits.stream().limit(4).toList()
+                        + ". 요구사항 예시나 시작 코드에도 그 형식이 보여야 요구사항만 읽는 응시자가 입력을 알 수 있습니다.", GenCheckResultDto.WARN);
+    }
+
     private static GenCheckResultDto result(List<String> missing, List<String> extra, String what) {
         if (missing.isEmpty() && extra.isEmpty()) return new GenCheckResultDto(TaskPipelineService.CASES_CHECK, true, what + "이 설계도 사례와 같습니다.");
         List<String> parts = new ArrayList<>();

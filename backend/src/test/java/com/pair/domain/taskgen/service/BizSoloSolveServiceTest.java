@@ -184,7 +184,7 @@ class BizSoloSolveServiceTest {
         var r = service().run(BizFixtures.good("biz-solo"));
 
         assertThat(r.check().ok()).isTrue();
-        assertThat(r.check().level()).isNotEqualTo(GenCheckResultDto.FAIL);
+        assertThat(r.check().level()).isEqualTo(GenCheckResultDto.INFO); // 함정이 통한 것은 경고가 아니라 정보(g33)
         assertThat(r.check().detail()).contains("함정 문항에서 틀렸어요", "Q3(AI 답 23560, 정답 21080)");
     }
 
@@ -329,7 +329,7 @@ class BizSoloSolveServiceTest {
         assertThat(ai.users).hasSize(1);
         assertThat(r.check().name()).isEqualTo(BizSoloSolveService.NEEDED_NAME);
         assertThat(r.check().ok()).isTrue();
-        assertThat(r.check().level()).isEqualTo(GenCheckResultDto.WARN);
+        assertThat(r.check().level()).isEqualTo(GenCheckResultDto.INFO);
         assertThat(r.check().detail()).contains("함정이 통함", "Q3(AI 답 23560, 정답 21080)");
     }
 
