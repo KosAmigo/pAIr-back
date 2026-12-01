@@ -27,7 +27,7 @@ jobs:
       - name: Qodana
         uses: JetBrains/qodana-action@v2026.3.1
         with:
-          args: --project-dir,backend,--baseline,qodana-baseline.sarif.json
+          args: --project-dir backend --baseline qodana-baseline.sarif.json
           pr-mode: false
           use-annotations: false
           post-pr-comment: false
