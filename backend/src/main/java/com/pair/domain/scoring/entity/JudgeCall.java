@@ -38,6 +38,15 @@ public class JudgeCall {
     @Column(name = "cached_tokens", nullable = false)
     private int cachedTokens;
 
+    /** 배치 API(할인 가격)로 받은 호출인지. 비용 통계가 반으로 계산한다 */
+    @Column(nullable = false)
+    private boolean batch;
+
+    public JudgeCall(Long scoringId, String model, int inputTokens, int outputTokens, int cachedTokens, boolean batch) {
+        this(scoringId, model, inputTokens, outputTokens, cachedTokens);
+        this.batch = batch;
+    }
+
     public JudgeCall(Long scoringId, String model, int inputTokens, int outputTokens, int cachedTokens) {
         this.scoringId = scoringId;
         this.model = model;

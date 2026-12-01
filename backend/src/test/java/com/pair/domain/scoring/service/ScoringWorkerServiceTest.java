@@ -47,6 +47,21 @@ class ScoringWorkerServiceTest {
     }
 
     @Test
+    @DisplayName("채점하는 동안만 큐에 살아 있다고 알린다(touch). 끝나면 알리지 않는다")
+    void touchesOnlyWhileProcessing() {
+        org.mockito.Mockito.doAnswer(inv -> {
+            worker.touchInFlight(); // 채점 도중 30초 주기가 돈 것으로 본다
+            return null;
+        }).when(scoring).score("42");
+
+        worker.process(job(1));
+        verify(queue).touch(job(1));
+
+        worker.touchInFlight(); // 끝난 뒤
+        verify(queue, org.mockito.Mockito.times(1)).touch(any());
+    }
+
+    @Test
     @DisplayName("채점에 성공하면 작업을 끝낸다")
     void completesOnSuccess() {
         worker.process(job(1));

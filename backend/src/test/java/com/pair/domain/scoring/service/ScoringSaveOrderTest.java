@@ -88,4 +88,24 @@ class ScoringSaveOrderTest extends ExamIntegrationTest {
         assertThat(results.findByScoringId(sid)).hasSize(1);
         assertThat(store.load(id).status()).isEqualTo(AttemptStateDto.Status.DONE);
     }
+
+    @Test
+    void 요약이_만들어지면_리포트_JSON에_summary가_저장된다() {
+        ReportSummaryService fake = org.mockito.Mockito.mock(ReportSummaryService.class);
+        org.mockito.Mockito.doAnswer(inv -> {
+            Map<String, Object> rep = inv.getArgument(0);
+            rep.put("summary", Map.of("strength", "잘했어요.", "weakness", "아쉬워요.", "next", "해 보세요."));
+            return null;
+        }).when(fake).attach(org.mockito.ArgumentMatchers.anyMap());
+        Object original = org.springframework.test.util.ReflectionTestUtils.getField(scoring, "summaries");
+        org.springframework.test.util.ReflectionTestUtils.setField(scoring, "summaries", fake);
+        try {
+            long sid = records.start(Long.parseLong(id), version);
+            scoring.saveResult(sid, id, report(null));
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(scoring, "summaries", original);
+        }
+
+        assertThat(store.readReport(id).path("summary").path("strength").asText()).isEqualTo("잘했어요.");
+    }
 }
