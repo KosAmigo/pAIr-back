@@ -252,7 +252,7 @@ public class PdfHtmlService {
     static String metaTable(Map<String, String> meta) {
         List<String[]> rows = new ArrayList<>();
         for (var e : meta.entrySet()) {
-            if (Set.of("제목", "회사명", "문서 종류").contains(e.getKey())) continue;
+            if (Set.of("제목", "회사명", "문서 종류", CompanyRosterService.LEAD_KEY).contains(e.getKey())) continue;
             rows.add(new String[] {e.getKey(), e.getValue()});
         }
         if (rows.isEmpty()) return "";

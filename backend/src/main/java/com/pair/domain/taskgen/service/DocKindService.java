@@ -28,6 +28,27 @@ public final class DocKindService {
 
     public static final String CHECK = "문서 머리 정보와 종류별 소제목";
 
+    /**
+     * 문서 종류별 분량 상한. chars 는 머리 정보를 뺀 본문 글자 수, items 는 번호·가나·목록 줄 수, pages 는 PDF 로 찍었을 때 대략의 쪽 수(쪽당 약 1,600~2,000자).
+     * 60분 과제는 자료 전체가 맥락 한도 16,000자의 2.0~2.3배(32,000~36,800자)여야 하고 파일이 7~9개(CSV 포함)라, 상한 평균이 한 파일 4,000자 안팎보다 낮아지면 M6 하한을 못 맞춘다
+     * (공문·메일은 짧은 종류라 낮게, 보고서·회의록은 3쪽 안팎으로 높게 잡았다)
+     */
+    public record Limit(int chars, int items, String pages) {}
+
+    private static final Map<String, Limit> LIMITS = Map.of(
+            "공문", new Limit(4000, 12, "1~2"),
+            "메일", new Limit(3500, 10, "1~2"),
+            "정산·대조서", new Limit(5500, 12, "3"),
+            "보고서", new Limit(6000, 14, "3"),
+            "회의록", new Limit(6000, 16, "3"));
+    /** 한 문서의 표 줄 수(머리줄 포함) 상한: 표 하나는 8행 이하, 표는 둘까지 */
+    public static final int MAX_TABLE_ROWS = 20;
+
+    /** 이 종류의 분량 상한, 모르는 종류면 null */
+    public static Limit limitOf(String kind) {
+        return kind == null ? null : LIMITS.get(kind);
+    }
+
     /** 종류 하나의 틀: 소제목 키워드, 최소 개수, 프롬프트에 넣을 글 */
     public record Kind(String name, List<String> headings, int min, List<String> required, String guide) {}
 
@@ -117,13 +138,18 @@ public final class DocKindService {
 
     /** 작성 입력에 붙이는 종류와 틀 */
     public static String promptFor(String kind, String company, String path) {
+        return promptFor(kind, CompanyRosterService.Cast.of(company), path);
+    }
+
+    public static String promptFor(String kind, CompanyRosterService.Cast cast, String path) {
+        String company = cast.company();
         Kind k = kinds().get(kind);
         if (k == null) return "";
-        CompanyRosterService.Person author = CompanyRosterService.authorOf(company, path);
+        CompanyRosterService.Person author = CompanyRosterService.authorOf(cast, path);
         return "문서 종류: " + kind + "\n이 종류의 구성(머리 정보 문서 종류에는 \"" + kind + "\"를 쓴다):\n" + k.guide() + "\n"
                 + "회사 이름: " + company + " (본문에서 회사를 부를 때만 이 이름을 쓴다. 다른 회사 이름을 지어내지 않는다)\n"
                 + "머리 정보의 날짜는 연도까지(2026-04-12) 쓴다. 작성자·보낸 사람은 \"" + author.label() + "\"로 쓴다(사람 이름이지 \"지급 담당자\" 같은 역할 이름이 아니다). 작성 부서는 \"" + author.dept() + "\"로 쓴다.\n"
-                + CompanyRosterService.promptBlock(company)
+                + CompanyRosterService.promptBlock(cast)
                 + "보안 등급은 " + SECURITY + " 중 하나만 쓴다.\n";
     }
 
@@ -159,6 +185,14 @@ public final class DocKindService {
     private static final Pattern YEAR_MONTH = Pattern.compile("(?:(\\d{4})\\s*[년.\\-/]\\s*)?(\\d{1,2})\\s*월");
     private static final Pattern YEAR = Pattern.compile("(20\\d{2})\\s*[년.\\-/]");
     static final String DEFAULT_YEAR = "2026";
+
+    /** 과제 하나의 인물 설정: 회사 이름과, 문서 이름·역할에 나온 부서 */
+    public static CompanyRosterService.Cast cast(BlueprintDto bp) {
+        List<String[]> docs = new ArrayList<>();
+        if (bp != null && bp.docs() != null) for (var d : bp.docs()) docs.add(new String[] {d.path(), d.role() == null ? "" : d.role()});
+        if (bp != null && bp.fillers() != null) for (var f : bp.fillers()) docs.add(new String[] {f.path(), ""});
+        return CompanyRosterService.cast(company(bp), docs);
+    }
 
     /** 과제 하나의 가상 회사 이름: 설계도 code 에서 정해 모든 문서가 같이 쓴다 */
     public static String company(BlueprintDto bp) {
@@ -226,6 +260,11 @@ public final class DocKindService {
      * 날짜(연도까지), 작성자·보낸 사람(사람 이름), 메일의 받는 사람·참조·제목. 그 밖의 머리 정보는 AI 가 쓴 대로 둔다
      */
     public static List<String> withHead(String kind, String path, List<String> pages, String company) {
+        return withHead(kind, path, pages, CompanyRosterService.Cast.of(company));
+    }
+
+    public static List<String> withHead(String kind, String path, List<String> pages, CompanyRosterService.Cast cast) {
+        String company = cast.company();
         if (kind == null || pages == null || pages.isEmpty()) return pages;
         Map<String, String> meta = new LinkedHashMap<>(PdfMarkdownService.parse(pages).meta());
         String year = DEFAULT_YEAR;
@@ -238,22 +277,23 @@ public final class DocKindService {
         meta.put("보안 등급", normSecurity(meta.get("보안 등급"), path + "sec"));
         if (kind.equals("메일")) {
             meta.remove("문서번호");
-            CompanyRosterService.Person from = CompanyRosterService.pick(company, meta.get("보낸 사람") != null ? meta.get("보낸 사람") : meta.get("작성자"), path);
+            CompanyRosterService.Person from = CompanyRosterService.pick(cast, meta.get("보낸 사람") != null ? meta.get("보낸 사람") : meta.get("작성자"), path);
             meta.put("보낸 사람", from.dept() + " " + from.label());
             meta.remove("작성자");
-            meta.put("받는 사람", personWithDept(CompanyRosterService.other(company, meta.get("받는 사람"), path + "to", from)));
-            meta.put("참조", blank(meta.get("참조")) || "없음".equals(meta.get("참조").strip()) ? "없음" : personWithDept(CompanyRosterService.other(company, meta.get("참조"), path + "cc", from)));
+            meta.put("받는 사람", personWithDept(CompanyRosterService.other(cast, meta.get("받는 사람"), path + "to", from)));
+            meta.put("참조", blank(meta.get("참조")) || "없음".equals(meta.get("참조").strip()) ? "없음" : personWithDept(CompanyRosterService.other(cast, meta.get("참조"), path + "cc", from)));
             meta.put("보낸 날짜", normDate(meta.get("보낸 날짜") != null ? meta.get("보낸 날짜") : meta.get("작성일"), year, path));
             meta.remove("작성일");
             if (blank(meta.get("제목"))) meta.put("제목", BizCheckService.titleOf(path));
         } else {
             String date = normDate(meta.get("작성일"), year, path);
             meta.put("작성일", date);
-            CompanyRosterService.Person by = CompanyRosterService.pick(company, meta.get("작성자"), path);
+            CompanyRosterService.Person by = CompanyRosterService.pick(cast, meta.get("작성자"), path);
             meta.put("작성자", by.label());
             meta.put("작성 부서", by.dept());
+            CompanyRosterService.roster(cast).stream().filter(p -> p.role().equals("LEAD") && p.dept().equals(by.dept())).findFirst().ifPresent(l -> meta.put(CompanyRosterService.LEAD_KEY, l.name()));
             meta.put("문서번호", deptCode(meta.get("작성 부서")) + "-" + date.substring(0, 4) + "-" + String.format("%04d", Math.floorMod(path.hashCode(), 9000) + 1000));
-            if (meta.containsKey("참석자")) meta.put("참석자", CompanyRosterService.attendees(company, meta.get("참석자"), by, path));
+            if (meta.containsKey("참석자")) meta.put("참석자", CompanyRosterService.attendees(cast, meta.get("참석자"), by, path));
             if (meta.containsKey("일시")) meta.put("일시", normDate(meta.get("일시"), year, path + "t"));
             if (meta.containsKey("제목") && blank(meta.get("제목"))) meta.put("제목", BizCheckService.titleOf(path));
             if (meta.containsKey("참조") && blank(meta.get("참조"))) meta.put("참조", "없음");

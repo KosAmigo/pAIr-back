@@ -363,5 +363,56 @@ class BizCheckServiceTest {
         assertThat(BizCheckService.kindProblem("회의록", List.of("## 2. 논의 내용%s- 일반 줄입니다".replace("%s", NL)))).contains("굵은 발언자");
         assertThat(BizCheckService.kindProblem("회의록", List.of("## 2. 논의 내용%s- **경영지원부 박도현**: 확인함".replace("%s", NL)))).isNull();
     }
+
+    @Test
+    @DisplayName("문서 종류별 분량 상한을 넘으면 잡는다: 공문 항목 35개, 글자 수, 표 줄")
+    void sizeLimits() {
+        StringBuilder many = new StringBuilder("1. 안내합니다\n");
+        for (int i = 2; i <= 36; i++) many.append(i).append(". 항목 ").append(i).append(" 안내합니다\n");
+        assertThat(BizCheckService.kindProblem("공문", List.of(many.toString()))).contains("항목이 36개").contains("최대 12개");
+        StringBuilder ok = new StringBuilder();
+        for (int i = 1; i <= 8; i++) ok.append(i).append(". 항목 ").append(i).append(" 안내합니다\n");
+        assertThat(BizCheckService.kindProblem("공문", List.of(ok.toString()))).isNull();
+        String longBody = ("가나다라마바사아자차 ".repeat(25) + "\n").repeat(20);
+        assertThat(BizCheckService.sizeProblem("공문", List.of(longBody))).contains("분량이");
+        assertThat(BizCheckService.sizeProblem("보고서", List.of(longBody))).isNull();
+        StringBuilder table = new StringBuilder("| 항목 | 기한 |\n|---|---|\n");
+        for (int i = 0; i < 25; i++) table.append("| 항목").append(i).append(" | 2026-0").append(i % 9 + 1).append("-01 |\n");
+        assertThat(BizCheckService.sizeProblem("보고서", List.of(table.toString()))).contains("표 줄");
+        assertThat(DocKindService.limitOf("회의록").chars()).isGreaterThanOrEqualTo(DocKindService.limitOf("공문").chars());
+        DocKindService.kinds().forEach((name, kind) -> assertThat(kind.guide()).as(name).contains("분량").contains(DocKindService.limitOf(name).chars() + "자"));
+    }
+
+    @Test
+    @DisplayName("회의록 발언은 2~3문장 200자 이내: 긴 덩어리와 문장이 많은 줄을 잡는다")
+    void talkLength() {
+        String head = "## 2. 논의 내용\n- **배차팀 박도현**: ";
+        assertThat(BizCheckService.kindProblem("회의록", List.of(head + "노선 확인함. ".repeat(10)))).contains("발언 하나가");
+        assertThat(BizCheckService.kindProblem("회의록", List.of(head + "가".repeat(230)))).contains("발언 하나가");
+        assertThat(BizCheckService.kindProblem("회의록", List.of(head + "노선 확인함. 시간표 수정 예정."))).isNull();
+    }
+
+    @Test
+    @DisplayName("보고서 문장이 모두 사람 주어로 시작하거나 표 기한이 모두 같으면 잡는다")
+    void sentenceOpenings() {
+        StringBuilder people = new StringBuilder("## 3. 검토·분석\n");
+        String[] names = {"윤하늘 주임이", "박도현 대리가", "이수진 과장이", "최민수 사원이", "윤하늘 주임이"};
+        for (int i = 0; i < names.length; i++) people.append("- ").append(names[i]).append(" ").append(i + 3).append("월 노선 자료를 확인함\n");
+        assertThat(BizCheckService.shapeProblem(List.of(people.toString()))).contains("이름 직급");
+        assertThat(BizCheckService.shapeProblem(List.of("- 집행률 96%, 목표 대비 4%p 미달함\n- 노선 3개 시간표 확인함\n- 배차 간격 12분으로 정리함\n- 6월 정산액 확정함\n- 윤하늘 주임이 노선 자료를 확인함"))).isNull();
+        String same = "| 항목 | 상태 | 담당 | 기한 |\n|---|---|---|---|\n| 가 | 완료 | 김 | 2026-04-30 |\n| 나 | 진행 | 이 | 2026-04-30 |\n| 다 | 예정 | 박 | 2026-04-30 |\n\n끝";
+        assertThat(BizCheckService.shapeProblem(List.of(same))).contains("기한이 모두 2026-04-30");
+        assertThat(BizCheckService.shapeProblem(List.of(same.replace("| 다 | 예정 | 박 | 2026-04-30", "| 다 | 예정 | 박 | 2026-05-10")))).isNull();
+    }
+
+    @Test
+    @DisplayName("관련 적은 문서 분량은 종류 상한으로 줄이고 줄인 만큼 여유 있는 파일에 나눈다")
+    void fillerCapByKind() {
+        var bp = new com.pair.domain.taskgen.dto.BlueprintDto("t", "s", "c", "BIZ", List.of(), "상황", List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, List.of(), List.of(), List.of(),
+                List.of(), List.of(), List.of(), List.of(new com.pair.domain.taskgen.dto.BlueprintDto.Filler("자료/배차 안내 공문.pdf", "공문"), new com.pair.domain.taskgen.dto.BlueprintDto.Filler("자료/월간 업무 보고서.pdf", "보고서")));
+        var out = FillerService.capByKind(bp, new java.util.LinkedHashMap<>(java.util.Map.of("자료/배차 안내 공문.pdf", 7000, "자료/월간 업무 보고서.pdf", 3000)));
+        assertThat(out.get("자료/배차 안내 공문.pdf")).isLessThanOrEqualTo(4000);
+        assertThat(out.get("자료/월간 업무 보고서.pdf")).isGreaterThan(3000);
+    }
     private static final String NL = "\n";
 }

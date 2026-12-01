@@ -37,8 +37,41 @@ final class FillerService {
         return inputs(bp, chars, feedback);
     }
 
+
+    /**
+     * 문서 종류별 분량 상한(DocKindService.limitOf)을 넘는 파일의 글자 수를 상한으로 줄이고, 줄인 만큼을 상한에 여유가 있는 파일에 나눈다
+     * (자료 전체가 맥락 한도의 2배를 못 채우지 않게). 여유가 모자라면 그대로 둔다: 자료 전체 검사가 알린다
+     */
+    static Map<String, Integer> capByKind(BlueprintDto bp, Map<String, Integer> chars) {
+        Map<String, Integer> out = new LinkedHashMap<>(chars);
+        Map<String, Integer> cap = new LinkedHashMap<>();
+        for (String path : chars.keySet()) {
+            DocKindService.Limit l = path.endsWith(".pdf") ? DocKindService.limitOf(kindOf(bp, path)) : null;
+            cap.put(path, l == null ? Integer.MAX_VALUE : (int) (l.chars() * FILLER_CAP_MARGIN));
+        }
+        int excess = 0;
+        for (var e : out.entrySet()) {
+            int over = e.getValue() - cap.get(e.getKey());
+            if (over > 0) { excess += over; e.setValue(cap.get(e.getKey())); }
+        }
+        for (int round = 0; excess > 0 && round < 5; round++) {
+            List<String> room = out.entrySet().stream().filter(e -> cap.get(e.getKey()) - e.getValue() >= 100).map(Map.Entry::getKey).toList();
+            if (room.isEmpty()) break;
+            int share = (int) Math.ceil(excess / (double) room.size() / 100.0) * 100;
+            for (String p : room) {
+                int add = Math.min(share, Math.min(excess, cap.get(p) - out.get(p)));
+                out.put(p, out.get(p) + add);
+                excess -= add;
+            }
+        }
+        return out;
+    }
+
+    /** 파일 분량을 상한의 이 비율까지만 잡는다(모델이 목표보다 길게 쓰는 만큼의 여유) */
+    private static final double FILLER_CAP_MARGIN = 0.9;
     /** 파일마다 분량이 다른 입력들(BIZ: MaterialGateService.bizFillerChars) */
-    static List<String> inputs(BlueprintDto bp, Map<String, Integer> charsByPath, String feedback) {
+    static List<String> inputs(BlueprintDto bp, Map<String, Integer> requested, String feedback) {
+        Map<String, Integer> charsByPath = capByKind(bp, requested);
         List<String> out = new ArrayList<>();
         for (var f : bp.fillers()) {
             StringBuilder sb = new StringBuilder("[상황]\n").append(bp.scenario()).append("\n\n[만들 파일: 이 파일 하나만 만든다]\n");
@@ -47,7 +80,7 @@ final class FillerService {
                 sb.append("\n[헷갈리는 자료] 이 파일은 과제와 같은 영역의 이름·내용으로 실제처럼 그럴듯하게 쓴다(예: 옛 정책, 지난 버전, 비슷한 기능의 다른 클래스). ")
                         .append("다만 어떤 규칙이 맞는지 결론짓지 않고, 필요한 파일의 로직을 대신 설명하거나 정답·판단 근거로 읽힐 문장·값은 쓰지 않는다.\n");
             }
-            if (f.path().endsWith(".pdf")) sb.append('\n').append(DocKindService.promptFor(kindOf(bp, f.path()), DocKindService.company(bp), f.path()));
+            if (f.path().endsWith(".pdf")) sb.append('\n').append(DocKindService.promptFor(kindOf(bp, f.path()), DocKindService.cast(bp), f.path()));
             sb.append("\n[함께 있는 다른 파일의 이름(내용은 모름, 이 파일들을 부르거나 인용하지 않는다)]\n");
             for (String n : bp.neededFiles()) sb.append("- ").append(n).append('\n');
             for (var o : bp.fillers()) if (!o.path().equals(f.path())) sb.append("- ").append(o.path()).append('\n');
@@ -100,7 +133,7 @@ final class FillerService {
         List<BizDraftDto.DocDraft> docs = new ArrayList<>();
         for (var x : devFiles(f)) {
             if (!x.path().endsWith(".pdf")) continue;
-            docs.add(new BizDraftDto.DocDraft(x.path(), DocKindService.withHead(kindOf(bp, x.path()), x.path(), sections(x.content()), DocKindService.company(bp))));
+            docs.add(new BizDraftDto.DocDraft(x.path(), DocKindService.withHead(kindOf(bp, x.path()), x.path(), sections(x.content()), DocKindService.cast(bp))));
         }
         return docs;
     }

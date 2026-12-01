@@ -17,7 +17,7 @@ public final class PdfMarkdownService {
     private PdfMarkdownService() {}
 
     /** 머리 정보 블록에서 인정하는 키 */
-    static final List<String> META_KEYS = List.of("문서 종류", "회사명", "문서번호", "작성일", "작성 부서", "작성자", "보안 등급", "수신", "참조", "제목", "일시", "장소", "참석자", "보낸 사람", "받는 사람", "보낸 날짜");
+    static final List<String> META_KEYS = List.of("문서 종류", "회사명", "문서번호", "작성일", "작성 부서", "작성자", "보안 등급", "수신", "참조", "제목", "일시", "장소", "참석자", "보낸 사람", "받는 사람", "보낸 날짜", CompanyRosterService.LEAD_KEY);
 
     private static final Pattern HEADING = Pattern.compile("^(#{1,2})\\s+(.+)$");
     private static final Pattern BULLET = Pattern.compile("^-\\s+(.+)$");
@@ -220,7 +220,7 @@ public final class PdfMarkdownService {
         return sb.toString();
     }
 
-    private static List<String> cells(String row) {
+    static List<String> cells(String row) {
         String r = row.strip();
         if (r.startsWith("|")) r = r.substring(1);
         if (r.endsWith("|")) r = r.substring(0, r.length() - 1);

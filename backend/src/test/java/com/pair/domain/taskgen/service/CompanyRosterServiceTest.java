@@ -62,4 +62,33 @@ class CompanyRosterServiceTest {
         assertThat(CompanyRosterService.problems("한빛상사", "윤가나 대리가 확인했다.")).hasSize(1);
         assertThat(CompanyRosterService.problems("한빛상사", p.name() + " 경리팀")).hasSize(1);
     }
+
+    @Test
+    @DisplayName("문서 이름의 부서가 작성 부서다: 인물 목록 부서도 문서 이름에서 만들고, 다시 만들어도 같다")
+    void deptFromDocName() {
+        var docs = List.of(new String[] {"자료/배차팀 순회 업무 보고.pdf", "배차 기록"}, new String[] {"자료/자료협력실 야간 담당자 메일.pdf", ""},
+                new String[] {"자료/공연협력실 음원사용 공문.pdf", ""}, new String[] {"자료/주간 정산 회의록.pdf", "회의 기록"});
+        var cast = CompanyRosterService.cast("한빛상사", docs);
+        assertThat(cast.depts()).containsExactly("배차팀", "자료협력실", "공연협력실");
+        assertThat(CompanyRosterService.roster(cast)).isEqualTo(CompanyRosterService.roster(CompanyRosterService.cast("한빛상사", docs)));
+        assertThat(CompanyRosterService.roster(cast).stream().map(CompanyRosterService.Person::dept)).contains("배차팀", "자료협력실", "공연협력실");
+        for (var d : docs.subList(0, 3)) {
+            String want = CompanyRosterService.deptsIn(d[0]).getFirst();
+            var pages = List.of("작성자: 모르는사람 대리\n작성 부서: 영업팀\n\n## 1. 내용\n- 확인");
+            var meta = PdfMarkdownService.parse(DocKindService.withHead("보고서", d[0], pages, cast)).meta();
+            assertThat(meta.get("작성 부서")).isEqualTo(want);
+            assertThat(CompanyRosterService.find(cast, meta.get("작성자")).dept()).isEqualTo(want);
+            var mail = PdfMarkdownService.parse(DocKindService.withHead("메일", d[0], List.of("보낸 사람: 영업팀 박 대리\n\n안녕하세요."), cast)).meta();
+            assertThat(mail.get("보낸 사람")).startsWith(want + " ");
+        }
+        // 이름에 부서가 없으면 기본 부서가 섞여도 목록 안의 사람이 쓴다
+        assertThat(CompanyRosterService.authorOf(cast, docs.get(3)[0]).role()).isEqualTo("MEMBER");
+    }
+
+    @Test
+    @DisplayName("부서 이름 찾기: 회의실·결과 같은 말은 부서가 아니다")
+    void deptWords() {
+        assertThat(CompanyRosterService.deptsIn("배차팀 회의실 결과 보고")).containsExactly("배차팀");
+        assertThat(CompanyRosterService.deptsIn("자료협력실·구매팀 협의")).containsExactly("자료협력실", "구매팀");
+    }
 }
