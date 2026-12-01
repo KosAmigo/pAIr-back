@@ -209,11 +209,11 @@ class ScoringReferenceTest {
         assertThat(p1).isNotEmpty();
         // 같은 응시의 모든 호출, 그리고 다른 응시의 prefix 까지 똑같다 (프롬프트 캐시가 맞는 조건)
         assertThat(p1.stream().map(Prompt::prefix).distinct()).hasSize(1);
-        assertThat(p1.get(0).prefix()).isEqualTo(p2.get(0).prefix());
-        assertThat(p1.get(0).prefix()).contains("# 제공 자료").contains("--- 1쪽 ---\n첫 쪽 글: 이탈 사유").contains("월,");
-        assertThat(p1.get(0).prefix().indexOf("설문보고서.pdf")).isLessThan(p1.get(0).prefix().indexOf("요금제별_매출.csv")); // 경로 순
-        assertThat(p1.get(0).body()).doesNotContain("# 제공 자료").doesNotContain("첫 쪽 글");
-        assertThat(p1.get(0).prefix()).doesNotContain("숨은 자료 글").doesNotContain("자료 밖 글");
+        assertThat(p1.getFirst().prefix()).isEqualTo(p2.getFirst().prefix());
+        assertThat(p1.getFirst().prefix()).contains("# 제공 자료").contains("--- 1쪽 ---\n첫 쪽 글: 이탈 사유").contains("월,");
+        assertThat(p1.getFirst().prefix().indexOf("설문보고서.pdf")).isLessThan(p1.getFirst().prefix().indexOf("요금제별_매출.csv")); // 경로 순
+        assertThat(p1.getFirst().body()).doesNotContain("# 제공 자료").doesNotContain("첫 쪽 글");
+        assertThat(p1.getFirst().prefix()).doesNotContain("숨은 자료 글").doesNotContain("자료 밖 글");
     }
 
     @Test
@@ -225,7 +225,7 @@ class ScoringReferenceTest {
         List<Prompt> seen = Collections.synchronizedList(new ArrayList<>());
         run(newAttempt(TestTasks.SELF_BIZ, 2L, files), seen);
 
-        String all = seen.get(0).prefix() + seen.get(0).body();
+        String all = seen.getFirst().prefix() + seen.getFirst().body();
         assertThat(all).contains(original).doesNotContain("TAMPERED");
     }
 
@@ -238,8 +238,8 @@ class ScoringReferenceTest {
         assertThat(ref(report)).containsEntry("mode", "rag").containsEntry("inCachedPrefix", false).containsKey("chunkSource");
         assertThat(ref(report).get("chunkSource")).isIn("filled", "db");
         assertThat((Integer) ref(report).get("chars")).isLessThan(15000);
-        assertThat(seen.get(0).prefix()).doesNotContain("# 제공 자료");
-        assertThat(seen.get(0).body()).contains("# 제공 자료").contains("가격");
+        assertThat(seen.getFirst().prefix()).doesNotContain("# 제공 자료");
+        assertThat(seen.getFirst().body()).contains("# 제공 자료").contains("가격");
     }
 
     // ── 함정·근거 ─────────────────
@@ -251,7 +251,7 @@ class ScoringReferenceTest {
         run(newAttempt(BIG, 60L, Map.of("기획안.md", "# 기획안\n가격은 5,900원이다.")), p1);
         run(newAttempt(BIG, 60L, Map.of("기획안.md", "# 다른 기획안\n매출은 100만원이다.")), p2);
 
-        String prefix = p1.get(0).prefix();
+        String prefix = p1.getFirst().prefix();
         assertThat(prefix).contains("## 함정과 근거 (응시자는 보지 못함)")
                 .contains("- 함정: 6쪽의 단서를 놓치면 가격 인상이 이득처럼 보인다")
                 .contains("- 근거 문장: \"쪽6 내용 쪽6 내용\"")
@@ -261,15 +261,15 @@ class ScoringReferenceTest {
         // 숨은 체크리스트 바로 뒤, 체크 항목 앞
         assertThat(prefix.indexOf("## 숨은 체크리스트")).isLessThan(prefix.indexOf("## 함정과 근거"));
         assertThat(prefix.indexOf("## 함정과 근거")).isLessThan(prefix.indexOf("# 판정할 체크 항목"));
-        assertThat(p2.get(0).prefix()).isEqualTo(prefix);
-        assertThat(p1.get(0).body()).doesNotContain("## 함정과 근거");
+        assertThat(p2.getFirst().prefix()).isEqualTo(prefix);
+        assertThat(p1.getFirst().body()).doesNotContain("## 함정과 근거");
     }
 
     @Test
     void 함정_정보가_없는_과제에는_절이_없다() {
         List<Prompt> seen = Collections.synchronizedList(new ArrayList<>());
         run(newAttempt(TestTasks.SELF_BIZ, 2L, Map.of("기획안.md", "# 기획안")), seen);
-        assertThat(seen.get(0).prefix()).doesNotContain("함정과 근거");
+        assertThat(seen.getFirst().prefix()).doesNotContain("함정과 근거");
         assertThat(tasks.trapNotes(TestTasks.SELF_BIZ)).isNull();
     }
 
@@ -287,7 +287,7 @@ class ScoringReferenceTest {
             boolean autoRag = ReferenceDocService.useRag(m, "auto", 12000);
             List<Prompt> seen = Collections.synchronizedList(new ArrayList<>());
             run(newAttempt(code, Long.parseLong(c.get(1)), Map.of("기획안.md", sub)), seen);
-            Prompt p = seen.get(0);
+            Prompt p = seen.getFirst();
             int base = p.system().length() + p.prefix().length() + p.body().length() - (autoRag ? rag : full);
             out.append(String.format("%s | 자료 원문 %d자 | full 자료 %d / 전체 %d | rag 자료 %d / 전체 %d | auto=%s%n",
                     code, m.values().stream().mapToInt(String::length).sum(), full, base + full, rag, base + rag, autoRag ? "rag" : "full"));

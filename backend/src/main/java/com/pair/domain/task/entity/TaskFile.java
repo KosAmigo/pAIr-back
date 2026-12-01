@@ -30,7 +30,7 @@ public class TaskFile {
     @Column(name = "task_id", nullable = false)
     private Long taskId;
 
-    @Column(nullable = false, length = 255)
+    @Column(nullable = false)
     private String path;
 
     @Column(columnDefinition = "text")

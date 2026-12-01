@@ -183,7 +183,7 @@ public class PdfHtmlService {
         for (int i = from; i < to; i++) {
             sb.append("<div class=\"pg").append(i > from ? " brk" : "").append("\">\n");
             if (i == 0) {
-                if (kind.equals("report") || kind.equals("notice")) sb.append(approval());
+                if (kind.equals("report") || kind.equals("notice")) sb.append(APPROVAL);
                 if (!parsed.hasTitleHeading()) {
                     sb.append("<h1>").append(PdfMarkdownService.esc(meta.getOrDefault("제목", title))).append("</h1>\n");
                 }
@@ -194,9 +194,8 @@ public class PdfHtmlService {
         return sb.toString();
     }
 
-    private static String approval() {
-        return "<table class=\"approval\"><tr><th>담당</th><th>팀장</th><th>임원</th></tr><tr><td></td><td></td><td></td></tr></table>\n";
-    }
+    private static final String APPROVAL = "<table class=\"approval\"><tr><th>담당</th><th>팀장</th><th>임원</th></tr><tr><td></td><td></td><td></td></tr></table>\n";
+
 
     /** 머리 정보 중 머리말에 이미 들어간 것(회사명·문서 종류·제목)은 뺀 나머지를 2열 표로 */
     private static String metaTable(Map<String, String> meta) {

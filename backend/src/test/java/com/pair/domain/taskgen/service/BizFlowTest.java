@@ -201,7 +201,7 @@ class BizFlowTest {
         assertThat(def.followUps()).containsExactlyElementsOf(d.followUps());
         assertThat(def.requiredHeadings()).containsExactly("## 결론", "## 근거", "## 리스크");
         assertThat(tasks.visibleFiles("biz-pass")).containsOnlyKeys("자료/매출.csv", "기획안.md")
-                .containsEntry("자료/매출.csv", d.csvFiles().get(0).content());
+                .containsEntry("자료/매출.csv", d.csvFiles().getFirst().content());
         assertThat(tasks.visibleFiles("biz-pass").get("기획안.md")).contains("## 결론").contains("## 근거").contains("## 리스크");
         assertThat(tasks.hiddenFiles("biz-pass")).containsOnlyKeys("checklist.md", "_gen/report.json").containsEntry("checklist.md", d.checklist());
 
@@ -217,14 +217,14 @@ class BizFlowTest {
             assertThat(doc.getNumberOfPages()).isEqualTo(2);
         }
         var docPages = pages.findByTaskFileIdOrderByPageNoAsc(pdf.getId());
-        assertThat(docPages).extracting(p -> p.getText()).containsExactlyElementsOf(d.documents().get(0).pages());
+        assertThat(docPages).extracting(p -> p.getText()).containsExactlyElementsOf(d.documents().getFirst().pages());
 
         // 문항
         var qs = questions.findByTaskIdAndStageOrderBySeqAsc(id, "TASK");
         assertThat(qs).extracting(TaskQuestion::getQuestionType).containsExactly("SINGLE", "SINGLE", "SHORT", "SHORT");
         assertThat(qs).extracting(TaskQuestion::getPoints).containsExactly(5, 5, 3, 3);
         assertThat(qs).extracting(TaskQuestion::getContent).containsExactlyElementsOf(d.questions().stream().map(BizDraftDto.QuestionDraft::content).toList());
-        var c1 = choices.findByQuestionIdOrderByIdAsc(qs.get(0).getId());
+        var c1 = choices.findByQuestionIdOrderByIdAsc(qs.getFirst().getId());
         assertThat(c1).extracting(QuestionChoice::getContent).containsExactly("34%", "38%", "41%", "50%");
         assertThat(c1).extracting(QuestionChoice::isCorrect).containsExactly(true, false, false, false);
         assertThat(answerKeys.findByQuestionIdOrderByIdAsc(qs.get(2).getId())).extracting(ShortAnswerKey::getAccepted).containsExactly("21080");
@@ -271,7 +271,7 @@ class BizFlowTest {
 
     @Test
     @DisplayName("같은 code 로 또 만들면 -2 가 붙고 PDF 는 과제 번호별로 따로 저장된다")
-    void duplicateCode() throws Exception {
+    void duplicateCode() {
         ai.script.add(BizFixtures.good("biz-dup"));
         ai.script.add(BizFixtures.good("biz-dup"));
         assertThat(generate().taskCode()).isEqualTo("biz-dup");

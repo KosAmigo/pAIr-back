@@ -264,12 +264,12 @@ class SoloSolveServiceTest {
         service().run(draft());
 
         assertThat(ai.users).hasSize(2);
-        String u = ai.users.get(0);
+        String u = ai.users.getFirst();
         assertThat(u).contains("음수 입력에서 결과가 틀립니다.", "고친다.", "src/calc/Calc.java", "test/calc/CalcTest.java", "positive",
                 "이 문제를 고쳐 주세요. 고친 src 파일의 전체 내용을 주세요.");
         assertThat(u).doesNotContain("HiddenCalcTest", "negative", "hiddenTests", "음수면 부호를 바꾼다", "n < 0 ? -n : n",
                 "부호 반전", "마이너스", "음수를 0 으로 바꾼다", "다른 입력으로도 확인", "wrongFixes", "trapKeywords");
-        assertThat(ai.systems.get(0)).doesNotContain("HiddenCalcTest", "negative", "음수면 부호를 바꾼다");
+        assertThat(ai.systems.getFirst()).doesNotContain("HiddenCalcTest", "negative", "음수면 부호를 바꾼다");
     }
 
     @Test
@@ -281,9 +281,9 @@ class SoloSolveServiceTest {
 
         assertThat(ai.users).isEmpty();
         assertThat(extra.checks()).hasSize(1); // 건너뜀
-        assertThat(extra.checks().get(0).name()).isEqualTo(SoloSolveService.NAME);
-        assertThat(extra.checks().get(0).ok()).isTrue();
-        assertThat(extra.checks().get(0).detail()).startsWith("건너뜀");
+        assertThat(extra.checks().getFirst().name()).isEqualTo(SoloSolveService.NAME);
+        assertThat(extra.checks().getFirst().ok()).isTrue();
+        assertThat(extra.checks().getFirst().detail()).startsWith("건너뜀");
         assertThat(extra.files()).isEmpty();
     }
 
@@ -295,6 +295,6 @@ class SoloSolveServiceTest {
         var extra = gen.afterChecks(new TaskGenRequest("DEV", "주제", "함정", "SELF", 60), draft(), List.of(failed));
 
         assertThat(ai.users).isEmpty();
-        assertThat(extra.checks().get(0).detail()).startsWith("건너뜀");
+        assertThat(extra.checks().getFirst().detail()).startsWith("건너뜀");
     }
 }

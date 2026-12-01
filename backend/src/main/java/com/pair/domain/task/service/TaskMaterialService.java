@@ -94,7 +94,7 @@ public class TaskMaterialService {
         for (int i = 0; i < sorted.size(); ) {
             int j = i;
             while (j + 1 < sorted.size() && sorted.get(j + 1) == sorted.get(j) + 1) j++;
-            if (sb.length() > 0) sb.append(',');
+            if (!sb.isEmpty()) sb.append(',');
             sb.append(sorted.get(i));
             if (j > i) sb.append('-').append(sorted.get(j));
             i = j + 1;

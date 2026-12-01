@@ -52,7 +52,6 @@ import com.pair.domain.task.repository.TaskRepository;
 /**
  * 생성한 과제를 DB 에 한 트랜잭션으로 저장한다 (tasks, task_files, task_questions).
  * 중간에 실패하면 과제가 반쯤 남지 않는다. 저장된 과제는 검수 전(HIDDEN)이다.
- *
  * 파일 경로 규칙은 order-deadlock 시드(V6)와 같다.
  * - 시작 코드, 공개 테스트: 그대로(src/…, test/…), VISIBLE
  * - 숨은 테스트: 앞의 test/ 를 뗀 경로(shop/HiddenXTest.java), HIDDEN. 채점이 hidden/ 을 붙여 컴파일한다

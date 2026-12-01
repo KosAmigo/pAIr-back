@@ -130,11 +130,6 @@ public final class JobCallService {
         }
     }
 
-    /** 부른 결과를 저장한다. 저장이 실패해도 생성은 계속한다(다음에 이어 가지 못할 뿐) */
-    void save(String hash, int nth, String stage, String label, String model, Object value, long inputTokens, long outputTokens) {
-        save(hash, nth, stage, label, model, value, inputTokens, outputTokens, StageUsageDto.DIRECT, 0);
-    }
-
     /**
      * via 가 BATCH 면 배치로 받은 결과. 같은 자리(작업, 해시, nth)에 배치 대기(PENDING) 행이 있으면 그 행을 DONE 으로 바꾼다
      * (대기 초과로 배치에서 빼고 바로 부른 결과도 같은 행에 들어간다)

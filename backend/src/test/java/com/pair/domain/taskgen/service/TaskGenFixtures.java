@@ -111,13 +111,11 @@ final class TaskGenFixtures {
         }
 
         Dev code(String v) { code = v; return this; }
-        Dev category(String v) { category = v; return this; }
         Dev description(List<String> v) { description = v; return this; }
         Dev requirements(List<String> v) { requirements = v; return this; }
         Dev files(List<DevDraftDto.FileDraft> v) { files = v; return this; }
         Dev hiddenTests(List<DevDraftDto.FileDraft> v) { hiddenTests = v; return this; }
         Dev solution(List<DevDraftDto.FileDraft> v) { solution = v; return this; }
-        Dev trapKeywords(List<String> v) { trapKeywords = v; return this; }
         Dev wrongFixes(List<DevDraftDto.WrongFix> v) { wrongFixes = v; return this; }
         Dev altSolutions(List<DevDraftDto.AltSolution> v) { altSolutions = v; return this; }
         Dev judgmentPoints(List<DevDraftDto.JudgmentPoint> v) { judgmentPoints = v; return this; }
@@ -141,7 +139,7 @@ final class TaskGenFixtures {
     }
 
     static DevDraftDto withSolution(DevDraftDto d, String content) {
-        return edit(d, b -> b.solution(List.of(f(d.solution().get(0).path(), content))));
+        return edit(d, b -> b.solution(List.of(f(d.solution().getFirst().path(), content))));
     }
 
     static DevDraftDto withFiles(DevDraftDto d, List<DevDraftDto.FileDraft> files) {

@@ -76,7 +76,7 @@ class TaskGenG9Test {
                 .readValue(TaskPromptService.DEV_EXAMPLE, com.pair.domain.taskgen.dto.DevBlueprintDto.class).toBlueprint(), false);
         assertThat(DevBlueprintService.flawCasesInRequirements(ex)).isEmpty();
         var cases = new java.util.ArrayList<>(ex.cases());
-        cases.set(0, new BlueprintDto.Case(cases.get(0).name(), "eligible(30000) 판정", "true", cases.get(0).basis()));
+        cases.set(0, new BlueprintDto.Case(cases.getFirst().name(), "eligible(30000) 판정", "true", cases.getFirst().basis()));
         BlueprintDto bad = new BlueprintDto(ex.title(), ex.summary(), ex.code(), ex.category(), ex.competencies(), ex.scenario(), ex.api(), ex.facts(), ex.examples(), ex.flaws(),
                 ex.judgments(), ex.trapKeywords(), ex.conclusion(), ex.tables(), ex.figures(), ex.docs(), ex.questionPlan(), cases, ex.neededFiles(), ex.fillers());
         assertThat(DevBlueprintService.flawCasesInRequirements(bad)).singleElement().satisfies(p -> assertThat(p).contains("eligible"));

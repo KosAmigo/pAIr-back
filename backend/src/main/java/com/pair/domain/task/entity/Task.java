@@ -1,6 +1,5 @@
 package com.pair.domain.task.entity;
 
-import com.pair.domain.task.repository.TaskDefRepository;
 import java.time.Instant;
 
 import jakarta.persistence.Column;

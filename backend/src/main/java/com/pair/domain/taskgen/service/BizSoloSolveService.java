@@ -170,7 +170,7 @@ public class BizSoloSolveService {
         return answer(d, picked.attached(), agentFail + SoloLimitService.note(picked, limits), NAME, picked.inputTokens() + inBefore, picked.outputTokens() + outBefore);
     }
 
-    /**
+    /*
      * needed 는 관련 적은 자료를 뺀 초안(FillerService.withoutFillers). 고르기 없이 필요한 자료를 모두 붙여 같은 모델로 푼다(M6 으로 한도 안).
      * 여기서도 틀리면 함정 자체가 통한 것, 여기서는 맞히고 run 에서만 틀리면 자료 고르기에서 막힌 것이다
      */

@@ -49,7 +49,7 @@ public final class PdfMarkdownService {
             List<String> ls = lines(pages.get(i));
             if (i == 0) {
                 ls = ls.subList(metaLineCount(ls), ls.size());
-                for (String l : ls) if (l.strip().matches("^#\\s+.+")) title = true;
+                for (String l : ls) if (l.strip().matches("^#\\s+.+")) { title = true; break; }
             }
             html.add(toHtml(ls));
         }
@@ -118,7 +118,7 @@ public final class PdfMarkdownService {
 
     private static int metaLineCount(List<String> ls) {
         int n = 0;
-        while (n < ls.size() && !ls.get(n).strip().isEmpty() && keyOf(ls.get(n)) != null) n++;
+        while (n < ls.size() && !ls.get(n).isBlank() && keyOf(ls.get(n)) != null) n++;
         return n;
     }
 

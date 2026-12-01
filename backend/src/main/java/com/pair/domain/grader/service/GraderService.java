@@ -177,7 +177,7 @@ public class GraderService {
 
     // ── 예상 비용 ─────────────────────
 
-    /** mode: api(바로 호출) 또는 batch(배치 API, 비용 절반, 결과는 몇 분~최대 24시간 뒤) */
+    /* mode: api(바로 호출) 또는 batch(배치 API, 비용 절반, 결과는 몇 분~최대 24시간 뒤) */
     /** batchWaitMinutes: 배치 단계마다 기다릴 최대 시간(분). 넘으면 남은 요청을 일반 API 로 보낸다. */
     public record RunRequest(List<AttemptRef> attempts, String versionId, int count, int judgeRepeat, String mode,
                              int batchWaitMinutes, boolean agent, String agentModel) {
@@ -448,7 +448,7 @@ public class GraderService {
     // 판정(Claude, OpenAI) 요청을 보내고, 결과를 받은 뒤 더 모을 요청이 없으면 리포트를 만든다.
     // 배치 ID 와 받은 결과는 batch.json 에 저장해서 서버를 다시 켜도 이어서 진행한다.
 
-    /** units: 채점 단위(응시 × 회차). batches: 배치 이름(claude 또는 openai:모델) → 배치 ID. known: custom_id → 받은 결과 */
+    /* units: 채점 단위(응시 × 회차). batches: 배치 이름(claude 또는 openai:모델) → 배치 ID. known: custom_id → 받은 결과 */
     /**
      * roundStartedAt: 지금 단계 배치를 보낸 시각, waitMinutes: 단계마다 기다릴 최대 시간,
      * fallback: 대기 시간을 넘겨 남은 요청을 일반 API 로 처리했는지
@@ -820,7 +820,7 @@ public class GraderService {
         if (!Files.exists(f)) return out;
         try {
             JsonNode root = json.readTree(f.toFile()).path("expected");
-            root.fields().forEachRemaining(e -> out.put(e.getKey(), e.getValue()));
+            root.properties().forEach(e -> out.put(e.getKey(), e.getValue()));
         } catch (IOException e) {
             log.warn("사람 정답(expected.json)을 읽지 못했습니다: {}", e.getMessage());
         }

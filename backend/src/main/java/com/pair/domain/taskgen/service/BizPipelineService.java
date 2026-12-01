@@ -11,6 +11,7 @@ import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.StageUsageDto;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import com.pair.global.config.TaskGenProperties;
+import java.util.Objects;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -259,7 +260,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 String path = bp.docs().get(i).path();
                 List<BizDraftDto.DocDraft> got = parts.get(i) == null ? List.of() : nz(parts.get(i).documents());
                 // 이 경로의 문서를 쓰고, 경로를 다르게 적었으면 첫 문서를 이 경로로 둔다
-                got.stream().filter(d -> d != null && path.equals(d.path())).findFirst().or(() -> got.stream().filter(d -> d != null).findFirst())
+                got.stream().filter(d -> d != null && path.equals(d.path())).findFirst().or(() -> got.stream().filter(Objects::nonNull).findFirst())
                         .ifPresent(d -> docs.add(new BizDraftDto.DocDraft(path, DocKindService.withHead(DocKindService.assign(bp.docs()).get(path), path, nz(d.pages())))));
             }
             return new BizWritingDto(nz(brief.description()), nz(brief.requirements()), docs, brief.taskFollowUp() == null ? "" : brief.taskFollowUp());
@@ -281,7 +282,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             for (int k = 0; k < idx.size(); k++) {
                 String path = bp.docs().get(idx.get(k)).path();
                 List<BizDraftDto.DocDraft> got = parts.get(k) == null ? List.of() : nz(parts.get(k).documents());
-                got.stream().filter(d -> d != null && path.equals(d.path())).findFirst().or(() -> got.stream().filter(d -> d != null).findFirst())
+                got.stream().filter(d -> d != null && path.equals(d.path())).findFirst().or(() -> got.stream().filter(Objects::nonNull).findFirst())
                         .ifPresent(d -> byPath.put(path, new BizDraftDto.DocDraft(path, DocKindService.withHead(DocKindService.assign(bp.docs()).get(path), path, nz(d.pages())))));
             }
             return new BizWritingDto(writing.description(), writing.requirements(), new ArrayList<>(byPath.values()), writing.taskFollowUp());

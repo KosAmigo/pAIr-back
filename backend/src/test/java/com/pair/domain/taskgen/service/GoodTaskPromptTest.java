@@ -71,7 +71,7 @@ class GoodTaskPromptTest {
     @Test
     @DisplayName("DEV: 기능 추가 기본·단계형, E2 판단 지점·E3 숨은 결함 필드, 숨은 결함을 놓친 풀이(wrongFixes), E5 후속 질문")
     void devRules() {
-        assertThat(systems().get(0)).contains("기존 Java 코드를 읽고 기능을 추가합니다", "버그 수정 → 기능 추가 → 확장 단계",
+        assertThat(systems().getFirst()).contains("기존 Java 코드를 읽고 기능을 추가합니다", "버그 수정 → 기능 추가 → 확장 단계",
                 "판단 지점(judgmentPoints)", "basis", "어느 선택지를 골라도 통과", "숨은 결함(hiddenFlaws)", "경계값, 시간대·날짜, 반올림·단위, 동시성, 빠진 예외 처리", "caughtBy",
                 "입력 → 기대 출력 예와 항상 성립해야 하는 불변식만", "현상과 재현 값", "숨은 결함을 놓친 풀이", "설명과 파일을 그대로 보고",
                 "왜 그렇게 정했나 / 조건이 바뀌면 / 이대로 내보내겠나")

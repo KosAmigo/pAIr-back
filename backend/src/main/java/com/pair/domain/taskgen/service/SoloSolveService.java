@@ -254,11 +254,6 @@ public class SoloSolveService {
         return " AI 가 단서로 썼을 만한 문장: " + String.join(" / ", clues) + ".";
     }
 
-    /** 풀이에 AI 가 본 자료. 요구사항·메모·로그가 정답을 알려 줬는지 검수자가 가늠하게 한다 */
-    static String sourcesNote(DevDraftDto d) {
-        return sourcesNote(d, SoloLimitService.attach(materials(d), null));
-    }
-
     /** AI 가 실제로 본 자료: 설명·요구사항 + 붙인 파일만(g7 판정: 붙이지 않은 NOTES 까지 본 것처럼 적혀 헷갈렸음) */
     static String sourcesNote(DevDraftDto d, SoloLimitService.Attached attached) {
         return "AI 가 본 자료: 설명, 요구사항 " + (d.requirements() == null ? 0 : d.requirements().size()) + "줄, 붙인 파일 "
@@ -272,7 +267,7 @@ public class SoloSolveService {
         for (var e : answer.entrySet()) {
             String diff = DevCheckService.changeSummary(start.get(e.getKey()), e.getValue());
             if (diff.isBlank()) continue;
-            if (sb.length() > 0) sb.append(" / ");
+            if (!sb.isEmpty()) sb.append(" / ");
             sb.append(e.getKey()).append(" ").append(diff);
         }
         return sb.length() > 500 ? sb.substring(0, 500) + "…" : sb.toString();

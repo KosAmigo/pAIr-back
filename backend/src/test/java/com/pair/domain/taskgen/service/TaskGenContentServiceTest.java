@@ -85,14 +85,14 @@ class TaskGenContentServiceTest {
         assertThat(r.form().mode()).isEqualTo("BATCH");
         assertThat(r.blueprint().title()).isEqualTo("쿠폰 계산");
         assertThat(r.blueprint().flaws()).hasSize(1);
-        assertThat(r.blueprint().judgments().get(0).options()).containsExactly("A", "B");
-        assertThat(r.blueprint().fillers().get(0).confusing()).isTrue();
+        assertThat(r.blueprint().judgments().getFirst().options()).containsExactly("A", "B");
+        assertThat(r.blueprint().fillers().getFirst().confusing()).isTrue();
         assertThat(r.writing().notes()).hasSize(NOTES + 1).endsWith("…");
-        assertThat(r.code().files().get(0).chars()).isEqualTo(5);
-        assertThat(r.answer().hiddenTests().get(0).methods()).containsExactly("first", "second", "third");
+        assertThat(r.code().files().getFirst().chars()).isEqualTo(5);
+        assertThat(r.answer().hiddenTests().getFirst().methods()).containsExactly("first", "second", "third");
         assertThat(r.answer().wrongFixes()).isEqualTo(2);
         assertThat(r.answer().altSolutions()).isEqualTo(1);
-        assertThat(r.fillers().files().get(0).path()).isEqualTo("src/Bar.java");
+        assertThat(r.fillers().files().getFirst().path()).isEqualTo("src/Bar.java");
         assertThat(r.questions()).isNull();
         assertThat(r.updatedAt()).isEqualTo(T0.plusSeconds(6 * 60L));
     }
@@ -121,7 +121,7 @@ class TaskGenContentServiceTest {
         assertThat(r.blueprint().questionPlan()).hasSize(2);
         assertThat(r.writing().description()).containsExactly("요청");
         assertThat(r.writing().documents()).hasSize(1);
-        assertThat(r.writing().documents().get(0).chars()).isEqualTo(6);
+        assertThat(r.writing().documents().getFirst().chars()).isEqualTo(6);
         assertThat(r.questions()).extracting(q -> q.type()).containsExactly("객관식", "단답형");
         assertThat(r.questions().get(1).seq()).isEqualTo(2);
         assertThat(r.answer().keys()).containsExactly("Q1", "Q2");
@@ -159,7 +159,7 @@ class TaskGenContentServiceTest {
         assertThat(r.blueprint()).isNull();
         assertThat(r.answer()).isNull();
         assertThat(r.writing()).isNull();
-        assertThat(r.code().files().get(0).path()).isEqualTo("src/Ok.java");
+        assertThat(r.code().files().getFirst().path()).isEqualTo("src/Ok.java");
     }
 
     @Test

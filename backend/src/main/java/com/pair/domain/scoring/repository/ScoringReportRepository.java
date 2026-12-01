@@ -1,6 +1,5 @@
 package com.pair.domain.scoring.repository;
 
-import com.pair.domain.scoring.service.ScoringService;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;

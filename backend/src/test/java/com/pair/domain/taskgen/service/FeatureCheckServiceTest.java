@@ -82,7 +82,7 @@ class FeatureCheckServiceTest {
     @DisplayName("사례 근거 문장이 작성 후 글에 없으면 실패하고 작성 단계로 간다(띄어쓰기·문장부호 차이는 무시)")
     void basisQuoteCheck() {
         BlueprintDto b = TaskPipelineServiceTest.devBlueprint();
-        String basis = b.cases().get(0).basis();
+        String basis = b.cases().getFirst().basis();
 
         assertThat(TaskWritingService.basisCheck(b, "앞 글. " + basis + " 뒤 글.").ok()).isTrue();
         assertThat(TaskWritingService.basisCheck(b, basis.replace(" ", "  ").replace(".", " .")).ok()).isTrue(); // 띄어쓰기·문장부호 차이
@@ -105,7 +105,7 @@ class FeatureCheckServiceTest {
         assertThat(GenTextService.testBodies(tests).get("totalsExactly")).contains("assertEquals(\"0.30\", total())").doesNotContain("assertEquals(1, 1)");
 
         String in = TaskReviewService.devInput(TaskReviewService.Check.BACKING, TaskGenFixtures.form(), b, withTests);
-        assertThat(in).contains("사례 totalsExactly | 기대 결과: 0.30 | 근거 문장: " + b.cases().get(0).basis()).contains("assertEquals(\"0.30\", total())");
+        assertThat(in).contains("사례 totalsExactly | 기대 결과: 0.30 | 근거 문장: " + b.cases().getFirst().basis()).contains("assertEquals(\"0.30\", total())");
         String missing = TaskReviewService.devInput(TaskReviewService.Check.BACKING, TaskGenFixtures.form(), b, d);
         assertThat(missing).contains("(이 이름의 테스트 없음)");
         assertThat(TaskPromptService.check("backing-cases")).contains("기대 결과를 직접 정하는가").contains("사례를 바꾸거나 뺀다");

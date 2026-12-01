@@ -645,7 +645,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
 
         FakeBackend(java.time.Duration latency, double jitter) {
             this.latency = latency;
-            this.jitter = Math.max(0, Math.min(jitter, 1));
+            this.jitter = Math.clamp(jitter, 0, 1);
         }
 
         @Override

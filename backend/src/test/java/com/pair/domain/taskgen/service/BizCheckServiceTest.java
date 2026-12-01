@@ -199,15 +199,15 @@ class BizCheckServiceTest {
     @DisplayName("형식이 틀리면 형식만 보고 나머지는 확인하지 않는다 (풀이 모델도 부르지 않는다)")
     void formatFails() {
         BizDraftDto d = BizFixtures.good("c");
-        var oneDoc = edit(d, b -> b.documents(List.of(d.documents().get(0))));
+        var oneDoc = edit(d, b -> b.documents(List.of(d.documents().getFirst())));
         var r = run(oneDoc);
-        assertThat(r.get(0).ok()).isFalse();
-        assertThat(r.get(0).detail()).contains("2개 이상");
+        assertThat(r.getFirst().ok()).isFalse();
+        assertThat(r.getFirst().detail()).contains("2개 이상");
         assertThat(r.subList(1, 10)).noneMatch(GenCheckResultDto::ok);
         assertThat(solver.calls.get()).isZero();
 
         var badPath = edit(d, b -> b.csvFiles(List.of(new DevDraftDto.FileDraft("자료/../evil.csv", "a,b\n1,2\n"))));
-        assertThat(run(badPath).get(0).detail()).contains("경로 형식");
+        assertThat(run(badPath).getFirst().detail()).contains("경로 형식");
     }
 
     @Test
@@ -267,9 +267,9 @@ class BizCheckServiceTest {
         String line = "응답자의 38%가 시범 출시를 원했고 전면 출시는 12%였습니다.";
         String shown = "응답자의 38%가 라이트 요금제 이용 의향을 밝혔습니다.";
         var docs = new ArrayList<>(d.documents());
-        var f = docs.get(0);
+        var f = docs.getFirst();
         var pg = new ArrayList<>(f.pages());
-        pg.set(0, pg.get(0) + "\n" + line);
+        pg.set(0, pg.getFirst() + "\n" + line);
         docs.set(0, new BizDraftDto.DocDraft(f.path(), pg));
         var ok = new DevDraftDto.JudgmentPoint("정할 것", List.of("시범 출시", "전면 출시"), shown, List.of(line));
         assertThat(result(edit(d, b -> b.documents(docs).judgmentPoints(List.of(ok))), BizCheckService.JUDGMENT).ok()).isTrue();

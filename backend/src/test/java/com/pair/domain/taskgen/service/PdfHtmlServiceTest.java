@@ -31,7 +31,7 @@ class PdfHtmlServiceTest {
                 "## 2. 후속\n둘째 쪽 본문입니다."));
         assertThat(pages(r.bytes())).isEqualTo(2);
         assertThat(r.pageTexts()).hasSize(2);
-        String p1 = r.pageTexts().get(0);
+        String p1 = r.pageTexts().getFirst();
         assertThat(p1).contains("월간 보고").contains("광고비").contains("1,200,000").contains("이탈률").contains("경영기획팀")
                 .contains("| 항목 | 금액 |").contains("| 광고비 | 1,200,000 |").contains("문서번호: HB-2026-041").contains("1. 요약").contains("- 이탈률은");
         assertThat(p1).doesNotContain("1 / 2").doesNotContain("**").doesNotContain("##").doesNotContain("|---");
@@ -52,7 +52,7 @@ class PdfHtmlServiceTest {
     void legacyPlain() throws Exception {
         var r = maker.make("옛 문서", List.of("그냥 글입니다.\n둘째 줄", "둘째 쪽"));
         assertThat(pages(r.bytes())).isEqualTo(2);
-        assertThat(r.pageTexts().get(0)).contains("둘째 줄");
+        assertThat(r.pageTexts().getFirst()).contains("둘째 줄");
     }
 
     @Test

@@ -71,10 +71,6 @@ class TaskgenAgentMeasureLiveTest {
         return in * 0.10 / 1e6 + out * 0.50 / 1e6;
     }
 
-    private static double solCost(long in, long out) {
-        return in * 2.0 / 1e6 + out * 10.0 / 1e6;
-    }
-
     private static void log(String s) {
         System.out.println("[measure] " + s);
         OUT.append(s).append('\n');

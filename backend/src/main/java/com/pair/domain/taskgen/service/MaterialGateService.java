@@ -214,7 +214,7 @@ final class MaterialGateService {
     private static String sizes(Map<String, String> materials, List<String> paths) {
         StringBuilder sb = new StringBuilder();
         for (String p : paths) {
-            if (sb.length() > 0) sb.append(", ");
+            if (!sb.isEmpty()) sb.append(", ");
             sb.append(p).append(' ').append(materials.getOrDefault(p, "").length()).append('자');
         }
         return sb.toString();

@@ -42,11 +42,6 @@ public final class BizCheckService {
     static final String TRAP_REPEAT = "같은 함정 단답이 많지 않음"; // M3, Q3 (같은 함정 계산을 반복하는 단답: 하나를 알면 다 맞힘, g33)
     static final String ROUND_WORDING = "단답 자릿수 지시가 정답과 맞음"; // M1, M2 (문항이 소수 N째 자리를 요구하는데 정답은 정수: 모순, g33 B11)
 
-    /** 근거 문장이 응시자에게 해석을 지시하는 말투 */
-    private static final Pattern DIRECTIVE = Pattern.compile("판단하지\\s*않|해서는\\s*안|하면\\s*안\\s*된|혼동하지|만으로.*하지\\s*않"
-            + "|(잡히|합산되|포함되|반영되|인정되)지\\s*않(는다|습니다|음)" // 규칙 문장("실적으로 잡히지 않는다")
-            + "|원인(은|이)|때문에[^.\\n]{0,30}(과대|과소|부풀|왜곡)|서로\\s*다른\\s*관측값"); // 원인 설명
-
     /** 지표·용어 정의나 문항이 값을 합치는 방법(차이, 곱, 가중, 비율의 금액)을 알려 주는 말 */
     private static final Pattern PROCEDURE = Pattern.compile("(차이|곱|합산|가중\\s*(평균|합))(을|를|이|가)?\\s*(뜻|의미|말합|가리킵|해당)"
             + "|비율에\\s*해당하는\\s*(금액|값|수)|각각\\s*곱해|(를|을)\\s*(빼서|빼고|나누어|나눠|곱해|곱하여)\\s*(구|계산)"
@@ -277,7 +272,7 @@ public final class BizCheckService {
             }
         }
         int max = (int) (limit * CSV_SHARE_MAX);
-        if (total > max) bad.add(0, "CSV 전체 " + total + "자 > 맥락 한도 " + limit + "자의 20%(" + max + "자)");
+        if (total > max) bad.addFirst("CSV 전체 " + total + "자 > 맥락 한도 " + limit + "자의 20%(" + max + "자)");
         return bad.isEmpty() ? ok("CSV 가 짧은 값 표입니다(전체 " + total + "자).")
                 : new GenCheckResultDto("", false, String.join(" / ", bad) + ". CSV 는 숫자와 짧은 이름 칸만 두고(메모·확인 기록 같은 문장 칸 금지), 문항에 필요한 행만 남기세요.",
                         GenCheckResultDto.FAIL, List.of("BLUEPRINT"));
@@ -384,7 +379,7 @@ public final class BizCheckService {
             Matcher r = CALC_ROUND.matcher(q.calc().strip());
             boolean intAnswer = q.accepted().stream().noneMatch(a -> a.contains("."));
             int digits = r.find() ? Integer.parseInt(r.group(1)) : -99;
-            if ((digits != -99 && digits != want) || (digits == -99 && intAnswer && !q.accepted().isEmpty() && want > 0 && isWhole(q.accepted().getFirst()) && usesFloorTrick(q.calc()))) {
+            if ((digits != -99 && digits != want) || (digits == -99 && intAnswer && !q.accepted().isEmpty() && isWhole(q.accepted().getFirst()) && usesFloorTrick(q.calc()))) {
                 bad.add("Q" + (i + 1) + " 문구는 소수 " + want + "째 자리를 요구하는데 정답 계산은 " + (digits == -99 ? "정수 처리" : "소수 " + digits + "자리") + "입니다");
             }
         }
@@ -501,34 +496,6 @@ public final class BizCheckService {
             }
         }
         return bad.isEmpty() ? ok("단답형 " + n + "개의 흔한 오답이 모두 인정 답안과 다릅니다.") : fail(String.join(" / ", bad));
-    }
-
-    /** 설명, 요구사항, 문서 쪽 글, 문항 문구 */
-    private static List<String> texts(BizDraftDto d) {
-        List<String> out = new ArrayList<>(d.description());
-        out.addAll(d.requirements());
-        d.documents().forEach(x -> x.pages().forEach(pg -> out.add(PdfMarkdownService.plain(pg))));
-        d.questions().forEach(q -> out.add(q.content()));
-        return out;
-    }
-
-    /** M5: 정의·문항이 계산법을 말하거나, 두 대상의 차이를 직접 말하거나, "원인:"·"~해야 한다" 말투면 문장 이유를 돌려주고 아니면 null */
-    private static String m5Reason(String sentence, boolean candidateText) {
-        if (PROCEDURE.matcher(sentence).find() || DEFINITION_CALC.matcher(sentence).find()) return "계산 방법";
-        if (DIFFERENCE.matcher(sentence).find()) return "차이를 직접 말함";
-        if (CAUSE_LABEL.matcher(sentence).find()) return "원인 표지";
-        // 자료(문서) 속 "~해야 한다"는 판단 지점 근거 같은 사실 서술이 많아 보지 않는다(AI 판정이 본다). 설명·요구사항·문항만 본다
-        if (candidateText && MUST.matcher(sentence).find() && !MUST_OK.matcher(sentence).find()) return "지시 말투";
-        return null;
-    }
-
-    /**
-     * E3, M3: 함정 문항(숨은 결함이 가리키는 문항, 흔한 오답이 있는 단답형)은 자료 하나를 읽어서는 안 풀려야 한다.
-     * 단답형은 계산식이 칸 하나를 그대로 읽는 것이면 fail, 객관식은 정답 보기가 자료 문장 그대로면 fail.
-     * 단답형끼리 계산식이나 답이 같으면(같은 계산 반복) fail
-     */
-    static GenCheckResultDto trapQuestions(BizDraftDto d, String corpus) {
-        return trapQuestions(d, corpus, null);
     }
 
     /** 계산식의 v("파일", "조건", "열") 하나 */
@@ -794,7 +761,7 @@ public final class BizCheckService {
 
     // ── 공통 ─────────────────────────────
 
-    /** 한 Draft 의 공통 계산: 형식 검사 결과, CSV 표, 문서 쪽 수 */
+    /* 한 Draft 의 공통 계산: 형식 검사 결과, CSV 표, 문서 쪽 수 */
     /** 객관식 정답 보기 개수 같은, 다른 검사를 막지 않는 형식 문제(형식 검사만 실패시키고 나머지 검사는 계속 돈다) */
     static String softProblem(BizDraftDto d) {
         if (d == null || d.questions() == null) return null;

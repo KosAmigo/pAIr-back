@@ -41,9 +41,6 @@ final class TaskReviewService {
             this.gate = gate;
         }
 
-        boolean appliesTo(boolean isDev) {
-            return isDev ? dev : biz;
-        }
     }
 
     /** 관문 하나: 결과에 붙는 이름, 점검, 부르는 단계(모델). 답 노출은 두 모델이 따로 본다 */
@@ -157,7 +154,7 @@ final class TaskReviewService {
     static String describe(List<Violation> vs) {
         StringBuilder sb = new StringBuilder();
         for (var v : vs) {
-            if (sb.length() > 0) sb.append(" / ");
+            if (!sb.isEmpty()) sb.append(" / ");
             sb.append(v.item()).append(" [").append(v.location()).append("] ").append(v.quote()).append(" → ").append(v.fix());
             if (v.stage() != null && v.stage().strip().toUpperCase().matches("WRITING|BLUEPRINT|ANSWER|QUESTIONS|CODE")) sb.append(" [단계:").append(v.stage().strip().toUpperCase()).append(']');
         }

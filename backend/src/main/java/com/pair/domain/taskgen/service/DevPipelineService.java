@@ -11,6 +11,7 @@ import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.StageUsageDto;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import com.pair.global.config.TaskGenProperties;
+import java.util.Objects;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -272,9 +273,9 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
             if (!feedback.isEmpty()) sb.append("\n\n").append(feedback);
             DevAnswerDto a = calls.call(Stage.ANSWER, TaskPromptService.answerDev(form.minutes()), sb.toString(), DevAnswerDto.class);
             // 다른 풀이·오답은 src/ 아래 바뀐 파일만 쓴다(NOTES.md 같은 다른 파일이 섞이면 경로 오류가 난다)
-            List<DevDraftDto.AltSolution> alts = nz(a.altSolutions()).stream().filter(x -> x != null)
+            List<DevDraftDto.AltSolution> alts = nz(a.altSolutions()).stream().filter(Objects::nonNull)
                     .map(x -> new DevDraftDto.AltSolution(x.note(), srcOnly(x.files()))).toList();
-            List<DevDraftDto.WrongFix> wrongs = nz(a.wrongFixes()).stream().filter(x -> x != null)
+            List<DevDraftDto.WrongFix> wrongs = nz(a.wrongFixes()).stream().filter(Objects::nonNull)
                     .map(x -> new DevDraftDto.WrongFix(x.reason(), srcOnly(x.files()))).toList();
             return new DevAnswerDto(a.answer(), nz(a.hiddenTests()), nz(a.solution()), alts, wrongs);
         }

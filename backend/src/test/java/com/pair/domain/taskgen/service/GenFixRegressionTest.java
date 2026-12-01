@@ -29,13 +29,13 @@ class GenFixRegressionTest {
     @DisplayName("1: BIZ 는 오답을 가르는 사례(separatedBy)를 요구하지 않는다(11·12). DEV 는 그대로 요구한다")
     void bizDoesNotNeedSeparatedBy() {
         BlueprintDto b = TaskPipelineServiceTest.bizBlueprint();
-        var f = b.flaws().get(0);
+        var f = b.flaws().getFirst();
         var withWrong = new BlueprintDto.Flaw(f.what(), f.where(), f.evidence(), f.caughtBy(), "12.5", f.caughtBy()); // 11 의 실제 모양: 오답은 있고 separatedBy 가 caughtBy 와 같음
         BlueprintDto biz = with(b, b.api(), b.examples(), List.of(withWrong), b.cases());
         assertThat(BlueprintService.problems(BlueprintService.normalized(biz, true), true)).noneMatch(p -> p.contains("가르는 사례"));
 
         BlueprintDto dev = TaskPipelineServiceTest.devBlueprint();
-        var d = dev.flaws().get(0);
+        var d = dev.flaws().getFirst();
         var devWrong = new BlueprintDto.Flaw(d.what(), d.where(), d.evidence(), d.caughtBy(), "반올림", d.caughtBy());
         assertThat(BlueprintService.problems(with(dev, dev.api(), dev.examples(), List.of(devWrong), dev.cases()), false)).anyMatch(p -> p.contains("가르는 사례"));
     }
@@ -50,9 +50,9 @@ class GenFixRegressionTest {
         assertThat(FeatureCheckService.stubProblem(api, code)).isNull();
 
         BlueprintDto dev = TaskPipelineServiceTest.devBlueprint();
-        var called = new BlueprintDto.Case("payableNoDiscount", "할인 없이 payable() 호출", "10000", dev.cases().get(0).basis());
-        assertThat(DevBlueprintService.addedMethodCases(with(dev, List.of(api), List.of(), dev.flaws(), List.of(called, dev.cases().get(0))))).isEmpty();
-        var none = DevBlueprintService.addedMethodCases(with(dev, List.of(api), List.of(), dev.flaws(), List.of(dev.cases().get(0))));
+        var called = new BlueprintDto.Case("payableNoDiscount", "할인 없이 payable() 호출", "10000", dev.cases().getFirst().basis());
+        assertThat(DevBlueprintService.addedMethodCases(with(dev, List.of(api), List.of(), dev.flaws(), List.of(called, dev.cases().getFirst())))).isEmpty();
+        var none = DevBlueprintService.addedMethodCases(with(dev, List.of(api), List.of(), dev.flaws(), List.of(dev.cases().getFirst())));
         assertThat(none).anyMatch(p -> p.contains("payable() 를 부르는 사례") && p.contains("예:") && p.contains("추가: 클래스.payable("));
         assertThat(TaskPromptService.blueprint(false, 40, "깊이")).contains("No modifiers (public, static), no package").contains("추가: OrderDiscount.payable(): long");
     }
@@ -67,8 +67,8 @@ class GenFixRegressionTest {
     void blueprintRejectsMultiSentenceFacts() {
         BlueprintDto b = TaskPipelineServiceTest.bizBlueprint();
         var facts = new java.util.ArrayList<>(b.facts());
-        facts.add(new BlueprintDto.Fact(LONG_FACT, b.facts().get(0).place()));
-        facts.add(new BlueprintDto.Fact("방문 200건 / 전환 8건", b.facts().get(0).place()));
+        facts.add(new BlueprintDto.Fact(LONG_FACT, b.facts().getFirst().place()));
+        facts.add(new BlueprintDto.Fact("방문 200건 / 전환 8건", b.facts().getFirst().place()));
         var bad = new BlueprintDto(b.title(), b.summary(), b.code(), b.category(), b.competencies(), b.scenario(), b.api(), facts, b.examples(), b.flaws(), b.judgments(),
                 b.trapKeywords(), b.conclusion(), b.tables(), b.figures(), b.docs(), b.questionPlan(), b.cases());
         assertThat(BlueprintService.multiSentenceFacts(bad)).hasSize(2);
@@ -104,21 +104,21 @@ class GenFixRegressionTest {
         var examples = List.of(new BlueprintDto.Example("new LayoutParser(\"AUTO\").encode()", "\"\""), new BlueprintDto.Example("new LayoutParser(\"GRID\").encode()", "\"layout=GRID\""));
         var auto = new BlueprintDto.Case("encodesAuto", "new LayoutParser(\"AUTO\").encode()", "\"\"", "new LayoutParser(\"AUTO\").encode() → \"\"");
         // 예마다 사례를 두게 하지 않는다: 예를 되풀이하는 사례 1개면 통과
-        var trap = new BlueprintDto.Case("encodesCompact", "new LayoutParser(\"COMPACT\").encode()", "\"layout=COMPACT\"", dev.cases().get(0).basis());
-        assertThat(DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(auto, trap, dev.cases().get(0))))).isEmpty();
+        var trap = new BlueprintDto.Case("encodesCompact", "new LayoutParser(\"COMPACT\").encode()", "\"layout=COMPACT\"", dev.cases().getFirst().basis());
+        assertThat(DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(auto, trap, dev.cases().getFirst())))).isEmpty();
         // g33: 추가 메서드의 숨은 테스트가 예시를 되풀이하는 사례뿐이면 함정 데이터를 지나지 않아 설계도 문제다
-        assertThat(DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(auto, dev.cases().get(0)))))
+        assertThat(DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(auto, dev.cases().getFirst()))))
                 .singleElement().satisfies(p -> assertThat(p).contains("encode()").contains("예시를 되풀이하는 사례뿐"));
         // 2개 이상이면 되풀이로 걸린다
         var grid = new BlueprintDto.Case("encodesGrid", "new LayoutParser(\"GRID\").encode()", "\"layout=GRID\"", "new LayoutParser(\"GRID\").encode() → \"layout=GRID\"");
-        var two = DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(auto, grid, trap, dev.cases().get(0))));
+        var two = DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(auto, grid, trap, dev.cases().getFirst())));
         assertThat(two).hasSize(1);
-        assertThat(two.get(0)).contains("2개").contains("되풀이");
+        assertThat(two.getFirst()).contains("2개").contains("되풀이");
         // 예를 확인하는 사례가 하나도 없으면 걸린다
         var other = new BlueprintDto.Case("encodesBlank", "new LayoutParser(\"X\").encode()", "\"\"", "new LayoutParser(\"X\").encode() → \"\"");
-        var none = DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(other, dev.cases().get(0))));
+        var none = DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(other, dev.cases().getFirst())));
         assertThat(none).hasSize(1);
-        assertThat(none.get(0)).contains("AUTO").contains("사례(cases)가 없습니다");
+        assertThat(none.getFirst()).contains("AUTO").contains("사례(cases)가 없습니다");
         assertThat(TaskPromptService.blueprint(false, 40, "깊이")).contains("behaviour without a case is not checked by hidden tests");
         assertThat(TaskPromptService.answerDev(40)).contains("missing from the visible description·requirements");
     }
@@ -359,7 +359,7 @@ class GenFixRegressionTest {
         assertThat(BizBlueprintService.trapFactProblems(packed)).singleElement().satisfies(p -> assertThat(p).contains("한 문서에 있습니다").contains("나눠"));
 
         // 같은 함정을 묻는 단답 3개(Q2·Q3·Q5) + Q5 = Q2 + Q3
-        String ev = biz.flaws().get(0).evidence();
+        String ev = biz.flaws().getFirst().evidence();
         var cases = new java.util.ArrayList<>(biz.cases());
         cases.set(2, new BlueprintDto.Case("Q3", "새봄 7월 전환 실적", "300", ev, "새봄 7월 전환 실적(건)", List.of(), false));
         cases.add(new BlueprintDto.Case("Q5", "두 달 전환 실적 합계", "700", ev, "두 달 합계(건)", List.of(), false));

@@ -131,7 +131,7 @@ public final class DocKindService {
         StringBuilder add = new StringBuilder();
         if (!meta.containsKey("문서 종류")) add.append("문서 종류: ").append(kind).append((char) 10);
         if (!meta.containsKey("문서번호")) add.append("문서번호: ").append(code(kind)).append('-').append(String.format("%03d", Math.floorMod(path.hashCode(), 900) + 100)).append((char) 10);
-        if (add.length() == 0) return pages;
+        if (add.isEmpty()) return pages;
         List<String> out = new ArrayList<>(pages);
         out.set(0, add + (meta.isEmpty() ? String.valueOf((char) 10) : "") + pages.getFirst());
         return out;
@@ -153,7 +153,7 @@ public final class DocKindService {
         for (String want : kind.headings()) {
             boolean found = false;
             for (String part : want.split("·")) {
-                for (String h : headings) if (h.replaceAll("^[\\d.\\s]+", "").contains(part.strip())) found = true;
+                for (String h : headings) if (h.replaceAll("^[\\d.\\s]+", "").contains(part.strip())) { found = true; break; }
             }
             if (found) hit++;
         }
@@ -173,7 +173,7 @@ public final class DocKindService {
         for (String want : kind.headings()) {
             boolean found = false;
             for (String part : want.split("·")) {
-                for (String h : headings) if (h.replaceAll("^[\\d.\\s]+", "").contains(part.strip())) found = true;
+                for (String h : headings) if (h.replaceAll("^[\\d.\\s]+", "").contains(part.strip())) { found = true; break; }
             }
             if (found) hit++;
             else missing.add(want);

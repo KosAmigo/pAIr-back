@@ -27,7 +27,6 @@ import com.pair.domain.scoring.service.ScoringService.JudgeView;
 import com.pair.domain.scoring.entity.CheckResult;
 import com.pair.domain.scoring.entity.JudgeCall;
 import com.pair.domain.scoring.entity.JudgeVerdict;
-import com.pair.domain.scoring.entity.PromptVersion;
 import com.pair.domain.scoring.entity.Scoring;
 import com.pair.domain.task.repository.TaskRepository;
 import com.pair.domain.task.TestTasks;

@@ -58,7 +58,7 @@ public class TaskCatalogService {
         return definitions.get(definitionCode(require(code)));
     }
 
-    /** 응시자에게 보이는 과제 한 줄 (목록용). id 는 과제 code, type 은 dev | biz */
+    /* 응시자에게 보이는 과제 한 줄 (목록용). id 는 과제 code, type 은 dev | biz */
     /**
      * people: 응시하고 채점까지 받은 사람 수(사람마다 첫 응시 하나), averageScore: 그 평균 점수(0~100, 소수 한 자리, 없으면 null).
      * 과제 MMR 은 보여 주지 않는다.

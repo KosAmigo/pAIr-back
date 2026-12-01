@@ -25,7 +25,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.global.config.RunPodProperties;
 
 /**
- * RunPod REST API(v2, https://api.runpod.io/v2/openapi.json)로 추론 서버 Pod 를 만들고·조회하고·지운다(Terminate).
+ * RunPod REST API(v2, {@code https://api.runpod.io/v2/openapi.json})로 추론 서버 Pod 를 만들고·조회하고·지운다(Terminate).
  * 인증은 Bearer API 키. 키는 요청 헤더에만 쓰고 로그·예외 메시지·응답에는 절대 남기지 않는다(오류 본문의 detail 도 키를 지워서 쓴다).
  */
 @Component

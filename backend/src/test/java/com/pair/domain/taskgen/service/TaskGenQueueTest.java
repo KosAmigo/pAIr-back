@@ -289,7 +289,7 @@ class TaskGenQueueTest extends ExamIntegrationTest {
         String solo = s.start(form("three"), 1L);
 
         assertThat(s.batch(batch.batchId())).extracting(TaskGenJobService.JobStatus::mode).containsOnly("BATCH");
-        assertThat(s.batch(batch.batchId()).get(0).deadlineAt()).isNotNull();
+        assertThat(s.batch(batch.batchId()).getFirst().deadlineAt()).isNotNull();
         assertThat(s.status(solo).deadlineAt()).isNull();
         assertThat(s.status(solo).mode()).isEqualTo("NOW");
 

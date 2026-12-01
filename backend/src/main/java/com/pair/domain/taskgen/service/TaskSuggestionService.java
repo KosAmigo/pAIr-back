@@ -162,7 +162,7 @@ public class TaskSuggestionService {
             if (t.getSummary() != null && !t.getSummary().isBlank()) seen.add(t.getSummary());
         }
         seen.addAll(req.exclude());
-        List<AutoTopicDto> slots = new ArrayList<>(java.util.Collections.nCopies(count, (AutoTopicDto) null));
+        List<AutoTopicDto> slots = new ArrayList<>(java.util.Collections.nCopies(count, null));
         for (int round = 0; round < 2; round++) {
             List<Integer> open = new ArrayList<>();
             for (int i = 0; i < count; i++) if (slots.get(i) == null) open.add(i);

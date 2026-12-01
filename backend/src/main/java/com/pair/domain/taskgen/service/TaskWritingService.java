@@ -111,7 +111,7 @@ final class TaskWritingService {
     /** place 자리의 사실을 섞어 붙인다(같은 설계도면 같은 순서) */
     private static void appendFacts(StringBuilder sb, BlueprintDto b, String place) {
         List<String> mine = new ArrayList<>(b.facts().stream().filter(f -> place.equals(f.place())).map(BlueprintDto.Fact::text).toList());
-        Collections.shuffle(mine, new Random((String.valueOf(b.code()) + place).hashCode()));
+        Collections.shuffle(mine, new Random((b.code() + place).hashCode()));
         sb.append("사실 목록 [place=").append(place).append("]:\n").append(mine.isEmpty() ? "(없음)\n" : lines(mine));
     }
 
@@ -450,7 +450,7 @@ final class TaskWritingService {
         while (m.find()) {
             String name = m.group().toLowerCase(java.util.Locale.ROOT);
             if (name.matches("\\d+\\.\\w+")) continue; // "1.5" 같은 숫자
-            if (visible.stream().noneMatch(p -> p.equals(name) || p.endsWith("/" + name) || p.endsWith(name))) missing.add(m.group());
+            if (visible.stream().noneMatch(p -> p.endsWith(name))) missing.add(m.group());
         }
         if (missing.isEmpty()) return new GenCheckResultDto(TaskPipelineService.MENTION_CHECK, true, "설명이 말한 파일이 모두 보이는 파일에 있습니다.");
         return new GenCheckResultDto(TaskPipelineService.MENTION_CHECK, false, "설명·요구사항이 말한 파일이 응시자에게 보이는 파일에 없습니다: " + missing
@@ -484,7 +484,7 @@ final class TaskWritingService {
         repeated.stream().filter(r -> !hits.contains(r)).forEach(hits::add);
         if (hits.isEmpty()) return new GenCheckResultDto(TaskPipelineService.FILLER_CHECK, true, "동작만 서술하는 문장이 없습니다.");
         return new GenCheckResultDto(TaskPipelineService.FILLER_CHECK, false, "문서에 사람의 동작만 서술하거나 같은 꼴로 되풀이되는 문장이 있습니다(" + hits.size() + "개): "
-                + String.join(" / ", hits.subList(0, Math.min(3, hits.size()))), GenCheckResultDto.WARN);
+                + String.join(" / ", hits.subList(0, CIRCULAR_MIN)), GenCheckResultDto.WARN);
     }
 
     static final String CIRCULAR_CHECK = "문서가 사건 없이 항목만 나열하지 않음";
