@@ -109,11 +109,11 @@ final class StageCallService {
             throw new com.pair.infra.ai.AiUnavailableException(msg);
         } catch (com.pair.infra.ai.AiUnavailableException e) {
             // 어느 단계에서 났는지 남긴다(예: 응답이 한도에서 끊김)
-            throw new com.pair.infra.ai.AiUnavailableException("[단계 " + (label == null ? stage.name() : stage.name() + ":" + label) + ", " + cfg.model() + "] " + e.getMessage());
+            throw new com.pair.infra.ai.AiUnavailableException("[단계 " + name + ", " + cfg.model() + "] " + e.getMessage());
         } catch (IllegalStateException e) {
             // 출력 한도 끊김(finish=length)도 어느 단계인지 남긴다(g4 02: 단계를 몰랐음)
             if (e.getMessage() == null || !e.getMessage().contains("finish=length")) throw e;
-            throw new IllegalStateException("[단계 " + (label == null ? stage.name() : stage.name() + ":" + label) + ", " + cfg.model() + ", 출력 한도 " + cfg.maxTokens() + "] " + e.getMessage(), e);
+            throw new IllegalStateException("[단계 " + name + ", " + cfg.model() + ", 출력 한도 " + cfg.maxTokens() + "] " + e.getMessage(), e);
         }
         usage.add(new StageUsageDto(name, cfg.model(), cfg.effort(), out.inputTokens(), out.outputTokens(),
                 Math.round((System.nanoTime() - started) / 1e9), out.effortLowered() ? OUTPUT_LIMIT_LOWERED : "", StageUsageDto.DIRECT, waitedMs, directReason));

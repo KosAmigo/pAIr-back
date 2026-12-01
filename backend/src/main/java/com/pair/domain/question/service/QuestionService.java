@@ -103,8 +103,7 @@ public class QuestionService {
             choiceViews.computeIfAbsent(c.getQuestionId(), k -> new ArrayList<>()).add(new ChoiceView(c.getId(), c.getSeq(), c.getContent()));
         }
         Map<Long, List<Long>> chosen = chosenByQuestion(attemptId);
-        Map<Long, String> texts = textAnswers.findByAttemptId(attemptId).stream()
-                .collect(Collectors.toMap(TextAnswer::getQuestionId, TextAnswer::getContent));
+        Map<Long, String> texts = textsByQuestion(attemptId);
         List<QuestionView> out = new ArrayList<>();
         for (TaskQuestion q : qs) {
             AnswerView answer = null;
@@ -218,15 +217,10 @@ public class QuestionService {
 
     private Map<Long, Graded> gradeAll(List<TaskQuestion> qs, long attemptId) {
         List<Long> ids = qs.stream().map(TaskQuestion::getId).toList();
-        Map<Long, List<QuestionChoice>> choicesByQ = choices.findByQuestionIdInOrderBySeqAsc(ids).stream()
-                .collect(Collectors.groupingBy(QuestionChoice::getQuestionId));
-        Map<Long, List<String>> acceptedByQ = new HashMap<>();
-        for (ShortAnswerKey k : keys.findByQuestionIdInOrderByIdAsc(ids)) {
-            acceptedByQ.computeIfAbsent(k.getQuestionId(), x -> new ArrayList<>()).add(k.getAccepted());
-        }
+        Map<Long, List<QuestionChoice>> choicesByQ = choicesByQuestion(ids);
+        Map<Long, List<String>> acceptedByQ = acceptedByQuestion(ids);
         Map<Long, List<Long>> chosen = chosenByQuestion(attemptId);
-        Map<Long, String> texts = textAnswers.findByAttemptId(attemptId).stream()
-                .collect(Collectors.toMap(TextAnswer::getQuestionId, TextAnswer::getContent));
+        Map<Long, String> texts = textsByQuestion(attemptId);
         Map<Long, Graded> out = new HashMap<>();
         for (TaskQuestion q : qs) {
             int points = q.getPoints() == null ? 0 : q.getPoints();
@@ -254,15 +248,10 @@ public class QuestionService {
         Map<Long, TaskQuestion> byId = questions.findAllById(rs.stream().map(QuestionResult::getQuestionId).toList()).stream()
                 .collect(Collectors.toMap(TaskQuestion::getId, q -> q));
         List<Long> ids = new ArrayList<>(byId.keySet());
-        Map<Long, List<QuestionChoice>> choicesByQ = choices.findByQuestionIdInOrderBySeqAsc(ids).stream()
-                .collect(Collectors.groupingBy(QuestionChoice::getQuestionId));
-        Map<Long, List<String>> acceptedByQ = new HashMap<>();
-        for (ShortAnswerKey k : keys.findByQuestionIdInOrderByIdAsc(ids)) {
-            acceptedByQ.computeIfAbsent(k.getQuestionId(), x -> new ArrayList<>()).add(k.getAccepted());
-        }
+        Map<Long, List<QuestionChoice>> choicesByQ = choicesByQuestion(ids);
+        Map<Long, List<String>> acceptedByQ = acceptedByQuestion(ids);
         Map<Long, List<Long>> chosen = chosenByQuestion(attemptId);
-        Map<Long, String> texts = textAnswers.findByAttemptId(attemptId).stream()
-                .collect(Collectors.toMap(TextAnswer::getQuestionId, TextAnswer::getContent));
+        Map<Long, String> texts = textsByQuestion(attemptId);
         List<ReportItem> items = new ArrayList<>();
         int score = 0;
         int max = 0;
@@ -289,6 +278,27 @@ public class QuestionService {
     }
 
     // ── 보조 ─────────────────
+
+    /** 문항 id → 보기 목록(순서대로) */
+    private Map<Long, List<QuestionChoice>> choicesByQuestion(List<Long> ids) {
+        return choices.findByQuestionIdInOrderBySeqAsc(ids).stream()
+                .collect(Collectors.groupingBy(QuestionChoice::getQuestionId));
+    }
+
+    /** 문항 id → 인정 답 목록 */
+    private Map<Long, List<String>> acceptedByQuestion(List<Long> ids) {
+        Map<Long, List<String>> m = new HashMap<>();
+        for (ShortAnswerKey k : keys.findByQuestionIdInOrderByIdAsc(ids)) {
+            m.computeIfAbsent(k.getQuestionId(), x -> new ArrayList<>()).add(k.getAccepted());
+        }
+        return m;
+    }
+
+    /** 문항 id → 쓴 답 */
+    private Map<Long, String> textsByQuestion(long attemptId) {
+        return textAnswers.findByAttemptId(attemptId).stream()
+                .collect(Collectors.toMap(TextAnswer::getQuestionId, TextAnswer::getContent));
+    }
 
     /** 문항 id → 고른 보기 id (보기 id 순) */
     private Map<Long, List<Long>> chosenByQuestion(long attemptId) {

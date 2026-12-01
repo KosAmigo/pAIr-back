@@ -141,29 +141,6 @@ public final class CompanyMemberWorkbookService {
     }
 
     private static void guideSheet(XSSFWorkbook wb, XlsxStyleService st) {
-        XSSFSheet sh = wb.createSheet("작성 안내");
-        sh.setDisplayGridlines(false);
-        sh.setTabColor(XlsxStyleService.MUTED);
-        XlsxRosterService.widths(sh, 8, 24, 70);
-
-        XSSFCellStyle title = st.style(st.font(18, true, XlsxStyleService.WHITE, false), XlsxStyleService.BRAND, HorizontalAlignment.LEFT, false, false);
-        title.setIndention((short) 1);
-        st.band(sh, 0, 2, "작성 안내", title, 40);
-        sh.createRow(1).setHeightInPoints(8);
-
-        XSSFCellStyle head = st.style(st.font(11, true, XlsxStyleService.WHITE, false), XlsxStyleService.INK, HorizontalAlignment.CENTER, true, false);
-        XSSFCellStyle num = st.style(st.font(11, true, XlsxStyleService.BRAND, false), XlsxStyleService.BRAND_SOFT, HorizontalAlignment.CENTER, true, false);
-        XSSFCellStyle key = st.style(st.font(11, true, XlsxStyleService.INK, false), XlsxStyleService.ZEBRA, HorizontalAlignment.LEFT, true, true);
-        XSSFCellStyle text = st.style(st.font(11, false, XlsxStyleService.INK, false), XlsxStyleService.WHITE, HorizontalAlignment.LEFT, true, true);
-
-        Row h = sh.createRow(2);
-        h.setHeightInPoints(26);
-        String[] heads = {"순서", "항목", "내용"};
-        for (int c = 0; c < heads.length; c++) {
-            Cell cell = h.createCell(c);
-            cell.setCellValue(heads[c]);
-            cell.setCellStyle(head);
-        }
         String[][] rows = {
                 {"첫 행 유지", "'회원 명단' 시트의 4행(번호·회원명·회원이메일·역할·비고)은 지우거나 바꾸지 마세요. 열 이름으로 각 열을 찾습니다."},
                 {"회원명 (필수)", "기업 계정을 쓸 사람의 이름. 1~50자."},
@@ -172,20 +149,8 @@ public final class CompanyMemberWorkbookService {
                 {"예시 행", "5행의 '예시'는 지우고 입력하세요. 그대로 올려도 명단에 들어가지 않습니다."},
                 {"제출", "저장한 뒤 로그인 화면 > 기업 도입 문의에서 이 파일(엑셀 또는 CSV)을 올립니다."},
         };
-        for (int i = 0; i < rows.length; i++) {
-            Row r = sh.createRow(3 + i);
-            r.setHeightInPoints(rows[i][1].length() > 60 ? 44 : 26);
-            Cell a = r.createCell(0);
-            a.setCellValue(i + 1);
-            a.setCellStyle(num);
-            Cell b = r.createCell(1);
-            b.setCellValue(rows[i][0]);
-            b.setCellStyle(key);
-            Cell c = r.createCell(2);
-            c.setCellValue(rows[i][1]);
-            c.setCellStyle(text);
-        }
-        printSetup(sh, 2);
+        XlsxRosterService.guideSheet(wb, st, rows);
+        printSetup(wb.getSheet("작성 안내"), 2);
     }
 
     // ── 읽기 ──

@@ -90,26 +90,25 @@ public class AuthAccount {
         startCompanyOnboarding(role, companyId);
     }
 
-    /** 기업 계정으로 배정하고 이메일 인증과 비밀번호 변경을 요구한다. */
-    public void startCompanyOnboarding(CurrentUser.Role role, Long companyId) {
+    private void assignCompanyRole(CurrentUser.Role role, Long companyId) {
         if (role != CurrentUser.Role.MANAGER && role != CurrentUser.Role.PROCTOR) {
             throw new IllegalArgumentException("기업 계정 역할이 올바르지 않습니다.");
         }
         if (companyId == null) throw new IllegalArgumentException("기업 계정은 회사가 있어야 합니다.");
         this.role = role;
         this.companyId = companyId;
+    }
+
+    /** 기업 계정으로 배정하고 이메일 인증과 비밀번호 변경을 요구한다. */
+    public void startCompanyOnboarding(CurrentUser.Role role, Long companyId) {
+        assignCompanyRole(role, companyId);
         this.emailVerified = false;
         this.passwordChangeRequired = true;
         this.onboardingMailStatus = "PENDING";
     }
 
     public void activateAsCompanyMember(CurrentUser.Role role, Long companyId) {
-        if (role != CurrentUser.Role.MANAGER && role != CurrentUser.Role.PROCTOR) {
-            throw new IllegalArgumentException("기업 계정 역할이 올바르지 않습니다.");
-        }
-        if (companyId == null) throw new IllegalArgumentException("기업 계정은 회사가 있어야 합니다.");
-        this.role = role;
-        this.companyId = companyId;
+        assignCompanyRole(role, companyId);
         this.emailVerified = true;
         this.passwordChangeRequired = false;
         this.onboardingMailStatus = "SENT";

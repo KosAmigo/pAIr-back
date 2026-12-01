@@ -73,13 +73,13 @@ public class ExamEntryService {
 
     @Transactional(readOnly = true)
     public EntryInfoResponse info(String token) {
-        return view(find(token), clock.instant());
+        return view(participants.requireByInviteToken(token), clock.instant());
     }
 
     @Transactional
     public EntryInfoResponse consent(String token, ConsentRequest req) {
         Instant now = clock.instant();
-        ExamParticipant p = find(token);
+        ExamParticipant p = participants.requireByInviteToken(token);
         requireNotEnded(p.getSession(), now);
         if (vision.isActive(p.getSession()) && !VisionSessionService.CONSENT_VERSION.equals(req.consentVersion())) {
             throw new com.pair.global.error.CodedException(org.springframework.http.HttpStatus.BAD_REQUEST, "CONSENT_VERSION_MISMATCH",
@@ -209,11 +209,6 @@ public class ExamEntryService {
         if (!pr.finished() && p.getSession().phase(now) == ExamSession.Phase.ENDED) {
             throw new IllegalStateException("종료 시각이 지나 자동 제출을 기다리는 중입니다.");
         }
-    }
-
-    ExamParticipant find(String token) {
-        if (!InviteTokenService.looksValid(token)) throw new NoSuchElementException("입장 링크가 올바르지 않습니다.");
-        return participants.findByInviteTokenHash(InviteTokenService.hash(token)).orElseThrow(() -> new NoSuchElementException("입장 링크가 올바르지 않습니다."));
     }
 
     private ExamParticipant lock(String token) {

@@ -22,6 +22,20 @@ final class GenTextService {
 
     private GenTextService() {}
 
+    static boolean blank(String s) {
+        return s == null || s.isBlank();
+    }
+
+    /** null 목록을 빈 목록(바꿀 수 없음)으로 */
+    static <T> List<T> nz(List<T> l) {
+        return l == null ? List.of() : l;
+    }
+
+    /** 메시지에 넣을 글 앞 40자(넘으면 …). null 은 빈 글 */
+    static String shorten(String s) {
+        return s == null ? "" : s.length() > 40 ? s.substring(0, 40) + "…" : s;
+    }
+
     /** 대소문자와 모든 공백을 없앤 비교용 글 */
     static String squash(String s) {
         return s == null ? "" : s.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);

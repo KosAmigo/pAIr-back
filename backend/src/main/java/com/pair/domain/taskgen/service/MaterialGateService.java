@@ -1,5 +1,6 @@
 package com.pair.domain.taskgen.service;
 
+import static com.pair.domain.taskgen.service.GenTextService.nz;
 import com.pair.domain.task.dto.AiLimitsDto;
 import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
@@ -66,7 +67,7 @@ final class MaterialGateService {
      * 실패하면 다시 돌릴 단계를 DEV 기준으로 담는다(BIZ 는 언제나 설계도라 부르는 쪽이 withStages 로 바꾼다).
      */
     static GenCheckResultDto needed(BlueprintDto bp, Map<String, String> materials, AiLimitsDto limits) {
-        List<String> needed = bp.neededFiles() == null ? List.of() : bp.neededFiles();
+        List<String> needed = nz(bp.neededFiles());
         if (needed.isEmpty()) return new GenCheckResultDto(TaskPipelineService.M6_NEEDED_CHECK, false, "설계도에 필요한 자료 묶음(neededFiles)이 없습니다").withStages("BLUEPRINT");
         List<String> missing = needed.stream().filter(p -> !materials.containsKey(p)).toList();
         if (!missing.isEmpty()) {
@@ -91,7 +92,7 @@ final class MaterialGateService {
      * 파일이 없거나 70% 초과는 needed() 가 실패로 잡으므로 여기서는 크기만 본다
      */
     static GenCheckResultDto neededMin(BlueprintDto bp, Map<String, String> materials, AiLimitsDto limits) {
-        List<String> needed = bp.neededFiles() == null ? List.of() : bp.neededFiles();
+        List<String> needed = nz(bp.neededFiles());
         int size = bundleChars(materials, needed);
         int min = (int) Math.ceil(limits.contextChars() * NEEDED_MIN_RATIO);
         if (size < min) {
@@ -119,7 +120,7 @@ final class MaterialGateService {
      * 사례의 자료 근거(cases.basis 와 같은 사실 facts 의 place: DEV 는 NOTES.md, BIZ 는 문서 경로)를 합쳐 서로 다른 필요한 파일의 수
      */
     static GenCheckResultDto evidence(BlueprintDto bp) {
-        List<String> needed = bp.neededFiles() == null ? List.of() : bp.neededFiles();
+        List<String> needed = nz(bp.neededFiles());
         java.util.Set<String> files = new java.util.LinkedHashSet<>();
         if (bp.flaws() != null) {
             for (var f : bp.flaws()) {

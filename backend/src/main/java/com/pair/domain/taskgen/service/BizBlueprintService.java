@@ -1,6 +1,7 @@
 package com.pair.domain.taskgen.service;
 
-import static com.pair.domain.taskgen.service.BlueprintService.blank;
+import static com.pair.domain.taskgen.service.GenTextService.shorten;
+import static com.pair.domain.taskgen.service.GenTextService.blank;
 import static com.pair.domain.taskgen.service.BlueprintService.nz;
 
 import com.pair.domain.taskgen.dto.BlueprintDto;
@@ -250,7 +251,4 @@ final class BizBlueprintService {
         return !x.isEmpty() && x.equals(y);
     }
 
-    private static String shorten(String s) {
-        return s == null ? "" : s.length() <= 40 ? s : s.substring(0, 40) + "…";
-    }
 }

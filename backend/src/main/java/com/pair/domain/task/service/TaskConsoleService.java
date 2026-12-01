@@ -116,7 +116,7 @@ public class TaskConsoleService {
         return rows;
     }
 
-    private static void afterCommit(Runnable r) {
+    static void afterCommit(Runnable r) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             r.run();
             return;

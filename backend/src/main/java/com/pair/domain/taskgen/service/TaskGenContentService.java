@@ -1,5 +1,7 @@
 package com.pair.domain.taskgen.service;
 
+import static com.pair.domain.taskgen.service.GenTextService.nz;
+import static com.pair.domain.taskgen.service.GenTextService.nz;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.domain.taskgen.dto.BizAnswerDto;
 import com.pair.domain.taskgen.dto.BizBlueprintDto;
@@ -146,7 +148,7 @@ public class TaskGenContentService {
             }
         }
         if (!any) return null;
-        return new Writing(description == null ? List.of() : description, requirements == null ? List.of() : requirements, null,
+        return new Writing(nz(description), nz(requirements), null,
                 docs.entrySet().stream().map(e -> new FileInfo(e.getKey(), e.getValue())).toList());
     }
 
@@ -230,10 +232,6 @@ public class TaskGenContentService {
         Instant best = null;
         for (Instant t : ts) if (t != null && (best == null || t.isAfter(best))) best = t;
         return best;
-    }
-
-    private static <T> List<T> nz(List<T> l) {
-        return l == null ? List.of() : l;
     }
 
     private static <A, B> B convert(A a, Function<A, B> f) {

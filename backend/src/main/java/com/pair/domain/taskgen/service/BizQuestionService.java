@@ -1,5 +1,7 @@
 package com.pair.domain.taskgen.service;
 
+import static com.pair.domain.taskgen.service.GenTextService.nz;
+import static com.pair.domain.taskgen.service.GenTextService.nz;
 import com.pair.domain.taskgen.dto.BizAnswerDto;
 import com.pair.domain.taskgen.dto.BizDraftDto;
 import com.pair.domain.taskgen.dto.BizQuestionsDto;
@@ -55,10 +57,6 @@ final class BizQuestionService {
         return b.cases().stream().filter(c -> !isJudgment(b, c)).sorted(Comparator.comparingInt(c -> number(c.name()))).toList();
     }
 
-    private static <T> List<T> nz(List<T> l) {
-        return l == null ? List.of() : l;
-    }
-
     /** 객관식 사례별 보기 순서: 설계도 보기 후보를 과제 코드로 정한 순서로 섞는다(같은 설계도면 늘 같은 순서) */
     static java.util.Map<String, List<String>> shuffledChoices(BlueprintDto b) {
         java.util.Map<String, List<String>> out = new java.util.LinkedHashMap<>();
@@ -97,7 +95,7 @@ final class BizQuestionService {
     /** 문항 글이 설계도의 문항을 모두 썼는지: id 가 사례와 같고 문구가 있음. 보기는 코드가 설계도 후보로 넣으므로 보지 않는다 */
     static GenCheckResultDto check(BlueprintDto b, BizQuestionsDto q) {
         List<String> bad = new ArrayList<>();
-        List<BizQuestionsDto.Question> qs = q == null || q.questions() == null ? List.of() : q.questions();
+        List<BizQuestionsDto.Question> qs = q == null ? List.of() : nz(q.questions());
         for (var c : ordered(b)) {
             var found = qs.stream().filter(x -> x != null && c.name() != null && c.name().equals(x.id())).findFirst().orElse(null);
             if (found == null) {
@@ -122,9 +120,10 @@ final class BizQuestionService {
         int best = -1, bestGap = Integer.MAX_VALUE;
         for (int i = 0; i < choices.size(); i++) {
             String have = GenTextService.norm(choices.get(i));
-            if (want.length() >= 4 && (have.contains(want) || want.contains(have)) && Math.abs(have.length() - want.length()) < bestGap) {
+            int gap = Math.abs(have.length() - want.length());
+            if (want.length() >= 4 && (have.contains(want) || want.contains(have)) && gap < bestGap) {
                 best = i;
-                bestGap = Math.abs(have.length() - want.length());
+                bestGap = gap;
             }
         }
         if (best >= 0) return best;
@@ -143,14 +142,14 @@ final class BizQuestionService {
      */
     static List<BizDraftDto.QuestionDraft> assemble(BlueprintDto b, BizQuestionsDto q, BizAnswerDto a) {
         List<BizDraftDto.QuestionDraft> out = new ArrayList<>();
-        List<BizQuestionsDto.Question> texts = q == null || q.questions() == null ? List.of() : q.questions();
-        List<BizAnswerDto.Key> keys = a == null || a.keys() == null ? List.of() : a.keys();
+        List<BizQuestionsDto.Question> texts = q == null ? List.of() : nz(q.questions());
+        List<BizAnswerDto.Key> keys = a == null ? List.of() : nz(a.keys());
         var shuffled = shuffledChoices(b);
         for (var c : ordered(b)) {
             var text = texts.stream().filter(x -> x != null && c.name().equals(x.id())).findFirst().orElse(null);
             var key = keys.stream().filter(x -> x != null && c.name().equals(x.id())).findFirst().orElse(null);
             if (text == null) continue;
-            List<BizDraftDto.Source> sources = key == null || key.sources() == null ? List.of() : key.sources();
+            List<BizDraftDto.Source> sources = key == null ? List.of() : nz(key.sources());
             if (single(c)) {
                 List<String> given = shuffled.get(c.name());
                 int right = correctIndex(given, c.expected());
@@ -161,7 +160,7 @@ final class BizQuestionService {
                 List<String> accepted = key == null || key.accepted() == null || key.accepted().isEmpty() ? List.of(c.expected()) : key.accepted();
                 out.add(new BizDraftDto.QuestionDraft(BizDraftDto.Type.SHORT, text.content(), List.of(), accepted.stream().map(ValueService::plain).toList(),
                         key == null || key.calc() == null ? "" : key.calc(), sources,
-                        key == null || key.commonWrongAnswers() == null ? List.of() : key.commonWrongAnswers()));
+                        key == null ? List.of() : nz(key.commonWrongAnswers())));
             }
         }
         return out;

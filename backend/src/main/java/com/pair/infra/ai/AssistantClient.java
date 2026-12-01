@@ -109,17 +109,8 @@ public class AssistantClient {
     }
 
     public Reply send(AssistantRequest req) {
-        List<Message> messages = new ArrayList<>();
-        messages.add(new SystemMessage(req.systemPrompt()));
-        for (com.pair.domain.attempt.dto.ChatTurnStateDto.Message m : req.messages()) {
-            messages.add("user".equals(m.role()) ? new UserMessage(m.content()) : new AssistantMessage(m.content()));
-        }
-        OpenAiChatOptions.Builder options = OpenAiChatOptions.builder()
-                .model(req.model())
-                .maxCompletionTokens((int) req.maxOutputTokens());
-        if (req.reasoningEffort() != null && !req.reasoningEffort().isBlank()) options.reasoningEffort(req.reasoningEffort());
         long started = System.nanoTime();
-        ChatResponse res = SpringAi.call("OpenAI", () -> chatModel().call(new Prompt(messages, options.build())));
+        ChatResponse res = SpringAi.call("OpenAI", () -> chatModel().call(prompt(req, false)));
         long ms = (System.nanoTime() - started) / 1_000_000;
         String text = SpringAi.text(res);
         OpenAiApi.Usage u = res.getMetadata().getUsage().getNativeUsage() instanceof OpenAiApi.Usage x ? x : null;

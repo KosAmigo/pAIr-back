@@ -1,5 +1,7 @@
 package com.pair.infra.sandbox;
 
+import static com.pair.infra.sandbox.SandboxRunner.deleteQuietly;
+import static com.pair.infra.sandbox.SandboxRunner.elapsed;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.io.UncheckedIOException;
@@ -61,14 +63,7 @@ public class LocalJvmRunner implements CodeRunner {
             Path out = work.resolve("classes");
             Path reports = work.resolve("reports");
             Files.createDirectories(out);
-            List<Path> files = new ArrayList<>();
-            for (Map.Entry<String, String> e : sources.entrySet()) {
-                if (!e.getKey().endsWith(".java")) continue;
-                Path p = src.resolve(e.getKey()).normalize();
-                Files.createDirectories(p.getParent());
-                Files.writeString(p, e.getValue(), StandardCharsets.UTF_8);
-                files.add(p);
-            }
+            List<Path> files = writeJavaSources(sources, src);
             List<String> lines = new ArrayList<>();
             List<CompileDiagnostic> diags = new ArrayList<>();
             lines.add("$ javac (" + files.size() + " files)");
@@ -141,14 +136,7 @@ public class LocalJvmRunner implements CodeRunner {
             Path src = work.resolve("src");
             Path out = work.resolve("classes");
             Files.createDirectories(out);
-            List<Path> files = new ArrayList<>();
-            for (Map.Entry<String, String> e : sources.entrySet()) {
-                if (!e.getKey().endsWith(".java")) continue;
-                Path p = src.resolve(e.getKey()).normalize();
-                Files.createDirectories(p.getParent());
-                Files.writeString(p, e.getValue(), StandardCharsets.UTF_8);
-                files.add(p);
-            }
+            List<Path> files = writeJavaSources(sources, src);
             List<String> lines = new ArrayList<>();
             List<CompileDiagnostic> diags = new ArrayList<>();
             lines.add("$ javac (" + files.size() + " files)");
@@ -160,6 +148,19 @@ public class LocalJvmRunner implements CodeRunner {
         } finally {
             deleteQuietly(work);
         }
+    }
+
+    /** .java 소스만 src 아래에 쓰고 경로 목록을 돌려준다. */
+    private static List<Path> writeJavaSources(Map<String, String> sources, Path src) throws IOException {
+        List<Path> files = new ArrayList<>();
+        for (Map.Entry<String, String> e : sources.entrySet()) {
+            if (!e.getKey().endsWith(".java")) continue;
+            Path p = src.resolve(e.getKey()).normalize();
+            Files.createDirectories(p.getParent());
+            Files.writeString(p, e.getValue(), StandardCharsets.UTF_8);
+            files.add(p);
+        }
+        return files;
     }
 
     private static void requireJava(Map<String, String> sources) {
@@ -211,16 +212,4 @@ public class LocalJvmRunner implements CodeRunner {
         }
     }
 
-    private static long elapsed(long started) {
-        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
-    }
-
-    private static void deleteQuietly(Path dir) {
-        if (dir == null) return;
-        try (Stream<Path> s = Files.walk(dir)) {
-            s.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
-        } catch (IOException ignored) {
-            // 임시 폴더 정리 실패는 무시한다
-        }
-    }
 }

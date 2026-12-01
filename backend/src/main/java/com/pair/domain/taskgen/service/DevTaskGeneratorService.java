@@ -102,20 +102,6 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
     }
 
     @Override
-    protected String user(TaskGenRequest form, List<GenCheckResultDto> failed) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("제한 시간: ").append(form.minutes()).append("분\n")
-                .append("주제: ").append(form.topic()).append('\n')
-                .append("함정: ").append(form.trap()).append('\n')
-                .append("위 조건으로 과제를 만들어 주세요.");
-        if (!failed.isEmpty()) {
-            sb.append("\n\n앞서 만든 과제는 자동 확인에서 아래 검사에 실패했습니다. 이 문제를 고쳐 과제를 처음부터 다시 만들어 주세요.");
-            for (GenCheckResultDto c : failed) sb.append("\n- ").append(c.name()).append(": ").append(c.detail());
-        }
-        return sb.toString();
-    }
-
-    @Override
     protected Class<DevDraftDto> draftType() {
         return DevDraftDto.class;
     }
@@ -157,10 +143,6 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
             return new Extra(List.of(new GenCheckResultDto(SoloSolveService.NAME, true, "AI 단독 풀이를 확인하지 못했어요(호출 실패: " + e.getMessage() + ")",
                     GenCheckResultDto.WARN)), Map.of(), Map.of());
         }
-    }
-
-    private static Extra skip(String why) {
-        return new Extra(List.of(SoloSolveService.skipped(why)), Map.of(), Map.of());
     }
 
     @Override

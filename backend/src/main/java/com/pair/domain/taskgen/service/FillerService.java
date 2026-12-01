@@ -1,5 +1,6 @@
 package com.pair.domain.taskgen.service;
 
+import static com.pair.domain.taskgen.service.GenTextService.nz;
 import com.pair.domain.taskgen.dto.BizDraftDto;
 import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.DevDraftDto;
@@ -85,7 +86,7 @@ final class FillerService {
 
     /** DEV: 관련 적은 자료 파일(경로 → 글) */
     static List<DevDraftDto.FileDraft> devFiles(FillerDto f) {
-        return f == null || f.files() == null ? List.of() : f.files();
+        return f == null ? List.of() : nz(f.files());
     }
 
     /** BIZ: .pdf 는 쪽으로 나눠 문서로 */

@@ -39,6 +39,13 @@ public class CompanyInquiryService {
     private final AuthAccountRepository accounts;
     private final CorporateAccountService corporateAccounts;
 
+    /** 회원 명단 업로드 파일 검사: 비어 있지 않고 .csv 또는 .xlsx 여야 한다 */
+    public static void requireRosterFile(org.springframework.web.multipart.MultipartFile file) {
+        if (file == null || file.isEmpty()) throw new IllegalArgumentException("회원 명단 파일(엑셀 또는 CSV)을 올려 주세요.");
+        String filename = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase();
+        if (!filename.endsWith(".csv") && !filename.endsWith(".xlsx")) throw new IllegalArgumentException("회원 명단은 엑셀(.xlsx) 또는 CSV 파일만 올릴 수 있습니다.");
+    }
+
     public CompanyInquiryService(CompanyInquiryRepository inquiries, CompanyInquiryMemberRepository members,
             CompanyRepository companies, AuthAccountRepository accounts, CorporateAccountService corporateAccounts) {
         this.inquiries = inquiries;

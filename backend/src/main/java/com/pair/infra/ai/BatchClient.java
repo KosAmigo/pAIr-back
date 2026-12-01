@@ -104,15 +104,20 @@ public class BatchClient {
         ArrayNode msgs = b.putArray("messages");
         msgs.addObject().put("role", "system").put("content", prefix == null || prefix.isBlank() ? system : system + "\n\n" + prefix);
         msgs.addObject().put("role", "user").put("content", user);
-        b.put("max_completion_tokens", cfg.maxTokens());
-        if (cfg.effort() != null && !cfg.effort().isBlank()) b.put("reasoning_effort", cfg.effort());
+        putOpenAiOptions(b, cfg.maxTokens(), cfg.effort(), schemaJson);
+        return b;
+    }
+
+    /** OpenAI Chat Completions 공통 옵션: 출력 한도, reasoning_effort, 구조화 출력(JSON Schema 엄격). */
+    private void putOpenAiOptions(ObjectNode b, long maxTokens, String effort, String schemaJson) {
+        b.put("max_completion_tokens", maxTokens);
+        if (effort != null && !effort.isBlank()) b.put("reasoning_effort", effort);
         ObjectNode rf = b.putObject("response_format");
         rf.put("type", "json_schema");
         ObjectNode js = rf.putObject("json_schema");
         js.put("name", "custom_schema");
         js.set("schema", parse(schemaJson));
         js.put("strict", true);
-        return b;
     }
 
     // ── 과제 생성 요청 (ModelClient 바로 호출과 같은 내용) ─────────────
@@ -150,14 +155,7 @@ public class BatchClient {
         ArrayNode msgs = b.putArray("messages");
         if (system != null && !system.isBlank()) msgs.addObject().put("role", "system").put("content", system);
         msgs.addObject().put("role", "user").put("content", user);
-        b.put("max_completion_tokens", maxTokens);
-        if (effort != null && !effort.isBlank()) b.put("reasoning_effort", effort);
-        ObjectNode rf = b.putObject("response_format");
-        rf.put("type", "json_schema");
-        ObjectNode js = rf.putObject("json_schema");
-        js.put("name", "custom_schema");
-        js.set("schema", parse(schema));
-        js.put("strict", true);
+        putOpenAiOptions(b, maxTokens, effort, schema);
         return new Req(customId, b);
     }
 
@@ -215,6 +213,37 @@ public class BatchClient {
                 .defaultHeader("anthropic-version", ANTHROPIC_VERSION)
                 .defaultHeader("anthropic-beta", ANTHROPIC_BETA)
                 .build();
+    }
+
+    // ── 묶음 이름(group)으로 부르기: "claude" 또는 "openai:모델" (채점·재채점 배치용) ──
+
+    /** 배치 묶음 이름. Claude 는 한 묶음, OpenAI 는 모델마다 한 묶음 */
+    public static String groupOf(String kind, String model) {
+        return "claude".equals(kind) ? "claude" : "openai:" + model;
+    }
+
+    // 아래는 client 를 첫 인자로 받는 정적 메서드다(테스트가 client 를 가짜로 바꿔도 anthropicXxx/openaiXxx 호출이 그대로 간다).
+
+    public static String createGroup(BatchClient c, String group, List<Req> reqs) {
+        return "claude".equals(group) ? c.anthropicCreate(reqs) : c.openaiCreate(reqs);
+    }
+
+    public static Status statusGroup(BatchClient c, String group, String id) {
+        return "claude".equals(group) ? c.anthropicStatus(id) : c.openaiStatus(id);
+    }
+
+    public static void cancelGroup(BatchClient c, String group, String id) {
+        if ("claude".equals(group)) c.anthropicCancel(id);
+        else c.openaiCancel(id);
+    }
+
+    /** 끝난 배치의 결과를 known 에 모은다. */
+    public static void collect(BatchClient c, String group, Status st, Map<String, Answer> known) {
+        if ("claude".equals(group)) {
+            if (st.resultsUrl() != null) c.anthropicResults(st.resultsUrl()).forEach((k, v) -> known.put(k, fromAnthropic(v)));
+        } else {
+            c.openaiResults(st).forEach((k, v) -> known.put(k, fromOpenai(v)));
+        }
     }
 
     public String anthropicCreate(List<Req> reqs) {
