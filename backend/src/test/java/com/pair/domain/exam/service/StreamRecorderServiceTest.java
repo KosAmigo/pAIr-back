@@ -32,7 +32,7 @@ class StreamRecorderServiceTest {
         @Override public void delete(String key) { files.remove(key); }
     }
 
-    static final long T0 = 1_764_000_000_000L - 1_764_000_000_000L % 10_000; // 10초 경계
+    static final long T0 = 1_764_000_000_000L; // 10초 경계
     final MemoryStorage storage = new MemoryStorage();
     final ProctorStreamPackRepository packs = mock(ProctorStreamPackRepository.class);
     final List<ProctorStreamPack> saved = new ArrayList<>();

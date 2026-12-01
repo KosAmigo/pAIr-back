@@ -72,7 +72,7 @@ public class VisionServerRequestService {
 
     /** 시험 종료 시각이 지난 회차의 요청을 지운다 */
     @Transactional
-    public int purgeEnded() {
-        return requests.deleteEnded(clock.instant());
+    public void purgeEnded() {
+        requests.deleteEnded(clock.instant());
     }
 }

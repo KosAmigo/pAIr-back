@@ -81,6 +81,7 @@ public class RedisScoringQueueService implements ScoringQueueService {
     }
 
     @Override
+    @SuppressWarnings("unchecked") // StreamOffset 가변 인자의 제네릭 배열 경고 (Spring Data 시그니처 때문)
     public Optional<ScoringJobDto> take(Duration wait) {
         ensureGroup();
         List<MapRecord<String, String, String>> records = streams.read(consumer,
@@ -139,6 +140,7 @@ public class RedisScoringQueueService implements ScoringQueueService {
     }
 
     @Override
+    @SuppressWarnings("ConstantValue") // pending 은 Redis 응답이라 파이프라인 등에서 null 일 수 있어 방어로 남긴다
     public int recoverStale(Duration idle, int maxAttempts) {
         ensureGroup();
         PendingMessages pending = streams.pending(jobs, GROUP, Range.unbounded(), 100);

@@ -44,12 +44,12 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
     }
 
     /** 검사 이름 → 다시 돌릴 단계. 모르면 빈 집합 */
-    static Set<Stage> owners(GenCheckResultDto c, List<String> codePaths) {
-        return owners(c, codePaths, List.of());
+    static Set<Stage> owners(GenCheckResultDto c) {
+        return owners(c, List.of());
     }
 
     /** fillerPaths: 단계 4' 가 만든 파일 경로. 실행·형식 검사가 이 파일을 가리키면 단계 4' 만 다시 돌린다(E6) */
-    static Set<Stage> owners(GenCheckResultDto c, List<String> codePaths, List<String> fillerPaths) {
+    static Set<Stage> owners(GenCheckResultDto c, List<String> fillerPaths) {
         Set<Stage> gate = StageRouteService.gateOwners(c, false);
         if (gate != null) return gate;
         String n = c.name(), d = c.detail() == null ? "" : c.detail();
@@ -120,9 +120,8 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
 
         @Override
         Function<GenCheckResultDto, Set<Stage>> owners() {
-            List<String> paths = code == null || code.files() == null ? List.of() : code.files().stream().map(DevDraftDto.FileDraft::path).toList();
             List<String> fillers = fillerPaths();
-            return c -> DevPipelineService.owners(c, paths, fillers);
+            return c -> DevPipelineService.owners(c, fillers);
         }
 
         @Override

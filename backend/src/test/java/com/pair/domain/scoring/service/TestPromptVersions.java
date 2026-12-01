@@ -11,9 +11,10 @@ public final class TestPromptVersions {
 
     private TestPromptVersions() {}
 
-    public static long ensure(PromptVersionRepository repo, PromptVersionStateDto v) {
-        return repo.findFirstByNameOrderByIdAsc(v.id()).map(PromptVersion::getId).orElseGet(() ->
-                repo.save(new PromptVersion(v.id(), v.name(), v.note(), null, v.judgeSystem(), false,
-                        v.createdAt() == null ? Instant.now() : v.createdAt())).getId());
+    public static void ensure(PromptVersionRepository repo, PromptVersionStateDto v) {
+        if (repo.findFirstByNameOrderByIdAsc(v.id()).isEmpty()) {
+            repo.save(new PromptVersion(v.id(), v.name(), v.note(), null, v.judgeSystem(), false,
+                    v.createdAt() == null ? Instant.now() : v.createdAt()));
+        }
     }
 }

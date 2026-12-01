@@ -8,7 +8,16 @@
     <inspection_tool class="AutoCloseableResource" enabled="true" level="ERROR" enabled_by_default="true" />
     <inspection_tool class="ThrowablePrintStackTrace" enabled="true" level="ERROR" enabled_by_default="true" />
     <inspection_tool class="SpringTransactionalMethodCallsInspection" enabled="true" level="ERROR" enabled_by_default="true" />
-    <inspection_tool class="unused" enabled="true" level="WARNING" enabled_by_default="true" />
+    <!-- Qodana community 는 Spring·JPA·Jackson 을 몰라서 필드·메서드·클래스 "안 쓰임"이 대부분 오탐이다(entry point 설정으로도 안 없어진다).
+         그래서 지역 변수·매개변수만 검사한다. 안 쓰는 import 는 UNUSED_IMPORT 가 따로 잡는다. 필드·메서드·클래스는 IntelliJ(Spring 플러그인)와 코드 리뷰로 본다. -->
+    <inspection_tool class="unused" enabled="true" level="WARNING" enabled_by_default="true">
+      <option name="LOCAL_VARIABLE" value="true" />
+      <option name="FIELD" value="false" />
+      <option name="METHOD" value="false" />
+      <option name="CLASS" value="false" />
+      <option name="PARAMETER" value="true" />
+      <option name="REPORT_PARAMETER_FOR_PUBLIC_METHODS" value="true" />
+    </inspection_tool>
     <inspection_tool class="UNUSED_IMPORT" enabled="true" level="WARNING" enabled_by_default="true" />
     <inspection_tool class="ConstantValue" enabled="true" level="WARNING" enabled_by_default="true" />
     <inspection_tool class="SameParameterValue" enabled="true" level="WARNING" enabled_by_default="true" />
@@ -50,6 +59,12 @@
     <inspection_tool class="ExtractMethodRecommender" enabled="false" level="WARNING" enabled_by_default="false" />
     <inspection_tool class="RedundantSlf4jDefinition" enabled="true" level="WEAK WARNING" enabled_by_default="false" />
     <inspection_tool class="LombokSetterMayBeUsed" enabled="false" level="WARNING" enabled_by_default="false" />
+    <!-- build.gradle: community 린터가 Gradle 문법(useJUnitPlatform 등)을 몰라 잘못 잡는다. 의존성·Gradle 버전 올리기는 팀이 따로 정한다 -->
+    <inspection_tool class="GrUnresolvedAccess" enabled="false" level="WARNING" enabled_by_default="false" />
+    <inspection_tool class="GroovyAssignabilityCheck" enabled="false" level="WARNING" enabled_by_default="false" />
+    <inspection_tool class="GrUnnecessaryQualifiedReference" enabled="false" level="WARNING" enabled_by_default="false" />
+    <inspection_tool class="UnnecessaryQualifiedReference" enabled="false" level="WARNING" enabled_by_default="false" />
+    <inspection_tool class="LatestMinorVersion" enabled="false" level="WARNING" enabled_by_default="false" />
     <inspection_tool class="FieldCanBeLocal" enabled="false" level="WARNING" enabled_by_default="false" />
   </profile>
 </component>

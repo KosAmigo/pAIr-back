@@ -256,6 +256,7 @@ public class JavaDiagnostics {
     /** 점이 없는 자리에서 쓸 수 있는 이름: 지역 변수·매개변수, 둘러싼 클래스의 멤버(상속 포함), 작업 파일의 클래스 */
     private static void addVisibleNames(Analysis a, TreePath at, String prefix, java.util.Set<Completion> out) {
         var scope = a.trees().getScope(at);
+        if (scope == null) return;
         for (var s = scope; s != null; s = s.getEnclosingScope()) {
             for (Element e : s.getLocalElements()) {
                 ElementKind k = e.getKind();

@@ -24,14 +24,13 @@ final class FillerService {
 
     private FillerService() {}
 
-    /** 단계 입력. perFileChars: 파일 하나가 쓸 글자 수, feedback: 다시 만들 때 앞서 실패한 이유 */
-    static String input(BlueprintDto bp, int perFileChars, String feedback) {
+    /** 단계 입력(파일 하나 약 3000자 기준) */
+    static String input(BlueprintDto bp) {
         StringBuilder sb = new StringBuilder("[상황]\n").append(bp.scenario()).append("\n\n[만들 파일]\n");
         for (var f : bp.fillers()) sb.append("- ").append(f.path()).append(": ").append(f.summary()).append('\n');
         sb.append("\n[함께 있는 다른 파일의 이름(내용은 모름, 이 파일들을 부르거나 인용하지 않는다)]\n");
         for (String n : bp.neededFiles()) sb.append("- ").append(n).append('\n');
-        sb.append("\n[파일 하나의 분량] 한글·코드 합쳐 약 ").append(perFileChars).append("자(이보다 짧으면 안 된다)\n");
-        if (feedback != null && !feedback.isBlank()) sb.append('\n').append(feedback);
+        sb.append("\n[파일 하나의 분량] 한글·코드 합쳐 약 3000자(이보다 짧으면 안 된다)\n");
         return sb.toString();
     }
 

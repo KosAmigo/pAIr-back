@@ -54,8 +54,8 @@ public class BizSoloSolveService {
         this(ai, props, pair, null);
     }
 
-    public boolean enabled() {
-        return props.soloEnabled();
+    public boolean disabled() {
+        return !props.soloEnabled();
     }
 
     /** 응시자가 AI 에 붙여 넣을 만한 글(제한 없이 자료 전부). 정답, 계산식, 체크리스트, 함정 정보는 넣지 않는다 */
@@ -172,7 +172,7 @@ public class BizSoloSolveService {
     /** 필요한 자료를 다 붙였는데도 "자료 부족"이라고 답한 문항이 있으면 실패(자료만으로 정답이 안 정해짐 → WRITING) */
     static final String NO_DATA_NAME = "필요한 자료만으로 답이 정해짐";
     private static final java.util.regex.Pattern NO_DATA = java.util.regex.Pattern.compile(
-            "자료\\s*(가|이)?\\s*(부족|없)|정보\\s*(가|이)?\\s*(부족|없)|(제시|나와\\s*있지|주어지지)\\s*않|(계산|판단|알|확인|산출)\\S*\\s*수\\s*없");
+            "자료\\s*[가이]?\\s*(부족|없)|정보\\s*[가이]?\\s*(부족|없)|(제시|나와\\s*있지|주어지지)\\s*않|(계산|판단|알|확인|산출)\\S*\\s*수\\s*없");
 
     /**
      * 필요한 자료만 붙인 풀이의 답 중 "자료 부족"류 답의 문항을 실패로 낸다. 없으면 null(검사 결과를 더하지 않음).

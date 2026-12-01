@@ -16,13 +16,19 @@ public record ExamSessionRequest(
         boolean proctoring,
         @NotEmpty @Size(max = 10) List<@NotBlank @Size(max = 64) String> taskIds,
         /* 서버 추론 감독 회차 여부. 비우면 바꾸지 않는다(새 회차는 꺼짐). 값을 바꾸는 것은 관리자만, 시작 전에만 된다 */
-        Boolean serverVision) {
+        Boolean serverVision,
+        /* 채점 방식 BATCH(기본)/IMMEDIATE. 비우면 새 회차는 BATCH, 고칠 때는 바꾸지 않는다. 다른 값은 400 */
+        String scoringMode) {
+
+    public ExamSessionRequest(Long companyId, String title, Instant startsAt, Instant endsAt, boolean proctoring, List<String> taskIds, Boolean serverVision) {
+        this(companyId, title, startsAt, endsAt, proctoring, taskIds, serverVision, null);
+    }
 
     public ExamSessionRequest(Long companyId, String title, Instant startsAt, Instant endsAt, boolean proctoring, List<String> taskIds) {
-        this(companyId, title, startsAt, endsAt, proctoring, taskIds, null);
+        this(companyId, title, startsAt, endsAt, proctoring, taskIds, null, null);
     }
 
     public ExamSessionRequest withCompany(Long company) {
-        return new ExamSessionRequest(company, title, startsAt, endsAt, proctoring, taskIds, serverVision);
+        return new ExamSessionRequest(company, title, startsAt, endsAt, proctoring, taskIds, serverVision, scoringMode);
     }
 }

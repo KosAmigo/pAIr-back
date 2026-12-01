@@ -43,9 +43,9 @@ class ScoringRecoveryServiceTest {
         return new ScoringRecoveryService(attempts, scorings, batches, scoring, Clock.fixed(NOW, ZoneOffset.UTC), 10, enabled);
     }
 
-    static Scoring running(long id, long attemptId, Instant beat) {
-        Scoring s = new Scoring(attemptId, 1L, beat, "prod:old");
-        ReflectionTestUtils.setField(s, "id", id);
+    static Scoring running(Instant beat) {
+        Scoring s = new Scoring(52L, 1L, beat, "prod:old");
+        ReflectionTestUtils.setField(s, "id", 7L);
         return s;
     }
 
@@ -58,7 +58,7 @@ class ScoringRecoveryServiceTest {
     @Test
     @DisplayName("생존 신호가 끊긴 채점은 닫고 그 응시를 바로 맡긴다(방금 시작한 채점이어도)")
     void resumesInterruptedScoring() {
-        when(scorings.findStaleRunning(NOW.minus(ScoringService.STALE_AFTER))).thenReturn(List.of(running(7L, 52L, NOW.minusSeconds(200))));
+        when(scorings.findStaleRunning(NOW.minus(ScoringService.STALE_AFTER))).thenReturn(List.of(running(NOW.minusSeconds(200))));
         when(scorings.closeStale(eq(7L), any(), eq(ScoringResultRepository.STALE), eq(NOW))).thenReturn(1);
         when(attempts.findIdsByStatus(SCORING)).thenReturn(List.of(52L));
         when(scorings.findAttemptIdsStartedSince(List.of(52L), NOW.minus(ScoringRecoveryService.ORPHAN_AFTER))).thenReturn(List.of(52L));
@@ -71,7 +71,7 @@ class ScoringRecoveryServiceTest {
     @Test
     @DisplayName("다른 서버가 먼저 닫은 끊긴 채점은 여기서 다시 맡기지 않는다")
     void skipsWhenAnotherServerClosedIt() {
-        when(scorings.findStaleRunning(any())).thenReturn(List.of(running(7L, 52L, NOW.minusSeconds(200))));
+        when(scorings.findStaleRunning(any())).thenReturn(List.of(running(NOW.minusSeconds(200))));
         when(scorings.closeStale(eq(7L), any(), any(), any())).thenReturn(0);
         when(attempts.findIdsByStatus(SCORING)).thenReturn(List.of(52L));
         when(scorings.findAttemptIdsStartedSince(any(), any())).thenReturn(List.of(52L));
@@ -85,7 +85,7 @@ class ScoringRecoveryServiceTest {
     @DisplayName("살아 있는 채점(RUNNING)이 있는 응시는 맡기지 않는다")
     void leavesLiveScoringAlone() {
         when(attempts.findIdsByStatus(SCORING)).thenReturn(List.of(52L));
-        when(scorings.findByAttemptIdInAndStatus(List.of(52L), "RUNNING")).thenReturn(List.of(running(7L, 52L, NOW)));
+        when(scorings.findByAttemptIdInAndStatus(List.of(52L), "RUNNING")).thenReturn(List.of(running(NOW)));
         when(attempts.findIdsByStatusSettledBefore(eq(SCORING), any())).thenReturn(List.of(52L));
 
         assertThat(service(true).recover()).isZero();

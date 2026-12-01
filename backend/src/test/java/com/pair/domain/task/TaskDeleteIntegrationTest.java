@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
+import java.util.Objects;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -56,12 +57,12 @@ class TaskDeleteIntegrationTest extends ExamIntegrationTest {
                 .header(HeaderCurrentUserResolver.COMPANY_ID, 601);
     }
 
-    private Task task(long id, Task.Usage usage, Task.Status status, Long parent) {
-        return tasks.save(new Task(id, "del-" + id, "삭제 시험", "DEV", 60, usage, status, parent, 1L, AT));
+    private void task(long id, Task.Usage usage, Task.Status status, Long parent) {
+        tasks.save(new Task(id, "del-" + id, "삭제 시험", "DEV", 60, usage, status, parent, 1L, AT));
     }
 
     private long count(String sql, Object... args) {
-        return jdbc.queryForObject(sql, Long.class, args);
+        return Objects.requireNonNull(jdbc.queryForObject(sql, Long.class, args));
     }
 
     @Test

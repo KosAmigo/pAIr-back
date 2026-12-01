@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.MissingNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.domain.taskgen.repository.TaskGenJobRepository;
 import com.pair.global.config.ExamIntegrationTest;
@@ -42,7 +43,7 @@ class TaskGenQueueApiTest extends ExamIntegrationTest {
     private JsonNode body(MockHttpServletRequestBuilder b, int expected) throws Exception {
         var res = mvc.perform(as(b, "ADMIN")).andExpect(status().is(expected)).andReturn().getResponse();
         String text = res.getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
-        return text.isBlank() ? null : json.readTree(text);
+        return text.isBlank() ? MissingNode.getInstance() : json.readTree(text); // 빈 응답도 null 이 아닌 빈 노드로
     }
 
     private static final String TOPICS = """

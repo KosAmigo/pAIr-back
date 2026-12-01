@@ -190,8 +190,8 @@ final class ExampleLineService {
             if (m.isEmpty() || done.contains(m)) continue;
             int dot = m.lastIndexOf('.');
             String simple = m.substring(dot + 1);
-            if (!Pattern.compile("(?<![\\w])" + Pattern.quote(simple) + "\\s*\\(").matcher(featureLine).find()) continue;
-            if (dot > 0 && Pattern.compile("(?<![\\w])" + Pattern.quote(m) + "\\s*\\(").matcher(featureLine).find()) return m;
+            if (!Pattern.compile("(?<!\\w)" + Pattern.quote(simple) + "\\s*\\(").matcher(featureLine).find()) continue;
+            if (dot > 0 && Pattern.compile("(?<!\\w)" + Pattern.quote(m) + "\\s*\\(").matcher(featureLine).find()) return m;
             if (loose == null) loose = m;
         }
         return loose;

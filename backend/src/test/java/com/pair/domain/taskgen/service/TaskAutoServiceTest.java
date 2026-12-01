@@ -88,9 +88,9 @@ class TaskAutoServiceTest {
         return new Result(null, Arrays.stream(situations).map(TaskAutoServiceTest::s).toList());
     }
 
-    private static Task task(String title) {
+    private static Task task() {
         Task t = mock(Task.class);
-        when(t.getTitle()).thenReturn(title);
+        when(t.getTitle()).thenReturn("쿠폰 할인 계산");
         when(t.getSummary()).thenReturn("");
         return t;
     }
@@ -113,7 +113,7 @@ class TaskAutoServiceTest {
     @Test
     @DisplayName("기존 과제·exclude·서로 겹치는 주제는 코드가 거르고, 모자라면 모자란 칸만 한 번 더 받는다")
     void previewFiltersOverlapAndRetriesOnce() {
-        Task existing = task("쿠폰 할인 계산"); // 목 만들기는 when 안에서 하면 안 된다
+        Task existing = task(); // 목 만들기는 when 안에서 하면 안 된다
         when(records.findTop50ByOrderByIdDesc()).thenReturn(List.of(existing));
         // 1칸째는 기존 과제와 겹침, 3칸째는 2칸째와 겹침, 4칸째는 exclude 와 같음 → 2칸째만 남는다
         ai.script.add(result("쿠폰 할인 계산", "환불 가능 기간 판정", "환불 가능 기간 판정 규칙", "방금 본 주제"));
@@ -186,7 +186,7 @@ class TaskAutoServiceTest {
         assertThat(ai.users).hasSize(1);
         List<TaskGenRequest> forms = captureForms(1L, null, null);
         assertThat(forms).extracting(TaskGenRequest::topic).containsExactly("주제 하나", "주제 둘");
-        assertThat(forms.getFirst().trap()).matches("(?s)\\[B\\d+ [^]]+\\] .*").doesNotStartWith("[B1 "); // BIZ 는 B 유형(B1 은 11-30 에 뺌)
+        assertThat(forms.getFirst().trap()).matches("(?s)\\[B\\d+ [^]]+] .*").doesNotStartWith("[B1 "); // BIZ 는 B 유형(B1 은 11-30 에 뺌)
         assertThat(forms).extracting(TaskGenRequest::usage).containsOnly("LIVE");
     }
 

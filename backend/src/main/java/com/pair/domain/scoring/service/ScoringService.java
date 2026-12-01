@@ -14,11 +14,9 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Callable;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -269,8 +267,8 @@ public class ScoringService {
     }
 
     /** 채점 작업 풀에 작업을 넣는다 (채점 툴 실험 채점용). */
-    public <T> Future<T> submit(Callable<T> task) {
-        return executor.submit(task);
+    public void submit(Runnable task) {
+        executor.submit(task);
     }
 
     /**
@@ -704,7 +702,7 @@ public class ScoringService {
     }
 
     /** 돌고 있는 그림자 에이전트와, 끝난 뒤 결과를 기존 판정과 맞춰 볼 때 필요한 것 */
-    private record ShadowRun(java.util.concurrent.Future<AgentShadowDto> future, GradeAgentService agent, String model, String effort, int waitSeconds) {}
+    private record ShadowRun(java.util.concurrent.Future<AgentShadowDto> future, GradeAgentService agent, String model) {}
 
     /** 에이전트가 이 시간(초) 안에 끝나지 않으면 기다리지 않고 채점을 마친다 (정의 파일의 예산 시간보다 넉넉히) */
     private static final int AGENT_WAIT_SECONDS = 360;
@@ -730,7 +728,7 @@ public class ScoringService {
             String judgeSystem = opt.version().judgeSystem();
             String model = opt.agentModel();
             java.util.concurrent.Future<AgentShadowDto> f = agentPool.submit(() -> agent.run(ref, prefix, judgeSystem, agentChecks, ctx, model));
-            return new ShadowRun(f, agent, model, null, AGENT_WAIT_SECONDS);
+            return new ShadowRun(f, agent, model);
         } catch (RuntimeException e) {
             log.warn("채점 에이전트를 시작하지 못함(채점은 계속): {} {}", attemptId, e.toString());
             return null;
@@ -742,15 +740,15 @@ public class ScoringService {
         if (run == null) return null;
         AgentShadowDto shadow;
         try {
-            shadow = run.future().get(run.waitSeconds(), TimeUnit.SECONDS);
+            shadow = run.future().get(AGENT_WAIT_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            shadow = run.agent().failed(run.model(), run.effort(), e);
+            shadow = run.agent().failed(run.model(), null, e);
         } catch (Exception e) {
             run.future().cancel(true);
             Throwable cause = e instanceof java.util.concurrent.ExecutionException && e.getCause() != null ? e.getCause() : e;
             log.warn("채점 에이전트 결과를 받지 못함(채점은 계속): {}", cause.toString());
-            shadow = run.agent().failed(run.model(), run.effort(), cause);
+            shadow = run.agent().failed(run.model(), null, cause);
         }
         try {
             return run.agent().compare(shadow, results);

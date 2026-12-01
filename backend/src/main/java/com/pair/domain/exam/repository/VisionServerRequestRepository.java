@@ -22,7 +22,7 @@ public interface VisionServerRequestRepository extends JpaRepository<VisionServe
     /** 회차 저장과 같은 트랜잭션에서 부르므로 영속성 컨텍스트를 비우지 않는다 (비우면 회차가 떨어져 나간다) */
     @Modifying(flushAutomatically = true)
     @Query("delete from VisionServerRequest r where r.sessionId = :sessionId")
-    int deleteBySessionId(@Param("sessionId") Long sessionId);
+    void deleteBySessionId(@Param("sessionId") Long sessionId);
 
     /** 서버가 준비됨이 되었을 때: 대기 중인 요청을 모두 처리됨으로 */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
@@ -32,7 +32,7 @@ public interface VisionServerRequestRepository extends JpaRepository<VisionServe
     /** 시험 종료 시각이 지난 회차의 요청 제거 */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("delete from VisionServerRequest r where r.sessionId in (select s.id from ExamSession s where s.endsAt <= :now)")
-    int deleteEnded(@Param("now") Instant now);
+    void deleteEnded(@Param("now") Instant now);
 
     /** 관리자 목록: 아직 유효한(감독 유지, 취소 안 함, 종료 전) 회차의 요청. 시험 시작이 빠른 순 */
     @Query("""

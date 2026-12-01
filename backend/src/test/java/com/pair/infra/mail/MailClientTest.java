@@ -38,7 +38,7 @@ class MailClientTest {
         assertThat(m.getSubject()).isEqualTo("[pAIr] 제목");
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         m.writeTo(out);
-        String raw = out.toString("ISO-8859-1");
+        String raw = out.toString(java.nio.charset.StandardCharsets.ISO_8859_1);
         assertThat(raw).contains("multipart/related").contains("text/plain").contains("text/html").contains("Content-ID: <logo>");
     }
 

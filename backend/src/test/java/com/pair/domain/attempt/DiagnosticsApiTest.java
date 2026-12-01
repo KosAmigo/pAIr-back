@@ -83,38 +83,38 @@ class DiagnosticsApiTest extends BearerIntegrationTest {
         diagnose(devId, other, java.util.Map.of()).andExpect(status().is4xxClientError());
     }
 
-    private org.springframework.test.web.servlet.ResultActions cursor(String endpoint, String id, String bearer, String path, String content, int offset) throws Exception {
+    private org.springframework.test.web.servlet.ResultActions cursor(String endpoint, String id, String bearer, String path, int offset) throws Exception {
         return mvc.perform(post("/api/attempts/{id}/" + endpoint, id).header("Authorization", "Bearer " + bearer)
                 .contentType("application/json")
-                .content(json.writeValueAsString(java.util.Map.of("files", java.util.Map.of(path, content), "path", path, "offset", offset))));
+                .content(json.writeValueAsString(java.util.Map.of("files", java.util.Map.of(path, SAMPLE), "path", path, "offset", offset))));
     }
 
     private static final String SAMPLE = "package shop;\npublic class Sample {\n    int total(int a) { return a; }\n    void run(Sample s) {\n        s.\n        int v = s.total(1);\n    }\n}\n";
 
     @Test
     void 자동_완성은_저장_전_내용_기준으로_멤버를_돌려준다() throws Exception {
-        cursor("complete", devId, token, javaFile, SAMPLE, SAMPLE.indexOf("s.\n") + 2)
+        cursor("complete", devId, token, javaFile, SAMPLE.indexOf("s.\n") + 2)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[?(@.name=='total')].kind").value(org.hamcrest.Matchers.hasItem("method")))
                 .andExpect(jsonPath("$.items[?(@.name=='total')].hasParams").value(org.hamcrest.Matchers.hasItem(true)));
         // 식 뒤의 점이 아니면 빈 목록
-        cursor("complete", devId, token, javaFile, SAMPLE, 3).andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        cursor("complete", devId, token, javaFile, 3).andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
     }
 
     @Test
     void 정의로_이동은_작업_파일_안의_선언_위치를_돌려주고_없으면_null() throws Exception {
-        cursor("definition", devId, token, javaFile, SAMPLE, SAMPLE.indexOf("s.total") + 3)
+        cursor("definition", devId, token, javaFile, SAMPLE.indexOf("s.total") + 3)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.definition.file").value(javaFile))
                 .andExpect(jsonPath("$.definition.line").value(3))
                 .andExpect(jsonPath("$.definition.name").value("total"));
-        cursor("definition", devId, token, javaFile, SAMPLE, 2).andExpect(status().isOk()).andExpect(jsonPath("$.definition").doesNotExist());
+        cursor("definition", devId, token, javaFile, 2).andExpect(status().isOk()).andExpect(jsonPath("$.definition").doesNotExist());
     }
 
     @Test
     void 자동_완성과_정의는_남의_응시를_막는다() throws Exception {
         String other = AuthTestSupport.signup(auth, mail, "남", UUID.randomUUID() + "@pair.test").token();
-        cursor("complete", devId, other, javaFile, SAMPLE, 5).andExpect(status().is4xxClientError());
-        cursor("definition", devId, other, javaFile, SAMPLE, 5).andExpect(status().is4xxClientError());
+        cursor("complete", devId, other, javaFile, 5).andExpect(status().is4xxClientError());
+        cursor("definition", devId, other, javaFile, 5).andExpect(status().is4xxClientError());
     }
 }

@@ -9,7 +9,6 @@ import static com.pair.domain.taskgen.service.GenCheckService.warnResult;
 import static com.pair.domain.taskgen.service.GenTextService.blank;
 import com.pair.domain.taskgen.dto.BizDraftDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
-import com.pair.domain.taskgen.dto.TaskGenRequest;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -61,22 +60,17 @@ public final class BizCheckService {
 
     /** minutes: 제한 시간(20/40/60). 문항 개수 기준이 시간에 따라 다르다 */
     static List<GenCheckService<BizDraftDto>> forDraft(PdfService pdf, TaskGenSolverService solver, String solverModel, BizDraftDto draft, int minutes) {
-        return forDraft(pdf, solver, solverModel, draft, minutes, null);
-    }
-
-    /** form: 폼의 함정 문장에서 핵심어를 더 뽑는 데 쓴다. null 이면 모델이 정한 핵심어만 본다 */
-    static List<GenCheckService<BizDraftDto>> forDraft(PdfService pdf, TaskGenSolverService solver, String solverModel, BizDraftDto draft, int minutes, TaskGenRequest form) {
-        return forDraft(pdf, solver, solverModel, draft, minutes, form, true);
+        return forDraft(pdf, solver, solverModel, draft, minutes, true);
     }
 
     /** withSolve=false 면 다른 회사 모델이 풀기(SOLVE, 가장 비싼 검사)를 빼고 돌린다. 생성기는 관문을 다 통과한 뒤 solveOnly 로 따로 부른다(2026-11-27) */
-    static List<GenCheckService<BizDraftDto>> forDraft(PdfService pdf, TaskGenSolverService solver, String solverModel, BizDraftDto draft, int minutes, TaskGenRequest form, boolean withSolve) {
+    static List<GenCheckService<BizDraftDto>> forDraft(PdfService pdf, TaskGenSolverService solver, String solverModel, BizDraftDto draft, int minutes, boolean withSolve) {
         List<GenCheckService<BizDraftDto>> all = allChecks(pdf, solver, solverModel, draft, minutes);
         return withSolve ? all : all.stream().filter(c -> !c.name().equals(SOLVE)).toList();
     }
 
     /** 다른 회사 모델이 풀기 하나만(관련 적은 자료를 뺀 draft 를 넘기면 필요한 자료만으로 풀린다는 M1·M6 확인도 된다) */
-    static GenCheckService<BizDraftDto> solveOnly(PdfService pdf, TaskGenSolverService solver, String solverModel, BizDraftDto draft, int minutes, TaskGenRequest form) {
+    static GenCheckService<BizDraftDto> solveOnly(PdfService pdf, TaskGenSolverService solver, String solverModel, BizDraftDto draft, int minutes) {
         return allChecks(pdf, solver, solverModel, draft, minutes).stream().filter(c -> c.name().equals(SOLVE)).findFirst().orElseThrow();
     }
 
@@ -732,7 +726,7 @@ public final class BizCheckService {
 
     /** 답변 글 속 마지막 {"answers": [...]} 를 읽는다. 못 찾으면 null */
     static List<String> parseAnswers(String text) {
-        Matcher m = Pattern.compile("\\{[^{}]*\"answers\"[^{}]*\\}").matcher(text);
+        Matcher m = Pattern.compile("\\{[^{}]*\"answers\"[^{}]*}").matcher(text);
         String last = null;
         while (m.find()) last = m.group();
         if (last == null) return null;

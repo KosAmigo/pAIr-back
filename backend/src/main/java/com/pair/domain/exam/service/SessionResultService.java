@@ -96,7 +96,7 @@ public class SessionResultService {
                 (int) states.values().stream().filter(ParticipantProgressService.Progress::finished).count(), scored.size(), average(scored),
                 distribution(scored), itemAverages(scored), itemAverages(scored.subList(0, topN)),
                 itemAverages(scored.subList(scored.size() - topN, scored.size())), totals,
-                metrics(s, ps, ids, started), rows);
+                metrics(s, ids, started), rows);
     }
 
     /** 엑셀에서 바로 열리도록 UTF-8 BOM + CRLF. 수식으로 해석될 수 있는 값은 막는다 (CSV 주입) */
@@ -236,7 +236,7 @@ public class SessionResultService {
         return out;
     }
 
-    private Metrics metrics(ExamSession s, List<ExamParticipant> ps, List<Long> ids, int started) {
+    private Metrics metrics(ExamSession s, List<Long> ids, int started) {
         Long lag = s.getClosedAt() == null ? null : Duration.between(s.getEndsAt(), s.getClosedAt()).toMillis();
         long snapBytes = ids.isEmpty() ? 0 : events.sumSnapshotBytes(ids);
         long seconds = Duration.between(s.getStartsAt(), s.getEndsAt()).toSeconds();

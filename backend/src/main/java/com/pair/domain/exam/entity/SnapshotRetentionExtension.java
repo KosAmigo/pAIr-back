@@ -60,6 +60,4 @@ public class SnapshotRetentionExtension {
         this.expiresBefore = expiresBefore;
         this.expiresAfter = expiresAfter;
     }
-
-    public Long getId() { return id; }
 }

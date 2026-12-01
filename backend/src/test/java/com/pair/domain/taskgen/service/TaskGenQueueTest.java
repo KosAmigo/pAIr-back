@@ -73,6 +73,7 @@ class TaskGenQueueTest extends ExamIntegrationTest {
 
     @Test
     @DisplayName("배치 작업 응답: 배치에 맡긴 호출을 기다리는 중이면 waitingBatch=true, deadlineAt 이 나간다(바로 생성 작업은 항상 false)")
+    @SuppressWarnings("ResultOfMethodCallIgnored") // 풀어 줄 때까지만 기다리고 시간 초과 결과는 쓰지 않는다
     void waitingBatchInStatus() throws Exception {
         CountDownLatch gate = new CountDownLatch(1);
         DevTaskGeneratorService dev = mock(DevTaskGeneratorService.class);
@@ -100,6 +101,7 @@ class TaskGenQueueTest extends ExamIntegrationTest {
 
     @Test
     @DisplayName("상한 2에 3개를 넣으면 2개 RUNNING, 1개 QUEUED(순번 1). 하나가 끝나면 세 번째가 시작한다")
+    @SuppressWarnings("ResultOfMethodCallIgnored") // 풀어 줄 때까지만 기다리고 시간 초과 결과는 쓰지 않는다
     void queueRespectsLimit() throws Exception {
         CountDownLatch gate = new CountDownLatch(1);
         DevTaskGeneratorService dev = mock(DevTaskGeneratorService.class);
@@ -159,6 +161,7 @@ class TaskGenQueueTest extends ExamIntegrationTest {
 
     @Test
     @DisplayName("heartbeat 가 2분 넘게 끊긴 RUNNING 작업은 QUEUED 로 돌아와 다시 실행되고, 저장된 모델 호출은 다시 부르지 않는다")
+    @SuppressWarnings("ResultOfMethodCallIgnored") // 풀어 줄 때까지만 기다리고 시간 초과 결과는 쓰지 않는다
     void staleJobResumesWithoutCallingModelAgain() throws Exception {
         String env = uniqueEnv();
         var ai = new TaskPipelineServiceTest.StageAi().add(ReviewResultDto.class, new ReviewResultDto(List.of()));
@@ -255,6 +258,7 @@ class TaskGenQueueTest extends ExamIntegrationTest {
 
     @Test
     @DisplayName("취소: 대기 작업만 CANCELED, 실행 중이면 409, 없으면 404")
+    @SuppressWarnings("ResultOfMethodCallIgnored") // 풀어 줄 때까지만 기다리고 시간 초과 결과는 쓰지 않는다
     void cancel() throws Exception {
         CountDownLatch gate = new CountDownLatch(1);
         DevTaskGeneratorService dev = mock(DevTaskGeneratorService.class);

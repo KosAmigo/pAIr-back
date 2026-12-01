@@ -1,13 +1,9 @@
 package com.pair.domain.exam.service;
 
-import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.Charset;
-import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
-import com.pair.infra.xlsx.XlsxRosterService;
 import java.util.ArrayList;
 import java.util.List;
+
+import com.pair.infra.xlsx.XlsxRosterService;
 
 /**
  * 대상자 CSV 읽기 (사이트가 주는 양식: 첫 행 "이름,이메일"). 열 순서는 상관없고 영문 name/email 도 된다.
@@ -19,13 +15,11 @@ public final class ParticipantCsvService {
 
     public record CsvRow(int line, String name, String email) {}
 
-    private static final Charset MS949 = Charset.forName("MS949");
-
     private ParticipantCsvService() {}
 
     public static List<CsvRow> parse(byte[] bytes, int maxRows) {
         if (ParticipantWorkbookService.isXlsx(bytes)) return ParticipantWorkbookService.readParticipants(bytes, maxRows);
-        String text = decode(bytes);
+        String text = XlsxRosterService.decodeCsv(bytes);
         List<List<String>> records = XlsxRosterService.parseCsv(text);
         if (records.isEmpty()) throw new IllegalArgumentException("CSV 가 비어 있습니다.");
 
@@ -46,16 +40,6 @@ public final class ParticipantCsvService {
         return rows;
     }
 
-    private static String decode(byte[] bytes) {
-        try {
-            return StandardCharsets.UTF_8.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(bytes)).toString();
-        } catch (CharacterCodingException e) {
-            return new String(bytes, MS949);
-        }
-    }
 
     static int findColumn(List<String> header, String... names) {
         for (int i = 0; i < header.size(); i++) {

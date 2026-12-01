@@ -56,8 +56,8 @@ class TaskFileStorageConfigTest {
 
     private static final String REMOTE = "jdbc:postgresql://pair-db.xxxx.ap-northeast-2.rds.amazonaws.com:5432/pair";
 
-    private static TaskGenJobService jobs(String storage, String url, BizTaskGeneratorService biz, DevTaskGeneratorService dev) {
-        return new TaskGenJobService(dev, biz, new TaskFileStorageGuard(storage, url), mock(com.pair.domain.taskgen.repository.TaskGenJobRepository.class),
+    private static TaskGenJobService jobs(BizTaskGeneratorService biz, DevTaskGeneratorService dev) {
+        return new TaskGenJobService(dev, biz, new TaskFileStorageGuard("local", REMOTE), mock(com.pair.domain.taskgen.repository.TaskGenJobRepository.class),
                 mock(com.pair.domain.taskgen.repository.TaskGenCallRepository.class), new com.fasterxml.jackson.databind.ObjectMapper(), "test", 2, false);
     }
 
@@ -67,11 +67,11 @@ class TaskFileStorageConfigTest {
 
     @Test
     @DisplayName("안전장치: local + 원격 DB 면 BIZ 는 AI 호출 없이 거절, DEV 는 통과")
-    void blocksBizOnRemoteDb() throws Exception {
+    void blocksBizOnRemoteDb() {
         BizTaskGeneratorService biz = mock(BizTaskGeneratorService.class);
         DevTaskGeneratorService dev = mock(DevTaskGeneratorService.class);
         when(dev.generate(any(), org.mockito.ArgumentMatchers.anyLong(), any())).thenReturn(new TaskGeneratorService.Outcome("T-1", true, 1, List.of()));
-        TaskGenJobService j = jobs("local", REMOTE, biz, dev);
+        TaskGenJobService j = jobs(biz, dev);
 
         assertThatThrownBy(() -> j.start(form("BIZ"), 1L))
                 .isInstanceOf(IllegalStateException.class) // ApiExceptionHandler 가 400 으로 바꾼다

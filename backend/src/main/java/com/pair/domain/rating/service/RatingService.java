@@ -16,6 +16,7 @@ import com.pair.domain.rating.repository.RatingEventRepository;
 import com.pair.domain.rating.repository.TaskRatingRepository;
 import com.pair.domain.rating.repository.UserRatingRepository;
 import com.pair.domain.stats.service.AdminStatsService;
+import com.pair.domain.task.repository.TaskRepository;
 import com.pair.global.config.RatingProperties;
 import com.pair.global.security.CurrentUser;
 import jakarta.persistence.EntityManager;
@@ -36,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 자가진단 MMR (pAIr-docs 기획/자가진단_MMR_티어_기획안.md). 사용자는 과제를 상대로 Elo 로 겨룬다.
  * <ul>
+ *   <li>언어를 골라 푸는 과제는 언어판 전체를 기준 과제 하나로 센다.</li>
  *   <li>반영: 사용자·과제마다 처음 시작한 자가진단 응시(복기 분기 제외, 지운 응시 포함) 하나. 일반 회원만.</li>
  *   <li>과제 MMR: 응시자 평균 MMR + 400·log10(1/평균 점수 − 1), 둘 다 베이지안 보정(§4.2).</li>
  *   <li>사용자 MMR: R + K·(S − E), K 는 반영 횟수·시즌 초반에 따라(§4.3).</li>
@@ -58,6 +60,7 @@ public class RatingService {
     private final AuthAccountRepository accounts;
     private final ObjectMapper json;
     private final EntityManager em;
+    private final TaskRepository taskRows;
 
     /** 채점이 끝난 응시를 MMR 에 반영한다. 첫 응시가 아니거나 대상이 아니면 아무것도 하지 않는다 */
     @Transactional
@@ -67,13 +70,14 @@ public class RatingService {
         if (a == null || a.getMode() != Attempt.Mode.SELF || a.getUserId() == null || a.getForkedFromCheckpointId() != null) {
             return Outcome.NOT_ELIGIBLE;
         }
-        if (!isRegularUser(accounts.findById(a.getUserId()).orElse(null))) return Outcome.NOT_ELIGIBLE;
+        if (isNotRegularUser(accounts.findById(a.getUserId()).orElse(null))) return Outcome.NOT_ELIGIBLE;
         List<Long> first = attempts.findSelfAttemptIdsInStartOrder(a.getUserId(), a.getTaskId(), PageRequest.of(0, 1));
         if (first.isEmpty() || !first.getFirst().equals(a.getId())) return Outcome.NOT_ELIGIBLE;
         AttemptReport r = reports.findById(attemptId).orElse(null);
         Double score = r == null ? null : AdminStatsService.scoreOf(json, r.getReport());
         if (score == null) return Outcome.NOT_ELIGIBLE;
-        apply(a.getId(), a.getUserId(), a.getTaskId(), score, r.getUpdatedAt());
+        Long groupId = taskRows.findById(a.getTaskId()).orElseThrow().groupId();
+        apply(a.getId(), a.getUserId(), groupId, score, r.getUpdatedAt());
         return Outcome.APPLIED;
     }
 
@@ -105,7 +109,7 @@ public class RatingService {
         record Item(AttemptRepository.SelfStart start, double score, Instant scoredAt) {}
         List<Item> items = new ArrayList<>();
         for (AttemptRepository.SelfStart s : firsts) {
-            if (!isRegularUser(owners.get(s.getUserId()))) continue;
+            if (isNotRegularUser(owners.get(s.getUserId()))) continue;
             AttemptReport rep = byAttempt.get(s.getId());
             Double score = rep == null ? null : AdminStatsService.scoreOf(json, rep.getReport());
             if (score != null) items.add(new Item(s, score, rep.getUpdatedAt()));
@@ -157,7 +161,7 @@ public class RatingService {
         }
         Attempt a = attempts.findById(attemptId).orElse(null);
         if (a == null || a.getMode() != Attempt.Mode.SELF || a.getUserId() == null
-                || !isRegularUser(accounts.findById(a.getUserId()).orElse(null))) {
+                || isNotRegularUser(accounts.findById(a.getUserId()).orElse(null))) {
             return AttemptRatingResponse.of("NOT_RATED", needed);
         }
         if (a.getForkedFromCheckpointId() != null) return AttemptRatingResponse.of("REVIEW", needed);
@@ -240,7 +244,7 @@ public class RatingService {
         double weight = n + m;
         double avg = weight == 0 ? mu / 100.0 : (scoreSum + m * mu) / weight / 100.0;
         double clamp = props.scoreClamp();
-        avg = Math.min(1 - clamp, Math.max(clamp, avg));
+        avg = Math.clamp(avg, clamp, 1 - clamp);
         double takers = weight == 0 ? props.initial() : (takerSum + m * props.initial()) / weight;
         return takers + 400.0 * Math.log10(1.0 / avg - 1.0);
     }
@@ -264,7 +268,7 @@ public class RatingService {
     }
 
     /** MMR 은 일반 회원만(관리자·기업 계정 제외). 탈퇴한 회원의 지난 기록은 과제 평균 때문에 그대로 계산한다 */
-    private static boolean isRegularUser(AuthAccount account) {
-        return account != null && account.getRole() == CurrentUser.Role.USER;
+    private static boolean isNotRegularUser(AuthAccount account) {
+        return account == null || account.getRole() != CurrentUser.Role.USER;
     }
 }

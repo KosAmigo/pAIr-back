@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.lang.NonNull;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.socket.BinaryMessage;
@@ -60,14 +61,14 @@ class ProctorRelayIntegrationTest {
         final BlockingQueue<Object> got = new LinkedBlockingQueue<>();
         WebSocketSession session;
 
-        @Override public void afterConnectionEstablished(WebSocketSession s) { session = s; }
-        @Override protected void handleTextMessage(WebSocketSession s, TextMessage m) { got.add(m.getPayload()); }
-        @Override protected void handleBinaryMessage(WebSocketSession s, BinaryMessage m) {
+        @Override public void afterConnectionEstablished(@NonNull WebSocketSession s) { session = s; }
+        @Override protected void handleTextMessage(@NonNull WebSocketSession s, @NonNull TextMessage m) { got.add(m.getPayload()); }
+        @Override protected void handleBinaryMessage(@NonNull WebSocketSession s, @NonNull BinaryMessage m) {
             byte[] b = new byte[m.getPayload().remaining()];
             m.getPayload().get(b);
             got.add(b);
         }
-        @Override public void afterConnectionClosed(WebSocketSession s, CloseStatus st) { got.add("CLOSED"); }
+        @Override public void afterConnectionClosed(@NonNull WebSocketSession s, @NonNull CloseStatus st) { got.add("CLOSED"); }
     }
 
     private Client connect() throws Exception {
@@ -228,7 +229,7 @@ class ProctorRelayIntegrationTest {
      * 감독관이 이미 열려 있는 짝에 PC 가 (다시) 붙는 경우. paired 다음에 peer 와 viewer-request 3개가 오는데,
      * peer 는 전송 스레드로, viewer-request 는 바로 나가므로 서로의 순서는 보장되지 않는다. 프런트도 순서에 기대지 않는다.
      */
-    private Client connectPcWithViewers(long sessionId, long participantId) throws Exception {
+    private void connectPcWithViewers(long sessionId, long participantId) throws Exception {
         when(authorizer.authorize(TOKEN)).thenReturn(true);
         when(authorizer.identify(TOKEN)).thenReturn(java.util.Optional.of(new com.pair.domain.exam.dto.RelayIdentityDto(sessionId, participantId)));
         Client pc = connect();
@@ -243,7 +244,6 @@ class ProctorRelayIntegrationTest {
         }
         assertThat(types).containsExactlyInAnyOrder("peer", "viewer-request", "viewer-request", "viewer-request");
         assertThat(channels).containsExactly("phone", "screen", "webcam");
-        return pc;
     }
 
     private Client openViewer(long sessionId, long participantId) throws Exception {
@@ -348,7 +348,7 @@ class ProctorRelayIntegrationTest {
         pc.session.close();
         assertThat(nextJson(viewer).get("state").asText()).isEqualTo("offline");
 
-        Client again = connectPcWithViewers(sid, pid);
+        connectPcWithViewers(sid, pid);
         assertThat(nextJson(viewer).get("state").asText()).isEqualTo("watching");
     }
 

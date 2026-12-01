@@ -55,7 +55,7 @@ class SeasonResultIntegrationTest extends BearerIntegrationTest {
         int season = ratings.currentSeason();
         String tag = UUID.randomUUID().toString().substring(0, 6);
         AuthResponse a = player("a" + tag, true, season, 6, 1700);
-        AuthResponse b = player("b" + tag, true, season, 6, 1600);
+        player("b" + tag, true, season, 6, 1600);
         AuthResponse c = player("c" + tag, false, season, 6, 1800);   // 비공개
         AuthResponse d = player("d" + tag, true, season, 2, 1650);    // 배치 중
 

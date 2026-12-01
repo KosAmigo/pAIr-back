@@ -43,11 +43,11 @@ class TaskConsoleIntegrationTest extends ExamIntegrationTest {
                 .header(HeaderCurrentUserResolver.COMPANY_ID, 601);
     }
 
-    private static String session(String taskId) {
+    private static String session() {
         Instant start = Instant.now().plusSeconds(3600);
         return """
                 {"title": "pub", "startsAt": "%s", "endsAt": "%s", "proctoring": false, "taskIds": ["%s"]}
-                """.formatted(start, start.plusSeconds(3600), taskId);
+                """.formatted(start, start.plusSeconds(3600), "pricing-plan-live");
     }
 
     @Test
@@ -57,14 +57,14 @@ class TaskConsoleIntegrationTest extends ExamIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("HIDDEN"));
         mvc.perform(manager(get("/api/console/tasks"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].id", not(hasItem("pricing-plan-live"))));
-        mvc.perform(manager(post("/api/console/sessions")).contentType(MediaType.APPLICATION_JSON).content(session("pricing-plan-live")))
+        mvc.perform(manager(post("/api/console/sessions")).contentType(MediaType.APPLICATION_JSON).content(session()))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("공개")));
 
         mvc.perform(admin(post("/api/console/tasks/pricing-plan-live/publish")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("OPEN"))
                 .andExpect(jsonPath("$.publishedAt").isNotEmpty());
         mvc.perform(manager(get("/api/console/tasks"))).andExpect(jsonPath("$[*].id", hasItem("pricing-plan-live")));
-        mvc.perform(manager(post("/api/console/sessions")).contentType(MediaType.APPLICATION_JSON).content(session("pricing-plan-live")))
+        mvc.perform(manager(post("/api/console/sessions")).contentType(MediaType.APPLICATION_JSON).content(session()))
                 .andExpect(status().isCreated());
     }
 

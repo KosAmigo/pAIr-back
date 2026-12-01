@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -60,8 +61,8 @@ class FeatureCheckServiceTest {
 
         assertThat(writingFault.stages()).containsExactly("WRITING");
         assertThat(codeFault.stages()).containsExactly("CODE");
-        assertThat(DevPipelineService.owners(writingFault, List.of())).containsExactly(Stage.WRITING);
-        assertThat(DevPipelineService.owners(codeFault, List.of())).containsExactly(Stage.CODE);
+        assertThat(DevPipelineService.owners(writingFault)).containsExactly(Stage.WRITING);
+        assertThat(DevPipelineService.owners(codeFault)).containsExactly(Stage.CODE);
         assertThat(codeFault.detail()).startsWith(FeatureCheckService.CODE_STAGE);
         assertThat(TaskWritingService.writerFeedback(List.of(writingFault), "countDue(int)를 추가하세요.")).contains("이미 있는 메서드는 추가·구현하라고 쓰지 않는다");
     }
@@ -89,7 +90,7 @@ class FeatureCheckServiceTest {
         var missing = TaskWritingService.basisCheck(b, "근거 문장이 빠진 글입니다.");
         assertThat(missing.ok()).isFalse();
         assertThat(missing.detail()).contains("totalsExactly");
-        assertThat(DevPipelineService.owners(missing, List.of())).containsExactly(Stage.WRITING);
+        assertThat(DevPipelineService.owners(missing)).containsExactly(Stage.WRITING);
         assertThat(BizPipelineService.owners(missing)).containsExactly(Stage.WRITING);
     }
 
@@ -110,7 +111,7 @@ class FeatureCheckServiceTest {
         assertThat(missing).contains("(이 이름의 테스트 없음)");
         assertThat(TaskPromptService.check("backing-cases")).contains("기대 결과를 직접 정하는가").contains("사례를 바꾸거나 뺀다");
         // 설계도 사례가 없으면 사례별 점검은 하지 않는다: 숨은 테스트 전체만 주고 단정별 프롬프트로 본다
-        String noCases = TaskReviewService.devInput(TaskReviewService.Check.BACKING, TaskGenFixtures.form(), null, withTests);
+        String noCases = Objects.requireNonNull(TaskReviewService.devInput(TaskReviewService.Check.BACKING, TaskGenFixtures.form(), null, withTests));
         assertThat(in).contains(TaskReviewService.CASES_MARK);
         assertThat(noCases).doesNotContain(TaskReviewService.CASES_MARK).contains("[숨은 테스트 test/shop/H.java]");
         assertThat(TaskPromptService.check("backing")).doesNotContain("기대 결과를 직접 정하는가").contains("null").contains("정렬").contains("예외").contains("경계값");
@@ -126,7 +127,7 @@ class FeatureCheckServiceTest {
     @Test
     @DisplayName("프롬프트: 설계도 api 는 기존/추가를 구분하고, 작성의 후속 질문은 일반 틀로만, 답 노출 점검은 '어디를 확인하라'는 위치 힌트를 위반으로 본다")
     void promptRules() {
-        assertThat(TaskPromptService.blueprint(false, 20, "깊이")).contains("\"기존: Class.method").contains("추가: OrderCheckout.payable").contains("a sentence that fixes this expected result directly");
+        assertThat(TaskPromptService.blueprint(false, 20, "깊이", false)).contains("\"기존: Class.method").contains("추가: OrderCheckout.payable").contains("a sentence that fixes this expected result directly");
         assertThat(TaskPromptService.WRITING_DEV).contains("\"기존:\" methods already exist").contains("generic frame").contains("no hint where to look");
         assertThat(TaskPromptService.WRITING_BIZ_BRIEF).contains("generic frame").contains("no hint where to look");
         assertThat(TaskPromptService.code("깊이")).contains("must exist in the starter code as a stub");

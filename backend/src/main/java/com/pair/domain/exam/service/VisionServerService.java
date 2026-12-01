@@ -114,7 +114,7 @@ public class VisionServerService {
      * 끄는 중인데 Pod 가 남아 있으면 종료를 다시 요청한다.
      */
     public synchronized void autoStopTick() {
-        if (!props.hasApiKey()) return;
+        if (props.lacksApiKey()) return;
         Instant now = clock.instant();
         refresh(now, false);
         if (pod == null) return;
@@ -165,7 +165,7 @@ public class VisionServerService {
 
     /** RunPod 에서 Pod 상태를 새로 읽는다. 읽지 못하면 이전 값을 유지하고, 아예 모르는 상태면 오류로 보이게 한다 */
     private void refresh(Instant now, boolean force) {
-        if (!props.hasApiKey()) return;
+        if (props.lacksApiKey()) return;
         try {
             if (podId == null) {
                 if (!force && Duration.between(discoveredAt, now).compareTo(DISCOVER_EVERY) < 0) return;

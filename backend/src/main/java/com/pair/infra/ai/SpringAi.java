@@ -42,6 +42,7 @@ final class SpringAi {
     }
 
     /** 호출 시간·성공 여부·토큰을 지표로 남긴다. 어떤 예외든 시간은 error 로 기록하고 그대로 다시 던진다. */
+    @SuppressWarnings("ConstantValue") // Spring AI 응답의 null 검사는 외부 라이브러리 방어로 남긴다
     private static ChatResponse measured(String provider, Supplier<ChatResponse> call, long started) {
         boolean ok = false;
         String model = "unknown";
@@ -152,12 +153,14 @@ final class SpringAi {
      * 답변 본문. Claude 최신 모델은 생각(thinking) 블록을 먼저 보내는데, Spring AI 1.1 은 블록마다 결과(Generation)를 하나씩 만든다.
      * 생각 블록은 글이 비어 있으므로(표시 생략이 기본) 글이 있는 마지막 결과를 쓴다.
      */
+    @SuppressWarnings("ConstantValue") // Spring AI 응답의 null 검사는 외부 라이브러리 방어로 남긴다
     static String text(ChatResponse res) {
         Generation g = answer(res);
         if (g == null || g.getOutput() == null || g.getOutput().getText() == null) return "";
         return g.getOutput().getText();
     }
 
+    @SuppressWarnings("ConstantValue") // Spring AI 응답의 null 검사는 외부 라이브러리 방어로 남긴다
     static String finishReason(ChatResponse res) {
         Generation g = answer(res);
         if (g == null || g.getMetadata() == null) return "none";
@@ -165,6 +168,7 @@ final class SpringAi {
         return f == null ? "none" : f.toLowerCase();
     }
 
+    @SuppressWarnings("ConstantValue") // Spring AI 응답의 null 검사는 외부 라이브러리 방어로 남긴다
     private static Generation answer(ChatResponse res) {
         List<Generation> all = res.getResults();
         if (all == null || all.isEmpty()) return null;

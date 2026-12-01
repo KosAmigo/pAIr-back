@@ -57,8 +57,8 @@ final class DevCheckService {
      */
     static final Pattern NOTES_HINT = Pattern.compile(
             "해야\\s*(합니다|한다|함|해요)|하도록|도록\\s*(고[치친쳐]|수정|바[꾸꾼꿔]|변경)|고쳐야|고치면|고친다면|수정해야|수정하면|바꿔야|바꾸면|한\\s*번에\\s*확정|확정해야|일치시켜야"
-                    + "|[가-힣]+(되|히|리|기)지\\s*않(는다|습니다|음)"
-                    + "|원인\\s*[:：]|(과|와)[^.\\n]{1,40}(은|는|이|가)\\s*(서로\\s*)?(다릅니다|다르다)"); // M5: "실적으로 잡히지 않는다" 꼴 규칙 문장, "원인:" 표지, "A와 B는 다르다" 차이 문장
+                    + "|[가-힣]+[되히리기]지\\s*않(는다|습니다|음)"
+                    + "|원인\\s*[:：]|[과와][^.\\n]{1,40}[은는이가]\\s*(서로\\s*)?(다릅니다|다르다)"); // M5: "실적으로 잡히지 않는다" 꼴 규칙 문장, "원인:" 표지, "A와 B는 다르다" 차이 문장
     /** 요구사항에서 해법·계산 결합 방식을 말로 푼 것. 입력→기대 출력, 불변식만 있어야 한다 */
     static final Pattern REQ_HINT = Pattern.compile(
             "하도록|도록\\s*(고[치친쳐]|수정|바[꾸꾼꿔]|변경)|고쳐야|고치면|수정해야|바꿔야|바꾸면|곱해|곱한|곱하여|곱하고|(나눈|나누어|뺀|더한|합친)\\s*(뒤|후|값에|금액에)"
@@ -82,6 +82,7 @@ final class DevCheckService {
      * 이 Draft 하나를 위한 검사 목록. 실행 검사들이 같은 실행 결과를 쓰도록 DevRunService 를 함께 쥔다.
      * form: 함정 문장에서 핵심어를 더 뽑고 제한 시간(분량 검사)을 알기 위해 쓴다. null 이면 60분, 함정 문장 없음.
      */
+    @SuppressWarnings("ConstantValue") // 모델 JSON 배열에 null 원소가 올 수 있어 남긴다
     static List<GenCheckService<DevDraftDto>> forDraft(CodeRunner runner, DevDraftDto draft, TaskGenRequest form) {
         DevRunService runs = new DevRunService(runner, draft);
         return List.of(
@@ -207,6 +208,7 @@ final class DevCheckService {
      * (2) 풀이가 바꾼 줄(fixSummary)의 식별자(4글자 이상)가 들어 있는 문장을 고른다. AI 호출 없이 정규식과 단순 비교만 한다.
      * 각 문장은 [출처] 를 붙여 짧게 줄이고 최대 5개
      */
+    @SuppressWarnings("ConstantValue") // 모델 JSON 배열에 null 원소가 올 수 있어 남긴다
     static List<String> clueSentences(DevDraftDto d, String fixSummary) {
         List<String> tokens = new ArrayList<>();
         var m = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{3,}").matcher(fixSummary == null ? "" : fixSummary);
@@ -237,6 +239,7 @@ final class DevCheckService {
     // ── E2·E3 ─────────────────────────────
 
     /** 응시자에게 보이는 글(설명, 요구사항, src·공개 테스트 코드와 주석, 메모·로그). 숨은 테스트·정답은 뺀다 */
+    @SuppressWarnings("ConstantValue") // 모델 JSON 배열에 null 원소가 올 수 있어 남긴다
     static String visibleCorpus(DevDraftDto d) {
         StringBuilder sb = new StringBuilder(join(d.description())).append("\n").append(join(d.requirements())).append("\n");
         for (var f : d.files() == null ? List.<DevDraftDto.FileDraft>of() : d.files()) {
@@ -394,10 +397,6 @@ final class DevCheckService {
         return String.format("%.1f", ms / 1000.0);
     }
 
-    private static GenCheckService<DevDraftDto> check(String name, Function<DevDraftDto, GenCheckResultDto> body) {
-        return check(name, GenCheckResultDto.FAIL, body);
-    }
-
     /** 결과마다 등급이 다른 검사(body 가 돌려준 결과의 level 을 그대로 쓴다). 예외로 실패하면 fail */
     private static GenCheckService<DevDraftDto> checkOwnLevel(String name, Function<DevDraftDto, GenCheckResultDto> body) {
         return new GenCheckService<>() {
@@ -414,7 +413,7 @@ final class DevCheckService {
         };
     }
 
-    private static GenCheckService<DevDraftDto> check(String name, String level, Function<DevDraftDto, GenCheckResultDto> body) {
+    private static GenCheckService<DevDraftDto> check(String name, Function<DevDraftDto, GenCheckResultDto> body) {
         return new GenCheckService<>() {
             @Override
             public String name() {
@@ -422,14 +421,9 @@ final class DevCheckService {
             }
 
             @Override
-            public String level() {
-                return level;
-            }
-
-            @Override
             public GenCheckResultDto run(DevDraftDto d) {
                 GenCheckResultDto r = body.apply(d);
-                return new GenCheckResultDto(name, r.ok(), r.detail(), level, r.stages());
+                return new GenCheckResultDto(name, r.ok(), r.detail(), GenCheckResultDto.FAIL, r.stages());
             }
         };
     }

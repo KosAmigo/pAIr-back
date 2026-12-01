@@ -19,6 +19,7 @@ public interface ChatTurnRepository extends JpaRepository<ChatTurn, Long> {
     Optional<ChatTurn> findByAttemptIdAndTurnNo(Long attemptId, int turnNo);
 
     /** 모델별 토큰 합계 (회차 AI 비용) */
+    @SuppressWarnings("unused") // 스프링 데이터가 구현하는 조회 결과 인터페이스
     interface ModelUsage {
         String getModel();
         long getCalls();
@@ -37,6 +38,7 @@ public interface ChatTurnRepository extends JpaRepository<ChatTurn, Long> {
     List<ModelUsage> sumBySession(@org.springframework.data.repository.query.Param("sessionId") Long sessionId);
 
     /** 관리자 통계: 응시 모드·모델별 AI 답변 토큰 */
+    @SuppressWarnings("unused") // 스프링 데이터가 구현하는 조회 결과 인터페이스
     interface ModeModelUsage {
         com.pair.domain.attempt.entity.Attempt.Mode getMode();
         String getModel();
