@@ -216,7 +216,7 @@ public class SoloSolveService {
     static String invalidReason(DevDraftDto d, Map<String, String> answer, RunResult r) {
         if (answer.isEmpty()) return null; // 고칠 곳이 없다고 본 것: 결함을 놓친 것이다
         if (!r.compiled()) {
-            String diag = r.diagnostics() == null || r.diagnostics().isEmpty() ? "" : ": " + r.diagnostics().get(0).file() + " " + r.diagnostics().get(0).message();
+            String diag = r.diagnostics() == null || r.diagnostics().isEmpty() ? "" : ": " + r.diagnostics().getFirst().file() + " " + r.diagnostics().getFirst().message();
             return "풀이가 컴파일되지 않음" + (diag.length() > 160 ? diag.substring(0, 160) + "…" : diag);
         }
         if (r.millis() >= DevCheckService.TIME_LIMIT_MS) return "시간 초과";

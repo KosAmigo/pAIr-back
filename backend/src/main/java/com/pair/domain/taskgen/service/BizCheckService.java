@@ -1,7 +1,6 @@
 package com.pair.domain.taskgen.service;
 
 import com.pair.domain.taskgen.dto.BizDraftDto;
-import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import java.util.ArrayList;
@@ -121,8 +120,8 @@ public final class BizCheckService {
                         n++;
                         try {
                             double got = CalcParserService.eval(q.calc(), ctx.tables);
-                            Double want = BizTableService.num(q.accepted().get(0));
-                            if (!close(got, want)) bad.add("'" + shorten(q.content()) + "' 계산 " + trim(got) + " ≠ 인정 답안 " + q.accepted().get(0));
+                            Double want = BizTableService.num(q.accepted().getFirst());
+                            if (!close(got, want)) bad.add("'" + shorten(q.content()) + "' 계산 " + trim(got) + " ≠ 인정 답안 " + q.accepted().getFirst());
                         } catch (IllegalArgumentException e) {
                             bad.add("'" + shorten(q.content()) + "' " + e.getMessage());
                         }
@@ -160,7 +159,7 @@ public final class BizCheckService {
                     brief = brief.replaceAll("\\d+\\s*(개|가지|페이지|쪽|문단|줄|건)\\s*(이상|이내|이하|씩)?", "");
                     for (var q : d.questions()) {
                         if (q.type() != BizDraftDto.Type.SHORT) continue;
-                        String a = q.accepted().get(0).strip();
+                        String a = q.accepted().getFirst().strip();
                         if (a.matches("\\d{1,2}") && Integer.parseInt(a) <= 10) continue; // 10 이하 작은 정수는 일반 문장에 흔해 정답 노출로 보지 않는다
                         if (Pattern.compile("(?<![\\d.])" + Pattern.quote(a) + "(?![\\d.])").matcher(brief).find()) {
                             return fail("설명·요구사항에 단답형 정답 수치 '" + a + "' 가 들어 있습니다.");
@@ -353,7 +352,7 @@ public final class BizCheckService {
             var q = d.questions().get(i);
             if (q.type() != BizDraftDto.Type.SHORT) continue;
             shortNo.add(i + 1);
-            values.add(q.accepted().isEmpty() ? null : BizTableService.num(q.accepted().get(0)));
+            values.add(q.accepted().isEmpty() ? null : BizTableService.num(q.accepted().getFirst()));
             Set<String> sig = columnSignature(q.calc());
             if (!sig.isEmpty()) bySig.computeIfAbsent(sig, k -> new ArrayList<>()).add(i + 1);
         }
@@ -385,7 +384,7 @@ public final class BizCheckService {
             Matcher r = CALC_ROUND.matcher(q.calc().strip());
             boolean intAnswer = q.accepted().stream().noneMatch(a -> a.contains("."));
             int digits = r.find() ? Integer.parseInt(r.group(1)) : -99;
-            if ((digits != -99 && digits != want) || (digits == -99 && intAnswer && !q.accepted().isEmpty() && want > 0 && isWhole(q.accepted().get(0)) && usesFloorTrick(q.calc()))) {
+            if ((digits != -99 && digits != want) || (digits == -99 && intAnswer && !q.accepted().isEmpty() && want > 0 && isWhole(q.accepted().getFirst()) && usesFloorTrick(q.calc()))) {
                 bad.add("Q" + (i + 1) + " 문구는 소수 " + want + "째 자리를 요구하는데 정답 계산은 " + (digits == -99 ? "정수 처리" : "소수 " + digits + "자리") + "입니다");
             }
         }
@@ -442,7 +441,7 @@ public final class BizCheckService {
     /** 글 안에 그 값(또는 100 배·100 분의 1)이 숫자로 있는가 */
     private static boolean appears(String text, java.math.BigDecimal value) {
         var hundred = java.math.BigDecimal.valueOf(100);
-        for (var v : List.of(value, value.multiply(hundred), value.divide(hundred))) {
+        for (var v : List.of(value, value.multiply(hundred), value.movePointLeft(2))) {
             if (Pattern.compile("(?<![\\d.])" + Pattern.quote(plain(v)) + "(?![\\d]|\\.\\d)").matcher(text).find()) return true;
         }
         return false;
@@ -454,7 +453,7 @@ public final class BizCheckService {
         var matcher = Pattern.compile("(?<![\\d.])(\\d+(?:\\.\\d+)?)\\s*(?:퍼센트|%)").matcher(text);
         while (matcher.find()) {
             var pct = new java.math.BigDecimal(matcher.group(1));
-            var rate = pct.divide(hundred);
+            var rate = pct.movePointLeft(2);
             for (var d : List.of(java.math.BigDecimal.ONE.subtract(rate), java.math.BigDecimal.ONE.add(rate), hundred.subtract(pct), hundred.add(pct))) {
                 if (d.compareTo(value) == 0) return true;
             }
@@ -573,7 +572,7 @@ public final class BizCheckService {
                 String expr = q.calc().replaceAll("v\\(\"[^\"]*\"\\s*,\\s*\"[^\"]*\"\\s*,\\s*\"[^\"]*\"\\s*\\)", "V")
                         .replaceAll("round\\(|,\\s*\\d+\\)|[()\\s]", "");
                 if (expr.equals("V")) bad.add("Q" + (i + 1) + " 는 자료 칸 하나를 그대로 읽는 문항입니다");
-                else if (!q.accepted().isEmpty() && singleCellValue(BizTableService.num(q.accepted().get(0)), q.calc(), tables)) {
+                else if (!q.accepted().isEmpty() && singleCellValue(BizTableService.num(q.accepted().getFirst()), q.calc(), tables)) {
                     cellSame = true;
                     bad.add("Q" + (i + 1) + " 의 정답이 " + CELL_SAME); // 계산식이 있어도 값이 칸 하나와 같으면 함정이 사라진 것(설계도의 정의가 답을 정함)
                 }
@@ -589,7 +588,7 @@ public final class BizCheckService {
                 var a = d.questions().get(i);
                 var b = d.questions().get(j);
                 if (a.type() != BizDraftDto.Type.SHORT || b.type() != BizDraftDto.Type.SHORT) continue;
-                if (squash(a.calc()).equals(squash(b.calc())) || close(BizTableService.num(a.accepted().get(0)), BizTableService.num(b.accepted().get(0)))) {
+                if (squash(a.calc()).equals(squash(b.calc())) || close(BizTableService.num(a.accepted().getFirst()), BizTableService.num(b.accepted().getFirst()))) {
                     bad.add("Q" + (i + 1) + " 와 Q" + (j + 1) + " 가 같은 계산입니다");
                 }
             }
@@ -620,7 +619,7 @@ public final class BizCheckService {
             return fail("3번째 후속 질문에 정답을 드러내는 말이 있습니다: " + hits.stream().map(h -> "'" + h + "'").toList()
                     + ". 핵심어 없이 검증 방법만 묻도록 고치세요.");
         }
-        if (d.followUps().get(0).strip().equals(q.strip()) || d.followUps().get(1).strip().equals(q.strip())) {
+        if (d.followUps().getFirst().strip().equals(q.strip()) || d.followUps().get(1).strip().equals(q.strip())) {
             return fail("3번째 후속 질문이 앞의 공용 질문과 같습니다. 이 과제의 함정에 맞춘 질문 1개를 쓰세요.");
         }
         return ok("3번째 후속 질문이 따로 있고 핵심어가 없습니다.");
@@ -715,7 +714,7 @@ public final class BizCheckService {
             } else {
                 shorts++;
                 if (isEmpty(q.accepted()) || q.accepted().stream().anyMatch(BizCheckService::blank)) return "단답형에 인정 답안이 없습니다: " + shorten(q.content());
-                if (BizTableService.num(q.accepted().get(0)) == null) return "단답형 인정 답안 첫 번째는 숫자여야 합니다: " + q.accepted().get(0);
+                if (BizTableService.num(q.accepted().getFirst()) == null) return "단답형 인정 답안 첫 번째는 숫자여야 합니다: " + q.accepted().getFirst();
                 if (blank(q.calc())) return "단답형에 계산식(calc)이 없습니다: " + shorten(q.content());
             }
             if (q.sources() == null) return "문항에 근거 문서(sources)가 없습니다: " + shorten(q.content());

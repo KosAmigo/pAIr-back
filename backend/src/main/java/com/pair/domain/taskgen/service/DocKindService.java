@@ -133,7 +133,7 @@ public final class DocKindService {
         if (!meta.containsKey("문서번호")) add.append("문서번호: ").append(code(kind)).append('-').append(String.format("%03d", Math.floorMod(path.hashCode(), 900) + 100)).append((char) 10);
         if (add.length() == 0) return pages;
         List<String> out = new ArrayList<>(pages);
-        out.set(0, add + (meta.isEmpty() ? String.valueOf((char) 10) : "") + pages.get(0));
+        out.set(0, add + (meta.isEmpty() ? String.valueOf((char) 10) : "") + pages.getFirst());
         return out;
     }
 

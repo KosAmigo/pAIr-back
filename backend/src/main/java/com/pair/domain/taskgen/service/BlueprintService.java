@@ -27,7 +27,7 @@ final class BlueprintService {
         places.add(DESCRIPTION);
         if (biz) docs.forEach(d -> places.add(d.path()));
         else places.add(NOTES);
-        String fallback = biz && !docs.isEmpty() ? docs.get(0).path() : DESCRIPTION;
+        String fallback = biz && !docs.isEmpty() ? docs.getFirst().path() : DESCRIPTION;
 
         List<BlueprintDto.Fact> facts = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();

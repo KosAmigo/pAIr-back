@@ -266,7 +266,7 @@ public class BatchCallService {
                 }
             }
             if (ok.isEmpty()) continue;
-            String vendor = ok.get(0).vendor;
+            String vendor = ok.getFirst().vendor;
             try {
                 String id = client.create(vendor, reqs);
                 Sent s = new Sent(vendor, id);

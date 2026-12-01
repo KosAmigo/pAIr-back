@@ -256,7 +256,7 @@ final class TaskWritingService {
             String n = GenTextService.norm(s);
             if (n.length() >= MIN_SENTENCE_CHARS && facts.contains(n)) seen.computeIfAbsent(n, k -> new ArrayList<>()).add(s);
         }
-        List<String> dup = seen.values().stream().filter(l -> l.size() > 1).map(l -> l.size() + "번: " + l.get(0)).toList();
+        List<String> dup = seen.values().stream().filter(l -> l.size() > 1).map(l -> l.size() + "번: " + l.getFirst()).toList();
         if (dup.isEmpty()) return new GenCheckResultDto(TaskPipelineService.DUPLICATE_CHECK, true, "같은 문장이 되풀이되지 않습니다.");
         return new GenCheckResultDto(TaskPipelineService.DUPLICATE_CHECK, false, "같은 문장이 자료에 여러 번 나옵니다(한 번만 두세요): "
                 + String.join(" / ", dup.subList(0, Math.min(5, dup.size()))));

@@ -43,12 +43,12 @@ public final class BizTableService implements CalcParserService.Tables {
             } else if (c == '\n') {
                 row.add(cell.toString());
                 cell.setLength(0);
-                if (!(row.size() == 1 && row.get(0).isBlank())) rows.add(row);
+                if (!(row.size() == 1 && row.getFirst().isBlank())) rows.add(row);
                 row = new ArrayList<>();
             } else cell.append(c);
         }
         row.add(cell.toString());
-        if (!(row.size() == 1 && row.get(0).isBlank())) rows.add(row);
+        if (!(row.size() == 1 && row.getFirst().isBlank())) rows.add(row);
         return rows;
     }
 
@@ -67,7 +67,7 @@ public final class BizTableService implements CalcParserService.Tables {
     public double value(String path, String where, String column) {
         List<List<String>> rows = tables.get(path);
         if (rows == null || rows.isEmpty()) throw new IllegalArgumentException("없는 CSV 입니다: " + path);
-        List<String> head = rows.get(0).stream().map(String::strip).toList();
+        List<String> head = rows.getFirst().stream().map(String::strip).toList();
         List<int[]> idxAndVal = new ArrayList<>();
         List<String> vals = new ArrayList<>();
         for (String cond : where.split(";")) {

@@ -236,7 +236,7 @@ public class PdfHtmlService {
                     @Override
                     protected void writeString(String text, List<TextPosition> positions) throws IOException {
                         if (!positions.isEmpty()) {
-                            float y = positions.get(0).getYDirAdj();
+                            float y = positions.getFirst().getYDirAdj();
                             if (y < TOP_PT || y > PAGE_H - BOTTOM_PT) return; // 머리말·바닥글
                         }
                         String t = text.strip();

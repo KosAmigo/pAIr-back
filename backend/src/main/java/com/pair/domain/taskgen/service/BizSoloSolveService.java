@@ -307,7 +307,7 @@ public class BizSoloSolveService {
     }
 
     private static String correctText(BizDraftDto.QuestionDraft q) {
-        if (q.type() == BizDraftDto.Type.SHORT) return q.accepted().get(0);
+        if (q.type() == BizDraftDto.Type.SHORT) return q.accepted().getFirst();
         for (int j = 0; j < q.choices().size(); j++) if (q.choices().get(j).correct()) return String.valueOf(j + 1);
         return "?";
     }

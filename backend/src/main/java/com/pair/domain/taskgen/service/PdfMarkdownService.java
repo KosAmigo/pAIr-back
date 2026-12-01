@@ -31,7 +31,7 @@ public final class PdfMarkdownService {
     /** 마크다운 표시가 하나라도 있는지 (없으면 옛 방식으로 찍는다) */
     public static boolean isMarkdown(List<String> pages) {
         if (pages.isEmpty()) return false;
-        if (!metaOf(lines(pages.get(0))).isEmpty()) return true;
+        if (!metaOf(lines(pages.getFirst())).isEmpty()) return true;
         for (String p : pages) {
             for (String l : lines(p)) {
                 String t = l.strip();
@@ -42,7 +42,7 @@ public final class PdfMarkdownService {
     }
 
     public static Parsed parse(List<String> pages) {
-        Map<String, String> meta = metaOf(lines(pages.get(0)));
+        Map<String, String> meta = metaOf(lines(pages.getFirst()));
         List<String> html = new ArrayList<>();
         boolean title = false;
         for (int i = 0; i < pages.size(); i++) {

@@ -57,7 +57,7 @@ final class DevBlueprintService {
         if (b.examples().size() < 2 || b.examples().stream().anyMatch(e -> blank(e.input()) || blank(e.expected()))) bad.add("입력→기대 출력 예(examples)가 2개 이상 있어야 합니다");
         // Q7: 요구사항 예시는 코드가 method·args·expected 로 표 줄을 만든다(2026-11-28)
         for (var e : b.examples()) {
-            if (blank(e.method()) || e.args() == null || e.args().stream().anyMatch(a -> a == null || a.size() != 2 || blank(a.get(0)))) {
+            if (blank(e.method()) || e.args() == null || e.args().stream().anyMatch(a -> a == null || a.size() != 2 || blank(a.getFirst()))) {
                 bad.add("예 '" + e.input() + "' 에 표 칸이 없습니다: method(\"Class.method\", api 의 메서드)와 args(매개변수마다 [\"이름\", \"짧은 표시값\"], 시그니처 순서, 매개변수가 없으면 [])를 채우세요");
             }
         }
