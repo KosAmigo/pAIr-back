@@ -10,7 +10,6 @@ import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 
 /**
- * 메일 한 통을 만들어 보내는 공용 창구. 글자 본문과 HTML 본문을 함께 담고 로고를 인라인으로 붙인다.
  * MIME 을 만들다 실패하면 {@link MailPreparationException}, 보내다 실패하면 Spring 의 MailException 을 그대로 던진다.
  * 실패 처리(기록, 재시도, 예외 바꾸기)는 부르는 쪽이 정한다.
  */

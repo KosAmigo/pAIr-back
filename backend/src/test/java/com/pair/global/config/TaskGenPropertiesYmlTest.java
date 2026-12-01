@@ -43,7 +43,6 @@ class TaskGenPropertiesYmlTest {
         assertThat(p.stage(true, "BLUEPRINT").maxTokens()).isEqualTo(24000);
         assertThat(p.stage(true, "ANSWER").maxTokens()).isEqualTo(32000);
         assertThat(p.costCap()).isEqualTo(0.6);
-        // 직군·제한시간별 상한(2026-11-26 사용자 결정)
         assertThat(p.costCap(true, 40)).isEqualTo(0.6);
         assertThat(p.costCap(false, 20)).isEqualTo(0.6);
         assertThat(p.costCap(false, 40)).isEqualTo(0.8);
@@ -52,7 +51,6 @@ class TaskGenPropertiesYmlTest {
         assertThat(p.solverModel()).isEqualTo(sonnet);
         assertThat(p.solverEffort()).isEqualTo("medium");
         assertThat(p.staged()).isTrue();
-        // 그대로 두기로 한 값
         assertThat(p.suggestModel()).isEqualTo("gpt-6-luna");
     }
 }

@@ -4,9 +4,7 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
- * 과제 파일(PDF) 저장소 경계. SnapshotStorage 와 같은 방식이다.
  * 개발 중에는 {@link LocalTaskFileStorage}(pilot-data 폴더), 운영에서는 {@link S3TaskFileStorage}.
- * 설정 pair.taskgen.file-storage = local(기본) | s3. S3 접속 값은 pair.exam.s3.* 를 그대로 쓴다.
  * key 는 서버가 만든 값만 쓴다: "task-files/{과제 번호}/{문서 순번}.pdf".
  */
 public interface TaskFileStorage {

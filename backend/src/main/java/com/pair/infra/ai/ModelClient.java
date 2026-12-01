@@ -41,12 +41,9 @@ import com.pair.global.config.AiKeyProperties;
 import com.pair.global.config.TaskGenProperties;
 
 /**
- * 모델 호출의 단일 입구. 호출하는 쪽은 모델 이름, 프롬프트, 출력 한도, 추론 강도만 넘기고 회사(OpenAI, Anthropic)는 몰라도 된다.
- * 모델 이름이 claude-* 면 Anthropic, gpt-* 면 OpenAI, 그 밖은 오류. 구조화 출력(JSON Schema), 추론 강도 넣는 방법(OpenAI reasoning_effort,
- * Anthropic AnthropicEffortInterceptor), 키가 없을 때의 AiUnavailableException, 토큰 세기는 모두 이 클래스 안에서 끝낸다.
- * 회사를 하나 더하려면 Backend 구현과 vendorOf 한 줄만 고친다.
- * 과제 생성기와 풀이 검사가 쓰는 도메인 인터페이스(TaskGenAiService, TaskGenSolverService)도 이 클래스가 구현해 테스트에서 가짜로 바꿔 끼운다.
- * 스트리밍·배치 호출은 모양이 달라 여기에 넣지 않는다(AssistantClient, BatchClient).
+ * 모델 이름이 claude-* 면 Anthropic, gpt-* 면 OpenAI, 그 밖은 오류. 호출하는 쪽은 회사를 몰라도 된다.
+ * 과제 생성기와 풀이 검사가 쓰는 도메인 인터페이스(TaskGenAiService, TaskGenSolverService)도 구현해 테스트에서 가짜로 바꿔 끼운다.
+ * 스트리밍·배치 호출은 모양이 달라 AssistantClient, BatchClient 가 맡는다.
  */
 @Component
 @Slf4j
@@ -62,16 +59,13 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
 
     public record TextResult(String text, long inputTokens, long outputTokens, long cachedInputTokens) {}
 
-    /** 에이전트가 쓸 수 있는 도구 하나. inputSchema 는 JSON Schema 글 */
     public record ToolSpec(String name, String description, String inputSchema) {}
 
-    /** 모델이 부르겠다고 한 도구. arguments 는 JSON 글 */
     public record ToolCall(String id, String name, String arguments) {}
 
     /** 도구를 돌린 결과. error 면 모델에게 "실패"로 알린다 */
     public record ToolResult(String callId, String name, String content, boolean error) {}
 
-    /** step 에 넘기는 대화 한 칸: 사용자 글, 모델 답(글 + 도구 호출), 도구 결과 묶음 */
     public record StepMessage(String role, String text, List<ToolCall> toolCalls, List<ToolResult> toolResults, String raw) {
 
         public StepMessage(String role, String text, List<ToolCall> toolCalls, List<ToolResult> toolResults) {
@@ -91,13 +85,11 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             return new StepMessage("assistant", r.text() == null ? "" : r.text(), r.toolCalls(), List.of(), r.raw());
         }
 
-        /** 한 턴에 부른 도구들의 결과를 한 묶음으로 */
         public static StepMessage tools(List<ToolResult> results) {
             return new StepMessage("tool", "", List.of(), results);
         }
     }
 
-    /** step 결과: 모델이 쓴 글, 부르겠다는 도구들(실행하지 않음), 토큰, 끝난 이유 */
     public record StepResult(String text, List<ToolCall> toolCalls, long inputTokens, long outputTokens, long cachedInputTokens, String finishReason, String raw) {
 
         public StepResult(String text, List<ToolCall> toolCalls, long inputTokens, long outputTokens, long cachedInputTokens, String finishReason) {
@@ -105,13 +97,11 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         }
     }
 
-    /** 회사별 구현. 모델 이름으로 하나가 골라진다 */
     interface Backend {
         <T> Result<T> json(String model, String system, String cachedPrefix, String user, Class<T> type, int maxTokens, String effort);
 
         TextResult text(String model, String system, String user, int maxTokens, String effort);
 
-        /** 도구를 달아 한 번 부르고, 모델이 고른 도구 호출을 실행하지 않고 돌려준다 */
         default StepResult step(String model, String system, List<StepMessage> messages, List<ToolSpec> tools, int maxTokens, String effort) {
             throw new UnsupportedOperationException("이 구현은 step 을 지원하지 않습니다");
         }
@@ -143,16 +133,13 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         this(cfg, new OpenAiBackend(keys), new AnthropicBackend(keys));
     }
 
-    /** 테스트용: 회사별 구현을 직접 넘긴다 */
     ModelClient(TaskGenProperties cfg, Backend openai, Backend anthropic) {
         this.cfg = cfg;
         this.openai = openai;
         this.anthropic = anthropic;
     }
 
-    // ── 입구 ─────────────────────────────
-
-    /** 구조화 출력(type 의 JSON Schema)으로 받는다. effort 가 비면 추론 강도를 보내지 않는다 */
+    /** effort 가 비면 추론 강도를 보내지 않는다 */
     public <T> Result<T> json(String model, String system, String user, Class<T> type, int maxTokens, String effort) {
         return json(model, system, null, user, type, maxTokens, effort);
     }
@@ -163,7 +150,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         try {
             return b.json(model, system, cachedPrefix, user, type, maxTokens, effort);
         } catch (OutputLimitException first) {
-            // 생각 토큰이 한도를 다 써 빈 답이 오면(g5 08: sol medium 이 16000 을 다 씀) 추론 강도를 한 단계 낮춰 한 번만 다시 부른다. 버린 토큰도 센다
+            // 생각 토큰이 한도를 다 써 빈 답이 오면 추론 강도를 한 단계 낮춰 한 번만 다시 부른다. 버린 토큰도 센다
             String lower = lowerEffort(effort);
             if (lower == null) throw first;
             try {
@@ -176,7 +163,6 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         }
     }
 
-    /** 한 단계 낮은 추론 강도. 더 낮출 수 없거나 정하지 않았으면 null */
     static String lowerEffort(String effort) {
         if (!has(effort)) return null;
         return switch (effort.strip().toLowerCase()) {
@@ -187,15 +173,11 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         };
     }
 
-    /** 글로 받는다. system 은 없어도 된다 */
     public TextResult text(String model, String system, String user, int maxTokens, String effort) {
         return backend(model).text(model, system, user, maxTokens, effort);
     }
 
-    /**
-     * 에이전트용: 도구를 달아 한 번 부른다. 도구는 실행하지 않고 모델이 고른 호출 목록만 돌려준다(루프는 부르는 쪽 몫).
-     * messages 에는 앞선 모델 답(도구 호출 포함)과 도구 결과를 그대로 이어 붙여 넘긴다.
-     */
+    /** 에이전트용: 도구는 실행하지 않고 모델이 고른 호출 목록만 돌려준다(루프는 부르는 쪽 몫). */
     public StepResult step(String model, String system, List<StepMessage> messages, List<ToolSpec> tools, int maxTokens, String effort) {
         return backend(model).step(model, system, messages, tools, maxTokens, effort);
     }
@@ -204,15 +186,12 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         return "anthropic".equals(vendorOf(model)) ? anthropic : openai;
     }
 
-    /** 모델 이름으로 회사를 고른다: claude-* 는 anthropic, gpt-* 는 openai, 그 밖은 AiUnavailableException */
     static String vendorOf(String model) {
         String m = model == null ? "" : model.strip().toLowerCase();
         if (m.startsWith("claude-")) return "anthropic";
         if (m.startsWith("gpt-")) return "openai";
         throw new AiUnavailableException("모르는 모델 이름입니다: " + model + " (claude-* 또는 gpt-* 여야 합니다)");
     }
-
-    // ── 도메인 인터페이스 ─────────────────────────────
 
     @Override
     public <T> Output<T> generate(String model, String system, String user, Class<T> type) {
@@ -237,10 +216,8 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         return new Solved(r.text(), r.inputTokens(), r.outputTokens());
     }
 
-    // ── 공통 도구 ─────────────────────────────
-
     /** 입력·출력 토큰과 캐시에서 읽은 입력 토큰. 네이티브 사용량(캐시 포함)이 없으면 Spring AI 공통 값 */
-    @SuppressWarnings("DeconstructionCanBeUsed") // Usage 는 필드가 많아 레코드 패턴으로 풀면 오히려 읽기 어렵다
+    @SuppressWarnings("DeconstructionCanBeUsed")
     static long[] usageOf(ChatResponse res) {
         var usage = res.getMetadata().getUsage();
         if (usage.getNativeUsage() instanceof OpenAiApi.Usage u) {
@@ -269,8 +246,6 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         return s != null && !s.isBlank();
     }
 
-    // ── OpenAI ─────────────────────────────
-
     static final class OpenAiBackend implements Backend {
         private final AiKeyProperties keys;
         private final ResponsesApi responses = new ResponsesApi();
@@ -280,13 +255,12 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             this.keys = keys;
         }
 
-        /** 테스트용: 모델을 직접 넘긴다 */
         OpenAiBackend(ChatModel chatModel) {
             this.keys = null;
             this.chatModel = chatModel;
         }
 
-        @SuppressWarnings("DataFlowIssue") // keys 가 null 인 것은 모델을 직접 넘기는 테스트용 생성자뿐이고, 그때는 chatModel 이 이미 있다
+        @SuppressWarnings("DataFlowIssue")
         private ChatModel chatModel() {
             if (chatModel == null) {
                 synchronized (this) {
@@ -308,7 +282,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         }
 
         @Override
-        @SuppressWarnings("ConstantValue") // convert 결과의 null 검사는 외부 라이브러리 방어로 남긴다
+        @SuppressWarnings("ConstantValue")
         public <T> Result<T> json(String model, String system, String cachedPrefix, String user, Class<T> type, int maxTokens, String effort) {
             ChatModel chat = chatModel();
             BeanOutputConverter<T> converter = new BeanOutputConverter<>(type);
@@ -349,8 +323,8 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
 
         @Override
         public StepResult step(String model, String system, List<StepMessage> messages, List<ToolSpec> tools, int maxTokens, String effort) {
-            // Chat Completions 는 도구와 reasoning_effort 를 같이 못 쓴다(2026-11-30 실제 호출 확인, 400). 도구 + 추론은 Responses API 로 보낸다
-            // (Spring AI 1.1.8 에 없어 ModelClient 안에서 직접 부른다). 추론을 안 쓰면 지금처럼 Chat Completions
+            // Chat Completions 는 도구와 reasoning_effort 를 같이 못 쓴다(400). 도구 + 추론은 Responses API 로 보낸다
+            // (Spring AI 1.1.8 에 없어 ModelClient 안에서 직접 부른다)
             if (!tools.isEmpty() && has(effort) && !"none".equalsIgnoreCase(effort)) {
                 if (keys == null || !keys.hasOpenai()) throw new AiUnavailableException("OpenAI API 키(spring.ai.openai.api-key, 환경 변수 OPENAI_API_KEY)가 없어 OpenAI 모델을 부를 수 없습니다.");
                 return responses.step(keys.openai(), model, system, messages, tools, maxTokens, effort);
@@ -363,12 +337,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         }
     }
 
-    // ── OpenAI Responses API (도구 + 추론) ─────────────────────────────
-
-    /**
-     * OpenAI Responses API 로 도구를 달아 한 번 부른다. 상태를 서버에 두지 않고(store=false) 매번 전체 대화를 보내며,
-     * 모델이 낸 출력 항목(추론 항목은 암호화된 채)을 raw 로 돌려주고, 다음 호출 입력에 그대로 되돌려 보낸다(추론 이어 가기).
-     */
+    /** 상태를 서버에 두지 않고(store=false) 매번 전체 대화를 보낸다. 추론 항목(암호화된 채)은 raw 로 돌려주고 다음 호출 입력에 그대로 되돌려 보낸다. */
     static final class ResponsesApi {
         private static final ObjectMapper JSON = new ObjectMapper();
         private final String url;
@@ -443,7 +412,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             }
         }
 
-        @SuppressWarnings("BusyWait") // 재시도 사이의 대기라 바쁜 대기가 아니다
+        @SuppressWarnings("BusyWait")
         private String post(String apiKey, String body) {
             for (int attempt = 0; ; attempt++) {
                 String err;
@@ -515,8 +484,6 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         }
     }
 
-    // ── Anthropic ─────────────────────────────
-
     static final class AnthropicBackend implements Backend {
         /** 이보다 큰 스키마는 엄격 모드(문법으로 출력을 강제)를 쓰지 않는다. Anthropic 이 "compiled grammar is too large"(400)로 거절한다 */
         static final int STRICT_MAX_SCHEMA_CHARS = 4000;
@@ -531,7 +498,6 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             this(keys, e -> SpringAi.anthropic(keys.anthropic(), e));
         }
 
-        /** 테스트용: 모델 만드는 방법을 넘긴다 */
         AnthropicBackend(AiKeyProperties keys, java.util.function.Function<String, ChatModel> factory) {
             this.keys = keys;
             this.factory = factory;
@@ -545,7 +511,6 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             return models.computeIfAbsent(key, factory);
         }
 
-        /** 결과를 읽지 못한 경우(다시 부르면 나아질 수 있음) */
         private static final class ParseFailure extends RuntimeException {
             ParseFailure(String m) {
                 super(m);
@@ -570,20 +535,20 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
                     last = e;
                 } catch (AiUnavailableException e) {
                     if (!strict || !String.valueOf(e.getMessage()).contains(GRAMMAR_TOO_LARGE)) throw e;
-                    strict = false; // 엄격 모드만 못 쓰는 것: 같은 시도 번호로 엄격 모드 없이 다시
+                    strict = false;
                     attempt--;
                 }
             }
             throw new AiUnavailableException("Claude 결과를 읽지 못했습니다(2번 시도): " + Objects.requireNonNull(last).getMessage());
         }
 
-        @SuppressWarnings("ConstantValue") // convert 결과의 null 검사는 외부 라이브러리 방어로 남긴다
+        @SuppressWarnings("ConstantValue")
         private <T> Result<T> one(ChatModel chat, String model, String system, String cachedPrefix, String user, BeanOutputConverter<T> converter,
                 boolean strict, int maxTokens, long[] sum) {
             AnthropicChatOptions.Builder options = AnthropicChatOptions.builder().model(model).maxTokens(maxTokens);
             String sys = system;
             if (strict) options.outputSchema(converter.getJsonSchema());
-            else sys = (has(system) ? system + "\n\n" : "") + converter.getFormat(); // 스키마를 안내로만 준다
+            else sys = (has(system) ? system + "\n\n" : "") + converter.getFormat();
             if (has(sys) || has(cachedPrefix)) options.cacheOptions(AnthropicCacheOptions.builder().strategy(AnthropicCacheStrategy.SYSTEM_ONLY).build());
             Prompt prompt = new Prompt(messages(sys, cachedPrefix, user), options.build());
             ChatResponse res = SpringAi.call("Claude " + model, () -> chat.call(prompt));
@@ -684,8 +649,6 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     }
 
 
-    // ── step 공통 ─────────────────────────────
-
     /** 도구 정의만 알려 주는 껍데기. Spring AI 가 요청에 도구 목록을 싣는 데만 쓰고, 실행은 하지 않는다(내부 도구 실행을 끈다) */
     private record SchemaOnlyTool(ToolDefinition definition) implements ToolCallback {
         @Override
@@ -709,7 +672,6 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         return out;
     }
 
-    /** system + 대화 → Spring AI 메시지. 모델 답은 글과 도구 호출을, 도구 결과는 한 묶음으로 */
     static List<Message> stepMessages(String system, List<StepMessage> messages) {
         List<Message> out = new ArrayList<>();
         if (has(system)) out.add(new SystemMessage(system));
@@ -729,7 +691,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     }
 
     /** 응답에서 글(생각 블록은 뺀다)과 도구 호출을 모은다. Claude 는 도구 호출을 별도 결과로 돌려주므로 모든 결과를 본다 */
-    @SuppressWarnings("ConstantValue") // Spring AI 응답의 null 검사는 외부 라이브러리 방어로 남긴다
+    @SuppressWarnings("ConstantValue")
     static StepResult stepResult(ChatResponse res, String provider, String model) {
         StringBuilder text = new StringBuilder();
         List<ToolCall> calls = new ArrayList<>();
@@ -755,7 +717,6 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         return new StepResult(text.toString(), calls, u[0], u[1], u[2], finish);
     }
 
-    /** 시스템 글(= system + 바뀌지 않는 앞부분)과 사용자 글. system 이 없으면 사용자 글만 */
     private static List<Message> messages(String system, String cachedPrefix, String user) {
         List<Message> out = new ArrayList<>();
         String sys = has(cachedPrefix) ? (has(system) ? system + "\n\n" + cachedPrefix : cachedPrefix) : system;

@@ -58,7 +58,7 @@ class StreamRecorderServiceTest {
 
         assertThat(saved).hasSize(1);
         assertThat(saved.getFirst().getFrameCount()).isEqualTo(2);
-        assertThat(saved.getFirst().getStartAt()).isEqualTo(Instant.ofEpochMilli(T0)); // 10초 정렬 구간
+        assertThat(saved.getFirst().getStartAt()).isEqualTo(Instant.ofEpochMilli(T0));
         String key = SnapshotStorage.streamKeyOf(1, 7, "webcam", T0);
         assertThat(storage.files).containsKey(key);
         assertThat(StreamPackCodecService.unpack(storage.files.get(key))).hasSize(2);

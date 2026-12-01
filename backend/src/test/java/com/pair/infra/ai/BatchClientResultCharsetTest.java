@@ -7,7 +7,6 @@ import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 배치 결과 파일의 한글이 깨지지 않는지 확인한다 */
 class BatchClientResultCharsetTest {
 
     @Test

@@ -38,7 +38,6 @@ public interface ExamParticipantRepository extends JpaRepository<ExamParticipant
             """)
     long countServerVisionActive(@Param("now") Instant now);
 
-    /** 대상자가 속한 회차의 채점 방식 (실전 채점이 배치인지 바로인지 정할 때) */
     @Query("select s.scoringMode from ExamParticipant p join p.session s where p.id = :participantId")
     Optional<com.pair.domain.exam.entity.ExamSession.ScoringMode> findScoringModeByParticipantId(@Param("participantId") Long participantId);
 

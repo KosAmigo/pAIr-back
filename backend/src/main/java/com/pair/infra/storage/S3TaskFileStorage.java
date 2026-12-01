@@ -29,13 +29,12 @@ public class S3TaskFileStorage implements TaskFileStorage, DisposableBean {
     private final String bucket;
     private final String prefix;
 
-    @Autowired // 테스트용 생성자가 하나 더 있어 Spring 이 쓸 생성자를 정해 준다
+    @Autowired
     public S3TaskFileStorage(
             @Value("${pair.exam.s3.bucket}") String bucket,
             @Value("${pair.exam.s3.region:ap-northeast-2}") String region,
             @Value("${pair.exam.s3.prefix:}") String prefix,
             @Value("${pair.exam.s3.endpoint:}") String endpoint,
-            // 로컬 개발용. 둘 다 비우면 AWS 기본 방식을 쓴다
             @Value("${pair.exam.s3.access-key:}") String accessKey,
             @Value("${pair.exam.s3.secret-key:}") String secretKey) {
         this(S3Clients.build(region, endpoint, accessKey, secretKey), bucket, prefix);

@@ -41,7 +41,6 @@ import jakarta.annotation.PreDestroy;
  * 서버는 프레임을 분석하지도 저장하지도 않고, 로그에도 남기지 않는다. PC 가 느리면 오래된 프레임은 버리고 최신 한 장만 보낸다.
  * 짝(pair)은 메모리에만 있다: 서버가 여러 대가 되면 같은 짝이 같은 서버로 붙도록 하거나 공유 저장소가 필요하다 (지금은 한 대 기준).
  * 자원 보호: 전체 연결·짝·휴대폰 수 상한, 휴대폰 1대당 초당 프레임 상한(초과분은 버리고 심하면 끊음), hello 제한 시간, 소켓당 hello 1회.
- * 상한 값은 RelayLimitService 의 임시값이며 구현 뒤 실측으로 정한다.
  * <p>
  * 메시지 (JSON 텍스트):
  *  PC → hello-pc {invite[, practice]}      서버 → paired {pairCode, phoneUrl}, peer {phone: connected|disconnected|stale}
@@ -55,7 +54,6 @@ import jakarta.annotation.PreDestroy;
  *  감독관·응시자 PC ↔ view-rtc {channel, signal[, viewer]}  (형식 검사 뒤 반대편으로 그대로 전달, 서버가 viewer 를 정한다)
  *  감독관 → unwatch (연결이 끊겨도 같다). 응시자 1명당 동시에 MAX_VIEWERS_PER_PARTICIPANT 명까지.
  */
-// resource: WebSocketSession 은 서버가 연결 시작부터 끝까지 따로 관리한다(afterConnectionClosed). 여기서는 맵에서 꺼낸 것을 쓸 뿐이라 닫을 책임이 없다
 @SuppressWarnings("resource")
 @Component
 @Slf4j

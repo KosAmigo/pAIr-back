@@ -18,12 +18,10 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.lang.NonNull;
 
-/** 모델 호출 단일 입구: 모델 이름으로 회사 고르기, 추론 강도·출력 한도 전달, 토큰, 키 없음 오류를 가짜 구현으로 확인한다(실제 호출 없음) */
 class ModelClientTest {
 
     private static final TaskGenProperties PROPS = new TaskGenProperties(null, null, "medium", 48000, null, null, null, null, null, null, null, null, null, "high");
 
-    /** 불린 쪽과 받은 값을 기록하고 정해진 토큰을 돌려주는 가짜 */
     static class Spy implements ModelClient.Backend {
         final String name;
         final List<String> calls;
@@ -72,8 +70,8 @@ class ModelClientTest {
         client.json("claude-sonnet-5-5", "s", "앞부분", "u", String.class, 24000, "medium");
         client.json("gpt-6.1-terra", "s", "u", String.class, 16000, "high");
         client.generate("gpt-6.1-terra", "s", "u", String.class, 2000, "low");
-        client.generate("claude-sonnet-5-5", "s", "u", String.class); // 모델·강도를 따로 안 정한 호출: pair.taskgen.max-tokens 와 effort
-        String answer = client.solve("gpt-6.1-terra", "문제"); // 풀이 검사: solver-effort, 시스템 글 없음
+        client.generate("claude-sonnet-5-5", "s", "u", String.class);
+        String answer = client.solve("gpt-6.1-terra", "문제");
 
         assertThat(calls).containsExactly("json anthropic:claude-sonnet-5-5:24000:medium:앞부분", "json openai:gpt-6.1-terra:16000:high:null",
                 "json openai:gpt-6.1-terra:2000:low:null", "json anthropic:claude-sonnet-5-5:48000:medium:null", "text openai:gpt-6.1-terra:16000:high:null");
@@ -108,16 +106,12 @@ class ModelClientTest {
         assertThatThrownBy(() -> real.text("claude-sonnet-5-5", null, "u", 1000, "medium")).isInstanceOf(AiUnavailableException.class).hasMessageContaining("Anthropic API 키");
         assertThatThrownBy(() -> real.json("gpt-6.1-terra", "s", "u", String.class, 1000, "medium")).isInstanceOf(AiUnavailableException.class).hasMessageContaining("OpenAI API 키");
         assertThatThrownBy(() -> real.solve("gpt-6.1-terra", "p")).isInstanceOf(AiUnavailableException.class).hasMessageContaining("OpenAI API 키");
-        // 한쪽 키만 있어도 다른 쪽 모델은 같은 오류
         var onlyOpenai = new ModelClient(PROPS, new AiKeyProperties("sk-test", ""));
         assertThatThrownBy(() -> onlyOpenai.json("claude-sonnet-5-5", "s", "u", String.class, 1000, "medium")).hasMessageContaining("Anthropic API 키");
     }
 
-    // ── Anthropic 엄격 모드(outputSchema) 처리 ─────────────────────────────
-
     record Small(String name) {}
 
-    /** 요청을 기록하고 정해진 글/예외를 차례로 돌려주는 가짜 ChatModel */
     static class FakeChat implements org.springframework.ai.chat.model.ChatModel {
         final List<org.springframework.ai.chat.prompt.Prompt> prompts = new ArrayList<>();
         final java.util.Deque<Object> script = new java.util.ArrayDeque<>();
@@ -142,7 +136,7 @@ class ModelClientTest {
             return o == null ? null : o.getStrategy().name();
         }
 
-        @SuppressWarnings("ConstantValue") // Spring AI 는 outputSchema 가 없으면 null 을 주는데 주석이 없어 항상 non-null 로 보인다
+        @SuppressWarnings("ConstantValue")
         boolean strict(int i) {
             return ((org.springframework.ai.anthropic.AnthropicChatOptions) Objects.requireNonNull(prompts.get(i).getOptions())).getOutputSchema() != null;
         }

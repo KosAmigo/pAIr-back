@@ -632,7 +632,7 @@ class ExamFlowIntegrationTest {
         // 직접 제출한 응시자도 후속 질문 단계에서 시간이 끝났을 수 있어, 시작한 응시자 전원의 응시를 마무리한다 (불참자는 제외)
         verify(attempts).finishAll(org.mockito.ArgumentMatchers.argThat(ids -> ids.size() == 2));
         assertThat(entry.info(solving).submittedAt()).isEqualTo(s.endsAt().plusMillis(800));
-        assertThat(entry.info(manual).submittedAt()).isEqualTo(s.startsAt()); // 직접 제출한 시각 그대로
+        assertThat(entry.info(manual).submittedAt()).isEqualTo(s.startsAt());
         assertThat(entry.info(absent).submittedAt()).isNull();
         assertThat(autoSubmit.dueSessionIds()).doesNotContain(s.id());
         assertThat(autoSubmit.close(s.id())).isZero(); // 두 번 돌아도 안전
@@ -1260,7 +1260,7 @@ class ExamFlowIntegrationTest {
     }
 
     /** 메일 결과 저장은 다른 스레드라 잠깐 기다린다 (최대 3초) */
-    @SuppressWarnings("BusyWait") // 다른 스레드의 저장 완료를 짧게 폴링한다
+    @SuppressWarnings("BusyWait")
     private void awaitInviteStatus(Long sessionId, String email, ExamParticipant.InviteStatus expected)
             throws InterruptedException {
         long deadline = System.currentTimeMillis() + 3000;

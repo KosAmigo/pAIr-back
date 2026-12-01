@@ -45,10 +45,7 @@ public class BatchClient {
 
     public record Req(String customId, ObjectNode body) {}
 
-    /**
-     * 배치 상태. done: 끝났는지(성공, 실패, 만료, 취소 모두).
-     * label: 사람이 읽는 상태(완료, 처리 중 등), finished/total: 끝난 요청 수 / 전체 요청 수
-     */
+    /** done: 성공, 실패, 만료, 취소 모두 끝난 것으로 본다. */
     public record Status(String raw, boolean done, String resultsUrl, String outputFileId, String errorFileId,
                          String label, int finished, int total) {}
 
@@ -66,7 +63,6 @@ public class BatchClient {
         };
     }
 
-    /** Claude 채점 요청 (ModelJudge(Claude)와 같음: 시스템 프롬프트 캐시, 구조화 출력, effort). */
     public ObjectNode claudeJudgeParams(String system, String prefix, String user, String schemaJson) {
         PairProperties.Model cfg = props.judge().claude();
         ObjectNode p = json.createObjectNode();
@@ -86,7 +82,6 @@ public class BatchClient {
         return p;
     }
 
-    /** OpenAI 채점 요청 (ModelJudge(OpenAI)와 같음: Chat Completions, 구조화 출력, reasoning_effort). */
     public ObjectNode openaiJudgeBody(String system, String prefix, String user, String schemaJson) {
         PairProperties.Model cfg = props.judge().openai();
         ObjectNode b = json.createObjectNode();
@@ -98,7 +93,6 @@ public class BatchClient {
         return b;
     }
 
-    /** OpenAI Chat Completions 공통 옵션: 출력 한도, reasoning_effort, 구조화 출력(JSON Schema 엄격). */
     private void putOpenAiOptions(ObjectNode b, long maxTokens, String effort, String schemaJson) {
         b.put("max_completion_tokens", maxTokens);
         if (effort != null && !effort.isBlank()) b.put("reasoning_effort", effort);
@@ -110,10 +104,7 @@ public class BatchClient {
         js.put("strict", true);
     }
 
-    /**
-     * 구조화 출력(type 의 JSON Schema) 호출 하나의 배치 요청.
-     * ModelClient 의 바로 호출과 같은 스키마(BeanOutputConverter)·옵션을 쓴다.
-     */
+    /** ModelClient 의 바로 호출과 같은 스키마(BeanOutputConverter)·옵션을 쓴다. */
     public <T> Req generateReq(String customId, String model, String system, String user, Class<T> type, int maxTokens, String effort) {
         BeanOutputConverter<T> converter = new BeanOutputConverter<>(type);
         String schema = converter.getJsonSchema();
@@ -146,7 +137,6 @@ public class BatchClient {
         return new Req(customId, b);
     }
 
-    /** Anthropic 요청의 system 을 캐시 표시가 붙은 text 블록 하나로 넣는다 */
     private static void cachedSystem(ObjectNode params, String text) {
         ObjectNode block = params.putArray("system").addObject();
         block.put("type", "text");
@@ -154,8 +144,7 @@ public class BatchClient {
         block.putObject("cache_control").put("type", "ephemeral");
     }
 
-    /** 배치로 받은 글을 type 으로 읽는다(ModelClient 와 같은 변환). 못 읽으면 AiUnavailableException */
-    @SuppressWarnings("ConstantValue") // convert 가 null 을 줄 수 있어 방어로 남긴다
+    @SuppressWarnings("ConstantValue")
     public static <T> T read(Class<T> type, String text) {
         try {
             T v = new BeanOutputConverter<>(type).convert(text);
@@ -167,12 +156,11 @@ public class BatchClient {
         }
     }
 
-    /** 모델 이름으로 고른 회사: anthropic 또는 openai (그 밖의 이름은 AiUnavailableException) */
     public static String vendorOf(String model) {
         return ModelClient.vendorOf(model);
     }
 
-    /** 한 배치(한 회사)로 보내고 배치 id 를 돌려준다. OpenAI 는 한 배치에 한 모델만 넣을 수 있어 부르는 쪽이 모델별로 나눈다 */
+    /** OpenAI 는 한 배치에 한 모델만 넣을 수 있어 부르는 쪽이 모델별로 나눈다 */
     public String create(String vendor, List<Req> reqs) {
         return "anthropic".equals(vendor) ? anthropicCreate(reqs) : openaiCreate(reqs);
     }
@@ -207,12 +195,9 @@ public class BatchClient {
                 .build();
     }
 
-    /** 배치 묶음 이름. Claude 는 한 묶음, OpenAI 는 모델마다 한 묶음 */
     public static String groupOf(String kind, String model) {
         return "claude".equals(kind) ? "claude" : "openai:" + model;
     }
-
-    // 아래는 client 를 첫 인자로 받는 정적 메서드다(테스트가 client 를 가짜로 바꿔도 anthropicXxx/openaiXxx 호출이 그대로 간다).
 
     public static String createGroup(BatchClient c, String group, List<Req> reqs) {
         return "claude".equals(group) ? c.anthropicCreate(reqs) : c.openaiCreate(reqs);
@@ -227,7 +212,6 @@ public class BatchClient {
         else c.openaiCancel(id);
     }
 
-    /** 끝난 배치의 결과를 known 에 모은다. */
     public static void collect(BatchClient c, String group, Status st, Map<String, Answer> known) {
         if ("claude".equals(group)) {
             if (st.resultsUrl() != null) c.anthropicResults(st.resultsUrl()).forEach((k, v) -> known.put(k, fromAnthropic(v)));
@@ -258,10 +242,7 @@ public class BatchClient {
         return new Status(s + " " + c, "ended".equals(s), url, null, null, label(s), finished, finished + c.path("processing").asInt());
     }
 
-    /**
-     * 배치 결과 파일(JSONL)은 UTF-8 로 읽는다. body(String.class) 는 응답에 charset 이 없으면 ISO-8859-1 로 읽어
-     * 한글이 깨졌다
-     */
+    /** 배치 결과 파일(JSONL)은 UTF-8 로 읽는다. body(String.class) 는 charset 이 없으면 ISO-8859-1 로 읽어 한글이 깨진다. */
     static String utf8(byte[] body) {
         return body == null ? "" : new String(body, StandardCharsets.UTF_8);
     }
@@ -288,7 +269,6 @@ public class BatchClient {
                 .build();
     }
 
-    /** 한 배치에는 한 모델의 요청만 넣을 수 있다(OpenAI 규칙). 부르는 쪽이 모델별로 나눠서 부른다. */
     public String openaiCreate(List<Req> reqs) {
         StringBuilder sb = new StringBuilder();
         for (Req r : reqs) {

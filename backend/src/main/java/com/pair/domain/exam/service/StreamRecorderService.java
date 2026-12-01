@@ -142,7 +142,6 @@ public class StreamRecorderService {
         if (batch != null) persist(batch);
     }
 
-    // BusyWait: 올리기 재시도 간격이다(전용 가상 스레드에서 돌아 다른 일을 막지 않는다)
     @SuppressWarnings("BusyWait")
     private void persist(Batch batch) {
         Slot slot = batch.slot();

@@ -12,7 +12,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.converter.BeanOutputConverter;
 
-/** 과제 생성 배치 요청 본문이 바로 호출(ModelClient)과 같은 스키마·옵션인지 확인한다 */
 class BatchClientGenerateReqTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -50,7 +49,7 @@ class BatchClientGenerateReqTest {
         JsonNode b = client.generateReq("c2", "claude-sonnet-5-5", "SYS", "USER", ReviewResultDto.class, 16000, "Medium").body();
         assertThat(b.path("model").asText()).isEqualTo("claude-sonnet-5-5");
         assertThat(b.path("max_tokens").asInt()).isEqualTo(16000);
-        assertThat(b.path("system")).hasSize(1); // 문자열이 아니라 캐시 표시가 붙은 text 블록
+        assertThat(b.path("system")).hasSize(1);
         assertThat(b.path("system").path(0).path("type").asText()).isEqualTo("text");
         assertThat(b.path("system").path(0).path("text").asText()).isEqualTo("SYS");
         assertThat(b.path("system").path(0).path("cache_control").path("type").asText()).isEqualTo("ephemeral");
