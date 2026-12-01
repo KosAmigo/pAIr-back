@@ -7,6 +7,7 @@ import com.pair.domain.task.entity.Task;
 import com.pair.domain.task.repository.TaskFileRepository;
 import com.pair.domain.task.repository.TaskQuestionRepository;
 import com.pair.domain.task.repository.TaskRepository;
+import com.pair.domain.task.service.TaskCatalogService;
 import com.pair.domain.task.service.TaskConsoleService;
 import com.pair.global.config.ExamIntegrationTest;
 import com.pair.global.error.ConflictException;
@@ -23,6 +24,7 @@ class TaskVariantPublishTest extends ExamIntegrationTest {
     private static final long VARIANT_ID = 91L;
 
     @Autowired TaskConsoleService console;
+    @Autowired TaskCatalogService catalog;
     @Autowired TaskRepository records;
     @Autowired TaskFileRepository files;
     @Autowired TaskQuestionRepository questions;
@@ -73,5 +75,14 @@ class TaskVariantPublishTest extends ExamIntegrationTest {
 
         assertThatThrownBy(() -> console.changeStatus(VARIANT, Task.Status.OPEN)).isInstanceOf(ConflictException.class);
         assertThat(statusOf(VARIANT)).isEqualTo(Task.Status.HIDDEN);
+    }
+
+    @Test
+    void previewListsEveryLanguageVariantEvenWhileHidden() {
+        console.changeStatus(TestTasks.SELF_DEV, Task.Status.HIDDEN);
+
+        // 기준 과제로 물어도, 언어판으로 물어도 같은 묶음(기준 과제 먼저)
+        assertThat(catalog.allVariants(TestTasks.SELF_DEV)).extracting(TaskCatalogService.Variant::id).containsExactly(TestTasks.SELF_DEV, VARIANT);
+        assertThat(catalog.allVariants(VARIANT)).extracting(TaskCatalogService.Variant::id).containsExactly(TestTasks.SELF_DEV, VARIANT);
     }
 }

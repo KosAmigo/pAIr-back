@@ -96,10 +96,18 @@ public class TaskCatalogService {
 
     private List<Variant> variants(Task base, List<Task> others) {
         if (others.isEmpty()) return List.of();
-        return Stream.concat(Stream.of(base), others.stream())
-                .map(t -> new Variant(t.getCode(),
-                        SourceLanguage.of(definitions.visibleFiles(t.getCode()).keySet()).name().toLowerCase(Locale.ROOT)))
-                .toList();
+        return Stream.concat(Stream.of(base), others.stream()).map(this::variant).toList();
+    }
+
+    private Variant variant(Task t) {
+        return new Variant(t.getCode(), SourceLanguage.of(definitions.visibleFiles(t.getCode()).keySet()).name().toLowerCase(Locale.ROOT));
+    }
+
+    /** 관리자 미리보기용: 상태(검수 대기 포함)와 관계없이 이 과제가 속한 묶음의 모든 언어판. 기준 과제가 먼저, 언어판이 없으면 자기 하나 */
+    @Transactional(readOnly = true)
+    public List<Variant> allVariants(String code) {
+        Task base = require(require(code).groupId());
+        return Stream.concat(Stream.of(base), records.findByBaseTaskId(base.getId()).stream()).map(this::variant).toList();
     }
 
     /** 응시자에게 보여 줄 과제 상세. 목록에 나오지 않는 과제(실전 복사본, 검수 대기)는 없는 과제로 본다 */

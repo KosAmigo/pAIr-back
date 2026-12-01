@@ -57,6 +57,13 @@ public class TaskConsoleController {
         return new TaskDetail(console.get(taskId), tasks.definition(taskId));
     }
 
+    /** 관리자 미리보기의 언어 전환: 검수 대기(HIDDEN) 과제도 묶음의 모든 언어판(java | python | cpp)을 준다 */
+    @GetMapping("/{taskId}/variants")
+    public List<TaskCatalogService.Variant> variants(CurrentUser user, @PathVariable String taskId) {
+        user.requireAdmin();
+        return tasks.allVariants(taskId);
+    }
+
     @PostMapping("/{taskId}/publish")
     public TaskSummary publish(CurrentUser user, @PathVariable String taskId) {
         user.requireAdmin();
