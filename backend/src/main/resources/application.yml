@@ -408,9 +408,10 @@ pair:
   # (docker compose --profile redis up -d). workers, max-attempts, retry-delay, stale-after 는 ScoringQueueProperties 참고
   scoring-queue:
     enabled: ${PAIR_SCORING_QUEUE_ENABLED:false}
-  # 서버를 켤 때 SCORING 에 남은 응시(재시작으로 끊긴 채점)를 다시 채점에 맡긴다 (ScoringRecoveryService)
+  # 끊긴 채점 복구 (ScoringRecoveryService): 1분마다 생존 신호(heartbeat)가 2분 넘게 끊긴 채점과 맡은 곳이 없는 SCORING 응시를 다시 채점에 맡긴다.
+  # 예전 이름(PAIR_SCORING_RECOVER_ON_STARTUP)도 그대로 읽는다
   scoring:
-    recover-on-startup: ${PAIR_SCORING_RECOVER_ON_STARTUP:true}
+    recovery-enabled: ${PAIR_SCORING_RECOVERY_ENABLED:${PAIR_SCORING_RECOVER_ON_STARTUP:true}}
     # 서버를 끌 때 하던 채점이 끝나기를 기다리는 최대 시간 (채점 1건은 보통 1분 안팎). 시작하지 않은 채점은 다음 시작 때 다시 맡긴다
     shutdown-wait: ${PAIR_SCORING_SHUTDOWN_WAIT:90s}
 

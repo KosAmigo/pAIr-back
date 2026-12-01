@@ -61,6 +61,9 @@ dependencies {
     implementation 'org.flywaydb:flyway-core'
     implementation 'org.flywaydb:flyway-database-postgresql'
     runtimeOnly 'org.postgresql:postgresql'
+    // 주기 작업을 한 번에 한 서버만 돌게 하는 DB 잠금(shedlock 표, V44). 6.x 가 Spring Boot 3 용
+    implementation 'net.javacrumbs.shedlock:shedlock-spring:6.11.0'
+    implementation 'net.javacrumbs.shedlock:shedlock-provider-jdbc-template:6.11.0'
     // 초대 메일 (개발 중에는 docker-compose 의 Mailpit 이 받는다)
     implementation 'org.springframework.boot:spring-boot-starter-mail'
     // 채점 큐(Redis 스트림). pair.scoring-queue.enabled=true 일 때만 연결을 쓴다

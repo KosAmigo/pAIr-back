@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.Range;
+import org.springframework.data.redis.connection.RedisStreamCommands.XClaimOptions;
 import org.springframework.data.redis.connection.stream.Consumer;
 import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.connection.stream.PendingMessage;
@@ -130,6 +131,12 @@ public class RedisScoringQueueService implements ScoringQueueService {
             moved++;
         }
         return moved;
+    }
+
+    @Override
+    public void touch(ScoringJobDto job) {
+        // 자기 자신에게 다시 넘기면(XCLAIM) 처리 중 목록의 대기 시간이 0 으로 돌아간다
+        streams.claim(jobs, GROUP, consumer.getName(), XClaimOptions.minIdle(Duration.ZERO).ids(RecordId.of(job.messageId())));
     }
 
     @Override

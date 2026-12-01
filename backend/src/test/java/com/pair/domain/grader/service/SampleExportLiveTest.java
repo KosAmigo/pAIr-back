@@ -23,7 +23,7 @@ import com.pair.domain.attempt.repository.AttemptStateRepository;
  * PAIR_SAMPLE_EXPORT=응시ID:샘플ID (예: 141:att-261130-141-postal) 일 때만 돈다. 키·DB 비밀번호는 application-secret.yml 에서 읽는다.
  * 사람 정답(expected.json)과 목록(index.json)은 사람이 직접 고친다.
  */
-@SpringBootTest(properties = {"spring.main.lazy-initialization=true", "pair.scoring.recover-on-startup=false"})
+@SpringBootTest(properties = {"spring.main.lazy-initialization=true", "pair.scoring.recovery-enabled=false"})
 @EnabledIfEnvironmentVariable(named = "PAIR_SAMPLE_EXPORT", matches = ".+:.+")
 @Tag("slow")
 class SampleExportLiveTest {

@@ -8,7 +8,11 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletionException;
@@ -120,6 +124,20 @@ public class ScoringService {
     /** 채점 큐(Redis). pair.scoring-queue.enabled=true 일 때만 있다. */
     private final ObjectProvider<ScoringQueueService> queues;
     private final ObjectProvider<com.pair.domain.rating.service.RatingService> ratings;
+    /** 생존 신호 간격. 채점 중(RUNNING)인 기록의 heartbeat_at 을 이 간격으로 갱신한다 */
+    public static final Duration HEARTBEAT = Duration.ofSeconds(30);
+    /** 생존 신호가 이만큼 끊기면 채점하던 서버가 죽은 것으로 보고 다른 서버가 다시 맡는다 */
+    public static final Duration STALE_AFTER = Duration.ofMinutes(2);
+    /** 이 서버(프로세스)의 채점 작업자 이름: env:임의값. 서버를 다시 켜면 바뀐다 */
+    private final String workerId;
+    /**
+     * 생존 신호 전용 스레드. 스프링 공용 스케줄러에 두면 다른 주기 작업이 오래 걸릴 때 신호가 늦어져,
+     * 살아 있는 채점을 다른 서버가 죽은 것으로 보고 다시 채점할 수 있어서 따로 둔다.
+     */
+    private final ScheduledExecutorService heartbeats;
+    /** 이 서버의 스레드 풀에 들어가 있는(대기·채점 중) 응시. 복구가 같은 응시를 또 맡겨도 풀에 두 번 넣지 않는다 */
+    private final Set<String> pending = ConcurrentHashMap.newKeySet();
+
     /**
      * 채점 모델 호출 풀. 채점 1건이 모델 호출을 여러 번(모델별 calls 합) 동시에 하므로 "동시 채점 수 × 채점 1건의 호출 수"만큼 둔다.
      * 예전처럼 8개로 고정하면 동시 채점 수를 늘려도 호출이 이 풀에서 줄을 서서 처리량이 늘지 않았다(부하 테스트 2026-11-26).
@@ -136,7 +154,9 @@ public class ScoringService {
                           com.pair.domain.question.service.QuestionService questions,
                           ObjectProvider<ScoringQueueService> queues,
                           ObjectProvider<com.pair.domain.rating.service.RatingService> ratings,
-                          @Value("${pair.scoring.shutdown-wait:90s}") Duration shutdownWait) {
+                          @Value("${pair.scoring.shutdown-wait:90s}") Duration shutdownWait,
+                          @Value("${pair.env-name:local}") String env) {
+        this.workerId = env + ":" + UUID.randomUUID().toString().substring(0, 8);
         this.queues = queues;
         this.ratings = ratings;
         this.shutdownWait = shutdownWait;
@@ -162,6 +182,26 @@ public class ScoringService {
             t.setDaemon(true);
             return t;
         });
+        this.heartbeats = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "scoring-heartbeat");
+            t.setDaemon(true);
+            return t;
+        });
+        heartbeats.scheduleWithFixedDelay(this::beat, HEARTBEAT.toSeconds(), HEARTBEAT.toSeconds(), TimeUnit.SECONDS);
+    }
+
+    /** 이 서버가 하는 채점(RUNNING)의 생존 신호를 갱신한다. 실패해도 다음 주기에 다시 한다 */
+    void beat() {
+        try {
+            records.heartbeat(workerId);
+        } catch (RuntimeException e) {
+            log.warn("채점 생존 신호 갱신 실패: {}", e.getMessage());
+        }
+    }
+
+    /** 이 서버의 채점 작업자 이름 (scorings.worker_id) */
+    public String workerId() {
+        return workerId;
     }
 
     /** 동시 채점 수 × 채점 1건의 모델 호출 수(모델별 calls 합). 최소 8 */
@@ -172,13 +212,14 @@ public class ScoringService {
 
     /**
      * 안전한 종료: 하던 채점은 shutdownWait 까지 끝내게 두고, 아직 시작하지 않은 채점은 버린다.
-     * 버린 응시는 SCORING 으로 남아 다음 서버 시작 때 ScoringRecoveryService 가 다시 맡긴다.
-     * 채점 모델 호출 풀(judgePool)은 하던 채점이 쓰므로 채점이 끝난 뒤에 닫는다.
+     * 버린 응시는 SCORING 으로 남아 ScoringRecoveryService(살아 있는 서버의 주기 작업)가 다시 맡긴다.
+     * 채점 모델 호출 풀(judgePool)과 생존 신호는 하던 채점이 쓰므로 채점이 끝난 뒤에 닫는다.
      */
     @PreDestroy
     void shutdown() {
         int dropped = drain(executor, shutdownWait);
-        if (dropped > 0) log.info("시작하지 않은 채점 {}건은 다음 서버 시작 때 다시 맡깁니다", dropped);
+        if (dropped > 0) log.info("시작하지 않은 채점 {}건은 채점 복구가 다시 맡깁니다", dropped);
+        heartbeats.shutdownNow();
         judgePool.shutdownNow();
         agentPool.shutdownNow();
     }
@@ -240,14 +281,25 @@ public class ScoringService {
                 log.warn("채점 큐에 넣지 못해 서버에서 바로 채점합니다: {} ({})", attemptId, e.getClass().getSimpleName());
             }
         }
-        executor.submit(() -> {
-            try {
-                score(attemptId);
-            } catch (Exception e) {
-                log.error("채점 실패: {}", attemptId, e);
-                markFailed(attemptId, e);
-            }
-        });
+        if (!pending.add(attemptId)) {
+            log.info("이미 이 서버에서 채점 대기·진행 중인 응시입니다: {}", attemptId);
+            return;
+        }
+        try {
+            executor.submit(() -> {
+                try {
+                    score(attemptId);
+                } catch (Exception e) {
+                    log.error("채점 실패: {}", attemptId, e);
+                    markFailed(attemptId, e);
+                } finally {
+                    pending.remove(attemptId);
+                }
+            });
+        } catch (RuntimeException e) {
+            pending.remove(attemptId); // 서버가 꺼지는 중이라 받지 못함: 복구가 다시 맡긴다
+            throw e;
+        }
     }
 
     /** 응시의 채점이 이미 끝났는지. 같은 작업이 두 번 전달돼도 다시 채점하지 않으려고 쓴다. */
@@ -289,10 +341,20 @@ public class ScoringService {
 
     public record ItemResult(String key, String name, int max, int score, List<CheckOutcome> checks) {}
 
-    /** 실제 응시 채점: 지정한 버전으로 채점하고 DB(채점 표, 리포트 JSON)에 저장한다. */
+    /**
+     * 실제 응시 채점: 지정한 버전으로 채점하고 DB(채점 표, 리포트 JSON)에 저장한다.
+     * 먼저 이 서버가 채점을 맡는다(claim). 이미 끝났거나 다른 서버가 하는 중이면 아무것도 하지 않는다:
+     * 복구가 같은 응시를 두 번 맡겨도(서버 두 대, 큐와 복구 겹침) AI 채점은 한 번만 한다.
+     */
     public void score(String attemptId) {
         Options opt = defaultOptions();
-        long scoringId = records.start(Long.parseLong(attemptId), opt.version());
+        long versionId = records.versionId(opt.version());
+        Optional<Long> claimed = records.claim(Long.parseLong(attemptId), versionId, workerId, STALE_AFTER);
+        if (claimed.isEmpty()) {
+            log.info("채점하지 않습니다(이미 끝났거나 다른 서버가 채점 중): {}", attemptId);
+            return;
+        }
+        long scoringId = claimed.get();
         Map<String, Object> report;
         try {
             report = evaluate(store, attemptId, opt);
