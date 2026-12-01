@@ -13,6 +13,10 @@ public interface ScoringBatchRepository extends JpaRepository<ScoringBatch, Long
 
     boolean existsByAttemptIdAndStatus(Long attemptId, String status);
 
+    /** 이 응시들 가운데 열린(WAITING) 배치 작업이 있는 응시. 채점 복구가 배치 채점 중인 응시를 건드리지 않게 쓴다 */
+    @Query("select b.attemptId from ScoringBatch b where b.status = 'WAITING' and b.attemptId in :ids")
+    List<Long> findOpenAttemptIds(@Param("ids") java.util.Collection<Long> ids);
+
     @Query("select b.id from ScoringBatch b where b.status = 'WAITING' order by b.id")
     List<Long> openIds();
 

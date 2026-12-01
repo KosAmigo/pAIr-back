@@ -28,8 +28,13 @@ public interface ScoringRepository extends JpaRepository<Scoring, Long> {
     @Query("update Scoring s set s.heartbeatAt = :now where s.workerId = :worker and s.status = 'RUNNING'")
     int heartbeat(@Param("worker") String worker, @Param("now") java.time.Instant now);
 
-    /** 생존 신호가 limit 전에 끊긴 채점(RUNNING). V45 전 기록은 시작 시각으로 본다 */
-    @Query("select s from Scoring s where s.status = 'RUNNING' and coalesce(s.heartbeatAt, s.startedAt) < :limit")
+    /**
+     * 생존 신호가 limit 전에 끊긴 채점(RUNNING). V45 전 기록은 시작 시각으로 본다.
+     * 실전 시험 배치 채점(scoring_batches 가 WAITING)의 채점 행은 뺀다: 배치 결과를 최대 wait-minutes 동안 기다리며
+     * 생존 신호를 남기지 않고, 상태가 DB 에 있어 ScoringBatchService 가 어느 서버에서든 이어 간다.
+     */
+    @Query("select s from Scoring s where s.status = 'RUNNING' and coalesce(s.heartbeatAt, s.startedAt) < :limit "
+            + "and not exists (select b.id from ScoringBatch b where b.scoringId = s.id and b.status = 'WAITING')")
     List<Scoring> findStaleRunning(@Param("limit") java.time.Instant limit);
 
     /**
@@ -39,7 +44,8 @@ public interface ScoringRepository extends JpaRepository<Scoring, Long> {
     @Transactional
     @Modifying
     @Query("update Scoring s set s.status = 'ERROR', s.error = :error, s.finishedAt = :now "
-            + "where s.id = :id and s.status = 'RUNNING' and coalesce(s.heartbeatAt, s.startedAt) < :limit")
+            + "where s.id = :id and s.status = 'RUNNING' and coalesce(s.heartbeatAt, s.startedAt) < :limit "
+            + "and not exists (select b.id from ScoringBatch b where b.scoringId = s.id and b.status = 'WAITING')")
     int closeStale(@Param("id") Long id, @Param("limit") java.time.Instant limit, @Param("error") String error,
             @Param("now") java.time.Instant now);
 

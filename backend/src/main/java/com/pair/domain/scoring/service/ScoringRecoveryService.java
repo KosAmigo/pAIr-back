@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.repository.AttemptRepository;
 import com.pair.domain.scoring.entity.Scoring;
+import com.pair.domain.scoring.repository.ScoringBatchRepository;
 import com.pair.domain.scoring.repository.ScoringRepository;
 import com.pair.domain.scoring.repository.ScoringResultRepository;
 
@@ -32,6 +33,7 @@ import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
  * 다시 채점해 AI 비용이 두 번 들었다. 지금은 살아 있는 채점은 생존 신호로 구분하고, 같은 응시를 두 번 맡겨도
  * 채점은 맡기(ScoringResultRepository.claim)에서 한 번만 돈다.
  * 24시간 채점 한도를 넘은 응시는 다시 맡기지 않고 ERROR 로 둔다(복구가 반복돼도 비용이 늘지 않게).
+ * 실전 시험 배치 채점 중(scoring_batches WAITING)인 응시는 건드리지 않는다. 배치 서비스가 DB 상태로 마감·대체 채점까지 이어 간다.
  */
 @Service
 public class ScoringRecoveryService {
@@ -44,16 +46,19 @@ public class ScoringRecoveryService {
 
     private final AttemptRepository attempts;
     private final ScoringRepository scorings;
+    private final ScoringBatchRepository batches;
     private final ScoringService scoring;
     private final Clock clock;
     private final int maxPerDay;
     private final boolean enabled;
 
-    public ScoringRecoveryService(AttemptRepository attempts, ScoringRepository scorings, ScoringService scoring, Clock clock,
+    public ScoringRecoveryService(AttemptRepository attempts, ScoringRepository scorings, ScoringBatchRepository batches,
+            ScoringService scoring, Clock clock,
             @Value("${pair.rescore.max-per-day:10}") int maxPerDay,
             @Value("${pair.scoring.recovery-enabled:true}") boolean enabled) {
         this.attempts = attempts;
         this.scorings = scorings;
+        this.batches = batches;
         this.scoring = scoring;
         this.clock = clock;
         this.maxPerDay = maxPerDay;
@@ -90,6 +95,7 @@ public class ScoringRecoveryService {
         if (waiting.isEmpty()) return 0;
         Set<Long> running = scorings.findByAttemptIdInAndStatus(waiting, "RUNNING").stream()
                 .map(Scoring::getAttemptId).collect(Collectors.toSet());
+        running.addAll(batches.findOpenAttemptIds(waiting)); // 배치 채점 중
         Instant orphanLimit = now.minus(ORPHAN_AFTER);
         Set<Long> settled = new HashSet<>(attempts.findIdsByStatusSettledBefore(AttemptStateDto.Status.SCORING, orphanLimit));
         Set<Long> recentlyStarted = new HashSet<>(scorings.findAttemptIdsStartedSince(waiting, orphanLimit));

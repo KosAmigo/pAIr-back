@@ -38,6 +38,7 @@ class ScoringClaimTest extends ExamIntegrationTest {
     @Autowired TaskRepository taskRecords;
     @Autowired PromptVersionRepository promptVersions;
     @Autowired JdbcTemplate jdbc;
+    @Autowired ScoringBatchRepository batchJobs;
 
     final Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
     final PromptVersionStateDto version = new PromptVersionStateDto("20261201-0900_claim-test", "claim", null, now, null, "규칙", Map.of());
@@ -121,5 +122,21 @@ class ScoringClaimTest extends ExamIntegrationTest {
         assertThat(scorings.closeStale(sid, limit, ScoringResultRepository.STALE, now)).isEqualTo(1);
         assertThat(scorings.closeStale(sid, limit, ScoringResultRepository.STALE, now)).isZero(); // 다른 서버가 또 닫으려 해도 0
         assertThat(scorings.findAttemptIdsStartedSince(java.util.List.of(id), now.minus(Duration.ofMinutes(5)))).isEmpty();
+    }
+
+    @Test
+    void 실전_배치_채점중인_응시는_맡지_않고_끊긴_채점으로도_보지_않는다() {
+        long id = attempt(AttemptStateDto.Status.SCORING);
+        long batchScoring = records.start(id, version); // 배치 서비스가 만드는 채점 행(작업자·생존 신호 없음)
+        batchJobs.saveAndFlush(new com.pair.domain.scoring.entity.ScoringBatch(id, batchScoring, now, now.plus(Duration.ofMinutes(10))));
+        jdbc.update("update scorings set heartbeat_at = ?, started_at = ? where scoring_id = ?",
+                java.sql.Timestamp.from(now.minus(Duration.ofMinutes(5))), java.sql.Timestamp.from(now.minus(Duration.ofMinutes(5))), batchScoring);
+        Instant limit = now.minus(STALE);
+
+        assertThat(records.claim(id, versionId, "prod:aaaa", STALE)).isEmpty();
+        assertThat(scorings.findStaleRunning(limit)).extracting(Scoring::getId).doesNotContain(batchScoring);
+        assertThat(scorings.closeStale(batchScoring, limit, ScoringResultRepository.STALE, now)).isZero();
+        assertThat(batchJobs.findOpenAttemptIds(java.util.List.of(id))).containsExactly(id);
+        assertThat(scorings.findById(batchScoring).orElseThrow().getStatus()).isEqualTo("RUNNING");
     }
 }

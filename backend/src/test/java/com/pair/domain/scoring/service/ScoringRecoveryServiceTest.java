@@ -24,6 +24,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.repository.AttemptRepository;
 import com.pair.domain.scoring.entity.Scoring;
+import com.pair.domain.scoring.repository.ScoringBatchRepository;
 import com.pair.domain.scoring.repository.ScoringRepository;
 import com.pair.domain.scoring.repository.ScoringResultRepository;
 
@@ -35,10 +36,11 @@ class ScoringRecoveryServiceTest {
 
     AttemptRepository attempts = mock(AttemptRepository.class);
     ScoringRepository scorings = mock(ScoringRepository.class);
+    ScoringBatchRepository batches = mock(ScoringBatchRepository.class);
     ScoringService scoring = mock(ScoringService.class);
 
     ScoringRecoveryService service(boolean enabled) {
-        return new ScoringRecoveryService(attempts, scorings, scoring, Clock.fixed(NOW, ZoneOffset.UTC), 10, enabled);
+        return new ScoringRecoveryService(attempts, scorings, batches, scoring, Clock.fixed(NOW, ZoneOffset.UTC), 10, enabled);
     }
 
     static Scoring running(long id, long attemptId, Instant beat) {
@@ -107,6 +109,18 @@ class ScoringRecoveryServiceTest {
     }
 
     @Test
+    @DisplayName("실전 시험 배치 채점 중인 응시는 오래 기다려도 맡기지 않는다(배치 서비스가 이어 간다)")
+    void leavesBatchScoringAlone() {
+        when(attempts.findIdsByStatus(SCORING)).thenReturn(List.of(60L));
+        when(attempts.findIdsByStatusSettledBefore(eq(SCORING), any())).thenReturn(List.of(60L));
+        when(batches.findOpenAttemptIds(List.of(60L))).thenReturn(List.of(60L));
+
+        assertThat(service(true).recover()).isZero();
+
+        verify(scoring, never()).scoreAsync(anyString());
+    }
+
+    @Test
     @DisplayName("24시간 채점 한도를 넘은 응시는 다시 맡기지 않고 ERROR 로 둔다")
     void marksFailedWhenOverLimit() {
         when(attempts.findIdsByStatus(SCORING)).thenReturn(List.of(52L));
@@ -132,7 +146,7 @@ class ScoringRecoveryServiceTest {
     @DisplayName("꺼져 있으면 주기 작업이 아무것도 하지 않고, 오류가 나도 밖으로 던지지 않는다")
     void disabledAndSwallowsErrors() {
         service(false).scheduled();
-        verifyNoInteractions(attempts, scorings, scoring);
+        verifyNoInteractions(attempts, scorings, batches, scoring);
 
         when(scorings.findStaleRunning(any())).thenThrow(new IllegalStateException("db down"));
         service(true).scheduled(); // 예외가 밖으로 나오지 않아야 한다

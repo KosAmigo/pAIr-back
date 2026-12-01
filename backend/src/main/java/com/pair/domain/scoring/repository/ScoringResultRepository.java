@@ -40,10 +40,13 @@ public class ScoringResultRepository {
     private final CheckResultRepository results;
     private final JudgeVerdictRepository verdicts;
     private final AttemptRepository attempts;
+    private final ScoringBatchRepository batches;
 
     public ScoringResultRepository(ScoringCatalogService catalog, ScoringRepository scorings, JudgeCallRepository calls,
-                          CheckResultRepository results, JudgeVerdictRepository verdicts, AttemptRepository attempts) {
+                          CheckResultRepository results, JudgeVerdictRepository verdicts, AttemptRepository attempts,
+                          ScoringBatchRepository batches) {
         this.attempts = attempts;
+        this.batches = batches;
         this.catalog = catalog;
         this.scorings = scorings;
         this.calls = calls;
@@ -71,11 +74,13 @@ public class ScoringResultRepository {
      * - 응시가 SCORING 이 아니면(이미 끝남·실패·삭제) 맡지 않는다
      * - 생존 신호가 살아 있는 채점(RUNNING)이 있으면 다른 서버가 하는 중이라 맡지 않는다
      * - 생존 신호가 staleAfter 넘게 끊긴 채점은 ERROR 로 닫고 맡는다(그 서버는 죽었다)
+     * - 실전 시험 배치 채점이 진행 중(scoring_batches WAITING)이면 맡지 않는다: 배치 서비스가 자기 채점 행으로 끝낸다
      */
     @Transactional
     public Optional<Long> claim(long attemptId, long versionId, String workerId, Duration staleAfter) {
         Attempt a = attempts.findForScoring(attemptId).orElse(null);
         if (a == null || a.getStatus() != AttemptStateDto.Status.SCORING) return Optional.empty();
+        if (batches.existsByAttemptIdAndStatus(attemptId, com.pair.domain.scoring.entity.ScoringBatch.WAITING)) return Optional.empty();
         Instant now = Instant.now();
         Instant limit = now.minus(staleAfter);
         for (Scoring s : scorings.findByAttemptIdAndStatus(attemptId, "RUNNING")) {
