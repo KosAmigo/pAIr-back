@@ -119,6 +119,20 @@ class RedisScoringQueueServiceTest {
     }
 
     @Test
+    @DisplayName("처리 중이라고 알린(touch) 작업은 되살리지 않고, 알림이 끊기면 되살린다")
+    void touchKeepsLiveJobFromRecovery() throws InterruptedException {
+        queue.enqueue("12");
+        ScoringJobDto job = take();
+        Thread.sleep(400);
+        queue.touch(job); // 작업자가 살아 있다고 알렸다
+
+        assertThat(queue.recoverStale(Duration.ofMillis(300), 3)).isZero();
+        Thread.sleep(400); // 알림이 끊겼다(작업자가 죽음)
+        assertThat(queue.recoverStale(Duration.ofMillis(300), 3)).isEqualTo(1);
+        assertThat(take().attempt()).isEqualTo(2);
+    }
+
+    @Test
     @DisplayName("꺼낸 뒤 끝나지 않은 작업은 되살리고, 최대 시도를 넘으면 실패 보관함으로 보낸다")
     void recoverStale() {
         queue.enqueue("11");

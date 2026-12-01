@@ -3,6 +3,8 @@ package com.pair.domain.scoring.service;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -40,6 +42,9 @@ public class ScoringWorkerService {
     private final ScoringService scoring;
     private final ScoringQueueProperties props;
     private final List<Thread> workers = new ArrayList<>();
+    /** 지금 처리 중인 작업. 30초마다 큐에 살아 있다고 알린다(touch) */
+    private final Set<ScoringJobDto> inFlight = ConcurrentHashMap.newKeySet();
+    private static final Duration TOUCH = Duration.ofSeconds(30);
     private ScheduledExecutorService maintenance;
     private final Duration shutdownWait;
     private volatile boolean running;
@@ -61,12 +66,8 @@ public class ScoringWorkerService {
         Gauge.builder("pair_scoring_queue_up", queueUp, AtomicInteger::get)
                 .description("채점 큐(Redis)에서 작업을 꺼낼 수 있는지 (1 = 됨, 0 = 안 됨)")
                 .register(Metrics.globalRegistry);
-        // 작업자 이름은 프로세스마다 새로 정해지므로, 지금 처리 중 목록에 있는 작업은 모두 이전 프로세스(재시작·강제 종료)가 남긴 것이다.
-        // staleAfter 를 기다리지 않고 바로 되살린다. 서버가 하나라는 전제(두 서버가 겹쳐 돌면 다시 검토)
-        guarded(() -> {
-            int n = queue.recoverStale(Duration.ZERO, props.maxAttempts());
-            if (n > 0) log.info("이전 서버가 끝내지 못한 채점 작업 {}건을 되살렸습니다", n);
-        });
+        // 시작할 때 처리 중 목록을 바로 되살리지 않는다: 서버 두 대가 겹쳐 돌면(블루그린) 살아 있는 서버의 작업을 가로채기 때문이다.
+        // 이전 프로세스가 남긴 작업은 아래 주기 복구(staleAfter)가, 그 응시의 끊긴 채점 기록은 ScoringRecoveryService(생존 신호)가 다시 맡긴다.
         running = true;
         for (int i = 1; i <= props.workers(); i++) {
             Thread t = new Thread(this::loop, "scoring-worker-" + i);
@@ -80,6 +81,7 @@ public class ScoringWorkerService {
             return t;
         });
         maintenance.scheduleWithFixedDelay(() -> guarded(queue::promoteDue), 5, 5, TimeUnit.SECONDS);
+        maintenance.scheduleWithFixedDelay(this::touchInFlight, TOUCH.toSeconds(), TOUCH.toSeconds(), TimeUnit.SECONDS);
         maintenance.scheduleWithFixedDelay(() -> guarded(() -> queue.recoverStale(props.staleAfter(), props.maxAttempts())),
                 30, 60, TimeUnit.SECONDS);
         log.info("채점 큐 작업자 {}개를 시작했습니다", props.workers());
@@ -139,11 +141,21 @@ public class ScoringWorkerService {
     }
 
     void process(ScoringJobDto job) {
+        inFlight.add(job);
         try {
             if (!scoring.isScored(job.attemptId())) scoring.score(job.attemptId());
             queue.complete(job);
         } catch (Exception e) {
             handleFailure(job, e);
+        } finally {
+            inFlight.remove(job);
+        }
+    }
+
+    /** 처리 중인 작업이 살아 있다고 큐에 알린다. 이 서버가 죽으면 알림이 끊겨 staleAfter 뒤 다른 작업자가 되살린다 */
+    void touchInFlight() {
+        for (ScoringJobDto job : inFlight) {
+            guarded(() -> queue.touch(job));
         }
     }
 

@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 
 /**
  * 주기 작업: 종료된 회차 자동 제출, 시작 하루 전 알림 메일, 보관 기간 지난 감독 사진 삭제.
@@ -40,6 +41,7 @@ public class ExamSchedulerService {
     }
 
     @Scheduled(fixedDelayString = "${pair.exam.auto-submit-interval-ms:2000}")
+    @SchedulerLock(name = "examCloseEndedSessions", lockAtMostFor = "PT1M", lockAtLeastFor = "PT1S")
     public void closeEndedSessions() {
         for (Long id : autoSubmit.dueSessionIds()) {
             try {
@@ -52,6 +54,7 @@ public class ExamSchedulerService {
 
     /** 진행 중 회차에서 유예(5분) 안에 돌아오지 못한 응시자의 링크를 만료시키고 기록을 남긴다 */
     @Scheduled(fixedDelay = 30_000, initialDelay = 30_000)
+    @SchedulerLock(name = "examExpireAbsentLinks", lockAtMostFor = "PT2M", lockAtLeastFor = "PT20S")
     public void expireAbsentLinks() {
         try {
             int n = grace.expireAbsent();
@@ -62,6 +65,7 @@ public class ExamSchedulerService {
     }
 
     @Scheduled(fixedDelay = FIVE_MINUTES_MS, initialDelay = 30_000)
+    @SchedulerLock(name = "examSendReminders", lockAtMostFor = "PT10M", lockAtLeastFor = "PT4M")
     public void sendReminders() {
         try {
             List<Long> due = reminders.claimDue();
@@ -74,6 +78,7 @@ public class ExamSchedulerService {
     }
 
     @Scheduled(fixedDelay = ONE_HOUR_MS, initialDelay = 60_000)
+    @SchedulerLock(name = "examPurgeSnapshots", lockAtMostFor = "PT55M", lockAtLeastFor = "PT50M")
     public void purgeSnapshots() {
         try {
             int n = proctor.purgeExpiredSnapshots();

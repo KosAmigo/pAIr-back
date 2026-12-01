@@ -36,6 +36,16 @@ public interface AttemptRepository extends JpaRepository<Attempt, Long> {
     @Query("select a.id from Attempt a where a.status = :status order by a.id")
     List<Long> findIdsByStatus(@Param("status") com.pair.domain.attempt.dto.AttemptStateDto.Status status);
 
+    /** 이 상태이고, 후속 질문을 before 전에 마친(또는 시각이 없는) 응시 id. 채점 복구가 맡은 곳 없는 채점을 찾을 때 쓴다 */
+    @Query("select a.id from Attempt a where a.status = :status and (a.followupsDoneAt is null or a.followupsDoneAt < :before)")
+    List<Long> findIdsByStatusSettledBefore(@Param("status") com.pair.domain.attempt.dto.AttemptStateDto.Status status,
+            @Param("before") java.time.Instant before);
+
+    /** 채점을 맡기 전에 응시 행을 잠근다(같은 응시를 두 서버가 동시에 맡지 않게). 트랜잭션 안에서만 쓴다 */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Attempt a where a.id = :id")
+    java.util.Optional<Attempt> findForScoring(@Param("id") Long id);
+
     /** 여러 대상자의 응시를 한 번에 (목록 화면에서 대상자마다 따로 읽지 않도록) */
     List<Attempt> findByParticipantIdIn(Collection<Long> participantIds);
 

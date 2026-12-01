@@ -6,6 +6,7 @@ import java.time.Instant;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 
 /**
  * 환불 자동 재확인. 토스 결제 취소 결과를 몰라 REFUNDING 으로 남은 환불(크레딧은 이미 빠짐)을 5분마다 이어서 처리한다.
@@ -26,6 +27,7 @@ public class CreditRefundRecheckService {
     }
 
     @Scheduled(fixedDelay = 300_000, initialDelay = 120_000)
+    @SchedulerLock(name = "creditRefundRecheck", lockAtMostFor = "PT10M", lockAtLeastFor = "PT4M")
     public void recheck() {
         purchases.recheckStaleRefunds(Instant.now().minus(STALE_AFTER), BATCH);
     }

@@ -29,6 +29,9 @@ public interface ScoringQueueService {
     /** 다시 시도할 시각이 된 작업을 대기열로 옮긴다. @return 옮긴 개수 */
     int promoteDue();
 
+    /** 꺼내서 처리 중인 작업이 살아 있다고 알린다(대기 시간을 0 으로). 주기적으로 불러, 처리 중인 작업이 recoverStale 에 걸리지 않게 한다 */
+    void touch(ScoringJobDto job);
+
     /** 꺼낸 뒤 idle 이상 끝나지 않은 작업을 되살린다(시도 횟수 +1, maxAttempts 를 넘으면 실패 보관). @return 처리한 개수 */
     int recoverStale(Duration idle, int maxAttempts);
 }
