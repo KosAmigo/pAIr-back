@@ -72,13 +72,16 @@ public class ExamConsoleController {
     private final com.pair.domain.exam.service.SessionAiCostService aiCosts;
     private final com.pair.domain.exam.service.EvidenceClipService clips;
     private final com.pair.domain.exam.service.EnvCheckPhotoService envPhotos;
+    private final com.pair.domain.exam.service.VisionServerRequestService visionRequests;
 
     public ExamConsoleController(ExamSessionService sessions, SessionResultService results, ProctorService proctor,
             AutoSubmitService autoSubmit, ConnectionGraceService grace, ConsoleAccessService access,
             com.pair.domain.exam.service.EnvCheckService envCheck, com.pair.domain.exam.service.NoticeService notices,
             com.pair.domain.exam.service.SnapshotRetentionService retention, com.pair.domain.exam.service.EvidenceClipService clips,
             com.pair.domain.exam.service.SessionAiCostService aiCosts,
-            com.pair.domain.exam.service.EnvCheckPhotoService envPhotos) {
+            com.pair.domain.exam.service.EnvCheckPhotoService envPhotos,
+            com.pair.domain.exam.service.VisionServerRequestService visionRequests) {
+        this.visionRequests = visionRequests;
         this.envPhotos = envPhotos;
         this.retention = retention;
         this.aiCosts = aiCosts;
@@ -112,6 +115,13 @@ public class ExamConsoleController {
     public SessionDetailResponse detail(CurrentUser user, @PathVariable Long sessionId) {
         access.requireSession(user, sessionId);
         return sessions.detail(sessionId);
+    }
+
+    /** 읽기 전용: 이 회차의 추론 서버 준비 대기 상태 (NONE / WAITING / READY) */
+    @GetMapping("/{sessionId}/vision-server-request")
+    public com.pair.domain.exam.dto.VisionServerRequestStateResponse visionServerRequest(CurrentUser user, @PathVariable Long sessionId) {
+        access.requireSession(user, sessionId);
+        return visionRequests.stateOf(sessionId);
     }
 
     @PutMapping("/{sessionId}")

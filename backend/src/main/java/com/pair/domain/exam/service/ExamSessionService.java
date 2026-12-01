@@ -59,13 +59,15 @@ public class ExamSessionService {
     private final Clock clock;
     private final AuthAccountRepository accounts;
     private final com.pair.domain.company.repository.CompanyRepository companies;
+    private final VisionServerRequestService visionRequests;
 
     public ExamSessionService(ExamSessionRepository sessions, ExamParticipantRepository participants, TaskCatalogService tasks,
             ApplicationEventPublisher events, SnapshotStorage storage, TaskConsoleService publications,
             com.pair.domain.exam.repository.ProctorEventRepository proctorEvents, com.pair.domain.attempt.repository.AttemptRepository attemptRecords,
             ParticipantProgressService progress, ExamProperties props, Clock clock, AuthAccountRepository accounts,
-            com.pair.domain.company.repository.CompanyRepository companies) {
+            com.pair.domain.company.repository.CompanyRepository companies, VisionServerRequestService visionRequests) {
         this.companies = companies;
+        this.visionRequests = visionRequests;
         this.sessions = sessions;
         this.participants = participants;
         this.tasks = tasks;
@@ -98,6 +100,7 @@ public class ExamSessionService {
             s = sessions.save(new ExamSession(req.companyId(), req.title().trim(), req.startsAt(), req.endsAt(),
                     req.proctoring(), taskIds, createdBy, now));
             if (Boolean.TRUE.equals(req.serverVision())) s.changeServerVision(true);
+            visionRequests.sync(s);
         } catch (org.springframework.dao.DataIntegrityViolationException e) {
             // companies 외래 키 위반: 관리자가 없는 회사 번호를 넣은 경우
             throw new IllegalArgumentException("없는 회사 번호입니다: " + req.companyId());
@@ -170,6 +173,7 @@ public class ExamSessionService {
         s.update(req.title().trim(), req.startsAt(), req.endsAt(), req.proctoring(), taskIds);
         if (rescheduled) reinviteAll(s, now);
         else if (changed) notifyParticipants(s, SessionNoticeDto.Kind.CHANGED);
+        visionRequests.sync(s);
         return summary(s, null, now);
     }
 
@@ -200,6 +204,7 @@ public class ExamSessionService {
         Instant now = clock.instant();
         ExamSession s = requireUpcoming(sessionId, now, "취소할");
         s.cancel(now);
+        visionRequests.sync(s);
         notifyParticipants(s, SessionNoticeDto.Kind.CANCELED);
         return summary(s, null, now);
     }
