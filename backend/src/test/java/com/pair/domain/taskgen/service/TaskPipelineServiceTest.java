@@ -569,7 +569,7 @@ class TaskPipelineServiceTest {
         assertThat(bp).contains("records and observations").contains("Not a fact").contains("Fact: \"견적서").contains("one raw record line");
         assertThat(TaskPromptService.blueprint(false, 20, "깊이")).contains("must already pass on the flawed starter code");
         assertThat(TaskPromptService.WRITING_DEV).contains("write only background").contains("문자 그대로 취급한다");
-        assertThat(TaskPromptService.writingBizDoc(20, false, 2)).contains("write only background");
+        assertThat(TaskPromptService.writingBizDoc(20, false, 2, 0)).contains("write only background");
         assertThat(TaskPromptService.QUESTIONS_BIZ).contains("Do not put another question's value").contains("copy the given candidates exactly");
         assertThat(TaskPromptService.answerBiz("깊이")).contains("You write only the answer keys").doesNotContain("taskFollowUp");
         assertThat(TaskPromptService.answerDev(20)).contains("situation input values exactly");
@@ -745,7 +745,7 @@ class TaskPipelineServiceTest {
         assertThat(PROPS.stage(false, "ANSWER").effort()).isEqualTo("medium");
         assertThat(PROPS.staged()).isTrue();
 
-        var custom = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, "oneshot",
+        var custom = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, "oneshot",
                 new TaskGenProperties.Stages(new TaskGenProperties.Track(null, new TaskGenProperties.Stage("m-1", "low", 5000), null, null, null, null, null), null), "high");
         assertThat(custom.staged()).isFalse();
         assertThat(custom.stage(true, "WRITING")).isEqualTo(new TaskGenProperties.Stage("m-1", "low", 5000));

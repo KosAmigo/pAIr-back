@@ -38,7 +38,10 @@ final class DevCheckService {
      * 제한 시간별 정답 변경 줄 수(추가+삭제) 최소치. 리뷰 결과로 정한 대략치이며 정확한 기준은 아니다.
      * 이보다 적으면 경고(warn)만 하고 다시 생성하지는 않는다.
      */
-    static final Map<Integer, Integer> MIN_CHANGED_LINES = Map.of(20, 2, 40, 6, 60, 12);
+    /** 실패선: 프롬프트 목표(40분 18줄, 60분 35줄)의 약 80%. 20분은 목표를 정하지 않아 2줄만 본다 */
+    static final Map<Integer, Integer> MIN_CHANGED_LINES = Map.of(20, 2, 40, 14, 60, 28);
+    /** 경고선: 프롬프트 목표(BP_DEV 시간별 안내와 같다) */
+    static final Map<Integer, Integer> TARGET_CHANGED_LINES = Map.of(20, 2, 40, 18, 60, 35);
 
     private static final int MIN_FOLLOW_UP_TEST_NAME = 4;
     private static final Pattern HINT = Pattern.compile(
@@ -124,7 +127,7 @@ final class DevCheckService {
                             + (runs.wrongRuns().isEmpty() ? "" : ", 오답+숨은 최대 " + sec(w) + "초");
                     return Math.max(Math.max(a, b), Math.max(c, w)) < TIME_LIMIT_MS ? ok(detail) : fail(detail);
                 }),
-                warn(AMOUNT, d -> amount(d, form == null ? 60 : form.minutes())),
+                checkOwnLevel(AMOUNT, d -> amount(d, form == null ? 60 : form.minutes())), // 실패선 미만은 fail(설계도부터), 목표 미만은 warn
                 check(FOLLOW_UP, DevCheckService::followUp),
                 // 다른 방식의 올바른 풀이가 없으면 warn(옛 형식 호환), 있는데 떨어지면 fail 이라 결과마다 등급이 다르다
                 checkOwnLevel(ALT_SOLUTIONS, d -> {
@@ -307,15 +310,17 @@ final class DevCheckService {
         return ok("오답 " + runs.size() + "개 모두 숨은 테스트에서 실패합니다.");
     }
 
-    /** 정답과 시작 코드가 바뀐 줄 수(추가+삭제)가 제한 시간별 최소치보다 적으면 경고 */
+    /** 정답과 시작 코드가 바뀐 줄 수(추가+삭제): 실패선(목표의 80%) 미만이면 실패, 목표 미만이면 경고 */
     private static GenCheckResultDto amount(DevDraftDto d, int minutes) {
         if (DevRunService.formatProblem(d) != null) return ok("형식이 맞지 않아 확인하지 않았습니다.");
         int changed = 0;
         Map<String, String> start = DevRunService.toMap(d.files());
         for (var f : d.solution()) changed += changedLines(start.get(f.path()), f.content());
         int min = MIN_CHANGED_LINES.getOrDefault(minutes, MIN_CHANGED_LINES.get(60));
-        return changed >= min ? ok("정답 변경 " + changed + "줄 (" + minutes + "분 기준 " + min + "줄 이상)")
-                : fail("정답 변경 " + changed + "줄, " + minutes + "분 과제치고 적음. 난이도·시간을 낮추거나 자료를 보강하세요");
+        int target = TARGET_CHANGED_LINES.getOrDefault(minutes, TARGET_CHANGED_LINES.get(60));
+        if (changed < min) return fail("정답 변경 " + changed + "줄, " + minutes + "분 과제치고 적음(" + min + "줄 미만). 난이도·시간을 낮추거나 자료를 보강하세요");
+        if (changed < target) return warnResult("정답 변경 " + changed + "줄, " + minutes + "분 목표 " + target + "줄보다 적음");
+        return ok("정답 변경 " + changed + "줄 (" + minutes + "분 기준 " + target + "줄 이상)");
     }
 
     /**

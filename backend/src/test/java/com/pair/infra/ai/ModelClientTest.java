@@ -19,7 +19,7 @@ import org.springframework.ai.chat.model.Generation;
 /** 모델 호출 단일 입구: 모델 이름으로 회사 고르기, 추론 강도·출력 한도 전달, 토큰, 키 없음 오류를 가짜 구현으로 확인한다(실제 호출 없음) */
 class ModelClientTest {
 
-    private static final TaskGenProperties PROPS = new TaskGenProperties(null, null, "medium", 48000, null, null, null, null, null, null, null, null, null, null, null, "high");
+    private static final TaskGenProperties PROPS = new TaskGenProperties(null, null, "medium", 48000, null, null, null, null, null, null, null, null, null, "high");
 
     /** 불린 쪽과 받은 값을 기록하고 정해진 토큰을 돌려주는 가짜 */
     static class Spy implements ModelClient.Backend {

@@ -103,11 +103,18 @@ class GenFixRegressionTest {
         String api = "추가: settings.LayoutParser.encode(): String";
         var examples = List.of(new BlueprintDto.Example("new LayoutParser(\"AUTO\").encode()", "\"\""), new BlueprintDto.Example("new LayoutParser(\"GRID\").encode()", "\"layout=GRID\""));
         var auto = new BlueprintDto.Case("encodesAuto", "new LayoutParser(\"AUTO\").encode()", "\"\"", "new LayoutParser(\"AUTO\").encode() → \"\"");
-        var problems = DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(auto, dev.cases().get(0))));
-        assertThat(problems).hasSize(1);
-        assertThat(problems.get(0)).contains("GRID").contains("사례(cases)가 없습니다");
+        // 예마다 사례를 두게 하지 않는다: 예를 되풀이하는 사례 1개면 통과
+        assertThat(DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(auto, dev.cases().get(0))))).isEmpty();
+        // 2개 이상이면 되풀이로 걸린다
         var grid = new BlueprintDto.Case("encodesGrid", "new LayoutParser(\"GRID\").encode()", "\"layout=GRID\"", "new LayoutParser(\"GRID\").encode() → \"layout=GRID\"");
-        assertThat(DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(auto, grid, dev.cases().get(0))))).isEmpty();
+        var two = DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(auto, grid, dev.cases().get(0))));
+        assertThat(two).hasSize(1);
+        assertThat(two.get(0)).contains("2개").contains("되풀이");
+        // 예를 확인하는 사례가 하나도 없으면 걸린다
+        var other = new BlueprintDto.Case("encodesBlank", "new LayoutParser(\"X\").encode()", "\"\"", "new LayoutParser(\"X\").encode() → \"\"");
+        var none = DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(other, dev.cases().get(0))));
+        assertThat(none).hasSize(1);
+        assertThat(none.get(0)).contains("AUTO").contains("사례(cases)가 없습니다");
         assertThat(TaskPromptService.blueprint(false, 40, "깊이")).contains("behaviour without a case is not checked by hidden tests");
         assertThat(TaskPromptService.answerDev(40)).contains("missing from the visible description·requirements");
     }
@@ -143,7 +150,7 @@ class GenFixRegressionTest {
         assertThat(BizCheckService.trapQuestions(other, "", new BizTableService(d.csvFiles())).ok()).isTrue();
         // g26: 필요한 문서만 '결재' 같은 종류 낱말을 갖지 않게, 문서가 CSV 행을 다시 적지 않게
         assertThat(TaskPromptService.e6Blueprint(true, 40)).contains("Document-type words never separate needed from filler");
-        assertThat(TaskPromptService.writingBizDoc(40, true, 2)).contains("never copy CSV rows");
+        assertThat(TaskPromptService.writingBizDoc(40, true, 2, 0)).contains("never copy CSV rows");
 
         String leak = TaskPromptService.check("blueprint-leak");
         // g8 결정: 회사 정의를 기록 말투로 한 번 쓰는 것은 허용(함정의 정답 해석을 정해 줘도), 절차·지시로 쓰면 M5
@@ -199,7 +206,7 @@ class GenFixRegressionTest {
         var r = TaskWritingService.fillerCheck(FILLER);
         assertThat(r.ok()).isFalse();
         assertThat(r.needsRegeneration()).isFalse(); // 경고만
-        assertThat(TaskPromptService.writingBizDoc(40, false, 2)).contains("나쁜 예:").contains("좋은 예:").contains("담당자는 자료를 검토 중이다");
+        assertThat(TaskPromptService.writingBizDoc(40, false, 2, 0)).contains("나쁜 예:").contains("좋은 예:").contains("담당자는 자료를 검토 중이다");
     }
 
     @Test

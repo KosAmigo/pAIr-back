@@ -28,7 +28,7 @@ import org.springframework.ai.openai.OpenAiChatOptions;
 /** ModelClient.step: 두 회사 모두 도구를 달아 한 번 부르고, 도구 호출을 실행하지 않고 돌려준다(Spring AI 로 실제 호출 없이 확인) */
 class ModelClientStepTest {
 
-    private static final TaskGenProperties PROPS = new TaskGenProperties(null, null, "medium", 48000, null, null, null, null, null, null, null, null, null, null, null, "high");
+    private static final TaskGenProperties PROPS = new TaskGenProperties(null, null, "medium", 48000, null, null, null, null, null, null, null, null, null, "high");
 
     private static final List<ModelClient.ToolSpec> TOOLS = List.of(
             new ModelClient.ToolSpec("read_transcript", "Read chat turns.", "{\"type\":\"object\",\"properties\":{\"attemptId\":{\"type\":\"string\"}},\"required\":[\"attemptId\"],\"additionalProperties\":false}"),

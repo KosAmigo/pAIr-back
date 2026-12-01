@@ -319,9 +319,6 @@ pair:
     # 주제·함정 추천: 싼 모델, 짧은 출력. 추론 모델이라 생각 토큰도 상한에 들어간다
     suggest-model: gpt-6-luna   # 주제 추천만 예외로 luna(terra 는 low·8000 에서도 가끔 생각만 하다 잘림, g5). 다른 생성 단계는 terra 이상
     suggest-max-tokens: 2000
-    # 답 노출 AI 판정(M5): 응시자에게 보이는 글이 결함의 원인·고치는 법·계산 절차를 알려 주는지 본다. 비우면 suggest-model
-    leak-model: gpt-6.1-terra
-    leak-max-tokens: 3000
     suggest-effort: low      # 추론 모델: minimal 은 400 오류일 수 있어 low 로 둔다
     # 참고 지표 "AI 단독 풀이"(개발 과제, 합격·불합격 아님): 응시자 AI 처럼 설명·보이는 파일만 주고 solo-attempts 번(기본 1) 풀게 해 숨은 결함을 잡았는지 기록만 한다
     # 모델·추론 강도·출력 한도는 응시자 AI 설정(pair.assistant)을 그대로 쓴다. 끄면 검사를 건너뛰고 report 에 "건너뜀"만 남는다

@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 /** 출력 한도 끊김(finish=length, 빈 답): 추론 강도를 한 단계 낮춰 한 번만 다시 부르고, 버린 토큰도 센다(g5 08 WRITING) */
 class ModelClientOutputLimitTest {
 
-    private static final TaskGenProperties PROPS = new TaskGenProperties(null, null, "medium", 48000, null, null, null, null, null, null, null, null, null, null, null, "high");
+    private static final TaskGenProperties PROPS = new TaskGenProperties(null, null, "medium", 48000, null, null, null, null, null, null, null, null, null, "high");
 
     /** cutAt 의 추론 강도로 부르면 출력 한도에서 끊긴다(토큰 100/16000) */
     static final class Cutting implements ModelClient.Backend {

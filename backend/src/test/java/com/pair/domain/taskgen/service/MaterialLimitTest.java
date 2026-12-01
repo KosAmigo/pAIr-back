@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 /** E6·M6: 과제별 AI 제한 기본값, 단독 풀이의 앞에서부터 첨부, 분량 검사(필요한 묶음 ≤ 70%, 전체 ≥ 2배), 단계 4' 입력·다듬기, 설계도 묶음 검사, 파이프라인 연결 */
 class MaterialLimitTest {
 
-    private static final TaskGenProperties E6 = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null,
+    private static final TaskGenProperties E6 = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null,
             null, null, null, null, null, true);
     private static final TaskGenRequest DEV_FORM = new TaskGenRequest("DEV", "결제 할인 계산", "소수 금액 누적 오차", "SELF", 20);
     private static final TaskGenRequest BIZ_FORM = new TaskGenRequest("BIZ", "캠페인 검토", "지표 정의 차이", "SELF", 20);

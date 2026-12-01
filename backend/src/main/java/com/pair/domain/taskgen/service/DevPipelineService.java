@@ -65,6 +65,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
         Set<Stage> given = StageRouteService.given(c); // 검사를 만든 쪽이 결과에 담은 단계
         if (given != null) return given;
         if (n.equals(TaskPipelineService.MENTION_CHECK) || n.equals(TaskPipelineService.GEN_META_CHECK) || n.equals(TaskPipelineService.FLAW_POINTER_CHECK)) return EnumSet.of(Stage.WRITING);
+        if (n.equals(DevCheckService.AMOUNT)) return EnumSet.of(Stage.BLUEPRINT); // 정답이 목표 줄 수의 80% 미만: 추가 메서드 논리·단계 구조가 얇은 설계도 문제
         if (n.equals(DevCheckService.FAKE_IMPL)) return EnumSet.of(Stage.BLUEPRINT); // 반대 결과 사례가 없다: 사례를 더해야 하는 설계도 문제
         if (n.equals(DevCheckService.NO_HINT) || n.equals(DevCheckService.START_PASSES) || n.equals(TaskPipelineService.STUB_CHECK)) return EnumSet.of(Stage.CODE);
         if (n.equals(DevCheckService.HIDDEN_CATCHES) || n.equals(DevCheckService.SOLVED_PASSES) || n.equals(DevCheckService.WRONG_FIXES)
