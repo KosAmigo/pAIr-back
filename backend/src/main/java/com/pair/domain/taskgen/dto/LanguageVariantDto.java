@@ -13,7 +13,7 @@ public record LanguageVariantDto(String language, boolean passed, int attempts, 
     /** report.json 의 details.languages 에 남길 요약(번역본 코드는 넣지 않는다) */
     public Map<String, Object> summary() {
         Map<String, Object> m = new java.util.LinkedHashMap<>();
-        m.put("status", passed ? "saved" : "dropped");
+        m.put("status", passed ? "saved" : "failed");
         m.put("attempts", attempts);
         m.put("problems", problems);
         m.put("log", log);

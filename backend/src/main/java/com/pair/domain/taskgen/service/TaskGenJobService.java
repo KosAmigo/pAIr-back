@@ -126,6 +126,7 @@ public class TaskGenJobService {
     /** mode 는 NOW/BATCH(BATCH 는 모델 호출을 배치 창구에 맡긴다). BATCH 면 deadlineHours(3/6/12/24, 기본 3)로 마감 시각을 정한다 */
     public String start(TaskGenRequest form, long adminId, String mode, Integer deadlineHours, String batchId) {
         storageGuard.requireSafe(form.track()); // AI 를 부르기 전에 막는다
+        requireLanguageSupport(form);
         String m = checkedMode(mode);
         Instant now = nextCreatedAt();
         Instant deadline = null;
@@ -139,10 +140,16 @@ public class TaskGenJobService {
         return id;
     }
 
+    /** 개발 과제는 항상 세 언어로 만들기 때문에, Python·C++ 를 실행할 수 없는 서버(local)에서는 시작하지 않는다. 비개발은 그대로 된다 */
+    private void requireLanguageSupport(TaskGenRequest form) {
+        if ("DEV".equals(form.track())) dev.requireLanguageSupport();
+    }
+
     /** 폼 여러 개를 한 묶음(batchId)으로 대기열에 넣는다 */
     public Batch startAll(List<TaskGenRequest> forms, long adminId, String mode, Integer deadlineHours) {
         checkedMode(mode);
         forms.forEach(f -> storageGuard.requireSafe(f.track())); // 하나도 넣기 전에 막는다
+        forms.forEach(this::requireLanguageSupport);
         String batchId = UUID.randomUUID().toString();
         List<String> ids = new ArrayList<>();
         for (TaskGenRequest f : forms) ids.add(start(f, adminId, mode, deadlineHours, batchId));

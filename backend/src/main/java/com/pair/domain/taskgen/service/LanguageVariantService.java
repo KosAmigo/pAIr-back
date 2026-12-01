@@ -48,9 +48,11 @@ public class LanguageVariantService {
         this.cfg = cfg;
     }
 
-    /** 이 생성에서 세 언어 출제를 하는가: 폼이 정했으면 폼, 비었으면 설정의 기본값 */
-    public boolean enabled(TaskGenRequest form) {
-        return form.threeLanguages() != null ? form.threeLanguages() : cfg.defaultEnabled();
+    static final String LOCAL_MODE_MESSAGE = "개발 과제는 세 언어 검사가 필요해 실행 방식이 docker 또는 remote여야 합니다.";
+
+    /** 개발 과제 생성을 시작하기 전에 부른다: 이 서버가 Python·C++ 를 실행할 수 없으면(pair.run.mode=local) 거절한다(IllegalArgumentException → 400) */
+    public void requireStartable() {
+        if (cfg.requireDocker() && !run.multiLanguage()) throw new IllegalArgumentException(LOCAL_MODE_MESSAGE);
     }
 
     /** 번역을 할 수 없는 이유. 할 수 있으면 null */

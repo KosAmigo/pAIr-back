@@ -71,10 +71,9 @@ class LanguageRuleServiceTest {
     }
 
     @Test
-    void threeLanguageLinesAppearOnlyWhenOn() {
-        assertEquals("", LanguageRuleService.blueprintLine(LanguageVariantFixtures.form().withThreeLanguages(false)));
-        assertEquals("", LanguageRuleService.writingLine(null));
-        assertTrue(LanguageRuleService.blueprintLine(LanguageVariantFixtures.form()).contains("round()"));
-        assertTrue(LanguageRuleService.writingLine(LanguageVariantFixtures.form()).contains(".java"));
+    void threeLanguageLinesAreAlwaysAddedForDevPrompts() {
+        assertTrue(LanguageRuleService.blueprintLine().contains("round()"));
+        assertTrue(LanguageRuleService.codeLine().contains("Python"));
+        assertTrue(LanguageRuleService.writingLine().contains(".java"));
     }
 }

@@ -25,7 +25,7 @@ final class LanguageVariantFixtures {
     private LanguageVariantFixtures() {}
 
     static TaskGenRequest form() {
-        return new TaskGenRequest("DEV", "주문 합계", "합계 계산", "SELF", 20, List.of(), true);
+        return new TaskGenRequest("DEV", "주문 합계", "합계 계산", "SELF", 20);
     }
 
     private static FileDraft f(String path, String content) {

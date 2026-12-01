@@ -267,13 +267,7 @@ public abstract class TaskGeneratorService<D> {
         return out;
     }
 
-    /** 생성을 시작할 때 폼을 한 번 다듬는다(예: 세 언어 출제를 설정의 기본값으로 정함). 기본은 그대로 */
-    protected TaskGenRequest prepare(TaskGenRequest form) {
-        return form;
-    }
-
-    public final Outcome generate(TaskGenRequest requested, long adminId, Consumer<String> onStep) {
-        TaskGenRequest form = prepare(requested);
+    public final Outcome generate(TaskGenRequest form, long adminId, Consumer<String> onStep) {
         EXTRA_USAGE.set(new ArrayList<>());
         RUN_TALLY.set(new long[3]);
         try {

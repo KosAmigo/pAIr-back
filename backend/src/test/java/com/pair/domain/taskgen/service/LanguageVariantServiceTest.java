@@ -22,8 +22,8 @@ class LanguageVariantServiceTest {
     private final FakeRunner runner = new FakeRunner();
     private final List<String> steps = new ArrayList<>();
 
-    private LanguageVariantService service(FakeTranslator ai, boolean multiLanguage, int retries, Boolean defaultEnabled) {
-        TaskGenTranslateProperties cfg = new TaskGenTranslateProperties("test-model", "low", 2000, retries, defaultEnabled);
+    private LanguageVariantService service(FakeTranslator ai, boolean multiLanguage, int retries, boolean requireDocker) {
+        TaskGenTranslateProperties cfg = new TaskGenTranslateProperties("test-model", "low", 2000, retries, requireDocker);
         TaskGenRunService run = multiLanguage ? new TaskGenRunService(runner, runner, 2) : new TaskGenRunService(runner, 2);
         return new LanguageVariantService(new TranslationService(ai, cfg), run, cfg);
     }
@@ -87,7 +87,21 @@ class LanguageVariantServiceTest {
         assertEquals(3, LanguageVariantFixtures.calls(ai, "C++"));
         assertTrue(cpp.problems().stream().anyMatch(p -> p.startsWith(EquivalenceCheckService.INPUTS)), cpp.problems().toString());
         assertEquals(3, cpp.log().size());
-        assertEquals("dropped", cpp.summary().get("status"));
+        assertEquals("failed", cpp.summary().get("status"));
+    }
+
+    @Test
+    void languageResultsShowUpAsChecksAndAFailedLanguageFailsTheJob() {
+        var ok = DevTaskGeneratorService.languageCheck(new LanguageVariantDto("PYTHON", true, 2, null, List.of(), List.of()));
+        var dropped = DevTaskGeneratorService.languageCheck(new LanguageVariantDto("CPP", false, 3, null, List.of("M8 테스트 이름이 같음: 빠졌습니다"), List.of()));
+
+        assertEquals("세 언어 출제: Python", ok.name());
+        assertTrue(ok.ok());
+        assertEquals("세 언어 출제: C++", dropped.name());
+        assertFalse(dropped.ok());
+        assertTrue(dropped.needsRegeneration(), "한 언어라도 끝내 통과하지 못하면 이 생성은 실패다");
+        assertTrue(dropped.detail().contains("생성을 실패로 처리"));
+        assertTrue(dropped.detail().contains("M8 테스트 이름이 같음"));
     }
 
     @Test
@@ -105,11 +119,12 @@ class LanguageVariantServiceTest {
     }
 
     @Test
-    void enabledFollowsFormThenSetting() {
+    void devGenerationIsRefusedAtStartWhenTheRunModeIsLocal() {
         FakeTranslator ai = new FakeTranslator();
-        assertFalse(service(ai, true, 2, false).enabled(new com.pair.domain.taskgen.dto.TaskGenRequest("DEV", "a", "b", "SELF", 20)));
-        assertTrue(service(ai, true, 2, true).enabled(new com.pair.domain.taskgen.dto.TaskGenRequest("DEV", "a", "b", "SELF", 20)));
-        assertFalse(service(ai, true, 2, true).enabled(LanguageVariantFixtures.form().withThreeLanguages(false)));
+        var e = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> service(ai, false, 2, true).requireStartable());
+        assertEquals("개발 과제는 세 언어 검사가 필요해 실행 방식이 docker 또는 remote여야 합니다.", e.getMessage());
+        service(ai, true, 2, true).requireStartable(); // docker·remote 면 시작할 수 있다
+        service(ai, false, 2, false).requireStartable(); // 테스트용 설정(require-docker=false)
     }
 
     @Test

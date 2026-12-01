@@ -85,12 +85,24 @@ public class TaskConsoleService {
         return summary(catalog.require(code));
     }
 
+    /**
+     * 공개(OPEN)·숨김(HIDDEN)을 바꾼다. 기준 과제를 바꾸면 같은 base_task_id 로 묶인 언어판도 같이 바뀐다(공개 묶음).
+     * 언어판만 따로 숨기는 것은 언제나 되고, 언어판을 공개하는 것은 기준 과제가 공개일 때만 된다
+     */
     @Transactional
     public TaskSummary changeStatus(String code, Task.Status status) {
         Task t = catalog.require(code); // 없는 과제면 404
-        t.changeStatus(status, clock.instant());
-        if (status == Task.Status.OPEN) afterCommit(() -> chunkIndex.indexAsync(code)); // 자료 조각 임베딩 미리 채우기(실패해도 공개는 그대로)
+        if (t.getBaseTaskId() != null && status == Task.Status.OPEN && catalog.require(t.getBaseTaskId()).getStatus() != Task.Status.OPEN) {
+            throw new ConflictException("기준 과제가 공개일 때만 다른 언어판을 공개할 수 있어요. 기준 과제를 먼저 공개하세요.");
+        }
+        apply(t, status);
+        if (t.getBaseTaskId() == null) records.findByBaseTaskId(t.getId()).forEach(v -> apply(v, status));
         return summary(t);
+    }
+
+    private void apply(Task t, Task.Status status) {
+        t.changeStatus(status, clock.instant());
+        if (status == Task.Status.OPEN) afterCommit(() -> chunkIndex.indexAsync(t.getCode())); // 자료 조각 임베딩 미리 채우기(실패해도 공개는 그대로)
     }
 
     /** 회차에 걸 수 있는 과제: 기업 실전(LIVE)용이고 공개(OPEN)여야 한다. 아니면 IllegalArgumentException */

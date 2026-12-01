@@ -8,6 +8,7 @@ import com.pair.domain.taskgen.dto.LanguageVariantDto;
 import com.pair.domain.taskgen.repository.GeneratedTaskRepository;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import com.pair.global.config.TaskGenProperties;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -113,11 +114,9 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
         this.variants = variants;
     }
 
-    /** 폼이 세 언어 출제를 정하지 않았으면 설정(pair.taskgen.translate.default-enabled)을 따라 정한다. 이 값이 프롬프트·report 에 남는다 */
-    @Override
-    protected TaskGenRequest prepare(TaskGenRequest form) {
-        if (variants == null || form.threeLanguages() != null) return form;
-        return form.withThreeLanguages(variants.enabled(form));
+    /** 개발 과제는 항상 세 언어로 만든다: 이 서버가 Python·C++ 를 실행할 수 없으면 시작을 거절한다(400). 세 언어 단계가 없는 생성기(테스트)는 통과 */
+    public void requireLanguageSupport() {
+        if (variants != null) variants.requireStartable();
     }
 
     @Override
@@ -154,29 +153,46 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
         return soloExtra(draft, results, AiLimitsDto.forMinutes(form.minutes()));
     }
 
-    /** 단독 풀이 뒤에, 세 언어 출제가 켜져 있고 다른 검사가 모두 통과했으면 Python·C++ 로 번역해 검사한다(실패해도 Java 과제는 그대로) */
+    /**
+     * 단독 풀이 뒤에, 다른 검사가 모두 통과했으면 Python·C++ 로 번역해 검사한다.
+     * 한 언어라도 재번역까지 해서 끝내 통과하지 못하면 이 생성을 실패로 처리하고 언어판은 하나도 저장하지 않는다(부분 저장 금지)
+     */
     @Override
     protected Extra afterChecks(TaskGenRequest form, DevDraftDto draft, List<GenCheckResultDto> results, java.util.function.Consumer<String> onStep) {
         Extra base = afterChecks(form, draft, results);
         VARIANTS.set(List.of());
-        if (variants == null || !Boolean.TRUE.equals(form.threeLanguages())) return base;
+        if (variants == null) return base;
         Map<String, Object> languages = new LinkedHashMap<>();
+        List<GenCheckResultDto> shown = new ArrayList<>(base.checks()); // 언어별 결과를 자동 확인 목록에도 보인다(경고 등급이라 다시 생성하지 않는다)
         if (results.stream().anyMatch(GenCheckResultDto::needsRegeneration)) {
             languages.put("skipped", "다른 검사가 실패해 번역하지 않음");
         } else {
             try {
                 LanguageVariantService.Outcome o = variants.generate(form, draft, onStep);
-                VARIANTS.set(o.variants());
+                if (o.variants().stream().allMatch(LanguageVariantDto::passed)) VARIANTS.set(o.variants());
                 if (o.skipped() != null) languages.put("skipped", o.skipped());
-                o.variants().forEach(v -> languages.put(v.language(), v.summary()));
+                o.variants().forEach(v -> {
+                    languages.put(v.language(), v.summary());
+                    shown.add(languageCheck(v));
+                });
                 o.usage().forEach(TaskGeneratorService::recordUsage);
             } catch (RuntimeException e) { // 번역 단계가 통째로 실패해도 Java 과제는 저장한다
                 languages.put("skipped", "번역 단계 오류: " + e.getMessage());
             }
         }
+        if (languages.get("skipped") instanceof String why) shown.add(new GenCheckResultDto(LANGUAGES_CHECK, false, why, GenCheckResultDto.WARN));
         Map<String, Object> details = new LinkedHashMap<>(base.details());
         details.put("languages", languages);
-        return new Extra(base.checks(), details, base.files());
+        return new Extra(shown, details, base.files());
+    }
+
+    static final String LANGUAGES_CHECK = "세 언어 출제";
+
+    /** 언어판 하나의 결과: 통과했으면 ok, 끝내 통과하지 못했으면 실패(이 생성 작업이 실패로 끝난다. 이유에 검사 이름이 들어 있다) */
+    static GenCheckResultDto languageCheck(LanguageVariantDto v) {
+        String name = LANGUAGES_CHECK + ": " + LanguageRuleService.label(com.pair.infra.sandbox.SourceLanguage.valueOf(v.language()));
+        if (v.passed()) return new GenCheckResultDto(name, true, "번역이 모든 검사를 통과했습니다(" + v.attempts() + "번 만에).");
+        return new GenCheckResultDto(name, false, "번역을 " + v.attempts() + "번 해도 통과하지 못해 생성을 실패로 처리합니다. 통과하지 못한 검사: " + String.join(" / ", v.problems()));
     }
 
     private Extra soloExtra(DevDraftDto draft, List<GenCheckResultDto> results, AiLimitsDto limits) {

@@ -54,23 +54,19 @@ final class LanguageRuleService {
 
     private LanguageRuleService() {}
 
-    private static String line(com.pair.domain.taskgen.dto.TaskGenRequest form, String text) {
-        return form != null && Boolean.TRUE.equals(form.threeLanguages()) ? "\n\n" + text : "";
+    /** 개발 과제는 항상 세 언어로 만들므로, 설계도 호출 입력 끝에 결함 제약(설계 5절)을 붙인다 */
+    static String blueprintLine() {
+        return "\n\n" + BLUEPRINT_LINE;
     }
 
-    /** 세 언어 출제일 때 설계도 호출 입력 끝에 붙는 결함 제약(설계 5절). 아니면 빈 글 */
-    static String blueprintLine(com.pair.domain.taskgen.dto.TaskGenRequest form) {
-        return line(form, BLUEPRINT_LINE);
+    /** 시작 코드 호출 입력 끝에 붙는 글(다른 언어로 그대로 옮길 수 있게) */
+    static String codeLine() {
+        return "\n\n" + CODE_LINE;
     }
 
-    /** 세 언어 출제일 때 시작 코드 호출 입력 끝에 붙는 글. 아니면 빈 글 */
-    static String codeLine(com.pair.domain.taskgen.dto.TaskGenRequest form) {
-        return line(form, CODE_LINE);
-    }
-
-    /** 세 언어 출제일 때 작성 호출 입력 끝에 붙는 글(설명에 .java 금지). 아니면 빈 글 */
-    static String writingLine(com.pair.domain.taskgen.dto.TaskGenRequest form) {
-        return line(form, WRITING_LINE);
+    /** 작성 호출 입력 끝에 붙는 글(설명에 .java 금지) */
+    static String writingLine() {
+        return "\n\n" + WRITING_LINE;
     }
 
     /** 초안의 언어: 시작 코드·테스트·정답 파일의 확장자로 정한다. 소스 파일이 없으면 JAVA */
