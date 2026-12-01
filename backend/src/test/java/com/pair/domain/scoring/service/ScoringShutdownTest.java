@@ -109,8 +109,8 @@ class ScoringShutdownTest {
 
         verify(queue, timeout(1000)).complete(job);
         verify(queue, never()).retryLater(any(), any());
-        // 시작할 때 이전 프로세스가 남긴 작업을 기다리지 않고 되살린다
-        verify(queue).recoverStale(Duration.ZERO, 3);
+        // 시작할 때 처리 중 작업을 바로 가로채지 않는다(서버 두 대가 겹쳐 돌 때 살아 있는 작업을 빼앗지 않게)
+        verify(queue, never()).recoverStale(org.mockito.ArgumentMatchers.eq(Duration.ZERO), org.mockito.ArgumentMatchers.anyInt());
     }
 
     private static void sleep(long ms) {

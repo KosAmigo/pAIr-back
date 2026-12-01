@@ -1,4 +1,4 @@
-package com.pair.domain.grader.service;
+package com.pair.domain.scoring.service;
 
 import java.util.List;
 import java.util.Map;
@@ -9,7 +9,6 @@ import com.pair.infra.ai.AiUnavailableException;
 import com.pair.infra.ai.BatchClient;
 import com.pair.infra.ai.BatchClient.Answer;
 import com.pair.infra.ai.Judge;
-import com.pair.domain.scoring.service.ScoringService;
 import com.pair.domain.scoring.service.ScoringService.JudgeResult;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -23,13 +22,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  *
  * custom_id 는 [a-zA-Z0-9_-]{1,64} 여야 해서 "u3-claude-1" 처럼 만든다.
  */
-final class BatchCallService implements ScoringService.Calls {
+public final class BatchCallService implements ScoringService.Calls {
 
     /** kind: claude(Anthropic 배치) 또는 openai(OpenAI 배치, model 별로 나눔) */
-    record Pending(String customId, String kind, String model, ObjectNode body) {}
+    public record Pending(String customId, String kind, String model, ObjectNode body) {}
 
     /** 일반 API 로 부른 호출의 토큰 (정가로 계산하려고 따로 모은다). */
-    record Used(String model, long input, long output) {}
+    public record Used(String model, long input, long output) {}
 
     private final String unit;
     private final Map<String, Answer> known;
@@ -41,11 +40,11 @@ final class BatchCallService implements ScoringService.Calls {
     private final ScoringService.Calls live;
     private final List<Used> liveUsed = new java.util.ArrayList<>();
 
-    BatchCallService(String unit, Map<String, Answer> known, List<Pending> pending, boolean last, BatchClient client, ScoringService scoring) {
+    public BatchCallService(String unit, Map<String, Answer> known, List<Pending> pending, boolean last, BatchClient client, ScoringService scoring) {
         this(unit, known, pending, last, client, scoring, null);
     }
 
-    BatchCallService(String unit, Map<String, Answer> known, List<Pending> pending, boolean last, BatchClient client, ScoringService scoring,
+    public BatchCallService(String unit, Map<String, Answer> known, List<Pending> pending, boolean last, BatchClient client, ScoringService scoring,
                ScoringService.Calls live) {
         this.unit = unit;
         this.known = known;
@@ -62,10 +61,16 @@ final class BatchCallService implements ScoringService.Calls {
         return last;
     }
 
-    List<Used> liveUsed() {
+    public List<Used> liveUsed() {
         synchronized (liveUsed) {
             return List.copyOf(liveUsed);
         }
+    }
+
+    /** 이 호출의 결과가 배치로 받은 것인지(할인 대상). 결과가 없어 일반 API 로 부른 호출은 false */
+    @Override
+    public boolean batched(Judge base, int repeat) {
+        return known.containsKey(unit + "-" + base.name() + "-" + repeat);
     }
 
     private void used(String model, long in, long out) {

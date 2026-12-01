@@ -32,6 +32,7 @@ import com.pair.infra.ai.BatchClient;
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
 import com.pair.global.config.PairProperties;
+import com.pair.domain.scoring.service.BatchCallService;
 import com.pair.domain.scoring.service.ScoringService;
 import com.pair.domain.task.dto.TaskDefDto;
 import com.pair.domain.task.repository.TaskDefRepository;
