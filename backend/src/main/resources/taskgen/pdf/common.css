@@ -23,7 +23,7 @@ table.titlerow td.ap { width: 180pt; padding: 0 0 6pt 10pt; }
 table.titlerow h1 { margin: 0; }
 table.approval { width: 100%; margin: 0; }
 table.approval th { text-align: center; font-size: 9pt; }
-table.titlerow table.approval td { border: 0.7pt solid #52606d; padding: 0; height: 32pt; }
+table.titlerow table.approval td { border: 0.7pt solid #52606d; padding: 0; height: 32pt; text-align: center; vertical-align: middle; }
 table.titlerow { height: 56pt; border-bottom: 1.5pt solid #1f2933; margin-bottom: 8pt; }
 p.sub { margin-left: 16pt; }
 p.att { margin-top: 8pt; }
