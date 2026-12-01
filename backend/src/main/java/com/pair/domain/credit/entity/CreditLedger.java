@@ -38,6 +38,10 @@ public class CreditLedger {
     @Column(name = "purchase_id")
     private Long purchaseId;
 
+    /** 티어 보상의 시즌 번호(TIER_REWARD 일 때만) */
+    @Column(name = "season_id")
+    private Integer seasonId;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -59,7 +63,15 @@ public class CreditLedger {
         return entry;
     }
 
+    /** 시즌 티어 보상 적립 */
+    public static CreditLedger tierReward(Long userId, int amount, int balanceAfter, int seasonId) {
+        CreditLedger entry = new CreditLedger(userId, amount, balanceAfter, "TIER_REWARD", null, null);
+        entry.seasonId = seasonId;
+        return entry;
+    }
+
     public Long getId() { return id; }
+    public Integer getSeasonId() { return seasonId; }
     public int getBalanceAfter() { return balanceAfter; }
     public int getAmount() { return amount; }
     public String getReason() { return reason; }

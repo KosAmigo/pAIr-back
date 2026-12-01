@@ -9,8 +9,8 @@ import java.util.List;
 public record SeasonRankingResponse(RankingResponse.Season season, int participants, Me me, List<Entry> entries,
                                     int page, int size, long totalElements, int totalPages) {
 
-    /** 시즌 끝 MMR·티어(배치 중이면 null)·순위(목록에 없으면 null) */
-    public record Me(int mmr, String tier, Integer rank, int ratedCount) {}
+    /** 시즌 끝 MMR·티어(배치 중이면 null)·순위(목록에 없으면 null)·받은 보상 크레딧(없으면 null) */
+    public record Me(int mmr, String tier, Integer rank, int ratedCount, Integer rewardCredits) {}
 
     public record Entry(int rank, String nickname, String tier, int mmr, int ratedCount, boolean me) {}
 }

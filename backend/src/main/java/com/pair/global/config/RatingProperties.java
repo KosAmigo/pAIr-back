@@ -21,12 +21,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param resetFactor        새 시즌 MMR = initial + (지난 MMR - initial) × resetFactor
  * @param seasonStart        시즌 1 시작 시각
  * @param seasonDays         시즌 길이(일)
+ * @param tierRewards        시즌이 끝날 때 티어별 보상 크레딧(순위가 있는 사람만). 없는 티어는 0
  */
 @ConfigurationProperties(prefix = "pair.rating")
 public record RatingProperties(double initial, double kPlacement, double kMid, double kLate,
                                int placementCount, int midUntil, double seasonBoostK, int seasonBoostCount,
                                double priorWeight, double priorMean, double scoreClamp, double resetFactor,
-                               Instant seasonStart, int seasonDays) {
+                               Instant seasonStart, int seasonDays, java.util.Map<String, Integer> tierRewards) {
 
     public RatingProperties {
         if (initial <= 0) initial = 1500;
@@ -43,5 +44,7 @@ public record RatingProperties(double initial, double kPlacement, double kMid, d
         if (resetFactor < 0 || resetFactor > 1) resetFactor = 0.5;
         if (seasonStart == null) seasonStart = Instant.parse("2026-11-29T15:00:00Z"); // 2026-11-30 00:00 KST
         if (seasonDays <= 0) seasonDays = 21;
+        if (tierRewards == null) tierRewards = java.util.Map.of("CHALLENGER", 300, "MASTER", 200, "DIAMOND", 150, "PLATINUM", 100,
+                "GOLD", 70, "SILVER", 50, "BRONZE", 30);
     }
 }
