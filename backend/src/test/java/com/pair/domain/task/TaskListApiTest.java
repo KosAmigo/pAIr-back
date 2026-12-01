@@ -2,6 +2,7 @@ package com.pair.domain.task;
 
 import com.pair.global.config.ExamIntegrationTest;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.containsString;
@@ -18,6 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.pair.domain.attempt.service.AttemptService;
+import com.pair.domain.task.entity.TaskFile;
 import com.pair.domain.task.repository.TaskFileRepository;
 import com.pair.domain.task.repository.TaskQuestionRepository;
 import com.pair.domain.task.entity.Task;
@@ -31,6 +34,7 @@ class TaskListApiTest extends ExamIntegrationTest {
     @Autowired TaskRepository records;
     @Autowired TaskFileRepository files;
     @Autowired TaskQuestionRepository questions;
+    @Autowired AttemptService attempts;
 
     @BeforeEach
     void setUp() {
@@ -40,7 +44,52 @@ class TaskListApiTest extends ExamIntegrationTest {
 
     @AfterEach
     void restore() {
+        records.findByCode(PYTHON_VARIANT).ifPresent(v -> {
+            files.deleteAll(files.findAll().stream().filter(f -> f.getTaskId().equals(v.getId())).toList());
+            records.delete(v);
+        });
         TestTasks.seed(records);
+    }
+
+    private static final String PYTHON_VARIANT = TestTasks.SELF_DEV + "-python";
+
+    /** SELF_DEV(Java)의 Python 판을 만든다 */
+    private Task addPythonVariant() {
+        Task v = new Task(90L, PYTHON_VARIANT, "주문 처리 장애 원인 분석", "DEV", 60, Task.Usage.SELF, Task.Status.OPEN, null, 1L, Instant.now());
+        v.setContent("설명", "요구사항", "{}");
+        v.setBaseTaskId(1L);
+        records.save(v);
+        files.save(new TaskFile(90L, "src/shop/order.py", "pass\n", "text/plain", 5, TaskFile.VISIBLE, false));
+        return v;
+    }
+
+    @Test
+    void 다른_언어판은_목록에서_빼고_기준_과제에_고를_언어로_담는다() throws Exception {
+        addPythonVariant();
+        mvc.perform(get("/api/tasks"))
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].id").value(TestTasks.SELF_DEV))
+                .andExpect(jsonPath("$[0].variants", hasSize(2)))
+                .andExpect(jsonPath("$[0].variants[0].id").value(TestTasks.SELF_DEV))
+                .andExpect(jsonPath("$[0].variants[0].language").value("java"))
+                .andExpect(jsonPath("$[0].variants[1].id").value(PYTHON_VARIANT))
+                .andExpect(jsonPath("$[0].variants[1].language").value("python"))
+                .andExpect(jsonPath("$[1].variants", hasSize(0)));
+    }
+
+    @Test
+    void 숨긴_언어판은_고를_수_없다() throws Exception {
+        addPythonVariant();
+        setStatus(PYTHON_VARIANT, Task.Status.HIDDEN);
+        mvc.perform(get("/api/tasks")).andExpect(jsonPath("$[0].variants", hasSize(0)));
+    }
+
+    @Test
+    void 기준_과제가_닫히면_언어판으로도_시작할_수_없다() {
+        addPythonVariant();
+        setStatus(TestTasks.SELF_DEV, Task.Status.CLOSED);
+        assertThatThrownBy(() -> attempts.startSelf(PYTHON_VARIANT, 1L))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("응시할 수 없는");
     }
 
     private void setStatus(String code, Task.Status status) {

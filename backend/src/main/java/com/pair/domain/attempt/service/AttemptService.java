@@ -67,7 +67,11 @@ public class AttemptService {
     public AttemptStateDto startSelf(String taskCode, Long userId) {
         Task t = catalog.require(taskCode);
         if (t.getUsage() != Task.Usage.SELF) throw new IllegalArgumentException("자가진단 과제가 아닙니다: " + taskCode);
-        if (t.getStatus() != Task.Status.OPEN) throw new IllegalStateException("지금은 응시할 수 없는 과제입니다.");
+        // 다른 언어판은 기준 과제도 공개 중이어야 한다
+        if (t.getStatus() != Task.Status.OPEN
+                || t.getBaseTaskId() != null && catalog.require(t.getBaseTaskId()).getStatus() != Task.Status.OPEN) {
+            throw new IllegalStateException("지금은 응시할 수 없는 과제입니다.");
+        }
         credits.checkAttempt(userId);
         Instant now = Instant.now();
         Attempt r = registry.save(Attempt.self(userId, t.getId(), props.assistant().model(), now));
