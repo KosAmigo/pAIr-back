@@ -280,14 +280,14 @@ class VisionServerServiceTest {
     }
 
     @Test
-    @DisplayName("Global 볼륨 ID 가 비어 있으면 켜기는 설정 오류(503)이고 Pod 를 만들지 않는다. 레지스트리 인증은 없어도 된다")
-    void missingVolumeId() {
-        RunPodProperties noVolume = new RunPodProperties(API_KEY, null, "", "", null, List.of("GPU-A"), null, 0, null, null,
-                "https://cb", null, null, false, 60, 0, 0);
-        assertThat(noVolume.configured()).isFalse();
-        assertThat(new RunPodProperties(API_KEY, null, "", "vol-1", null, List.of("GPU-A"), null, 0, null, null,
+    @DisplayName("콜백 주소가 비어 있으면 켜기는 설정 오류(503)이고 Pod 를 만들지 않는다. 볼륨·레지스트리 인증은 없어도 된다")
+    void missingCallbackUrl() {
+        RunPodProperties noCallback = new RunPodProperties(API_KEY, null, "", "", null, List.of("GPU-A"), null, 0, null, null,
+                "", null, null, false, 60, 0, 0);
+        assertThat(noCallback.configured()).isFalse();
+        assertThat(new RunPodProperties(API_KEY, null, "", "", null, List.of("GPU-A"), null, 0, null, null,
                 "https://cb", null, null, false, 60, 0, 0).configured()).isTrue();
-        service = new VisionServerService(runpod, noVolume, endpoint, probe, participants, clock);
+        service = new VisionServerService(runpod, noCallback, endpoint, probe, participants, clock);
         assertThatThrownBy(() -> service.start()).isInstanceOf(CodedException.class)
                 .satisfies(e -> assertThat(((CodedException) e).status().value()).isEqualTo(503));
         verify(runpod, never()).create(anyList(), anyString());
