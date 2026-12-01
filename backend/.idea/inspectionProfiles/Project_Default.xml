@@ -29,8 +29,12 @@
     <inspection_tool class="Convert2MethodRef" enabled="true" level="WEAK WARNING" enabled_by_default="true" />
     <inspection_tool class="Convert2Diamond" enabled="true" level="WEAK WARNING" enabled_by_default="true" />
     <inspection_tool class="Convert2Lambda" enabled="true" level="WEAK WARNING" enabled_by_default="true" />
-    <inspection_tool class="DuplicatedCode" enabled="true" level="WEAK WARNING" enabled_by_default="true" />
-    <inspection_tool class="DuplicateExpressions" enabled="true" level="WEAK WARNING" enabled_by_default="true" />
+    <inspection_tool class="DuplicatedCode" enabled="true" level="WARNING" enabled_by_default="true">
+      <Languages>
+        <language minSize="30" name="Java" />
+      </Languages>
+    </inspection_tool>
+    <inspection_tool class="DuplicateExpressions" enabled="true" level="WARNING" enabled_by_default="true" />
     <inspection_tool class="DanglingJavadoc" enabled="true" level="WEAK WARNING" enabled_by_default="true" />
     <inspection_tool class="EscapedSpace" enabled="true" level="WEAK WARNING" enabled_by_default="true" />
     <inspection_tool class="MathClampMigration" enabled="true" level="WEAK WARNING" enabled_by_default="true" />
