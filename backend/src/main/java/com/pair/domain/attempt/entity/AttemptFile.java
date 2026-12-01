@@ -29,7 +29,7 @@ public class AttemptFile {
     @Column(name = "attempt_id", nullable = false)
     private Long attemptId;
 
-    @Column(nullable = false, length = 255)
+    @Column(nullable = false)
     private String path;
 
     @Column(nullable = false, columnDefinition = "text")

@@ -161,7 +161,7 @@ class CompanyOnboardingIntegrationTest {
 
             ArgumentCaptor<String> urls = ArgumentCaptor.forClass(String.class);
             verify(mailer, times(2)).sendProctorInvite(eq(email), anyString(), urls.capture());
-            assertThatThrownBy(() -> invites.inspect(token(urls.getAllValues().get(0))))
+            assertThatThrownBy(() -> invites.inspect(token(urls.getAllValues().getFirst())))
                     .isInstanceOf(UnauthorizedException.class);
             assertThat(invites.inspect(token(urls.getAllValues().get(1))).email()).isEqualTo(email);
         } finally {
@@ -267,7 +267,7 @@ class CompanyOnboardingIntegrationTest {
         assertThat(manager.getOnboardingMailStatus()).isEqualTo("SENT");
         ArgumentCaptor<String> passwords = ArgumentCaptor.forClass(String.class);
         verify(mailer, times(2)).sendCredentials(any(AuthAccount.class), passwords.capture());
-        assertThatThrownBy(() -> auth.login(new LoginRequest(manager.getEmail(), passwords.getAllValues().get(0))))
+        assertThatThrownBy(() -> auth.login(new LoginRequest(manager.getEmail(), passwords.getAllValues().getFirst())))
                 .isInstanceOf(UnauthorizedException.class);
         assertThat(auth.login(new LoginRequest(manager.getEmail(), passwords.getAllValues().get(1))).token()).isNotBlank();
 

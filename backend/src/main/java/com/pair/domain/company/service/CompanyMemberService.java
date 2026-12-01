@@ -102,7 +102,7 @@ public class CompanyMemberService {
         List<AuthAccount> activeManagers = companyAccounts.stream()
                 .filter(a -> a.getRole() == Role.MANAGER && a.isActive()).toList();
         if (activeManagers.size() > 1) throw new IllegalStateException("회사의 활성 매니저가 여러 명입니다.");
-        AuthAccount oldManager = activeManagers.isEmpty() ? null : activeManagers.get(0);
+        AuthAccount oldManager = activeManagers.isEmpty() ? null : activeManagers.getFirst();
         if (oldManager != null) {
             emailVerification.removeForEmail(oldManager.getEmail());
             oldManager.deactivate("withdrawn+" + InviteTokenService.next() + "@invalid.local",

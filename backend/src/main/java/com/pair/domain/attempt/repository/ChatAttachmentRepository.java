@@ -1,7 +1,6 @@
 package com.pair.domain.attempt.repository;
 
 import com.pair.domain.attempt.entity.ChatAttachment;
-import com.pair.domain.attempt.entity.ChatTurn;
 import java.util.Collection;
 import java.util.List;
 

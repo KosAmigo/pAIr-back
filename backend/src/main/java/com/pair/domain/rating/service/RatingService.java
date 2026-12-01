@@ -81,7 +81,7 @@ public class RatingService {
         }
         if (!isRegularUser(accounts.findById(a.getUserId()).orElse(null))) return Outcome.NOT_ELIGIBLE;
         List<Long> first = attempts.findSelfAttemptIdsInStartOrder(a.getUserId(), a.getTaskId(), PageRequest.of(0, 1));
-        if (first.isEmpty() || !first.get(0).equals(a.getId())) return Outcome.NOT_ELIGIBLE;
+        if (first.isEmpty() || !first.getFirst().equals(a.getId())) return Outcome.NOT_ELIGIBLE;
         AttemptReport r = reports.findById(attemptId).orElse(null);
         Double score = r == null ? null : AdminStatsService.scoreOf(json, r.getReport());
         if (score == null) return Outcome.NOT_ELIGIBLE;
@@ -174,7 +174,7 @@ public class RatingService {
         }
         if (a.getForkedFromCheckpointId() != null) return AttemptRatingResponse.of("REVIEW", needed);
         List<Long> first = attempts.findSelfAttemptIdsInStartOrder(a.getUserId(), a.getTaskId(), PageRequest.of(0, 1));
-        if (!first.isEmpty() && !first.get(0).equals(a.getId())) return AttemptRatingResponse.of("RETAKE", needed);
+        if (!first.isEmpty() && !first.getFirst().equals(a.getId())) return AttemptRatingResponse.of("RETAKE", needed);
         return AttemptRatingResponse.of("PENDING", needed);
     }
 

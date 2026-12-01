@@ -25,7 +25,7 @@ public class CompanyInvite {
     @Column(name = "company_id", nullable = false)
     private Long companyId;
 
-    @Column(nullable = false, length = 255)
+    @Column(nullable = false)
     private String email;
 
     @Enumerated(EnumType.STRING)

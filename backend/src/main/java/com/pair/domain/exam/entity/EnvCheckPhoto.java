@@ -31,7 +31,7 @@ public class EnvCheckPhoto {
     @Column(nullable = false, length = 12)
     private Stage stage;
 
-    @Column(name = "storage_key", length = 255)
+    @Column(name = "storage_key")
     private String storageKey;
 
     @Column(name = "size_bytes", nullable = false)

@@ -26,7 +26,7 @@ public class CompanyInquiryMember {
     @Column(nullable = false, length = 50)
     private String name;
 
-    @Column(nullable = false, length = 255)
+    @Column(nullable = false)
     private String email;
 
     @Enumerated(EnumType.STRING)

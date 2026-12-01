@@ -13,7 +13,7 @@ import java.util.List;
  */
 public record RankingResponse(Season season, int population, Me me, List<Entry> entries,
                               int page, int size, long totalElements, int totalPages,
-                              /** 시즌이 끝날 때 티어별 보상 크레딧(순위가 있는 사람만) */
+                              /* 시즌이 끝날 때 티어별 보상 크레딧(순위가 있는 사람만) */
                               java.util.Map<String, Integer> tierRewards) {
 
     /** id 0 은 시즌 1 이전. startsAt 은 시즌 0 이면 null */

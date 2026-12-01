@@ -180,7 +180,7 @@ public class VisionServerService {
                 if (!force && Duration.between(discoveredAt, now).compareTo(DISCOVER_EVERY) < 0) return;
                 discoveredAt = now;
                 Optional<Pod> found = findByName(runpod.list());
-                if (found.isPresent()) adopt(found.get(), now);
+                found.ifPresent(p -> adopt(p, now));
                 if (lastError != null && lastError.startsWith(DISCOVERY_FAILED)) lastError = null;
                 return;
             }
@@ -221,7 +221,7 @@ public class VisionServerService {
     private boolean ready(Instant now) {
         if (lastProbe != null && Duration.between(probedAt, now).compareTo(CACHE) < 0) return lastProbe;
         String registered = endpoint.registeredUrl();
-        boolean ok = !registered.isEmpty() && registered.startsWith("https://" + podId + "-") && probe.isReady(registered);
+        boolean ok = registered.startsWith("https://" + podId + "-") && probe.isReady(registered);
         lastProbe = ok;
         probedAt = now;
         if (ok) everReady = true;

@@ -134,7 +134,7 @@ class ReportQueryCostTest extends BearerIntegrationTest {
         var signup = AuthTestSupport.signup(auth, mail, "트리", UUID.randomUUID() + "@pair.test");
         String root = attempts.startSelf(TestTasks.SELF_DEV, signup.user().id()).id();
         attempts.chat(root, "질문", List.of(), null);
-        Long checkpointId = checkpoints.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(root)).get(0).getId();
+        Long checkpointId = checkpoints.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(root)).getFirst().getId();
         Long taskId = taskRecords.findByCode(TestTasks.SELF_DEV).orElseThrow().getId();
         List<String> ids = new java.util.ArrayList<>(List.of(root));
         for (int i = 0; i < 5; i++) {

@@ -37,7 +37,7 @@ public class ExamParticipant {
     @JoinColumn(name = "session_id", nullable = false)
     private ExamSession session;
 
-    @Column(nullable = false, length = 255)
+    @Column(nullable = false)
     private String email;
 
     @Column(nullable = false, length = 50)
@@ -52,7 +52,7 @@ public class ExamParticipant {
     @Column(name = "invite_status", nullable = false, length = 10)
     private InviteStatus inviteStatus = InviteStatus.PENDING;
 
-    @Column(name = "invite_error", length = 255)
+    @Column(name = "invite_error")
     private String inviteError;
 
     @Column(name = "invited_at", nullable = false)
@@ -65,7 +65,7 @@ public class ExamParticipant {
     @Column(name = "entered_at")
     private Instant enteredAt;
 
-    /** 시작 후 시험 화면이 마지막으로 연결을 알려 온 시각 (연결 유예 판단용) */
+    /* 시작 후 시험 화면이 마지막으로 연결을 알려 온 시각 (연결 유예 판단용) */
     /** 추론 서버용 불투명 키 (22자 base64url). 처음 필요할 때 만든다 */
     @Column(name = "vision_key", unique = true, length = 22)
     private String visionKey;

@@ -66,7 +66,7 @@ public class ExamSession {
     private Instant canceledAt;
 
     /** 마지막으로 올린 대상자 CSV 원본의 저장 위치 */
-    @Column(name = "participants_csv_key", length = 255)
+    @Column(name = "participants_csv_key")
     private String participantsCsvKey;
 
     /** 회차 과제 (tasks.task_id 와 순서). 화면에는 TaskCatalogService 로 code 를 붙여 보여 준다 */

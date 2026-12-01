@@ -72,7 +72,7 @@ public class SeasonResultService {
 
         List<SeasonResult> ranked = rows.stream().filter(r -> r.getRankNo() != null)
                 .sorted(Comparator.comparing(SeasonResult::getRankNo).thenComparing(SeasonResult::getUserId)).toList();
-        int safeSize = Math.max(1, Math.min(MAX_SIZE, size));
+        int safeSize = Math.clamp(size, 1, MAX_SIZE);
         int from = Math.max(0, page) * safeSize;
         List<SeasonRankingResponse.Entry> entries = new ArrayList<>();
         for (int i = from; i < Math.min(ranked.size(), from + safeSize); i++) {
@@ -125,7 +125,7 @@ public class SeasonResultService {
         int placement = ratings.placementCount();
         List<Final> finals = new ArrayList<>();
         byUser.forEach((userId, list) -> {
-            RatingEvent last = list.get(list.size() - 1);
+            RatingEvent last = list.getLast();
             AuthAccount a = owners.get(userId);
             if (last.getSeasonId() != season || a == null || a.getRole() != CurrentUser.Role.USER || !a.isActive()) return;
             finals.add(new Final(userId, last.getUserMmrAfter(), list.size(), a.isRankingPublic() && a.getNickname() != null));

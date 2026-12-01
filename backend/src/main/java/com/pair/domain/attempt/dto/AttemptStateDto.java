@@ -16,7 +16,7 @@ public record AttemptStateDto(
         Status status,
         List<String> followUpAnswers,
         String error,
-        /** 답할 때 보인 후속 질문 문구. 과제의 질문이 나중에 바뀌어도 채점은 응시자가 본 질문으로 한다. */
+        /* 답할 때 보인 후속 질문 문구. 과제의 질문이 나중에 바뀌어도 채점은 응시자가 본 질문으로 한다. */
         List<String> followUpQuestions) {
 
     public enum Status { SOLVING, FOLLOWUP, SCORING, DONE, ERROR }

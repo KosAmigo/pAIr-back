@@ -7,7 +7,6 @@ import com.pair.domain.attempt.repository.CheckpointRepository;
 import com.pair.global.error.ConflictException;
 import com.pair.global.error.ForbiddenException;
 import com.pair.domain.attempt.repository.AttemptRepository;
-import com.pair.domain.attempt.repository.DbAttemptStateRepository;
 import java.time.Instant;
 import java.util.List;
 import java.util.NoSuchElementException;

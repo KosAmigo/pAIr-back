@@ -196,7 +196,7 @@ public final class ParticipantWorkbookService {
                 },
                 "'이름', '이메일' 열을 찾지 못했습니다. 양식을 내려받아 써 주세요.", SAMPLE_EMAIL, 1, maxRows,
                 "한 번에 " + maxRows + "명까지 올릴 수 있습니다.",
-                (row, v) -> new ParticipantCsvService.CsvRow(row, v.get(0), v.get(1)));
+                (row, v) -> new ParticipantCsvService.CsvRow(row, v.getFirst(), v.get(1)));
     }
 
     /** 인쇄: 가로 한 쪽 너비에 맞추고, 머리글·바닥글에 플랫폼 이름을 넣는다 */

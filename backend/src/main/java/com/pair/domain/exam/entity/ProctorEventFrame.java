@@ -40,7 +40,7 @@ public class ProctorEventFrame {
     @Column(name = "offset_ms", nullable = false)
     private int offsetMs;
 
-    @Column(name = "storage_key", nullable = false, length = 255)
+    @Column(name = "storage_key", nullable = false)
     private String storageKey;
 
     @Column(name = "size_bytes", nullable = false)

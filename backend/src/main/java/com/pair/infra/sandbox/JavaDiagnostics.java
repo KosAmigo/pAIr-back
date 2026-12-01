@@ -99,7 +99,7 @@ public class JavaDiagnostics {
         }
     }
 
-    /** 자동 완성 후보 하나. kind 는 method 또는 field, signature 는 화면에 보일 설명 */
+    /* 자동 완성 후보 하나. kind 는 method 또는 field, signature 는 화면에 보일 설명 */
     /** importName 은 이 클래스를 쓰려면 파일에 넣어야 할 import 의 정식 이름(필요 없으면 null) */
     public record Completion(String name, String kind, String signature, boolean hasParams, String importName) {}
 
@@ -186,7 +186,7 @@ public class JavaDiagnostics {
         patched.put(path, text.substring(0, start) + marker + fill + rest);
         return analyzeWith(patched, a -> {
             CompilationUnitTree unit = a.unit(path);
-            if (unit == null) return List.<Completion>of();
+            if (unit == null) return List.of();
             TreePath[] found = new TreePath[1];
             new TreePathScanner<Void, Void>() {
                 @Override
@@ -205,7 +205,7 @@ public class JavaDiagnostics {
             if (found[0] == null) {
                 // 점 앞의 식을 못 찾으면 낼 게 없다. 점이 없는 자리인데 못 찾았다면 필드·반환·매개변수 타입처럼
                 // 문장 밖의 "타입 자리"이므로 쓸 수 있는 타입(작업 파일·java.lang·import)이라도 낸다
-                if (member) return List.<Completion>of();
+                if (member) return List.of();
                 addTypes(a, unit, prefix, seen);
             } else if (member) addMembers(a, found[0], prefix, seen);
             else addVisibleNames(a, found[0], prefix, seen);

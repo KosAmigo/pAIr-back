@@ -5,7 +5,6 @@ import com.pair.domain.taskgen.service.BizTaskGeneratorService;
 import com.pair.domain.taskgen.service.DevTaskGeneratorService;
 import com.pair.domain.taskgen.service.TaskGenJobService;
 import com.pair.domain.taskgen.service.TaskGeneratorService;
-import com.pair.global.config.TaskGenProperties;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;

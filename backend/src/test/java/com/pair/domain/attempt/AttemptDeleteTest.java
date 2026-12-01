@@ -108,7 +108,7 @@ class AttemptDeleteTest extends BearerIntegrationTest {
     @Test
     void 갈래가_있으면_막고_갈래를_지우면_지울_수_있다() throws Exception {
         attempts.chat(id, "질문", List.of(), null);
-        Long checkpointId = checkpoints.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).get(0).getId();
+        Long checkpointId = checkpoints.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).getFirst().getId();
         String fork = rollbacks.rollback(owner.user().id(), checkpointId).attemptId();
         assertThatThrownBy(() -> registry.delete(id)).isInstanceOf(ConflictException.class);
 

@@ -7,7 +7,7 @@ import com.pair.domain.exam.entity.ProctorEvent;
 public record ProctorEventResponse(Long id, Long participantId, ProctorEvent.Type type, ProctorEvent.Source source, Instant startedAt,
         int durationMs, BigDecimal confidence, String detail, String snapshot, int snapshotBytes,
         ProctorEvent.Review review, String reviewNote, Long reviewedBy, Instant reviewedAt,
-        /** 사진이 없는 카메라 이벤트의 사유: LIMIT_EXCEEDED(서버 사진 상한 초과) / UPLOAD_FAILED(업로드 실패·사진 없이 도착). 사진이 있거나 삭제됐거나 브라우저 이벤트면 null */
+        /* 사진이 없는 카메라 이벤트의 사유: LIMIT_EXCEEDED(서버 사진 상한 초과) / UPLOAD_FAILED(업로드 실패·사진 없이 도착). 사진이 있거나 삭제됐거나 브라우저 이벤트면 null */
         String snapshotMissing) {
 
     public static ProctorEventResponse from(ProctorEvent e) {

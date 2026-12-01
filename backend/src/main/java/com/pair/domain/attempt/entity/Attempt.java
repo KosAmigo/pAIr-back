@@ -1,7 +1,5 @@
 package com.pair.domain.attempt.entity;
 
-import com.pair.domain.attempt.repository.AttemptStateRepository;
-import com.pair.domain.attempt.repository.DbAttemptStateRepository;
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import java.time.Instant;
 

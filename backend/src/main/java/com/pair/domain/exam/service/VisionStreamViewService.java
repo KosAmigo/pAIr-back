@@ -71,7 +71,7 @@ public class VisionStreamViewService {
     @Transactional
     public StreamListResponse list(Long sessionId, Long participantId, Long eventId, String channelWire, Instant from, Integer limitParam, Long viewerId) {
         Allowed a = allowed(sessionId, participantId, eventId, channelWire);
-        int limit = limitParam == null ? DEFAULT_LIMIT : Math.max(1, Math.min(MAX_LIMIT, limitParam));
+        int limit = limitParam == null ? DEFAULT_LIMIT : Math.clamp(limitParam, 1, MAX_LIMIT);
         Instant start = from == null ? a.start() : from;
         if (start.isBefore(a.start()) || start.isAfter(a.end())) throw outOfRange();
 
@@ -86,7 +86,7 @@ public class VisionStreamViewService {
         }
         Instant next = found.size() > limit ? found.get(limit).t() : null;
         List<StreamTimeDto> page = found.size() > limit ? List.copyOf(found.subList(0, limit)) : List.copyOf(found);
-        Instant last = page.isEmpty() ? start : page.get(page.size() - 1).t();
+        Instant last = page.isEmpty() ? start : page.getLast().t();
         logAccess(sessionId, participantId, eventId, viewerId, a.channel(), start, last, page.size());
         return new StreamListResponse(eventId, a.channel().wire(), start, a.end(), page, next);
     }

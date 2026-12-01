@@ -27,7 +27,7 @@ public class CheckpointFile {
     @Column(name = "checkpoint_id", nullable = false)
     private Long checkpointId;
 
-    @Column(nullable = false, length = 255)
+    @Column(nullable = false)
     private String path;
 
     @Column(nullable = false, columnDefinition = "text")
