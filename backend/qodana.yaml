@@ -1,0 +1,12 @@
+version: "1.0"
+# 검사 설정은 IntelliJ 와 같은 파일을 쓴다 (backend/.idea/inspectionProfiles/Project_Default.xml).
+profile:
+  path: .idea/inspectionProfiles/Project_Default.xml
+linter: jetbrains/qodana-jvm-community:2026.1
+projectJDK: "21"
+exclude:
+  - name: All
+    paths:
+      - build
+      - .gradle
+      - src/main/resources/db/migration
