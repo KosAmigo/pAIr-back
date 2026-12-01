@@ -129,6 +129,9 @@ public class ScoringService {
     private final ExecutorService agentPool = Executors.newVirtualThreadPerTaskExecutor();
     @Autowired
     private ObjectProvider<GradeAgentService> gradeAgents;
+    /** 결과 리포트 맨 위 3줄 요약. 실패해도 채점은 계속된다 */
+    @Autowired
+    private ReportSummaryService summaries;
 
     public ScoringService(AttemptStateRepository store, TaskDefRepository tasks, CodeRunner runner,
                           ModelClient models, PairProperties props,
@@ -312,6 +315,7 @@ public class ScoringService {
         AttemptStateDto a = store.load(attemptId);
         List<ItemResult> items = (List<ItemResult>) report.get("items");
         try {
+            summaries.attach(report); // 3줄 요약(실패하면 요약 없이 저장)
             store.writeReport(a.id(), report);
             questions.grade(scoringId, Long.parseLong(a.id())); // 문항 채점: 코드로만, 6개 역량 점수와 따로
             records.finish(scoringId, tasks.get(a.taskId()).isDev(), items, (List<JudgeUsage>) report.get("judgeCalls"));

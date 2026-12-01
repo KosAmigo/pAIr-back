@@ -27,6 +27,7 @@ public abstract class ExamIntegrationTest {
 
     @DynamicPropertySource
     static void sharedProps(DynamicPropertyRegistry r) {
+        r.add("pair.report-summary.enabled", () -> "false"); // 테스트에서 실제 요약 모델을 부르지 않는다
         r.add("pair.data-dir", () -> IntegrationTestSupport.DATA_DIR.toString());
     }
 

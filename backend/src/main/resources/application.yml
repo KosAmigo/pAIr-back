@@ -408,6 +408,10 @@ pair:
   # (docker compose --profile redis up -d). workers, max-attempts, retry-delay, stale-after 는 ScoringQueueProperties 참고
   scoring-queue:
     enabled: ${PAIR_SCORING_QUEUE_ENABLED:false}
+  # 결과 리포트 맨 위 3줄 요약(ReportSummaryService). 채점이 끝날 때 값싼 모델을 한 번 부른다. 실패하면 요약 없이 저장한다
+  report-summary:
+    enabled: ${PAIR_REPORT_SUMMARY_ENABLED:true}
+    model: ${PAIR_REPORT_SUMMARY_MODEL:claude-haiku-5-5}
   # 서버를 켤 때 SCORING 에 남은 응시(재시작으로 끊긴 채점)를 다시 채점에 맡긴다 (ScoringRecoveryService)
   scoring:
     recover-on-startup: ${PAIR_SCORING_RECOVER_ON_STARTUP:true}
