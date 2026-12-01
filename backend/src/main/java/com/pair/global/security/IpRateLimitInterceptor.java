@@ -75,7 +75,7 @@ public class IpRateLimitInterceptor implements HandlerInterceptor {
             Deque<Instant> times = calls.computeIfAbsent(rule.name() + "|" + ip, k -> new ArrayDeque<>());
             prune(times, now);
             // 막힌 요청은 세지 않는다. 계속 보내도 대기 시간이 늘어나지 않는다
-            if (times.size() >= rule.limit()) {
+            if (!times.isEmpty() && times.size() >= rule.limit()) {
                 throw new TooManyRequestsException(Math.max(1, Duration.between(now, times.peekFirst().plus(window)).toSeconds() + 1));
             }
             times.addLast(now);
