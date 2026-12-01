@@ -380,8 +380,6 @@ public class ProctorRelayService extends AbstractWebSocketHandler {
         }
     }
 
-    // ── 감독관 실시간 보기 ──
-
     /** 이 짝이 어느 응시자의 것인지 입장 토큰으로 알아 둔다 (감독관이 (회차, 대상자) 로 찾을 수 있게) */
     private void bindIdentity(Pair pair, String invite) {
         authorizer.identify(invite).ifPresent((RelayIdentityDto id) -> {

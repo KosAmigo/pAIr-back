@@ -41,8 +41,6 @@ public final class ParticipantWorkbookService {
         return ResultWorkbookService.build(r);
     }
 
-    // ── 대상자 양식 ──
-
     public static byte[] participantsTemplate() {
         try (XSSFWorkbook wb = new XSSFWorkbook()) {
             XlsxStyleService st = new XlsxStyleService(wb);
@@ -148,8 +146,6 @@ public final class ParticipantWorkbookService {
         XlsxRosterService.guideSheet(wb, st, rows);
         footerSetup(wb.getSheet("작성 안내"), 2);
     }
-
-    // ── 읽기 ──
 
     /** 대상자 xlsx 읽기: 첫 시트에서 '이름', '이메일' 열이 있는 행을 찾고(안내 띠가 위에 있어도 된다) 그 아래를 읽는다. 줄 번호는 엑셀 행 번호 */
     public static List<ParticipantCsvService.CsvRow> readParticipants(byte[] bytes, int maxRows) {
