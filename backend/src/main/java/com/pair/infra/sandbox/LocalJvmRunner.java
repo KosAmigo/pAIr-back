@@ -52,6 +52,7 @@ public class LocalJvmRunner implements CodeRunner {
      */
     @Override
     public RunResult run(Map<String, String> sources) {
+        requireJava(sources);
         long started = System.nanoTime();
         Path work = null;
         try {
@@ -132,6 +133,7 @@ public class LocalJvmRunner implements CodeRunner {
 
     @Override
     public BuildResult build(Map<String, String> sources) {
+        requireJava(sources);
         long started = System.nanoTime();
         Path work = null;
         try {
@@ -157,6 +159,12 @@ public class LocalJvmRunner implements CodeRunner {
             throw new UncheckedIOException(e);
         } finally {
             deleteQuietly(work);
+        }
+    }
+
+    private static void requireJava(Map<String, String> sources) {
+        if (SourceLanguage.of(sources.keySet()) != SourceLanguage.JAVA) {
+            throw new IllegalStateException("Python·C++ 과제는 pair.run.mode=docker 또는 remote 에서만 실행합니다.");
         }
     }
 

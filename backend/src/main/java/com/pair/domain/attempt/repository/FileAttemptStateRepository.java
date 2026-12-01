@@ -127,7 +127,7 @@ public class FileAttemptStateRepository implements AttemptStateRepository {
         }
     }
 
-    /** AI 수정 제안으로 새 파일을 만들 때. 작업 폴더 안의 .java, .md 파일만 허용하고 logs/, 자료/ 아래는 막는다. */
+    /** AI 수정 제안으로 새 파일을 만들 때. 작업 폴더 안의 소스, .md 파일만 허용하고 logs/, 자료/ 아래는 막는다. */
     @Override
     public synchronized void createWorkspaceFile(String id, String rel) {
         try {
