@@ -40,9 +40,11 @@ public class SeasonResultService {
     private final RatingEventRepository events;
     private final SeasonResultRepository results;
     private final AuthAccountRepository accounts;
+    private final com.pair.domain.credit.service.CreditService credits;
 
     public SeasonResultService(RatingService ratings, RatingEventRepository events, SeasonResultRepository results,
-                               AuthAccountRepository accounts) {
+                               AuthAccountRepository accounts, com.pair.domain.credit.service.CreditService credits) {
+        this.credits = credits;
         this.ratings = ratings;
         this.events = events;
         this.results = results;
@@ -84,7 +86,8 @@ public class SeasonResultService {
         SeasonRankingResponse.Me me = null;
         if (regularUser && userId != null) {
             me = rows.stream().filter(r -> r.getUserId().equals(userId)).findFirst()
-                    .map(r -> new SeasonRankingResponse.Me((int) Math.round(r.getMmr()), r.getTier(), r.getRankNo(), r.getRatedCount()))
+                    .map(r -> new SeasonRankingResponse.Me((int) Math.round(r.getMmr()), r.getTier(), r.getRankNo(), r.getRatedCount(),
+                            credits.tierReward(userId, season)))
                     .orElse(null);
         }
         return new SeasonRankingResponse(new RankingResponse.Season(season, ratings.seasonStartsAt(season), ratings.seasonEndsAt(season)),
@@ -137,9 +140,13 @@ public class SeasonResultService {
             rankOf.put(population.get(i).userId(), tie ? rankOf.get(population.get(i - 1).userId()) : i + 1);
         }
         Instant now = Instant.now();
+        Map<String, Integer> rewards = ratings.tierRewards();
         for (Final f : finals) {
             String tier = f.ratedCount() >= placement ? RankingService.tierOf(f.mmr(), cut, population.size()) : null;
-            results.save(new SeasonResult(season, f.userId(), f.mmr(), tier, rankOf.get(f.userId()), f.ratedCount(), now));
+            Integer rank = rankOf.get(f.userId());
+            results.save(new SeasonResult(season, f.userId(), f.mmr(), tier, rank, f.ratedCount(), now));
+            // 티어 보상: 순위가 있는 사람(공개 + 배치 완료)만, 시즌당 한 번(다시 마감해도 이미 받았으면 주지 않는다)
+            if (rank != null && tier != null) credits.grantTierReward(f.userId(), rewards.getOrDefault(tier, 0), season);
         }
         return finals.size();
     }

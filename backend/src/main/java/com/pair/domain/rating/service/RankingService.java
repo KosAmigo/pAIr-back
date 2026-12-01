@@ -78,7 +78,7 @@ public class RankingService {
         return new RankingResponse(
                 new RankingResponse.Season(season, ratings.seasonStartsAt(season), ratings.seasonEndsAt(season)),
                 population.size(), regularUser ? me(userId, rows, listed, ranks, population, cut, placement) : null,
-                entries, Math.max(0, page), safeSize, listed.size(), totalPages);
+                entries, Math.max(0, page), safeSize, listed.size(), totalPages, ratings.tierRewards());
     }
 
     /** 관리자 다시 계산 뒤처럼 MMR 이 크게 바뀌었을 때: 경계값을 지금 바로 다시 계산한다 */

@@ -9,9 +9,12 @@ import java.util.Map;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.pair.domain.scoring.service.TaskChunkIndexService;
 import com.pair.domain.task.entity.TaskFile;
 import com.pair.domain.task.repository.TaskFileRepository;
 import com.pair.domain.taskgen.repository.GeneratedTaskRepository;
@@ -41,9 +44,11 @@ public class TaskConsoleService {
     private final Clock clock;
     private final TaskFileRepository files;
     private final ObjectMapper json;
+    private final TaskChunkIndexService chunkIndex;
 
     public TaskConsoleService(TaskRepository records, TaskCatalogService catalog, Clock clock, TaskFileRepository files,
-            ObjectMapper json) {
+            ObjectMapper json, TaskChunkIndexService chunkIndex) {
+        this.chunkIndex = chunkIndex;
         this.files = files;
         this.json = json;
         this.records = records;
@@ -93,6 +98,7 @@ public class TaskConsoleService {
     public TaskSummary changeStatus(String code, Task.Status status) {
         Task t = catalog.require(code); // 없는 과제면 404
         t.changeStatus(status, clock.instant());
+        if (status == Task.Status.OPEN) afterCommit(() -> chunkIndex.indexAsync(code)); // 자료 조각 임베딩 미리 채우기(실패해도 공개는 그대로)
         return summary(t);
     }
 
@@ -109,6 +115,19 @@ public class TaskConsoleService {
             }
         }
         return rows;
+    }
+
+    private static void afterCommit(Runnable r) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            r.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                r.run();
+            }
+        });
     }
 
     private TaskSummary summary(Task t) {

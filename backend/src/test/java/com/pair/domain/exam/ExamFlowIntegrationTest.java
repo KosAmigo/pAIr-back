@@ -318,6 +318,11 @@ class ExamFlowIntegrationTest {
         String token = invite(s.id(), "company-name@test.dev");
 
         assertThat(entry.info(token).companyName()).isEqualTo("아미고테크");
+        // 콘솔 회차 응답에도 회사 번호 대신 보여 줄 회사 이름이 온다(목록·상세·만들기 응답)
+        assertThat(s.companyName()).isEqualTo("아미고테크");
+        assertThat(sessions.detail(s.id()).session().companyName()).isEqualTo("아미고테크");
+        assertThat(sessions.listAll()).filteredOn(x -> x.id().equals(s.id())).singleElement()
+                .satisfies(x -> assertThat(x.companyName()).isEqualTo("아미고테크"));
     }
 
     @Test

@@ -145,6 +145,26 @@ public class CreditService {
         ledger.save(CreditLedger.purchase(userId, amount, next, "PURCHASE_REFUND_UNDO", purchaseId));
     }
 
+    /**
+     * 시즌 티어 보상을 준다. 이미 받은 시즌이면 주지 않는다(시즌 결과를 다시 만들어도 한 번만). 줬으면 true.
+     * 마지막 방어는 (사용자, 시즌, 사유) 유일 인덱스(V43)다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean grantTierReward(Long userId, int amount, int seasonId) {
+        if (amount <= 0) return false;
+        lock(userId);
+        if (ledger.findFirstByUserIdAndSeasonIdAndReason(userId, seasonId, "TIER_REWARD").isPresent()) return false;
+        int next = Math.addExact(balance(userId), amount);
+        ledger.save(CreditLedger.tierReward(userId, amount, next, seasonId));
+        return true;
+    }
+
+    /** 이 시즌에 받은 티어 보상(없으면 null) */
+    @Transactional(readOnly = true)
+    public Integer tierReward(Long userId, int seasonId) {
+        return ledger.findFirstByUserIdAndSeasonIdAndReason(userId, seasonId, "TIER_REWARD").map(CreditLedger::getAmount).orElse(null);
+    }
+
     /** 토스가 이 구매의 환불을 거절한 적이 있는지 (되돌린 기록은 구매 1건에 한 번만 남길 수 있다) */
     @Transactional(readOnly = true)
     public boolean refundWasRejected(Long purchaseId) {
