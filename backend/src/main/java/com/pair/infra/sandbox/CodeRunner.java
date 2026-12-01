@@ -28,7 +28,7 @@ public interface CodeRunner {
     /**
      * 컴파일한 뒤 테스트를 돌린다.
      *
-     * @param sources 컴파일할 .java 파일들 (상대 경로 → 내용)
+     * @param sources 한 언어의 소스 파일들 (상대 경로 → 내용). Python·C++ 은 docker/remote 실행에서만 된다
      */
     RunResult run(Map<String, String> sources);
 

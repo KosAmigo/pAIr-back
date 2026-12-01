@@ -28,6 +28,7 @@ import com.pair.domain.attempt.service.ChatAttachmentService.Resolved;
 import com.pair.domain.attempt.repository.ChatTurnRepository;
 import com.pair.infra.sandbox.CodeRunner;
 import com.pair.infra.sandbox.JavaDiagnostics;
+import com.pair.infra.sandbox.SourceLanguage;
 import com.pair.domain.task.service.TaskMaterialService;
 import com.pair.domain.scoring.service.ScoringService;
 import com.pair.domain.task.service.TaskCatalogService;
@@ -130,20 +131,27 @@ public class AttemptService {
     public CodeRunner.RunResult run(String id) {
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
         checkRunRate(id);
-        Map<String, String> sources = new HashMap<>();
-        store.readFiles(id).forEach((k, v) -> {
-            if ((k.startsWith("src/") || k.startsWith("test/")) && k.endsWith(".java")) sources.put(k, v);
-        });
+        Map<String, String> original = tasks.visibleFiles(a.taskId());
+        Map<String, String> sources = runSources(id, original);
         CodeRunner.RunResult r = runner.run(sources);
         Map<String, Object> ev = new HashMap<>(CodeRunner.summary(r));
         store.appendEvent(id, "run", ev);
         // 첫 유효 결과: src 코드를 원본에서 고친 뒤 테스트가 전부 통과한 첫 실행.
         // (원본 코드도 보이는 테스트 1개는 통과하므로 src 변경을 함께 본다. 테스트 추가 여부는 따지지 않는다.)
-        Map<String, String> original = tasks.visibleFiles(a.taskId());
         boolean srcChanged = sources.entrySet().stream()
                 .anyMatch(e -> e.getKey().startsWith("src/") && !e.getValue().equals(original.get(e.getKey())));
         if (r.allPassed() && srcChanged) markFirstValid(a);
         return r;
+    }
+
+    /** 실행할 파일: 작업 폴더의 src/, test/ 중 과제 언어의 소스 */
+    private Map<String, String> runSources(String id, Map<String, String> original) {
+        SourceLanguage language = SourceLanguage.of(original.keySet());
+        Map<String, String> sources = new HashMap<>();
+        store.readFiles(id).forEach((k, v) -> {
+            if ((k.startsWith("src/") || k.startsWith("test/")) && language.isSource(k)) sources.put(k, v);
+        });
+        return sources;
     }
 
     /** 빌드·실행 횟수 제한. 자가진단은 회원 1명, 실전(회원 없음)은 응시 1건 단위로 센다 */
@@ -166,12 +174,9 @@ public class AttemptService {
 
     /** 빌드 버튼: 응시자 코드를 컴파일만 한다. */
     public CodeRunner.BuildResult build(String id) {
-        requireStatus(id, AttemptStateDto.Status.SOLVING);
+        AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
         checkRunRate(id);
-        Map<String, String> sources = new HashMap<>();
-        store.readFiles(id).forEach((k, v) -> {
-            if (isJavaSource(k)) sources.put(k, v);
-        });
+        Map<String, String> sources = runSources(id, tasks.visibleFiles(a.taskId()));
         CodeRunner.BuildResult r = runner.build(sources);
         store.appendEvent(id, "build", Map.of("compiled", r.compiled(), "diagnostics", r.diagnostics().size(), "millis", r.millis()));
         return r;
