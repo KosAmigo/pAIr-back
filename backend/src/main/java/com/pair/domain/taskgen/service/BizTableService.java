@@ -1,5 +1,7 @@
 package com.pair.domain.taskgen.service;
 
+import com.pair.infra.xlsx.XlsxRosterService;
+
 import com.pair.domain.taskgen.dto.DevDraftDto;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -21,35 +23,12 @@ public final class BizTableService implements CalcParserService.Tables {
         return tables;
     }
 
-    /** 쉼표 구분, 큰따옴표 안의 쉼표·줄바꿈 허용. 빈 줄은 건너뛴다 */
+    /**
+     * 쉼표 구분 표. 공용 CSV 파서(RFC 4180, BOM 제거, 칸 중간 따옴표는 글자)를 쓰고 빈 줄은 건너뛴다.
+     * AI 가 만든 자료라 따옴표가 안 닫혀도 오류 대신 끝까지를 한 칸으로 읽는다
+     */
     public static List<List<String>> parseCsv(String text) {
-        List<List<String>> rows = new ArrayList<>();
-        List<String> row = new ArrayList<>();
-        StringBuilder cell = new StringBuilder();
-        boolean quoted = false;
-        String t = text.strip().replace("\r\n", "\n").replace('\r', '\n');
-        for (int i = 0; i < t.length(); i++) {
-            char c = t.charAt(i);
-            if (quoted) {
-                if (c == '"' && i + 1 < t.length() && t.charAt(i + 1) == '"') {
-                    cell.append('"');
-                    i++;
-                } else if (c == '"') quoted = false;
-                else cell.append(c);
-            } else if (c == '"') quoted = true;
-            else if (c == ',') {
-                row.add(cell.toString());
-                cell.setLength(0);
-            } else if (c == '\n') {
-                row.add(cell.toString());
-                cell.setLength(0);
-                if (!(row.size() == 1 && row.getFirst().isBlank())) rows.add(row);
-                row = new ArrayList<>();
-            } else cell.append(c);
-        }
-        row.add(cell.toString());
-        if (!(row.size() == 1 && row.getFirst().isBlank())) rows.add(row);
-        return rows;
+        return XlsxRosterService.parseCsv(text.strip(), true).stream().filter(r -> !XlsxRosterService.isBlankRecord(r)).toList();
     }
 
     /** "8,430", "34%", "62000명" 같은 칸을 숫자로. 숫자가 아니면 null */

@@ -3,6 +3,11 @@ package com.pair.infra.xlsx;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -39,6 +44,13 @@ public final class XlsxRosterService {
      * 빈 줄도 레코드(칸 하나, 빈 문자열)로 남겨 줄 번호가 어긋나지 않게 한다. 따옴표가 닫히지 않으면 IllegalArgumentException.
      */
     public static List<List<String>> parseCsv(String text) {
+        return parseCsv(text, false);
+    }
+
+    /**
+     * lenient=true 면 닫히지 않은 따옴표를 오류로 보지 않고 끝까지를 한 칸으로 읽는다(AI 가 만든 자료처럼 사람이 고칠 수 없는 글용).
+     */
+    public static List<List<String>> parseCsv(String text, boolean lenient) {
         List<List<String>> out = new ArrayList<>();
         List<String> row = new ArrayList<>();
         StringBuilder cell = new StringBuilder();
@@ -70,13 +82,34 @@ public final class XlsxRosterService {
                 cell.append(c);
             }
         }
-        if (quoted) throw new IllegalArgumentException("CSV 따옴표가 닫히지 않았습니다.");
+        if (quoted && !lenient) throw new IllegalArgumentException("CSV 따옴표가 닫히지 않았습니다.");
         if (!cell.isEmpty() || !row.isEmpty()) {
             row.add(cell.toString());
             out.add(row);
         }
         return out;
     }
+
+    /** 칸이 모두 비어 있는 레코드인가(빈 줄, 엑셀이 끝에 붙이는 ",,") */
+    public static boolean isBlankRecord(List<String> record) {
+        return record.stream().allMatch(String::isBlank);
+    }
+
+    /**
+     * 올린 CSV 파일의 글. UTF-8(BOM 있어도 됨)을 먼저 보고, 깨지면 엑셀 한글판 기본 저장 형식인 MS949 로 읽는다.
+     */
+    public static String decodeCsv(byte[] bytes) {
+        try {
+            return StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes)).toString();
+        } catch (CharacterCodingException e) {
+            return new String(bytes, MS949);
+        }
+    }
+
+    private static final Charset MS949 = Charset.forName("MS949");
 
     /** xlsx 는 ZIP 이라 "PK" 로 시작한다 */
     public static boolean isXlsx(byte[] bytes) {
