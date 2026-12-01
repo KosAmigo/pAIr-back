@@ -1,6 +1,5 @@
 package com.pair.domain.exam.service;
 
-import com.pair.global.security.InviteTokenService;
 import com.pair.infra.storage.SnapshotStorage;
 import java.time.Clock;
 import java.time.Duration;

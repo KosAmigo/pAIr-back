@@ -2,7 +2,6 @@ package com.pair.domain.taskgen.service;
 
 import static com.pair.domain.taskgen.service.GenTextService.nz;
 import com.pair.domain.taskgen.dto.BizDraftDto;
-import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import java.math.BigDecimal;
 import java.util.ArrayList;
