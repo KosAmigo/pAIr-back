@@ -147,6 +147,18 @@ class TaskDeleteIntegrationTest extends ExamIntegrationTest {
     }
 
     @Test
+    @DisplayName("다른 언어판이 있는 기준 과제는 409")
+    void baseIs409() throws Exception {
+        task(9108, Task.Usage.SELF, Task.Status.HIDDEN, null);
+        task(9109, Task.Usage.SELF, Task.Status.HIDDEN, null);
+        jdbc.update("update tasks set base_task_id = 9108 where task_id = 9109");
+        mvc.perform(admin(delete("/api/console/tasks/del-9108"))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("언어판")));
+        mvc.perform(admin(delete("/api/console/tasks/del-9109"))).andExpect(status().isNoContent());
+        mvc.perform(admin(delete("/api/console/tasks/del-9108"))).andExpect(status().isNoContent());
+    }
+
+    @Test
     @DisplayName("관리자가 아니면 403")
     void nonAdminIs403() throws Exception {
         task(9107, Task.Usage.SELF, Task.Status.HIDDEN, null);

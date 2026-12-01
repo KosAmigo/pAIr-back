@@ -49,6 +49,10 @@ public class TaskDeleteService {
             throw new ConflictException("이 과제를 원본으로 만든 복사본이 있어서 지울 수 없어요.");
         }
 
+        if (count("select count(*) from tasks where base_task_id = ?", id) > 0) {
+            throw new ConflictException("다른 언어판이 있는 과제는 지울 수 없어요. 언어판을 먼저 지우세요.");
+        }
+
         List<String> keys = jdbc.queryForList("select storage_key from task_files where task_id = ? and storage_key is not null", String.class, id);
 
         jdbc.update("delete from question_choices where question_id in (" + QUESTIONS_OF_TASK + ")", id);
