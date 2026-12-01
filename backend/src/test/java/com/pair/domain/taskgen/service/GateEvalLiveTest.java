@@ -50,7 +50,7 @@ class GateEvalLiveTest {
     /** 정답 키의 결정적 검사: 단답형 검산(CALC)과 다른 모델 풀이(SOLVE). 실패한 검사마다 위반 하나 */
     private List<Violation> deterministicKey(GateEvalSupport.Loaded l) {
         List<Violation> out = new ArrayList<>();
-        for (var c : BizCheckService.forDraft(new PdfService(), solver, props.solverModel(), l.biz(), l.minutes(), null)) {
+        for (var c : BizCheckService.forDraft(new PdfService(), solver, props.solverModel(), l.biz(), l.minutes())) {
             if (!c.name().equals(BizCheckService.CALC) && !c.name().equals(BizCheckService.SOLVE)) continue;
             var r = c.run(l.biz());
             if (r.detail() != null && r.detail().startsWith("형식이 맞지 않아")) continue; // 형식을 못 읽은 과제는 확인하지 않은 것(위반 아님)

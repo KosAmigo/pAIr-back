@@ -118,7 +118,7 @@ public class BizTaskGeneratorService extends TaskGeneratorService<BizDraftDto> {
     @Override
     protected List<GenCheckResultDto> lastChecks(TaskGenRequest form, BizDraftDto draft, BlueprintDto bp) {
         BizDraftDto needed = FillerService.withoutFillers(draft, bp);
-        GenCheckService<BizDraftDto> c = BizCheckService.solveOnly(pdf, countedSolver(TaskGeneratorService::recordUsage), props.solverModel(), needed, form.minutes(), form);
+        GenCheckService<BizDraftDto> c = BizCheckService.solveOnly(pdf, countedSolver(TaskGeneratorService::recordUsage), props.solverModel(), needed, form.minutes());
         GenCheckResultDto solve;
         try {
             solve = c.run(needed);
@@ -173,7 +173,7 @@ public class BizTaskGeneratorService extends TaskGeneratorService<BizDraftDto> {
 
     @Override
     protected List<GenCheckService<BizDraftDto>> checks(TaskGenRequest form, BizDraftDto draft) {
-        return BizCheckService.forDraft(pdf, countedSolver(TaskGeneratorService::recordUsage), props.solverModel(), draft, form.minutes(), form, false); // 풀이는 lastChecks 에서
+        return BizCheckService.forDraft(pdf, countedSolver(TaskGeneratorService::recordUsage), props.solverModel(), draft, form.minutes(), false); // 풀이는 lastChecks 에서
     }
 
     /** 풀이 검사 호출의 토큰을 report 에 남기도록 감싼다 */
