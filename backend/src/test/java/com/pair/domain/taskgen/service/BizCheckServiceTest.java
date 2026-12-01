@@ -39,7 +39,7 @@ class BizCheckServiceTest {
     @DisplayName("정상 Draft 는 검사 15개를 모두 통과하고, 풀이 모델에는 선택한 모델 이름과 문서 글이 간다")
     void allPass() {
         var results = run(BizFixtures.good("c"));
-        assertThat(results).hasSize(15).allMatch(GenCheckResultDto::ok, results.toString());
+        assertThat(results).hasSize(16).allMatch(GenCheckResultDto::ok, results.toString());
         assertThat(solver.lastModel).isEqualTo("claude-sonnet-5-5");
         assertThat(solver.lastPrompt).contains("자료/설문 요약.pdf (2쪽)").contains("34%가 라이트").contains("1) 34%").contains("월,요금제,가입자 수");
         assertThat(solver.calls.get()).isEqualTo(1);
@@ -183,16 +183,16 @@ class BizCheckServiceTest {
         solver.reply = "{\"answers\": [\"2\", \"2\", \"21080\", \"2000\"]}";
         var r = run(d);
         assertThat(r.stream().filter(x -> !x.ok()).map(GenCheckResultDto::name)).containsExactly(BizCheckService.SOLVE);
-        assertThat(r.get(7).detail()).contains("Q1");
+        assertThat(solve(r).detail()).contains("Q1");
         // g27: 다른 문항에서 함정에 빠졌으면(Q3 = 흔한 오답 23560) 객관식 오답도 함정 경로로 본다
         solver.reply = "{\"answers\": [\"2\", \"2\", \"23560\", \"2000\"]}";
         var trapped = run(d);
-        assertThat(trapped.get(7).ok()).isTrue();
-        assertThat(trapped.get(7).detail()).contains("Q1(풀이 2)").contains("Q3(풀이 23560)");
+        assertThat(solve(trapped).ok()).isTrue();
+        assertThat(solve(trapped).detail()).contains("Q1(풀이 2)").contains("Q3(풀이 23560)");
         solver.reply = "답을 모르겠습니다";
         assertThat(failed(d)).containsExactly(BizCheckService.SOLVE);
         solver.error = new AiUnavailableException("Claude 요청 한도 (429)");
-        assertThat(run(d).get(7).detail()).contains("429");
+        assertThat(solve(run(d)).detail()).contains("429");
     }
 
     @Test
@@ -349,5 +349,10 @@ class BizCheckServiceTest {
         assertThat(missing.needsRegeneration()).isFalse();
         assertThat(BizCheckService.conclusion(BizFixtures.good("c")).ok()).isTrue();
         assertThat(failed(edit(BizFixtures.good("c"), b -> b.trap(new BizDraftDto.Trap("함정", BizFixtures.EVIDENCE, "A안", "A안"))))).containsExactly(BizCheckService.CONCLUSION);
+    }
+
+    /** 검사 목록에서 '다른 회사 모델이 풀기' 결과(순서가 바뀌어도 이름으로 찾는다) */
+    private static GenCheckResultDto solve(List<GenCheckResultDto> results) {
+        return results.stream().filter(x -> x.name().equals(BizCheckService.SOLVE)).findFirst().orElseThrow();
     }
 }

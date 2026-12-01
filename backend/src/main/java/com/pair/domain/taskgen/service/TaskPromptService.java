@@ -55,30 +55,28 @@ final class TaskPromptService {
     static final String BIZ_EXAMPLE = """
             {"title":"캠페인 개선 예산과 추진 순서 검토","summary":"두 캠페인의 예산 배정 후보와 개선 작업 순서를 정한다","code":"campaign-review","category":"기획안 작성","competencies":["decomposition"],\
             "scenario":"가상의 구독 서비스 회사가 다음 분기 캠페인 개선 예산 배정 후보와 개선 작업 순서를 검토한다.",\
-            "tables":[{"path":"자료/캠페인 실적.csv","columns":["캠페인","월","방문자 수","전환 건수"],\
-            "rows":[["새봄","4월","10000","400"],["새봄","6월","10000","500"],["여름","4월","10000","500"],["여름","6월","10000","600"]]}],\
-            "figures":[{"label":"통과선 심사 변화율","value":"22"},{"label":"통과선 전환 건수 증가","value":"90"},{"label":"운영팀 기록 증가","value":"1"},{"label":"이전 기준 전환율","value":"2"},{"label":"이전 현재 전환율","value":"3"},{"label":"이전 심사 변화율","value":"50"},{"label":"6월 상담 처리 여력","value":"1050"}],\
+            "tables":[{"path":"자료/캠페인 실적.csv","columns":["캠페인","월","방문자 수","전환 건수","취소 건수"],\
+            "rows":[["새봄","1월","10000","300","80"],["새봄","2월","10000","300","70"],["새봄","3월","10000","400","100"],["새봄","6월","10000","500","100"],["여름","6월","11000","520","40"]]}],\
+            "figures":[{"label":"통과선 전환 실적","value":"450"},{"label":"이전 분기 새봄 전환 실적 합계","value":"750"},{"label":"6월 수용 방문자 합계","value":"20000"}],\
             "docs":[{"path":"자료/검토 안내.pdf","role":"검토 안내"},{"path":"자료/운영 메모.pdf","role":"운영 메모"}],\
-            "facts":[{"text":"배정 후보 심사표의 통과선은 심사 변화율 22퍼센트 이상과 전환 건수 증가 90건 이상이다.","place":"자료/검토 안내.pdf"},\
-            {"text":"심사표는 두 조건을 모두 충족한 캠페인만 통과로 표시한다.","place":"자료/검토 안내.pdf"},\
-            {"text":"이전 검토의 심사표에는 새봄 캠페인의 심사 변화율이 50퍼센트로 적혀 있다.","place":"자료/검토 안내.pdf"},\
-            {"text":"이전 검토 때 운영팀 기록의 새봄 기준 시점 전환율은 2퍼센트, 현재 시점 전환율은 3퍼센트였다.","place":"자료/운영 메모.pdf"},\
-            {"text":"운영팀은 새봄과 여름의 전환율을 각각 1퍼센트 증가로 기록했다.","place":"자료/운영 메모.pdf"},\
-            {"text":"6월의 두 캠페인 신청 완료 건을 처리할 수 있는 상담팀 여력은 합계 1050건이었다.","place":"자료/운영 메모.pdf"},\
+            "facts":[{"text":"배정 후보 심사표는 전환 실적 450건 이상인 캠페인만 통과로 표시한다.","place":"자료/검토 안내.pdf"},\
+            {"text":"이전 검토의 심사표에는 새봄 캠페인의 지난 분기 전환 실적 합계가 750건으로 적혀 있다.","place":"자료/검토 안내.pdf"},\
+            {"text":"지난 분기 심사표의 전환 실적 칸은 결제 취소 처리된 건을 뺀 집계 시스템 값으로 채워졌다.","place":"자료/운영 메모.pdf"},\
+            {"text":"신청 화면 서버가 6월에 수용할 수 있는 방문자는 두 캠페인 합계 20000명이었다.","place":"자료/운영 메모.pdf"},\
             {"text":"개발팀은 신청 화면 개선과 상담 예약 개선 중 한 가지만 다음 달에 착수할 수 있다고 회신했다.","place":"자료/운영 메모.pdf"},\
             {"text":"새봄 담당자는 신청 화면에서 이탈한 방문자의 문의가 가장 많았다고 기록했다.","place":"자료/운영 메모.pdf"},\
             {"text":"상담팀은 신청 완료 건 일부가 상담 대기로 다음 달로 넘어갔다고 기록했다.","place":"자료/검토 안내.pdf"}],\
-            "flaws":[{"what":"B1 운영 메모의 1퍼센트는 전환율 변화 폭이고 심사표 변화율은 기준 시점 대비 상대 변화율이다","where":"자료/운영 메모.pdf 대 자료/검토 안내.pdf·자료/캠페인 실적.csv",\
-            "evidence":"운영팀은 새봄과 여름의 전환율을 각각 1퍼센트 증가로 기록했다.","caughtBy":"Q2","defaultAnswer":"1"}],\
+            "flaws":[{"what":"B9 심사표의 전환 실적은 취소 처리된 결제를 뺀 건수이고 실적 CSV의 전환 건수 열은 취소 전 합계이다","where":"자료/운영 메모.pdf 대 자료/검토 안내.pdf·자료/캠페인 실적.csv",\
+            "evidence":"지난 분기 심사표의 전환 실적 칸은 결제 취소 처리된 건을 뺀 집계 시스템 값으로 채워졌다.","caughtBy":"Q2","defaultAnswer":"500"}],\
             "judgments":[{"question":"다음 달에 어느 개선 작업부터 착수할 것인가","basis":"개발팀은 신청 화면 개선과 상담 예약 개선 중 한 가지만 다음 달에 착수할 수 있다고 회신했다.",\
             "options":[{"text":"신청 화면 개선","fact":"새봄 담당자는 신청 화면에서 이탈한 방문자의 문의가 가장 많았다고 기록했다."},\
             {"text":"상담 예약 개선","fact":"상담팀은 신청 완료 건 일부가 상담 대기로 다음 달로 넘어갔다고 기록했다."}]}],\
-            "conclusion":{"correct":"새봄 캠페인만 배정 후보로 정한다.","wrong":"두 캠페인 모두 보류한다."},\
-            "questionPlan":["Q1 객관식 배정 후보 결론","Q2 단답형 새봄 심사 변화율","Q3 객관식 6월 상담 여력"],\
-            "cases":[{"name":"Q1","situation":"통과선과 두 캠페인의 변화율 비교","expected":"새봄 캠페인만 배정 후보로 정한다.","basis":"심사표는 두 조건을 모두 충족한 캠페인만 통과로 표시한다.","ask":"배정 후보 결론","choices":["새봄 캠페인만 배정 후보로 정한다.","여름 캠페인만 배정 후보로 정한다.","두 캠페인 모두 배정 후보로 정한다.","두 캠페인 모두 보류한다."],"judgment":false},\
-            {"name":"Q2","situation":"새봄 4월 전환율 4퍼센트, 6월 5퍼센트일 때 심사 변화율","expected":"25","basis":"운영팀은 새봄과 여름의 전환율을 각각 1퍼센트 증가로 기록했다.","ask":"새봄 캠페인의 4월 대비 6월 심사 변화율(퍼센트)","choices":[],"judgment":false},\
-            {"name":"Q3","situation":"6월 두 캠페인 전환 건수 합계와 상담 여력 비교","expected":"여력 부족","basis":"6월의 두 캠페인 신청 완료 건을 처리할 수 있는 상담팀 여력은 합계 1050건이었다.","ask":"6월 상담 여력 판정","choices":["여력 부족","여력 충분","여력과 정확히 같음","판단할 자료 없음"],"judgment":false}],\
-            "trapKeywords":["퍼센트포인트","상대 변화율"],\
+            "conclusion":{"correct":"여름 캠페인만 배정 후보로 정한다.","wrong":"두 캠페인 모두 배정 후보로 정한다."},\
+            "questionPlan":["Q1 객관식 배정 후보 결론","Q2 단답형 새봄 6월 전환 실적","Q3 객관식 6월 방문자 수용 판정"],\
+            "cases":[{"name":"Q1","situation":"통과선과 두 캠페인의 6월 전환 실적 비교","expected":"여름 캠페인만 배정 후보로 정한다.","basis":"배정 후보 심사표는 전환 실적 450건 이상인 캠페인만 통과로 표시한다.","ask":"배정 후보 결론","choices":["새봄 캠페인만 배정 후보로 정한다.","여름 캠페인만 배정 후보로 정한다.","두 캠페인 모두 배정 후보로 정한다.","두 캠페인 모두 보류한다."],"judgment":false},\
+            {"name":"Q2","situation":"새봄 6월 전환 500건, 취소 100건일 때 전환 실적","expected":"400","basis":"지난 분기 심사표의 전환 실적 칸은 결제 취소 처리된 건을 뺀 집계 시스템 값으로 채워졌다.","ask":"새봄 캠페인의 6월 전환 실적(건)","choices":[],"judgment":false},\
+            {"name":"Q3","situation":"6월 두 캠페인 방문자 합계와 서버 수용 방문자 비교","expected":"한도 초과","basis":"신청 화면 서버가 6월에 수용할 수 있는 방문자는 두 캠페인 합계 20000명이었다.","ask":"6월 방문자 수용 판정","choices":["한도 초과","한도 이내","한도와 정확히 같음","판단할 자료 없음"],"judgment":false}],\
+            "trapKeywords":["순전환","취소 제외","환불 반영"],\
             "neededFiles":["자료/캠페인 실적.csv","자료/검토 안내.pdf","자료/운영 메모.pdf"],\
             "fillers":[{"path":"자료/지난 분기 캠페인 결산.pdf","summary":"지난 분기 다른 캠페인의 집행 결과와 담당자 소감을 정리한 결산 문서","confusing":true},\
             {"path":"자료/광고 소재 제작 일정.csv","summary":"광고 소재별 제작 담당과 완료 예정일 표","confusing":false},\
@@ -159,9 +157,9 @@ final class TaskPromptService {
             - Every behaviour written in examples or description (input → result, "거절돼도 처리 건수는 늘지 않는다", both sides of a boundary) needs a case; behaviour without a case is not checked by hidden tests, so a constant would pass.
             - A case basis must never be the same sentence as a judgment option fact, and no example may contain an option fact (the choice would then be fixed, M4).
             - scenario and description facts never mention reviewing, checking or comparing existing behaviour against records or ledgers, not even as a work-order item ("기존 조회 결과를 정산 내역과 대조하는 작업이 등록되었다" points at the flaw; g10). They state the situation and the feature to add only.
-            - Hidden tests (cases) are not copies of the examples. The case each example needs may repeat it; every other case must tell something the examples do not: the flaw (caughtBy), the wrong fix (separatedBy), a judgment option or a boundary. A boundary case (which side counts) needs a fact that fixes exactly that side; if the materials show only other values, leave it out (g28: 40/60 minutes were counted absent while the materials showed only 50% and 100%).
+            - Hidden tests (cases) are not copies of the examples. The case each example needs may repeat it; every other case must tell something the examples do not: the flaw (caughtBy), the wrong fix (separatedBy) or a boundary. No case checks a judgment option (which option was chosen, its exception type or message): every option is accepted (g29: tests named decide…Handling expected IllegalArgumentException, which the materials did not fix, M2). A boundary case (which side counts) needs a fact that fixes exactly that side; if the materials show only other values, leave it out (g28: 40/60 minutes were counted absent while the materials showed only 50% and 100%).
             - NOTES records differ from each other in kind and input (a settlement line, a customer inquiry, a partner sheet line, an operations log); never several lines of the same "input → result" pattern, and no record that states the rule outright (not "서버 운영체제의 기본 지역", not "당일 접수 마감 시각이 17시").
-            - judgments: the options must lead to different results in the feature (different values or behaviour in at least one case), not just pick existing behaviour.
+            - judgments: the options must lead to different behaviour of the feature (so the choice matters), not just pick existing behaviour; the choice is graded from the candidate's explanation, never by a hidden test.
             - facts.place: "description" (situation, observations) or "notes" (operations records: settled cases, partner sheet lines, customer inquiries; becomes NOTES.md).
             - The business-rule evidence goes only in notes as a record of a correctly settled case on another input, mixed among other ordinary records. Never write the flaw's wrong output anywhere (no repro like "합계가 0.30000000000000004로 표시됨" or "-1,494,967,296원"): a wrong-output record tells the AI exactly what to fix without reading the rule (g6). Description facts state the situation and the job only; never the input condition that triggers the flaw (g7 01: "끝에 Z가 붙은 시각도 들어온다" in the description pointed at the flaw). Such conditions appear only inside notes records.
             """;
@@ -177,10 +175,11 @@ final class TaskPromptService {
               A past case never shows its own calculation: its result is in one document and its inputs are in the CSV or another document. One evidence sentence has at most 2 value numbers (3 numbers in one sentence state the rule).
             - No single document answers a question alone: per-item values that the questions use live only in the CSV (at most 2 facts may repeat a CSV cell, as a past total or one past-case figure). Thresholds and criteria go in a different document from the flaw evidence. A question needs two or more different materials.
               Link names across documents: when two documents call the same figure by different names, one fact records that they are the same field. When a threshold has several conditions, one fact records how they combine ("두 조건을 모두 충족해야 통과한다").
-            - Facts are records that carry something: a value, a named item, a system, a column, a period. A sentence that only says a team did or replied something ("○○팀은 … 회신했다") is not a fact; do not use such sentences to fill space. Facts that are not flaw evidence, case basis, judgment basis or option fact (background) are few: at most 6 for 20 minutes, 10 for 40, 14 for 60, and at most 5 of them without any number. Documents get their length from the CSV rows and real records, not from filler sentences.
+            - Facts are records that carry something: a value, a named item, a system, a column, a period. A sentence that only says a team did or replied something ("○○팀은 … 회신했다") is not a fact; do not use such sentences to fill space. Facts that are not flaw evidence, case basis, judgment basis or option fact (background) are few: at most 6 for 20 minutes, 10 for 40, 14 for 60, and at most 5 of them without any number. Documents get their length from real records (dated entries, named items, figures), not from filler sentences and not from the CSV.
             - Questions: cases = questions: name = Q number, situation = the case, expected = the answer, basis = a verbatim facts sentence. ask = the value to find, neutral, no method. choices = for multiple choice exactly 4 (one equal to expected, one equal to flaws.defaultAnswer, the rest other plausible errors; numbers or short conclusions only, no explanations); for short answer []. At least one question is not about the trap (it still needs two materials); not every question may hinge on the trap. A case's expected value must not appear in another case's choices or ask. Fact or conclusion questions must have a unique answer from the materials.
             - Flaw placement: the flaw shows only when two documents or a document and a CSV are compared. One CSV column or one document line must not reveal the right reading (a unit column that announces the trap, a definition line that states the right interpretation, no confirmed result for an item like the asked one).
             - tables: CSV tables (path 자료/name.csv, columns, rows). Numeric cells are plain numbers without commas; no commas inside cells; every row has as many cells as columns. Numbers are decided only here and in figures.
+            - A CSV is a compact value table: numbers and short names only (each text cell at most 30 characters; no memo, note, description or check-record columns), only the rows the questions and the trap need (about 6-16 rows). All CSVs together stay under 20% of the context limit (g29: memo columns and extra rows made 11,000-18,000-character CSVs, so the needed bundle went over the limit).
             - figures: named numbers used in documents (label, value). A part names its whole in partOf, a total lists its parts in sumOf (part ≤ whole, sums exact). Labels are unique. An answer value may be in figures but never in facts.
             - Every value number in facts must already be a table cell or a figures value (only numbers followed by 월, 일, 년, 분기, 쪽, 페이지, 번째, 차, 시 are exempt; counts like "3명" are values). facts.place = the document path it goes into (or "description"). The decisive records go into documents; description facts state only the situation and the job. A term definition says only what is counted.
             - docs: document plan (path 자료/name.pdf, neutral role). Split flaw evidence and judgment basis across different documents. Each document is written separately from only the facts placed in it, so every document needs its own facts.

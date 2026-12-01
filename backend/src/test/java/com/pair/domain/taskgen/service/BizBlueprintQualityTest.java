@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 class BizBlueprintQualityTest {
 
     private static final ObjectMapper JSON = new ObjectMapper().configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-    private static final String TRAP = "[B1 심사 지표 정의] 심사 변화율 차이";
+    private static final String TRAP = "[B9 실적 정의] 취소 제외 순전환";
 
     private static BlueprintDto example() throws Exception {
         return BlueprintService.normalized(JSON.readValue(TaskPromptService.BIZ_EXAMPLE, BizBlueprintDto.class).toBlueprint(), true);
@@ -45,18 +45,18 @@ class BizBlueprintQualityTest {
     @DisplayName("기본 해석 답이 없거나 정답과 같으면 걸린다(g26·g27: 정답 해석이 AI 기본 해석인 함정)")
     void defaultAnswerMustDiffer() throws Exception {
         BlueprintDto b = example();
-        assertThat(BizBlueprintService.qualityProblems(withFlaws(b, List.of(flaw(b, "B1 x", null))), 40, TRAP)).anyMatch(p -> p.contains("defaultAnswer"));
-        assertThat(BizBlueprintService.qualityProblems(withFlaws(b, List.of(flaw(b, "B1 x", "25"))), 40, TRAP)).anyMatch(p -> p.contains("AI 기본 해석의 답과 같습니다"));
-        assertThat(BizBlueprintService.qualityProblems(withFlaws(b, List.of(flaw(b, "B1 x", "25.0퍼센트"))), 40, TRAP)).anyMatch(p -> p.contains("같습니다"));
+        assertThat(BizBlueprintService.qualityProblems(withFlaws(b, List.of(flaw(b, "B9 x", null))), 40, TRAP)).anyMatch(p -> p.contains("defaultAnswer"));
+        assertThat(BizBlueprintService.qualityProblems(withFlaws(b, List.of(flaw(b, "B9 x", "400"))), 40, TRAP)).anyMatch(p -> p.contains("AI 기본 해석의 답과 같습니다"));
+        assertThat(BizBlueprintService.qualityProblems(withFlaws(b, List.of(flaw(b, "B9 x", "400건"))), 40, TRAP)).anyMatch(p -> p.contains("같습니다"));
     }
 
     @Test
     @DisplayName("객관식 함정 문항은 기본 해석의 답이 보기에 있어야 한다")
     void defaultAnswerInChoices() throws Exception {
         BlueprintDto b = example();
-        var f = new BlueprintDto.Flaw("B1 x", b.flaws().get(0).where(), b.flaws().get(0).evidence(), "Q1", "여름 캠페인만 배정 후보로 정한다.", null);
+        var f = new BlueprintDto.Flaw("B9 x", b.flaws().get(0).where(), b.flaws().get(0).evidence(), "Q1", "여름 캠페인만 배정 후보로 정한다.", null);
         assertThat(BizBlueprintService.qualityProblems(withFlaws(b, List.of(f)), 40, TRAP)).noneMatch(p -> p.contains("보기에"));
-        var g = new BlueprintDto.Flaw("B1 x", b.flaws().get(0).where(), b.flaws().get(0).evidence(), "Q1", "아무도 아닌 보기", null);
+        var g = new BlueprintDto.Flaw("B9 x", b.flaws().get(0).where(), b.flaws().get(0).evidence(), "Q1", "아무도 아닌 보기", null);
         assertThat(BizBlueprintService.qualityProblems(withFlaws(b, List.of(g)), 40, TRAP)).anyMatch(p -> p.contains("보기에 AI 기본 해석의 답"));
     }
 
@@ -87,9 +87,9 @@ class BizBlueprintQualityTest {
     void csvRestated() throws Exception {
         BlueprintDto b = example();
         var facts = new ArrayList<>(b.facts());
-        facts.add(new BlueprintDto.Fact("새봄 4월 방문자는 10000명이었다.", "자료/운영 메모.pdf"));
-        facts.add(new BlueprintDto.Fact("여름 6월 전환은 600건이었다.", "자료/운영 메모.pdf"));
-        facts.add(new BlueprintDto.Fact("여름 4월 전환은 500건이었다.", "자료/운영 메모.pdf"));
+        facts.add(new BlueprintDto.Fact("새봄 1월 방문자는 10000명이었다.", "자료/운영 메모.pdf"));
+        facts.add(new BlueprintDto.Fact("여름 6월 전환은 520건이었다.", "자료/운영 메모.pdf"));
+        facts.add(new BlueprintDto.Fact("새봄 3월 전환은 400건이었다.", "자료/운영 메모.pdf"));
         assertThat(BizBlueprintService.qualityProblems(withFacts(b, facts), 40, TRAP)).anyMatch(p -> p.contains("CSV 칸 값을 그대로"));
     }
 

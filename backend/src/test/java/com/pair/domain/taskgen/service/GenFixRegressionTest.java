@@ -152,6 +152,25 @@ class GenFixRegressionTest {
     }
 
     @Test
+    @DisplayName("g29: CSV 는 짧은 값 표: 30자 넘는 글 칸이나 맥락 한도 20% 를 넘는 CSV 는 설계도부터 다시")
+    void csvMustBeCompactValueTable() {
+        BizDraftDto d = BizFixtures.good("c");
+        assertThat(BizCheckService.csvSize(d, 40).ok()).isTrue();
+        String memo = "월,요금제,가입자 수,확인 기록\n2026-10,베이직,62000,담당자가 원장 대조 자료와 회신 시각을 확인하고 마감했으며 누락 항목은 다시 요청했다\n";
+        var withMemo = BizFixtures.edit(d, b -> b.csvFiles(List.of(new DevDraftDto.FileDraft("자료/매출.csv", memo))));
+        var r = BizCheckService.csvSize(withMemo, 40);
+        assertThat(r.ok()).isFalse();
+        assertThat(r.stages()).containsExactly("BLUEPRINT");
+        assertThat(r.detail()).contains("칸");
+        StringBuilder big = new StringBuilder("월,요금제,가입자 수,월 요금\n");
+        for (int i = 0; i < 200; i++) big.append("2026-10,베이직").append(i).append(",62000,9900\n");
+        var tooBig = BizFixtures.edit(d, b -> b.csvFiles(List.of(new DevDraftDto.FileDraft("자료/매출.csv", big.toString()))));
+        assertThat(BizCheckService.csvSize(tooBig, 40).detail()).contains("CSV 전체");
+        assertThat(TaskPromptService.bizBlueprint(40, "", true)).contains("A CSV is a compact value table").doesNotContain("from the CSV rows and real records");
+        assertThat(TaskPromptService.devBlueprint(60, "", true)).contains("No case checks a judgment option");
+    }
+
+    @Test
     @DisplayName("g26: 문서 하나가 CSV 숫자 절반 이상을 옮겨 적으면 경고(쉼표 표기도 같은 값), 설계도는 계산 예시와 한 문서 풀이를 막는다")
     void documentCopiesCsv() {
         BizDraftDto d = BizFixtures.good("c");
@@ -252,7 +271,7 @@ class GenFixRegressionTest {
     @DisplayName("7: 결함 유형 목록은 단독 풀이가 놓친 유형(D5, B5)을 먼저 두고 나머지는 '쉽게 잡음'으로 표시하며, 설계도 프롬프트에 결함 배치 안내가 있다")
     void flawTypesPutMissedFirstAndPromptGuidesPlacement() {
         String types = TaskPromptService.resource("taskgen/flaw-types-dev.md") + TaskPromptService.resource("taskgen/flaw-types-biz.md");
-        assertThat(types.indexOf("B5 ")).isLessThan(types.indexOf("B1 "));
+        assertThat(types.indexOf("B5 ")).isLessThan(types.indexOf("B9 "));
         // g7(E3 다시 고름): DEV 는 업무 규칙형(R1~R6)만, 일반 버그(정수 넘침·부동소수점·월말·캐시)는 뺐다
         assertThat(types).contains("R1 경계 포함 여부").contains("R4 적용 순서").contains("B9 실적 정의").contains("B8 적용 순서")
                 .doesNotContain("B6 단위 환산").doesNotContain("B4 부가세") // g8: 일반 상식 함정(부가세 1.1, 단위 환산)은 뺐다
