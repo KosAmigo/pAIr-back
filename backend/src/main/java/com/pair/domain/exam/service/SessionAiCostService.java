@@ -24,6 +24,9 @@ import com.pair.global.config.PairProperties;
 @Service
 public class SessionAiCostService {
 
+    /** 배치 API 가격 배율 (GraderService.BATCH_DISCOUNT 와 같음) */
+    static final double BATCH_DISCOUNT = 0.5;
+
     private static final double PER_TOKEN = 1_000_000.0;
 
     private final ChatTurnRepository chatTurns;
@@ -48,7 +51,8 @@ public class SessionAiCostService {
         }
         List<ModelLine> scoringLines = new ArrayList<>();
         for (JudgeCallRepository.ModelUsage u : judgeCalls.sumBySession(sessionId)) {
-            scoringLines.add(priced(u.getModel(), u.getCalls(), u.getInputTokens(), u.getOutputTokens(), u.getCachedTokens(), unpriced));
+            scoringLines.add(priced(u.getModel(), u.getCalls(), u.getInputTokens(), u.getOutputTokens(), u.getCachedTokens(),
+                    u.getBatchInputTokens(), u.getBatchOutputTokens(), unpriced));
         }
         Part chat = sum(chatLines);
         Part scoring = sum(scoringLines);
@@ -59,10 +63,17 @@ public class SessionAiCostService {
 
     /** 모델 한 줄의 예상 비용. 단가가 없으면 usd 는 null 이고 unpriced 에 이름을 더한다 (관리자 통계도 같은 계산을 쓴다) */
     public ModelLine priced(String model, long calls, long in, long out, long cached, java.util.Set<String> unpriced) {
+        return priced(model, calls, in, out, cached, 0, 0, unpriced);
+    }
+
+    /** 배치 API(절반 가격)로 받은 토큰(batchIn, batchOut)은 in, out 에 들어 있고, 그만큼은 단가의 BATCH_DISCOUNT 배로 센다 */
+    public ModelLine priced(String model, long calls, long in, long out, long cached, long batchIn, long batchOut,
+            java.util.Set<String> unpriced) {
         String name = model == null || model.isBlank() ? "(모름)" : model;
         PairProperties.Price p = pricing.get(name);
         if (p == null) unpriced.add(name);
-        Double usd = p == null ? null : round((in * p.input() + out * p.output()) / PER_TOKEN);
+        Double usd = p == null ? null : round(((in - batchIn * (1 - BATCH_DISCOUNT)) * p.input()
+                + (out - batchOut * (1 - BATCH_DISCOUNT)) * p.output()) / PER_TOKEN);
         return new ModelLine(name, calls, in, out, cached, usd);
     }
 
