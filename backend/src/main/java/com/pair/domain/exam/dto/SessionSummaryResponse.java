@@ -10,4 +10,6 @@ public record SessionSummaryResponse(Long id, Long companyId, String title, Inst
         /* 서버 추론 감독 회차 플래그 (백엔드 스위치가 꺼져 있으면 켜져 있어도 쓰지 않는다) */
         boolean serverVision,
         /* 회사 이름(화면에는 회사 번호 대신 이것을 보여 준다). 삭제한 회사도 이름은 남는다 */
-        String companyName) {}
+        String companyName,
+        /* 채점 방식 BATCH / IMMEDIATE */
+        ExamSession.ScoringMode scoringMode) {}

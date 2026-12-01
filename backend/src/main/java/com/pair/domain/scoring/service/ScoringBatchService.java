@@ -29,6 +29,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.domain.attempt.entity.Attempt;
 import com.pair.domain.attempt.repository.AttemptRepository;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
+import com.pair.domain.exam.entity.ExamSession;
+import com.pair.domain.exam.repository.ExamParticipantRepository;
 import com.pair.domain.scoring.entity.ScoringBatch;
 import com.pair.domain.scoring.repository.ScoringBatchRepository;
 import com.pair.domain.scoring.repository.ScoringResultRepository;
@@ -61,6 +63,7 @@ public class ScoringBatchService {
     private final ScoringBatchRepository jobs;
     private final ScoringResultRepository records;
     private final AttemptRepository attempts;
+    private final ExamParticipantRepository participants;
     private final AttemptStateRepository store;
     private final BatchClient batch;
     private final ObjectMapper json;
@@ -76,13 +79,14 @@ public class ScoringBatchService {
     Clock clock = Clock.systemUTC();
 
     public ScoringBatchService(ScoringService scoring, ScoringBatchRepository jobs, ScoringResultRepository records,
-                               AttemptRepository attempts, AttemptStateRepository store, BatchClient batch, ObjectMapper json,
+                               AttemptRepository attempts, ExamParticipantRepository participants, AttemptStateRepository store, BatchClient batch, ObjectMapper json,
                                PlatformTransactionManager tm,
                                @Value("${pair.scoring.live-batch.wait-minutes:10}") int waitMinutes) {
         this.scoring = scoring;
         this.jobs = jobs;
         this.records = records;
         this.attempts = attempts;
+        this.participants = participants;
         this.store = store;
         this.batch = batch;
         this.json = json;
@@ -92,9 +96,14 @@ public class ScoringBatchService {
         this.wait = Duration.ofMinutes(Math.max(1, waitMinutes));
     }
 
-    /** 이 응시를 배치로 채점할지: LIVE 응시만 */
+    /** 이 응시를 배치로 채점할지: LIVE 응시이고 그 회차의 채점 방식이 BATCH 일 때만 (IMMEDIATE 회차는 바로 채점) */
     public boolean accepts(String attemptId) {
-        return attempts.findById(Long.parseLong(attemptId)).map(a -> a.getMode() == Attempt.Mode.LIVE).orElse(false);
+        return attempts.findById(Long.parseLong(attemptId))
+                .filter(a -> a.getMode() == Attempt.Mode.LIVE)
+                .map(a -> a.getParticipantId() == null
+                        || participants.findScoringModeByParticipantId(a.getParticipantId())
+                                .map(m -> m == ExamSession.ScoringMode.BATCH).orElse(true))
+                .orElse(false);
     }
 
     /** 배치 작업을 시작만 한다. 같은 응시에 열린 작업이 이미 있으면 새로 만들지 않는다. */

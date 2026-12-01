@@ -31,6 +31,9 @@ public class ExamSession {
     /** CANCELED: 시작 전에 취소한 회차. 시각과 상관없이 입장·시작이 막힌다 */
     public enum Phase { UPCOMING, LIVE, ENDED, CANCELED }
 
+    /** 채점 방식. BATCH: Batch API(비용 절반, 최대 10분 늦게), IMMEDIATE: 바로 호출(결과가 빠르고 정가) */
+    public enum ScoringMode { BATCH, IMMEDIATE }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "session_id")
@@ -55,6 +58,11 @@ public class ExamSession {
     @ColumnDefault("false")  // 운영 V29 의 DEFAULT FALSE 와 맞춤. 테스트 H2 스키마(엔티티로 생성)에서 컬럼을 빼고 INSERT 해도 되게 한다
     @Column(name = "server_vision", nullable = false)
     private boolean serverVision;
+
+    @ColumnDefault("'BATCH'")  // 운영 V48 의 DEFAULT 와 맞춤 (테스트 H2 스키마에서 컬럼을 빼고 INSERT 해도 되게)
+    @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.STRING)
+    @Column(name = "scoring_mode", nullable = false, length = 10)
+    private ScoringMode scoringMode = ScoringMode.BATCH;
 
     /** 만든 회원 (같은 회사 MANAGER 또는 관리자) */
     @Column(name = "created_by", nullable = false)
@@ -129,6 +137,11 @@ public class ExamSession {
     public void changeServerVision(boolean enabled) {
         this.serverVision = enabled;
     }
+
+    public void changeScoringMode(ScoringMode mode) {
+        this.scoringMode = mode;
+    }
+
     /** 회차 과제의 tasks.task_id (순서대로) */
     public List<Long> getTaskIds() {
         return tasks.stream().sorted(Comparator.comparingInt(SessionTask::sortOrder)).map(SessionTask::taskId).toList();
