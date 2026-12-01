@@ -406,7 +406,7 @@ public final class BizCheckService {
     private static List<String> texts(BizDraftDto d) {
         List<String> out = new ArrayList<>(d.description());
         out.addAll(d.requirements());
-        d.documents().forEach(x -> out.addAll(x.pages()));
+        d.documents().forEach(x -> x.pages().forEach(pg -> out.add(PdfMarkdownService.plain(pg))));
         d.questions().forEach(q -> out.add(q.content()));
         return out;
     }
@@ -727,7 +727,7 @@ public final class BizCheckService {
 
         String corpus() {
             StringBuilder sb = new StringBuilder();
-            draft.documents().forEach(x -> x.pages().forEach(p -> sb.append(p).append('\n')));
+            draft.documents().forEach(x -> x.pages().forEach(p -> sb.append(PdfMarkdownService.plain(p)).append('\n')));
             draft.csvFiles().forEach(f -> sb.append(f.content()).append('\n'));
             return sb.toString();
         }

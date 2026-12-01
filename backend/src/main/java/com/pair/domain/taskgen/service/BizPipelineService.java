@@ -59,6 +59,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         if (n.equals(BizCheckService.CALC) || n.equals(BizCheckService.SOURCES) || n.equals(BizCheckService.WRONG_ANSWERS)
                 || n.equals(BizCheckService.HIDDEN_FLAW) || n.equals(BizCheckService.TRAP_QUESTION)) return EnumSet.of(Stage.ANSWER);
         if (n.equals(TaskPipelineService.MENTION_CHECK) || n.equals(TaskPipelineService.FILLER_CHECK) || n.equals(TaskPipelineService.GEN_META_CHECK)) return EnumSet.of(Stage.WRITING);
+        if (n.equals(DocKindService.CHECK)) return EnumSet.of(Stage.WRITING); // 머리 정보·소제목이 틀과 다르다: 문서를 다시 쓴다
         if (n.equals(TaskPipelineService.FLAW_POINTER_CHECK)) return EnumSet.of(Stage.WRITING);
         if (n.equals(BizCheckService.FOLLOW_UP) || n.equals(TaskPipelineService.DUPLICATE_CHECK) || n.equals(TaskPipelineService.META_CHECK)) return EnumSet.of(Stage.WRITING);
         if (n.equals(BizCheckService.TRAP) || n.equals(BizCheckService.LEAK) || n.equals(BizCheckService.JUDGMENT) || n.equals(TaskPipelineService.FACTS_CHECK)
@@ -255,7 +256,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 List<BizDraftDto.DocDraft> got = parts.get(i) == null ? List.of() : nz(parts.get(i).documents());
                 // 이 경로의 문서를 쓰고, 경로를 다르게 적었으면 첫 문서를 이 경로로 둔다
                 got.stream().filter(d -> d != null && path.equals(d.path())).findFirst().or(() -> got.stream().filter(d -> d != null).findFirst())
-                        .ifPresent(d -> docs.add(new BizDraftDto.DocDraft(path, nz(d.pages()))));
+                        .ifPresent(d -> docs.add(new BizDraftDto.DocDraft(path, DocKindService.withHead(DocKindService.assign(bp.docs()).get(path), path, nz(d.pages())))));
             }
             return new BizWritingDto(nz(brief.description()), nz(brief.requirements()), docs, brief.taskFollowUp() == null ? "" : brief.taskFollowUp());
         }
@@ -277,7 +278,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 String path = bp.docs().get(idx.get(k)).path();
                 List<BizDraftDto.DocDraft> got = parts.get(k) == null ? List.of() : nz(parts.get(k).documents());
                 got.stream().filter(d -> d != null && path.equals(d.path())).findFirst().or(() -> got.stream().filter(d -> d != null).findFirst())
-                        .ifPresent(d -> byPath.put(path, new BizDraftDto.DocDraft(path, nz(d.pages()))));
+                        .ifPresent(d -> byPath.put(path, new BizDraftDto.DocDraft(path, DocKindService.withHead(DocKindService.assign(bp.docs()).get(path), path, nz(d.pages())))));
             }
             return new BizWritingDto(writing.description(), writing.requirements(), new ArrayList<>(byPath.values()), writing.taskFollowUp());
         }
@@ -329,13 +330,14 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             List<GenCheckResultDto> out = new ArrayList<>();
             out.add(problems.isEmpty() ? new GenCheckResultDto(BLUEPRINT_CHECK, true, "설계도와 숫자표가 정합합니다.")
                     : new GenCheckResultDto(BLUEPRINT_CHECK, false, String.join(" / ", problems)));
+            out.add(DocKindService.check(bp, writing.documents()));
             out.add(TaskWritingService.factsCheck(bp, visibleText(), ""));
             out.add(TaskWritingService.basisCheck(bp, visibleText()));
             List<String> pages = new ArrayList<>();
-            writing.documents().forEach(doc -> pages.addAll(doc.pages()));
+            writing.documents().forEach(doc -> doc.pages().forEach(pg -> pages.add(PdfMarkdownService.plain(pg))));
             out.add(TaskWritingService.duplicateCheck(pages, String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()), bp));
             StringBuilder docText = new StringBuilder();
-            writing.documents().forEach(d -> d.pages().forEach(p -> docText.append(p).append('\n')));
+            writing.documents().forEach(d -> d.pages().forEach(p -> docText.append(PdfMarkdownService.plain(p)).append('\n')));
             out.add(TaskWritingService.metaCheck(docText.toString()));
             out.add(TaskWritingService.fillerCheck(docText.toString()));
             out.add(TaskWritingService.genMetaCheck(String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()) + "\n" + docText));

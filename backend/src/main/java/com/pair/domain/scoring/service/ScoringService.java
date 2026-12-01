@@ -147,6 +147,12 @@ public class ScoringService {
     private final ExecutorService agentPool = Executors.newVirtualThreadPerTaskExecutor();
     @Autowired
     private ObjectProvider<GradeAgentService> gradeAgents;
+    /** 결과 리포트 맨 위 3줄 요약. 실패해도 채점은 계속된다 */
+    @Autowired
+    private ReportSummaryService summaries;
+    /** 실전 시험 배치 채점(pair.scoring.live-batch.enabled). 켜져 있고 대상 응시면 score 가 배치 작업만 시작한다 */
+    @Autowired
+    private ObjectProvider<ScoringBatchService> liveBatches;
 
     public ScoringService(AttemptStateRepository store, TaskDefRepository tasks, CodeRunner runner,
                           ModelClient models, PairProperties props,
@@ -337,7 +343,11 @@ public class ScoringService {
     public record JudgeView(String judge, String model, boolean violated, int count, List<String> evidence, String reason) {}
 
     /** 채점 모델 호출 한 번의 토큰. judge 는 JudgeView.judge() 와 같은 이름(예: openai#2). */
-    public record JudgeUsage(String judge, String model, long input, long output, long cached) {}
+    public record JudgeUsage(String judge, String model, long input, long output, long cached, boolean batch) {
+        public JudgeUsage(String judge, String model, long input, long output, long cached) {
+            this(judge, model, input, output, cached, false);
+        }
+    }
 
     public record ItemResult(String key, String name, int max, int score, List<CheckOutcome> checks) {}
 
@@ -347,6 +357,16 @@ public class ScoringService {
      * 복구가 같은 응시를 두 번 맡겨도(서버 두 대, 큐와 복구 겹침) AI 채점은 한 번만 한다.
      */
     public void score(String attemptId) {
+        ScoringBatchService batch = liveBatches == null ? null : liveBatches.getIfAvailable();
+        if (batch != null && batch.accepts(attemptId)) {
+            batch.start(attemptId); // 배치 작업을 시작만 한다. 끝나면 ScoringBatchService 가 saveResult 로 저장한다
+            return;
+        }
+        scoreNow(attemptId);
+    }
+
+    /** 배치를 거치지 않고 바로 채점해 저장한다. */
+    void scoreNow(String attemptId) {
         Options opt = defaultOptions();
         long versionId = records.versionId(opt.version());
         Optional<Long> claimed = records.claim(Long.parseLong(attemptId), versionId, workerId, STALE_AFTER);
@@ -366,6 +386,25 @@ public class ScoringService {
     }
 
     /**
+     * 이미 연 채점(scoringId)을 주어진 호출 방식으로 끝내 저장한다 (실전 배치 채점의 마지막 단계, 바로 채점으로 되돌리기).
+     * saver 는 저장 단계(saveResult)를 어떻게 돌릴지 정한다(null 이면 그대로). 바깥 트랜잭션이 저장 실패로 롤백 표시되지 않게 따로 돌릴 때 쓴다.
+     */
+    void scoreWith(long scoringId, String attemptId, Calls calls, String scoringMode, java.util.function.Consumer<Runnable> saver) {
+        Map<String, Object> report;
+        try {
+            report = evaluate(store, attemptId, defaultOptions(), calls);
+        } catch (RuntimeException | Error e) {
+            records.fail(scoringId, e.getMessage() == null ? e.toString() : e.getMessage());
+            throw e;
+        }
+        if (scoringMode != null) report.put("scoringMode", scoringMode);
+        Map<String, Object> toSave = report;
+        Runnable save = () -> saveResult(scoringId, attemptId, toSave);
+        if (saver == null) save.run();
+        else saver.accept(save);
+    }
+
+    /**
      * 채점 결과를 저장한다. 순서: 리포트 JSON → 채점 표(DONE 확정) → 응시 상태 DONE.
      * 채점 표의 DONE 이 마지막에 정해지므로 "DONE 인데 리포트 없음"이 생기지 않는다. 중간에 실패하면 ERROR 로 남긴다.
      */
@@ -374,6 +413,7 @@ public class ScoringService {
         AttemptStateDto a = store.load(attemptId);
         List<ItemResult> items = (List<ItemResult>) report.get("items");
         try {
+            summaries.attach(report); // 3줄 요약(실패하면 요약 없이 저장)
             store.writeReport(a.id(), report);
             questions.grade(scoringId, Long.parseLong(a.id())); // 문항 채점: 코드로만, 6개 역량 점수와 따로
             records.finish(scoringId, tasks.get(a.taskId()).isDev(), items, (List<JudgeUsage>) report.get("judgeCalls"));
@@ -421,6 +461,11 @@ public class ScoringService {
         /** 이 호출 방식이 채점 에이전트(그림자)를 돌려도 되는지. 배치 채점의 요청 모으는 단계처럼 아직 최종 리포트가 아니면 false */
         default boolean agentAllowed() {
             return true;
+        }
+
+        /** 이 호출의 결과가 배치(할인 가격)로 받은 것인지. 비용 통계가 배치 할인을 반영하려고 쓴다 */
+        default boolean batched(Judge base, int repeat) {
+            return false;
         }
     }
 
@@ -559,6 +604,7 @@ public class ScoringService {
         // 두 채점 모델을 동시에 부른다. 한쪽이 실패하면 남은 한쪽으로만 판정한다.
         // 채점 모델마다 calls(설정) × judgeRepeat(채점 툴 실험) 번 부른다. 모든 호출의 판정을 합친다(combine: 홀수면 다수결).
         Map<Judge, CompletableFuture<Judge.Result<JudgeResult>>> judgeCalls = new LinkedHashMap<>();
+        Map<Judge, Boolean> batchedCalls = new HashMap<>();
         String judgeSystem = opt.version().judgeSystem();
         int repeat = Math.max(1, opt.judgeRepeat());
         Map<String, Integer> callCounts = new LinkedHashMap<>();
@@ -568,6 +614,7 @@ public class ScoringService {
             for (int r = 1; r <= n; r++) {
                 Judge j = n == 1 ? base : new Repeated(base, r);
                 int rr = r;
+                batchedCalls.put(j, calls.batched(base, rr));
                 judgeCalls.put(j, CompletableFuture.supplyAsync(() -> calls.judge(base, rr, judgeSystem, prefix, body), judgePool));
             }
         }
@@ -578,7 +625,8 @@ public class ScoringService {
             try {
                 Judge.Result<JudgeResult> jr = e.getValue().join();
                 addTokens(judgeTokens, e.getKey(), jr);
-                judgeCallList.add(new JudgeUsage(e.getKey().name(), e.getKey().model(), jr.inputTokens(), jr.outputTokens(), jr.cachedInputTokens()));
+                judgeCallList.add(new JudgeUsage(e.getKey().name(), e.getKey().model(), jr.inputTokens(), jr.outputTokens(), jr.cachedInputTokens(),
+                        batchedCalls.getOrDefault(e.getKey(), false)));
                 Map<String, CheckVerdict> m = new HashMap<>();
                 for (CheckVerdict v : jr.value().verdicts()) m.put(v.code(), v);
                 byJudge.put(e.getKey(), m);
