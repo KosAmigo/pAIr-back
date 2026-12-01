@@ -153,7 +153,10 @@ class RatingIntegrationTest extends BearerIntegrationTest {
                 .andExpect(jsonPath("$.placementNeeded").value(5));
         var applied = ratings.change(first);
         assertThat(applied.delta()).isEqualTo(applied.after() - applied.before());
-        assertThat(applied.delta()).isPositive();   // 80점은 처음 과제의 기대 점수(약 60점)보다 높다
+        // 오르내림은 실제 점수와 기대 점수의 차이로 정해진다. 과제 MMR(기대 점수)은 다른 테스트가 같은 H2 에서 과제 1번을 채점해 바꿔 놓을 수 있어
+        // "80점이면 오른다"를 고정으로 보지 않고, 응답에 담긴 기대 점수와 방향이 맞는지 본다(2026-12-01 전체 테스트 순서에 따라 -15 로 실패)
+        double gap = applied.score() - applied.expected();
+        if (Math.abs(gap) >= 1) assertThat(Integer.signum(applied.delta())).isEqualTo((int) Math.signum(gap));
         assertThat(ratings.change(retake).status()).isEqualTo("RETAKE");
         assertThat(ratings.change(fork).status()).isEqualTo("REVIEW");
 
