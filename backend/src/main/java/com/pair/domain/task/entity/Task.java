@@ -129,6 +129,11 @@ public class Task {
         this.settings = settingsJson;
     }
 
+    /** MMR·랭킹·추천에서 이 과제를 세는 과제 ID: 언어판이면 기준 과제 */
+    public Long groupId() {
+        return baseTaskId != null ? baseTaskId : id;
+    }
+
     /** 테스트·시드용: 기준 과제의 다른 언어판으로 묶기 */
     public void setBaseTaskId(Long baseTaskId) {
         this.baseTaskId = baseTaskId;

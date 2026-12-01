@@ -131,18 +131,20 @@ public interface AttemptRepository extends JpaRepository<Attempt, Long> {
 
     /**
      * MMR 첫 응시 판정: 그 사용자가 그 과제를 처음 시작한 자가진단 응시(복기 분기 제외, 지운 응시 포함).
-     * 시작 시각이 같으면 응시 ID 순. 결과는 하나만 쓴다.
+     * 언어판 묶음(base_task_id)은 한 과제로 본다. 시작 시각이 같으면 응시 ID 순. 결과는 하나만 쓴다.
      */
     @Query("""
             select a.id from Attempt a
-            where a.userId = :userId and a.taskId = :taskId and a.mode = com.pair.domain.attempt.entity.Attempt.Mode.SELF
+            where a.userId = :userId and a.mode = com.pair.domain.attempt.entity.Attempt.Mode.SELF
+              and a.taskId in (select t.id from com.pair.domain.task.entity.Task t, com.pair.domain.task.entity.Task asked
+                               where asked.id = :taskId and coalesce(t.baseTaskId, t.id) = coalesce(asked.baseTaskId, asked.id))
               and a.forkedFromCheckpointId is null
             order by a.startedAt asc, a.id asc
             """)
     List<Long> findSelfAttemptIdsInStartOrder(@Param("userId") Long userId, @Param("taskId") Long taskId,
                                               org.springframework.data.domain.Pageable page);
 
-    /** MMR 다시 채우기: 복기 분기를 뺀 자가진단 응시 전부(시작 순). 사용자·과제마다 첫 것만 쓴다 */
+    /** MMR 다시 채우기: 복기 분기를 뺀 자가진단 응시 전부(시작 순). 사용자·과제마다 첫 것만 쓴다. taskId 는 언어판이면 기준 과제 */
     interface SelfStart {
         Long getId();
         Long getUserId();
@@ -150,8 +152,9 @@ public interface AttemptRepository extends JpaRepository<Attempt, Long> {
     }
 
     @Query("""
-            select a.id as id, a.userId as userId, a.taskId as taskId from Attempt a
-            where a.mode = com.pair.domain.attempt.entity.Attempt.Mode.SELF and a.forkedFromCheckpointId is null and a.userId is not null
+            select a.id as id, a.userId as userId, coalesce(t.baseTaskId, t.id) as taskId
+            from Attempt a, com.pair.domain.task.entity.Task t
+            where t.id = a.taskId and a.mode = com.pair.domain.attempt.entity.Attempt.Mode.SELF and a.forkedFromCheckpointId is null and a.userId is not null
             order by a.startedAt asc, a.id asc
             """)
     List<SelfStart> findSelfStartsInOrder();

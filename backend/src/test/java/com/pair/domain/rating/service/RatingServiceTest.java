@@ -14,7 +14,7 @@ class RatingServiceTest {
     private static final Instant SEASON_1 = Instant.parse("2026-11-29T15:00:00Z");
     private final RatingService rating = new RatingService(
             new RatingProperties(1500, 120, 60, 40, 5, 30, 100, 3, 10, 60, 0.01, 0.5, SEASON_1, 21, null, 0.6),
-            null, null, null, null, null, null, null, null);
+            null, null, null, null, null, null, null, null, null);
 
     @Test
     void expectedScoreFollowsEloCurve() {
