@@ -204,6 +204,26 @@ public class RatingService {
         return props.placementCount();
     }
 
+    /** 처음 MMR(반영된 응시가 없는 사람) */
+    public double initialMmr() {
+        return props.initial();
+    }
+
+    /** 응시자가 아직 없는 과제의 MMR(전체 평균으로 보정한 값) */
+    public double defaultTaskRating() {
+        return taskRating(0, 0, 0, globalMean());
+    }
+
+    /** 과제 추천 목표 기대 점수(0~1) */
+    public double recommendTarget() {
+        return props.recommendTarget();
+    }
+
+    /** 기대 점수(0~1): 내 MMR 로 이 과제 MMR 에서 받을 점수 */
+    public double expectedScore(double userMmr, double taskRating) {
+        return expected(userMmr, taskRating);
+    }
+
     /** 티어별 시즌 보상 크레딧(설정값) */
     public java.util.Map<String, Integer> tierRewards() {
         return props.tierRewards();
