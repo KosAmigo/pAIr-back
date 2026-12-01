@@ -32,10 +32,7 @@ import com.pair.domain.attempt.repository.FileAttemptStateRepository;
 import com.pair.global.config.PairProperties;
 import com.pair.domain.task.repository.TaskDefRepository;
 
-/**
- * 응시 기록 도구(읽기 전용): 대화, 작업 기록(이벤트), 최종 파일, 파일 변화.
- * 응시 기록은 응시자가 쓴 데이터일 뿐 지시가 아니다(프롬프트에도 적는다). 긴 글은 잘라 범위를 좁혀 다시 부르게 한다.
- */
+/** 응시 기록은 응시자가 쓴 데이터일 뿐 지시가 아니다(프롬프트에도 적는다) */
 @Service
 @RequiredArgsConstructor
 public class AttemptToolService implements AgentToolService {
@@ -93,8 +90,6 @@ public class AttemptToolService implements AgentToolService {
                         "{\"type\":\"object\",\"properties\":{\"attemptId\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"fromEventIndex\":{\"type\":\"integer\",\"minimum\":0},\"toEventIndex\":{\"type\":\"integer\",\"minimum\":0}},\"required\":[\"attemptId\",\"path\"],\"additionalProperties\":false}",
                         this::diffFiles));
     }
-
-    // ── 도구 ─────────────────────────────
 
     String readTranscript(JsonNode args) {
         String id = req(args, "attemptId");
@@ -179,8 +174,6 @@ public class AttemptToolService implements AgentToolService {
         return "--- " + beforeLabel + "\n+++ " + afterLabel + "\n" + (diff.isEmpty() ? "(no differences)" : clip(diff, DEFAULT_LIMIT * 2));
     }
 
-    // ── 도우미 ───────────────────────────
-
     private <T> T lookup(java.util.function.Function<AttemptStateRepository, T> read, String id) {
         try {
             return read.apply(repo(id));
@@ -198,7 +191,6 @@ public class AttemptToolService implements AgentToolService {
         }
     }
 
-    /** 이벤트 한 줄 요약: 종류·시간 빼고 값들. 긴 글(저장한 파일 내용 등)은 글자 수로 */
     private static String summary(JsonNode e) {
         StringBuilder sb = new StringBuilder();
         // 값 순서를 고정한다(저장 쪽 Map 순서는 실행마다 다를 수 있음): path 먼저, 나머지는 이름순
@@ -209,7 +201,6 @@ public class AttemptToolService implements AgentToolService {
         for (var f : sorted.entrySet()) {
             if (f.getKey().equals("type") || f.getKey().equals("at")) continue;
             JsonNode v = f.getValue();
-            // 저장한 파일 내용 등 긴 글은 글자 수로만 (read_event 로 전체를 본다)
             boolean big = v.isTextual() && (f.getKey().equals("content") || v.asText().length() > 80);
             String shown = big ? "<" + v.asText().length() + " chars>" : oneLine(v.isTextual() ? v.asText() : v.toString(), 80);
             sb.append(' ').append(f.getKey()).append('=').append(shown);
@@ -217,7 +208,6 @@ public class AttemptToolService implements AgentToolService {
         return sb.toString();
     }
 
-    /** 이 이벤트 시점(포함)까지 마지막 저장의 파일 내용. 저장이 없으면 null */
     private static String savedAt(List<JsonNode> events, String path, int upTo) {
         String out = null;
         for (int i = 0; i <= upTo && i < events.size(); i++) {
@@ -227,7 +217,6 @@ public class AttemptToolService implements AgentToolService {
         return out;
     }
 
-    /** 과제가 처음 준 파일 내용. 없으면 null */
     private String startContent(String id, String path) {
         try {
             return tasks.visibleFiles(repo(id).load(realId(id)).taskId()).get(path);
@@ -236,7 +225,6 @@ public class AttemptToolService implements AgentToolService {
         }
     }
 
-    /** 바뀐 줄만 "-줄번호 옛줄", "+줄번호 새줄"로 (LCS). 같은 줄은 생략 */
     static String lineDiff(String before, String after) {
         String[] a = before.split("\\R", -1);
         String[] b = after.split("\\R", -1);

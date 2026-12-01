@@ -12,7 +12,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 단답형 답변 (ERD text_answers). 응시·문항마다 한 행 */
+/** 응시·문항마다 한 행 */
 @Entity
 @Table(name = "text_answers")
 @Getter

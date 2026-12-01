@@ -180,7 +180,6 @@ class QuestionApiTest extends BearerIntegrationTest {
         assertThat(arr.get(1).path("answer").path("choiceIds")).extracting(JsonNode::asLong).containsExactly(multiC);
         assertThat(arr.get(2).path("answer").path("text").asText()).isEqualTo("8,430만 원");
         assertThat(arr.get(2).path("answer").has("choiceIds")).isFalse();
-        // 작업 기록에 ANSWER 가 남는다
         assertThat(store.events(id).stream().filter(e -> "answer".equals(e.path("type").asText())).count()).isEqualTo(6);
     }
 
@@ -231,15 +230,12 @@ class QuestionApiTest extends BearerIntegrationTest {
         assertThat(textAnswers.findAll()).isEmpty();
         // 빈 답도 작업 기록에 남는다 (답 3 + 지우기 3)
         assertThat(store.events(id).stream().filter(e -> "answer".equals(e.path("type").asText())).count()).isEqualTo(6);
-        // 아직 답하지 않은 문항을 지워도 200
         putAnswer(id, single, "{\"choiceIds\":[]}", token()).andExpect(status().isOk());
 
         long sid = finishScoring(id);
         assertThat(results.findByScoringId(sid)).extracting(QuestionResult::getReason).containsOnly("답 없음");
         assertThat(results.findByScoringId(sid)).extracting(QuestionResult::getScore).containsOnly(0);
     }
-
-    // ── 채점 흐름 ─────────────────
 
     private long finishScoring(String attemptId) {
         PromptVersionStateDto v = new PromptVersionStateDto("20261120-1100_question-test", "q", null, java.time.Instant.now(), null, "규칙", Map.of());

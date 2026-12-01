@@ -13,10 +13,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/**
- * 에이전트 단계 기록 (agent_steps). 도구 호출 하나가 한 행이고, 도구 없이 글만 낸 모델 호출은 toolName 이 null 인 한 행이다.
- * 토큰과 modelMs 는 그 호출을 낳은 모델 호출의 것이고, 한 모델 호출이 도구를 여러 개 불렀으면 첫 행에만 적는다(합산이 맞도록).
- */
+/** 한 모델 호출이 도구를 여러 개 불렀으면 토큰과 modelMs 는 첫 행에만 적는다(합산이 맞도록) */
 @Entity
 @Table(name = "agent_steps")
 @Getter
@@ -31,7 +28,6 @@ public class AgentStep {
     @Column(name = "run_id", nullable = false)
     private Long runId;
 
-    /** 몇 번째 모델 호출인지(1부터) */
     @Column(name = "step_no", nullable = false)
     private int stepNo;
 
@@ -41,7 +37,7 @@ public class AgentStep {
     @Column(name = "tool_input", columnDefinition = "text")
     private String toolInput;
 
-    /** 도구가 돌려준 글의 앞부분(전체는 모델에게만 간다) */
+    /** 앞부분만 저장한다(전체는 모델에게만 간다) */
     @Column(name = "output_summary", columnDefinition = "text")
     private String outputSummary;
 
@@ -57,7 +53,6 @@ public class AgentStep {
     @Column(name = "model_ms", nullable = false)
     private long modelMs;
 
-    /** 도구 실행 시간 */
     @Column(name = "tool_ms", nullable = false)
     private long toolMs;
 
