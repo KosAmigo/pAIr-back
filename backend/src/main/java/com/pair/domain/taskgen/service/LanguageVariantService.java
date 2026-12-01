@@ -34,6 +34,7 @@ public class LanguageVariantService {
             DevCheckService.ALT_SOLUTIONS, DevCheckService.HIDDEN_FLAW);
     private static final List<SourceLanguage> TARGETS = List.of(SourceLanguage.PYTHON, SourceLanguage.CPP);
     private static final int PROBLEM_CHARS = 300;
+    private static final int FEEDBACK_CHARS = 1500;
 
     /** 번역 단계 전체 결과: 언어판들(성공·실패 모두), 사용한 토큰, 건너뛴 이유(건너뛰지 않았으면 null) */
     public record Outcome(List<LanguageVariantDto> variants, List<StageUsageDto> usage, String skipped) {}
@@ -89,27 +90,41 @@ public class LanguageVariantService {
             onStep.accept(STEP_TRANSLATING + ": " + label + " " + attempt + "/" + maxAttempts + (attempt == 1 ? "" : " (다시 번역)"));
             Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("attempt", attempt);
+            boolean translated = false;
             try {
                 TranslationService.Translated t = translation.translate(java, target, feedback);
                 usage.add(t.usage());
+                entry.put("tokens", t.usage().inputTokens() + "+" + t.usage().outputTokens()); // 시도마다 든 토큰(입력+출력), 작업 기록에서 비용을 가늠한다
+                entry.put("seconds", t.usage().seconds());
                 last = t.draft();
+                translated = true;
                 List<GenCheckResultDto> failed = verify(form, java, javaRuns, last, runner);
+                GenCheckResultDto style = LanguageStyleService.check(java, last);
+                if (!style.ok()) entry.put("warnings", List.of(style.name() + ": " + clip(style.detail())));
                 problems = failed.stream().map(c -> c.name() + ": " + clip(c.detail())).toList();
                 entry.put("passed", failed.isEmpty());
                 entry.put("problems", problems);
                 attemptLog.add(entry);
                 if (failed.isEmpty()) return new LanguageVariantDto(target.name(), true, attempt, last, List.of(), attemptLog);
-                feedback = failed.stream().map(c -> "- " + c.name() + ": " + c.detail()).reduce((a, b) -> a + "\n" + b).orElse("");
+                feedback = feedback(failed, style);
             } catch (RuntimeException e) { // 호출·실행이 실패해도 다른 언어와 Java 원본은 그대로 간다
                 log.warn("{} 번역 {}번째 시도 실패: {}", label, attempt, e.toString());
                 problems = List.of("번역·검사 중 오류: " + clip(String.valueOf(e.getMessage())));
                 entry.put("passed", false);
                 entry.put("problems", problems);
                 attemptLog.add(entry);
-                feedback = "";
+                // 번역 호출이 실패했으면 앞 피드백을 그대로 두고, 번역은 됐는데 검사(실행) 중 오류가 났으면 그 오류를 알린다
+                if (translated) feedback = "- 검사 중 오류: " + clip(String.valueOf(e.getMessage()));
             }
         }
         return new LanguageVariantDto(target.name(), false, maxAttempts, last, problems, attemptLog);
+    }
+
+    /** 다시 번역할 때 모델에 보내는 글: 통과하지 못한 검사마다 "- 이름: 설명"(길면 줄임, 컴파일 로그가 길다) + 언어 관례 경고 */
+    static String feedback(List<GenCheckResultDto> failed, GenCheckResultDto style) {
+        List<String> lines = new ArrayList<>(failed.stream().map(c -> "- " + c.name() + ": " + clip(c.detail(), FEEDBACK_CHARS)).toList());
+        if (!style.ok()) lines.add("- (경고) " + style.name() + ": " + clip(style.detail(), FEEDBACK_CHARS));
+        return String.join("\n", lines);
     }
 
     /** 번역본 하나를 검사한다: 언어별 기존 실행 검사 + 동일성 검사. 통과하지 못한 검사를 돌려준다(비면 통과) */
@@ -136,6 +151,10 @@ public class LanguageVariantService {
     }
 
     private static String clip(String s) {
-        return s == null ? "" : s.length() > PROBLEM_CHARS ? s.substring(0, PROBLEM_CHARS) + "…" : s;
+        return clip(s, PROBLEM_CHARS);
+    }
+
+    private static String clip(String s, int max) {
+        return s == null ? "" : s.length() > max ? s.substring(0, max) + "…" : s;
     }
 }

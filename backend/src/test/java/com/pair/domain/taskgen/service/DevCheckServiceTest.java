@@ -57,6 +57,19 @@ class DevCheckServiceTest {
     }
 
     @Test
+    @DisplayName("E3: 결함을 잡는 테스트가 틀 예외(UnsupportedOperationException)로만 실패하면 함정 경로를 지나지 않은 것이라 실패한다(g36)")
+    void hiddenFlawFailingOnlyOnStub() {
+        runner.failMessage = "java.lang.UnsupportedOperationException: TODO";
+        var r = result(TaskGenFixtures.good(), DevCheckService.HIDDEN_FLAW, null);
+        assertThat(r.ok()).isFalse();
+        assertThat(r.detail()).contains("틀 예외").contains("couponOnce");
+        runner.failMessage = "expected: <5> but was: <7>";
+        assertThat(result(TaskGenFixtures.good(), DevCheckService.HIDDEN_FLAW, null).ok()).isTrue();
+        assertThat(DevCheckService.isStubFailure("raise NotImplementedError('TODO')")).isTrue();
+        assertThat(DevCheckService.isStubFailure(null)).isFalse();
+    }
+
+    @Test
     @DisplayName("E2: 판단 지점이 비었거나, 선택지가 1개거나, 근거 문장이 응시자 자료에 없으면 '판단 지점과 근거가 자료에 있음' 만 실패한다")
     void judgmentPoints() {
         var good = TaskGenFixtures.good();

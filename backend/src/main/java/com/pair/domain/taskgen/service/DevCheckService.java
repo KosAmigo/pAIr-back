@@ -264,9 +264,12 @@ final class DevCheckService {
         if (d.hiddenFlaws() == null) return warnResult("hiddenFlaws 가 없는 옛 형식이라 숨은 결함을 잡는 테스트를 확인하지 못했어요");
         if (d.hiddenFlaws().isEmpty()) return fail("숨은 결함(hiddenFlaws)이 1개 이상 있어야 합니다(AI 기본 답이 놓치기 쉬운 곳).");
         List<String> hiddenNames = GenTextService.testNames(d.hiddenTests());
-        List<String> failedNames = new ArrayList<>();
-        if (runs.startHidden().compiled()) runs.startHidden().tests().stream().filter(t -> !t.passed()).forEach(t -> failedNames.add(t.name()));
-        for (var w : runs.wrongRuns()) w.result().tests().stream().filter(t -> !t.passed()).forEach(t -> failedNames.add(t.name()));
+        List<String> failedNames = new ArrayList<>(); // 단정이 어긋나 실패한 테스트(결함 경로를 지났다)
+        List<String> stubOnlyNames = new ArrayList<>(); // 틀(UnsupportedOperationException 등)이 던진 예외로만 실패한 테스트(결함과 상관없이 항상 실패, g36)
+        List<CodeRunner.TestCase> failedCases = new ArrayList<>();
+        if (runs.startHidden().compiled()) runs.startHidden().tests().stream().filter(t -> !t.passed()).forEach(failedCases::add);
+        for (var w : runs.wrongRuns()) w.result().tests().stream().filter(t -> !t.passed()).forEach(failedCases::add);
+        for (var t : failedCases) (isStubFailure(t.message()) ? stubOnlyNames : failedNames).add(t.name());
         List<String> bad = new ArrayList<>();
         int i = 0;
         for (var f : d.hiddenFlaws()) {
@@ -277,11 +280,27 @@ final class DevCheckService {
             String match = hiddenNames.stream().filter(n -> n.equals(test)).findFirst().orElse(null);
             if (match == null) {
                 bad.add("숨은 결함 " + i + "을 잡는 숨은 테스트 '" + test + "' 가 숨은 테스트 파일에 없습니다(caughtBy 는 메서드 이름 그대로)");
-            } else if (failedNames.stream().noneMatch(n -> n.endsWith("." + match) || n.endsWith("." + match + "()") || n.equals(match))) {
+            } else if (failedNames.stream().noneMatch(n -> sameTest(n, match))) {
+                if (stubOnlyNames.stream().anyMatch(n -> sameTest(n, match))) {
+                    bad.add("숨은 결함 " + i + "을 잡는 테스트 '" + match + "' 가 시작 코드의 틀 예외(추가할 메서드를 아직 안 만들어서)로만 실패하고, 결함 있는 기존 코드나 오답을 단정으로 잡지 못합니다. "
+                            + "결함 경로를 지나는 입력(함정 데이터)으로 기존 메서드를 불러 단정하세요");
+                    continue;
+                }
                 bad.add("숨은 결함 " + i + "을 잡는 테스트 '" + match + "' 가 시작 코드와 숨은 결함을 놓친 풀이 어디에서도 실패하지 않아 결함을 잡지 못합니다");
             }
         }
         return bad.isEmpty() ? ok("숨은 결함 " + d.hiddenFlaws().size() + "개를 잡는 숨은 테스트가 실제로 실패합니다.") : fail(String.join(" / ", bad));
+    }
+
+    private static final Pattern STUB_FAILURE = Pattern.compile("UnsupportedOperation|NotImplemented|not implemented|\\bTODO\\b", Pattern.CASE_INSENSITIVE);
+
+    /** 실패 메시지가 시작 코드의 틀(아직 만들지 않은 메서드)이 던진 예외인가 */
+    static boolean isStubFailure(String message) {
+        return message != null && STUB_FAILURE.matcher(message).find();
+    }
+
+    private static boolean sameTest(String resultName, String test) {
+        return resultName.endsWith("." + test) || resultName.endsWith("." + test + "()") || resultName.equals(test);
     }
 
     private static boolean isBlankText(String s) {

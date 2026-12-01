@@ -47,14 +47,18 @@ public class TranslationService {
 
     private static final String PYTHON_RULES = """
             Python 규칙: 테스트는 pytest 의 test_ 로 시작하는 일반 함수이고 assert 를 씁니다(parametrize·fixture·클래스 없이). 시작 코드는 src/<패키지>/<모듈>.py, 테스트는 test/<패키지>/test_<모듈>.py 이고,
-            import 는 from <패키지>.<모듈> import ... 꼴입니다(__init__.py 를 만들지 않습니다). 금액은 int, 목록·맵은 list·dict, 레코드는 @dataclass(frozen=True), 날짜·시각은 datetime.date·naive datetime.datetime 입니다.""";
+            import 는 from <패키지>.<모듈> import ... 꼴입니다(__init__.py 를 만들지 않습니다). 금액은 int, 목록·맵은 list·dict, 레코드는 @dataclass(frozen=True), 날짜·시각은 datetime.date·naive datetime.datetime 입니다.
+            Python 다운 코드로 씁니다(Java 를 글자 그대로 옮기지 않습니다): 함수·메서드·변수·매개변수는 snake_case(getTotal → total 속성이나 total() 함수, get_total() 같은 Java식 getter 금지),
+            List<…>·Map<…>·ArrayList·new 같은 Java 문법과 타입 이름은 쓰지 않고 list·dict·set 과 리스트 컴프리헨션을 씁니다. 테스트가 부르는 함수·클래스는 원본과 같은 이름(snake_case 변환만)이어야 합니다.""";
 
     private static final String CPP_RULES = """
             C++ 규칙: C++20 이고 테스트는 GoogleTest(#include <gtest/gtest.h>)의 TEST(스위트, 케이스)입니다. main() 을 쓰지 않습니다(gtest_main 이 붙습니다). 시작 코드는 src/<패키지>/x.h(#pragma once)와 x.cpp,
             테스트는 test/<패키지>/x_test.cpp 이고 Java 테스트 클래스 하나마다 파일 하나, 스위트 이름은 Java 테스트 클래스 이름입니다. include 는 #include "<패키지>/x.h" 꼴입니다.
             정답·다른 풀이·오답에서 .cpp 의 함수·생성자 선언(이름, 매개변수 타입)을 바꾸면 짝이 되는 .h 도 같은 묶음에 넣습니다(.cpp 만 내면 헤더와 안 맞아 컴파일되지 않습니다). 선언을 바꾸지 않으면 .cpp 정의를 시작 코드 헤더의 선언 그대로 씁니다.
             모든 .cpp 가 한 실행 파일로 함께 컴파일되므로 파일 안에서만 쓰는 함수·상수는 익명 namespace 나 static 으로 둡니다. 금액은 long long, 목록·맵은 std::vector·std::map, 레코드는 struct + operator==,
-            날짜는 std::chrono::year_month_day, 시각은 (y, m, d, h, min) 을 가진 직접 만든 struct 입니다.""";
+            날짜는 std::chrono::year_month_day, 시각은 (y, m, d, h, min) 을 가진 직접 만든 struct 입니다.
+            C++ 다운 코드로 씁니다: vector·map·string 같은 큰 인자는 const& 로 받고(값만 읽을 때), 컨테이너는 STL 을 쓰며 반복은 range-for 를 씁니다. new·delete 를 직접 쓰지 않습니다(값 타입이나 std::vector 를 씁니다).
+            getTotal() 같은 Java식 getter 를 만들지 말고 struct 의 멤버나 total() 처럼 이름만 씁니다. 테스트가 부르는 함수·클래스 이름은 원본과 같은 이름(대소문자·밑줄 변환만)이어야 합니다.""";
 
     private final TaskGenAiService ai;
     private final TaskGenTranslateProperties cfg;
