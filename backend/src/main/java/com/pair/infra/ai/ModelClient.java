@@ -619,7 +619,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             ChatModel chat = chatModel(effort);
             AnthropicChatOptions.Builder options = AnthropicChatOptions.builder().model(model).maxTokens(maxTokens)
                     .toolCallbacks(toolCallbacks(tools)).internalToolExecutionEnabled(false);
-            // 도구 정의와 시스템 글은 루프 동안 바뀌지 않으므로 캐시한다
+            // 도구 정의와 시스템 글은 루프 동안 바뀌지 않으므로 캐시한다(대화 기록은 AnthropicEffortInterceptor 의 자동 캐시)
             options.cacheOptions(AnthropicCacheOptions.builder().strategy(AnthropicCacheStrategy.SYSTEM_AND_TOOLS).build());
             Prompt prompt = new Prompt(stepMessages(system, messages), options.build());
             ChatResponse res = SpringAi.call("Claude " + model, () -> chat.call(prompt));

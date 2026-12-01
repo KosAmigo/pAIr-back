@@ -11,11 +11,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *
  * @param apiKey RunPod API 키 (Bearer)
  * @param baseUrl RunPod REST 주소
- * @param registryAuthId (선택) 비공개 이미지를 쓸 때 RunPod 에 등록한 레지스트리 인증 id. 기본 PyTorch 이미지는 공개라 비워 둔다
- * @param globalVolumeId RunPod Global 볼륨 id. 가상환경·모델을 담는다. 비면 켜기는 설정 오류
+ * @param registryAuthId (선택) 비공개 이미지를 쓸 때 RunPod 에 등록한 레지스트리 인증 id. 기본 이미지(GHCR 공개)는 필요 없어 비워 둔다
+ * @param globalVolumeId (선택) RunPod Global 볼륨 id. 기본 이미지에는 모델이 들어 있어 필요 없다. 붙이면 Pod 가 볼륨의 데이터센터에 묶인다
  * @param volumeMountPath Global 볼륨을 Pod 안에서 붙일 경로
  * @param gpuIds 시도할 GPU 종류 (RunPod GPU type id, 앞에서부터 하나씩. 여유가 없으면 다음)
- * @param image RunPod 기본 PyTorch 이미지 (torch 2.6 이상·CUDA 12 계열. 서버 코드·패키지는 시작 명령과 볼륨이 채운다)
+ * @param image 추론 서버 이미지. 기본은 코드·패키지·모델을 모두 넣어 둔 GHCR 공개 이미지(pAIr-vision 의 Dockerfile.gpu)
  * @param containerDiskGb 컨테이너 디스크(GB)
  * @param podName Pod 이름 (백엔드가 재시작한 뒤 이 이름으로 켜져 있는 Pod 를 다시 찾는다)
  * @param cloud SECURE 또는 COMMUNITY
@@ -47,7 +47,8 @@ public record RunPodProperties(
         long autoStopIntervalMs,
         int bootTimeoutMinutes) {
 
-    public static final String DEFAULT_IMAGE = "runpod/pytorch:2.1.0-cu1281-torch260-ubuntu2404";
+    /** 설치를 끝낸 추론 서버 이미지(pAIr-vision 저장소 main 푸시마다 GitHub Actions 가 빌드, 패키지는 공개). 켜면 설치 없이 서버가 바로 뜬다 */
+    public static final String DEFAULT_IMAGE = "ghcr.io/kosamigo/pair-vision:gpu";
     public static final String DEFAULT_VOLUME_PATH = "/pair-vision-vol";
 
     public RunPodProperties {
@@ -75,7 +76,7 @@ public record RunPodProperties(
 
     /** 켜기에 필요한 설정이 모두 있는지 */
     public boolean configured() {
-        return !apiKey.isEmpty() && !globalVolumeId.isEmpty() && !gpuIds.isEmpty() && !callbackUrl.isEmpty();
+        return !apiKey.isEmpty() && !gpuIds.isEmpty() && !callbackUrl.isEmpty();
     }
 
     /** 키가 있어 RunPod 를 조회·끌 수 있는지 (켜기 설정이 덜 되어도 이미 켜진 Pod 는 끌 수 있어야 한다) */
