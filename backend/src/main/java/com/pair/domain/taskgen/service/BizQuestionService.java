@@ -1,7 +1,6 @@
 package com.pair.domain.taskgen.service;
 
 import static com.pair.domain.taskgen.service.GenTextService.nz;
-import static com.pair.domain.taskgen.service.GenTextService.nz;
 import com.pair.domain.taskgen.dto.BizAnswerDto;
 import com.pair.domain.taskgen.dto.BizDraftDto;
 import com.pair.domain.taskgen.dto.BizQuestionsDto;
