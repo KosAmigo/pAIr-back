@@ -10,6 +10,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.pair.domain.taskgen.dto.BizDraftDto;
 import com.pair.domain.taskgen.dto.BlueprintDto;
@@ -27,7 +29,7 @@ public final class DocKindService {
     public static final String CHECK = "문서 머리 정보와 종류별 소제목";
 
     /** 종류 하나의 틀: 소제목 키워드, 최소 개수, 프롬프트에 넣을 글 */
-    public record Kind(String name, List<String> headings, int min, String guide) {}
+    public record Kind(String name, List<String> headings, int min, List<String> required, String guide) {}
 
     private static volatile Map<String, Kind> kinds;
 
@@ -53,29 +55,35 @@ public final class DocKindService {
             String name = lines[0].strip();
             List<String> headings = List.of();
             int min = 3;
+            List<String> required = List.of("문서 종류", "문서번호", "작성일", "작성 부서");
             StringBuilder guide = new StringBuilder();
             boolean inGuide = false;
             for (int i = 1; i < lines.length; i++) {
                 String l = lines[i];
                 if (inGuide) { guide.append(l).append('\n'); continue; }
-                if (l.startsWith("소제목:")) headings = List.of(l.substring(4).strip().split("\\s*\\|\\s*"));
+                if (l.startsWith("소제목:")) headings = l.substring(4).isBlank() ? List.of() : List.of(l.substring(4).strip().split("\\s*\\|\\s*"));
+                else if (l.startsWith("필수:")) required = List.of(l.substring(3).strip().split("\\s*,\\s*"));
                 else if (l.startsWith("최소:")) min = Integer.parseInt(l.substring(3).strip());
                 else if (l.startsWith("머리 정보:")) guide.append("머리 정보 키(\"키: 값\" 줄, 맨 앞): ").append(l.substring(6).strip()).append('\n');
                 else if (l.startsWith("틀:")) inGuide = true;
             }
-            out.put(name, new Kind(name, headings, min, guide.toString().strip()));
+            out.put(name, new Kind(name, headings, min, required, guide.toString().strip()));
         }
         return out;
     }
 
-    /** 문서 계획의 문서마다 종류를 정한다. 경로·역할 말이 맞는 종류를 먼저 주고, 겹치면 아직 안 쓴 종류로 바꾼다(문서가 종류 수보다 많으면 한 바퀴 돈 뒤 겹침을 허용) */
+    /**
+     * 문서 계획의 문서마다 종류를 정한다. 파일 이름에 종류 말이 있으면 그 종류로 정한다(이름과 종류가 어긋나지 않게, 같은 종류가 겹쳐도 된다).
+     * 이름에 없으면 역할 말로 짐작하되 겹치면 아직 안 쓴 종류로 바꾼다(종류 수보다 문서가 많으면 한 바퀴 돈 뒤 겹침을 허용)
+     */
     public static Map<String, String> assign(List<BlueprintDto.Doc> docs) {
         List<String> names = new ArrayList<>(kinds().keySet());
         Map<String, String> out = new LinkedHashMap<>();
         Set<String> used = new LinkedHashSet<>();
         for (var d : docs == null ? List.<BlueprintDto.Doc>of() : docs) {
-            String want = guess(d.path() + " " + (d.role() == null ? "" : d.role()));
-            if (want == null || used.contains(want)) {
+            String byName = guess(d.path().substring(d.path().lastIndexOf('/') + 1));
+            String want = byName != null ? byName : guess(d.role() == null ? "" : d.role());
+            if (byName == null && (want == null || used.contains(want))) {
                 want = null;
                 for (String n : names) if (!used.contains(n)) { want = n; break; }
                 if (want == null) { used.clear(); want = names.get(out.size() % names.size()); }
@@ -87,6 +95,7 @@ public final class DocKindService {
     }
 
     private static String guess(String s) {
+        if (s.contains("메일") || s.contains("이메일") || s.contains("회신")) return "메일";
         if (s.contains("회의") || s.contains("미팅")) return "회의록";
         if (s.contains("정산") || s.contains("대조") || s.contains("대장") || s.contains("내역") || s.contains("명세")) return "정산·대조서";
         if (s.contains("공문") || s.contains("안내") || s.contains("통보") || s.contains("공고") || s.contains("공지")) return "공문";
@@ -95,10 +104,12 @@ public final class DocKindService {
     }
 
     /** 작성 입력에 붙이는 종류와 틀 */
-    public static String promptFor(String kind) {
+    public static String promptFor(String kind, String company) {
         Kind k = kinds().get(kind);
         if (k == null) return "";
-        return "문서 종류: " + kind + "\n이 종류의 구성(머리 정보 문서 종류에는 \"" + kind + "\"를 쓴다):\n" + k.guide() + "\n";
+        return "문서 종류: " + kind + "\n이 종류의 구성(머리 정보 문서 종류에는 \"" + kind + "\"를 쓴다):\n" + k.guide() + "\n"
+                + "회사 이름: " + company + " (본문에서 회사를 부를 때만 이 이름을 쓴다. 다른 회사 이름을 지어내지 않는다)\n"
+                + "머리 정보의 날짜는 연도까지(2026-04-12) 쓴다. 작성자·보낸 사람은 사람 이름(직함 가능, 예: 김서연 대리)이지 \"지급 담당자\" 같은 역할 이름이 아니다.\n";
     }
 
     /**
@@ -124,26 +135,105 @@ public final class DocKindService {
         return new GenCheckResultDto(CHECK, true, "문서마다 머리 정보와 종류별 소제목이 있습니다.");
     }
 
-    /** 문서 종류·문서번호 줄이 없으면 첫 쪽 맨 앞에 코드가 채운다(AI 가 빠뜨려도 다시 쓰지 않게) */
-    public static List<String> withHead(String kind, String path, List<String> pages) {
-        if (kind == null || pages == null || pages.isEmpty()) return pages;
-        var meta = PdfMarkdownService.parse(pages).meta();
-        StringBuilder add = new StringBuilder();
-        if (!meta.containsKey("문서 종류")) add.append("문서 종류: ").append(kind).append((char) 10);
-        if (!meta.containsKey("문서번호")) add.append("문서번호: ").append(code(kind)).append('-').append(String.format("%03d", Math.floorMod(path.hashCode(), 900) + 100)).append((char) 10);
-        if (add.isEmpty()) return pages;
-        List<String> out = new ArrayList<>(pages);
-        out.set(0, add + (meta.isEmpty() ? String.valueOf((char) 10) : "") + pages.getFirst());
-        return out;
+    private static final List<String> COMPANIES = List.of("한빛", "새론", "다온", "미래로", "가온", "누리", "동행", "해든", "아라", "우진", "대성", "온누리");
+    private static final List<String> SURNAMES = List.of("김", "이", "박", "최", "정", "강", "조", "윤", "장", "임", "한", "오");
+    private static final List<String> GIVEN = List.of("서연", "민수", "지훈", "수진", "하늘", "도현", "예린", "준호", "소연", "태민", "유나", "지원");
+    private static final List<String> TITLES = List.of("사원", "주임", "대리", "과장", "차장", "팀장");
+    /** 사람 이름: 흔한 성으로 시작하는 2~4글자(부서·직함·역할 말로 끝나지 않음) */
+    private static final Pattern NAME = Pattern.compile("^[김이박최정강조윤장임한오서신권황안송류전홍고문양손배백허유남심노하곽성차주우구민나진지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국어은편용예봉경사부가복태목형피두감호음빈동온][가-힣]{1,3}$");
+    private static final Pattern NOT_NAME = Pattern.compile(".*(팀|부|실|과|본부|센터|파트|담당|담당자|관리|운영|직원|사원|주임|대리|과장|차장|부장|실장|이사|책임|선임|매니저)$");
+    private static final Set<String> ROLE_WORDS = Set.of("담당자", "담당", "직원", "관리자", "운영자", "책임자", "작성자", "팀원");
+    private static final Pattern DATE = Pattern.compile("(?:(\\d{4})\\s*[년.\\-/]\\s*)?(\\d{1,2})\\s*[월.\\-/]\\s*(\\d{1,2})\\s*일?");
+    private static final Pattern YEAR_MONTH = Pattern.compile("(?:(\\d{4})\\s*[년.\\-/]\\s*)?(\\d{1,2})\\s*월");
+    private static final Pattern YEAR = Pattern.compile("(20\\d{2})\\s*[년.\\-/]");
+    static final String DEFAULT_YEAR = "2026";
+
+    /** 과제 하나의 가상 회사 이름: 설계도 code 에서 정해 모든 문서가 같이 쓴다 */
+    public static String company(BlueprintDto bp) {
+        String key = bp == null ? "" : String.valueOf(bp.code());
+        return COMPANIES.get(Math.floorMod(key.hashCode(), COMPANIES.size())) + "상사";
     }
 
-    private static String code(String kind) {
-        return switch (kind) {
-            case "회의록" -> "MIN";
-            case "보고서" -> "RPT";
-            case "공문" -> "OFC";
-            default -> "STL";
-        };
+    /** 부서 이름에서 번호 앞머리를 만든다("재무팀" → "재무") */
+    static String deptCode(String dept) {
+        String d = dept == null ? "" : dept.strip().replaceAll("[\\s\\d]", "").replaceAll("(팀|부서|실|파트|센터|본부|부)$", "");
+        return d.isEmpty() || !d.matches("[가-힣A-Za-z]+") ? "문서" : d;
+    }
+
+    /** 사람 이름(직함 가능)이 아니면 seed 로 만든 이름으로 바꾼다 */
+    static String personName(String value, String seed) {
+        String v = value == null ? "" : value.strip();
+        if (isPerson(v)) return v;
+        int h = Math.floorMod(seed.hashCode(), 10_000);
+        return SURNAMES.get(h % SURNAMES.size()) + GIVEN.get(h / 7 % GIVEN.size()) + " " + TITLES.get(h / 13 % TITLES.size());
+    }
+
+    /** 사람 이름이 든 값인가("김서연", "김서연 대리", "총무팀 박도현 과장"). 역할 말뿐이거나("지급 담당자") 이름이 없으면 아니다 */
+    static boolean isPerson(String v) {
+        String[] tokens = v.strip().split("\\s+");
+        if (v.isBlank() || tokens.length > 3) return false;
+        boolean name = false;
+        for (String t : tokens) {
+            if (ROLE_WORDS.contains(t) || t.endsWith("담당자")) return false;
+            if (NAME.matcher(t).matches() && !NOT_NAME.matcher(t).matches() && t.length() >= 2) name = true;
+        }
+        return name;
+    }
+
+    /** 날짜를 yyyy-MM-dd 로 맞춘다. 연도가 없으면 year, 일이 없으면 seed 로 정한 일, 날짜가 아니면 seed 로 만든 날짜. 날짜 앞뒤 글(시각)은 둔다 */
+    static String normDate(String raw, String year, String seed) {
+        String v = raw == null ? "" : raw.strip();
+        int h = Math.floorMod(seed.hashCode(), 10_000);
+        Matcher m = DATE.matcher(v);
+        if (m.find()) {
+            int mon = Integer.parseInt(m.group(2)), day = Integer.parseInt(m.group(3));
+            if (mon >= 1 && mon <= 12 && day >= 1 && day <= 31) return v.substring(0, m.start()) + String.format("%s-%02d-%02d", m.group(1) == null ? year : m.group(1), mon, day) + v.substring(m.end());
+        }
+        m = YEAR_MONTH.matcher(v);
+        if (m.find()) {
+            int mon = Integer.parseInt(m.group(2));
+            if (mon >= 1 && mon <= 12) return v.substring(0, m.start()) + String.format("%s-%02d-%02d", m.group(1) == null ? year : m.group(1), mon, h % 27 + 1) + v.substring(m.end());
+        }
+        return String.format("%s-%02d-%02d", year, h % 12 + 1, h / 12 % 27 + 1);
+    }
+
+    /**
+     * 첫 쪽 머리 정보를 코드가 채우고 바로잡는다(AI 가 빠뜨려도 다시 쓰지 않게): 문서 종류, 회사명(과제 하나가 같은 이름), 문서번호(부서-연도-4자리),
+     * 날짜(연도까지), 작성자·보낸 사람(사람 이름), 메일의 받는 사람·참조·제목. 그 밖의 머리 정보는 AI 가 쓴 대로 둔다
+     */
+    public static List<String> withHead(String kind, String path, List<String> pages, String company) {
+        if (kind == null || pages == null || pages.isEmpty()) return pages;
+        Map<String, String> meta = new LinkedHashMap<>(PdfMarkdownService.parse(pages).meta());
+        String year = DEFAULT_YEAR;
+        for (String v : meta.values()) {
+            Matcher y = YEAR.matcher(v);
+            if (y.find()) { year = y.group(1); break; }
+        }
+        meta.put("문서 종류", kind);
+        meta.put("회사명", company);
+        if (kind.equals("메일")) {
+            meta.remove("문서번호");
+            meta.put("보낸 사람", personName(meta.get("보낸 사람") != null ? meta.get("보낸 사람") : meta.get("작성자"), path + "from"));
+            meta.remove("작성자");
+            if (blank(meta.get("받는 사람"))) meta.put("받는 사람", "담당자");
+            if (blank(meta.get("참조"))) meta.put("참조", "없음");
+            meta.put("보낸 날짜", normDate(meta.get("보낸 날짜") != null ? meta.get("보낸 날짜") : meta.get("작성일"), year, path));
+            meta.remove("작성일");
+            if (blank(meta.get("제목"))) meta.put("제목", BizCheckService.titleOf(path));
+        } else {
+            String date = normDate(meta.get("작성일"), year, path);
+            meta.put("작성일", date);
+            meta.put("문서번호", deptCode(meta.get("작성 부서")) + "-" + date.substring(0, 4) + "-" + String.format("%04d", Math.floorMod(path.hashCode(), 9000) + 1000));
+            if (meta.containsKey("작성자")) meta.put("작성자", personName(meta.get("작성자"), path + "by"));
+            if (meta.containsKey("일시")) meta.put("일시", normDate(meta.get("일시"), year, path + "t"));
+            if (meta.containsKey("제목") && blank(meta.get("제목"))) meta.put("제목", BizCheckService.titleOf(path));
+            if (meta.containsKey("참조") && blank(meta.get("참조"))) meta.put("참조", "없음");
+        }
+        return PdfMarkdownService.withMeta(pages, meta, List.of("문서 종류", "회사명", "문서번호"));
+    }
+
+    private static boolean blank(String s) {
+        return s == null || s.isBlank();
     }
 
     static int hits(Kind kind, List<String> pages) {
@@ -164,7 +254,7 @@ public final class DocKindService {
         if (!PdfMarkdownService.isMarkdown(pages)) return "머리 정보 블록과 소제목이 없습니다";
         var parsed = PdfMarkdownService.parse(pages);
         List<String> missingMeta = new ArrayList<>();
-        for (String key : List.of("문서 종류", "문서번호", "작성일", "작성 부서")) if (!parsed.meta().containsKey(key)) missingMeta.add(key);
+        for (String key : kind.required()) if (!parsed.meta().containsKey(key)) missingMeta.add(key);
         if (!missingMeta.isEmpty()) return "첫 쪽 맨 앞 머리 정보에 " + missingMeta + " 줄이 없습니다";
         List<String> headings = new ArrayList<>();
         for (String p : pages) headings.addAll(PdfMarkdownService.headings(p));

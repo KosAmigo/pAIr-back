@@ -647,8 +647,8 @@ public final class BizCheckService {
             if (!paths.add(doc.path())) return "같은 경로가 두 번 있습니다: " + doc.path();
             if (isEmpty(doc.pages()) || doc.pages().stream().anyMatch(GenTextService::blank)) return "문서 쪽 글이 비어 있습니다: " + doc.path();
             try {
-                int made = pdf.make(titleOf(doc.path()), doc.pages()).pageTexts().size();
-                if (made != doc.pages().size()) return "문서 한 쪽의 글이 너무 길어 PDF 에서 쪽이 늘어납니다 (" + doc.path() + ": " + doc.pages().size() + "쪽 → " + made + "쪽). 쪽마다 900자 이내로 쓰세요.";
+                // 쪽은 섹션이라 PDF 에 이어 찍힌다(쪽 수가 늘어도 된다). 문항 근거 쪽 번호는 섹션 번호로 검사하고, 저장할 때 실제 PDF 쪽으로 바꾼다
+                pdf.make(titleOf(doc.path()), doc.pages());
             } catch (IllegalArgumentException e) {
                 return "문서를 PDF 로 만들 수 없습니다 (" + doc.path() + "): " + e.getMessage();
             }

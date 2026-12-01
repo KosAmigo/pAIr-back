@@ -26,7 +26,7 @@ import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
 /**
  * 마크다운 쪽별 글 → HTML(문서 종류별 틀) → PDF. 틀: resources/taskgen/pdf/{meeting,report,ledger,notice}.html.
  * 머리말(회사명·문서번호), 바닥글(쪽 번호·보안 등급), 보고서·공문의 결재란이 붙는다.
- * AI 가 쓴 한 쪽은 새 PDF 쪽에서 시작하고, 넘치면 다음 장으로 넘어간다.
+ * AI 가 쓴 쪽은 섹션으로만 쓰고 PDF 에는 이어 붙여 찍는다(표는 쪽 중간에서 잘리지 않고, 넘어가면 머리 행을 되풀이). 섹션마다 실제로 찍힌 PDF 쪽을 Result.sectionPages 에 담는다.
  * 쪽별 글(pageTexts)은 완성된 PDF 에서 뽑되, 머리말·바닥글·결재란은 뺀다.
  */
 @Component
@@ -53,38 +53,36 @@ public class PdfHtmlService {
         Map<String, String> meta = parsed.meta();
         String kind = kindOf(meta.get("문서 종류"));
         int n = parsed.pageHtml().size();
-        byte[] bytes = render(html(title, kind, meta, parsed, 0, n));
+        byte[] bytes = render(html(title, kind, meta, parsed, n));
         List<String> stripped = pageTextsOf(bytes);
-        // 쪽별 글(document_pages, RAG)은 원문에서 만든다: 표는 파이프 행 그대로. 넘쳐서 쪽이 늘면 실제 PDF 쪽 경계에 맞춰 나눈다
-        List<String> source = new ArrayList<>();
+        int k = stripped.size();
+        // AI 가 쓴 쪽은 섹션이다. PDF 에는 이어 붙여 찍고, 섹션 i 까지만 찍은 PDF 의 쪽 수가 섹션 i 가 끝나는 실제 쪽이다
+        int[] ends = new int[n];
+        for (int i = 0; i < n; i++) ends[i] = i == n - 1 ? k : k == 1 ? 1 : Math.min(k, pdfPages(render(html(title, kind, meta, parsed, i + 1))));
+        List<List<Integer>> sections = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            int to = Math.max(1, ends[i]);
+            int from = Math.min(to, i == 0 ? 1 : Math.max(1, ends[i - 1]));
+            List<Integer> range = new ArrayList<>();
+            for (int pg = from; pg <= to; pg++) range.add(pg);
+            sections.add(range);
+        }
+        // 쪽별 글(document_pages, RAG)은 원문에서 만든다: 표는 파이프 행 그대로. 실제 PDF 쪽 경계에 맞춰 나눈다
+        StringBuilder source = new StringBuilder();
         for (int i = 0; i < n; i++) {
             String t = PdfMarkdownService.ragText(pages.get(i));
-            if (i == 0 && !parsed.hasTitleHeading()) t = meta.getOrDefault("제목", title) + "\n" + t;
-            source.add(t);
+            if (i == 0 && !parsed.hasTitleHeading() && !kind.equals("mail")) t = meta.getOrDefault("제목", title) + "\n" + t;
+            if (i > 0) source.append('\n');
+            source.append(t);
         }
-        if (stripped.size() == n) return new PdfService.Result(bytes, source);
-        List<Integer> counts = new ArrayList<>(); // AI 쪽마다 PDF 쪽 수
-        int sum = 0;
-        for (int i = 0; i < n; i++) {
-            int c = i == 0 ? pdfPages(render(html(title, kind, meta, parsed, 0, 1))) : pdfPages(render(html(title, kind, meta, parsed, i, i + 1)));
-            counts.add(c);
-            sum += c;
-        }
-        if (sum != stripped.size()) return new PdfService.Result(bytes, stripped); // 쪽 경계를 못 맞추면 PDF 에서 뽑은 글로 대신
-        List<String> texts = new ArrayList<>();
-        int at = 0;
-        for (int i = 0; i < n; i++) {
-            texts.addAll(splitByPages(source.get(i), stripped.subList(at, at + counts.get(i))));
-            at += counts.get(i);
-        }
-        return new PdfService.Result(bytes, texts);
+        return new PdfService.Result(bytes, splitByPages(source.toString(), stripped), sections);
     }
 
-    private static String html(String title, String kind, Map<String, String> meta, PdfMarkdownService.Parsed parsed, int from, int to) {
+    private static String html(String title, String kind, Map<String, String> meta, PdfMarkdownService.Parsed parsed, int to) {
         return resource(kind + ".html")
                 .replace("{{PAGE_RULES}}", pageRules(meta))
                 .replace("{{COMMON_CSS}}", resource("common.css"))
-                .replace("{{BODY}}", body(title, kind, parsed, from, to));
+                .replace("{{BODY}}", body(title, kind, parsed, to));
     }
 
     private static byte[] render(String html) {
@@ -151,6 +149,7 @@ public class PdfHtmlService {
 
     static String kindOf(String type) {
         if (type == null) return "report";
+        if (type.contains("메일")) return "mail";
         if (type.contains("회의")) return "meeting";
         if (type.contains("정산") || type.contains("대조") || type.contains("명세") || type.contains("내역") || type.contains("대장")) return "ledger";
         if (type.contains("공문") || type.contains("안내") || type.contains("통보") || type.contains("공고")) return "notice";
@@ -176,28 +175,31 @@ public class PdfHtmlService {
         return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ") + "\"";
     }
 
-    private static String body(String title, String kind, PdfMarkdownService.Parsed parsed, int from, int to) {
+    private static String body(String title, String kind, PdfMarkdownService.Parsed parsed, int to) {
         Map<String, String> meta = parsed.meta();
         StringBuilder sb = new StringBuilder();
-        for (int i = from; i < to; i++) {
-            sb.append("<div class=\"pg").append(i > from ? " brk" : "").append("\">\n");
+        for (int i = 0; i < to; i++) {
+            sb.append("<div class=\"pg\">\n");
             if (i == 0) {
-                if (kind.equals("report") || kind.equals("notice")) sb.append(APPROVAL);
-                if (!parsed.hasTitleHeading()) {
-                    sb.append("<h1>").append(PdfMarkdownService.escapeHtml(meta.getOrDefault("제목", title))).append("</h1>\n");
-                }
-                sb.append(metaTable(meta));
+                String heading = parsed.hasTitleHeading() || kind.equals("mail") ? "" : "<h1>" + PdfMarkdownService.escapeHtml(meta.getOrDefault("제목", title)) + "</h1>\n";
+                if (kind.equals("report") || kind.equals("notice")) sb.append(titleRow(heading));
+                else sb.append(heading);
+                sb.append(kind.equals("mail") ? mailTable(meta) : metaTable(meta));
             }
             sb.append(parsed.pageHtml().get(i)).append("</div>\n");
         }
         return sb.toString();
     }
 
-    private static final String APPROVAL = "<table class=\"approval\"><tr><th>담당</th><th>팀장</th><th>임원</th></tr><tr><td></td><td></td><td></td></tr></table>\n";
+    /** 제목 줄: 제목(왼쪽 칸)과 결재란(오른쪽 칸)을 같은 줄의 두 칸 표로 둔다. 띄우지 않으니 아래 머리 표와 겹치지 않는다 */
+    private static String titleRow(String heading) {
+        return "<table class=\"titlerow\"><tr><td class=\"tt\">" + heading + "</td><td class=\"ap\">" + APPROVAL + "</td></tr></table>\n";
+    }
 
+    private static final String APPROVAL = "<table class=\"approval\"><tr><th>담당</th><th>팀장</th><th>임원</th></tr><tr><td></td><td></td><td></td></tr></table>";
 
-    /** 머리 정보 중 머리말에 이미 들어간 것(회사명·문서 종류·제목)은 뺀 나머지를 2열 표로 */
-    private static String metaTable(Map<String, String> meta) {
+    /** 머리 정보 중 머리말에 이미 들어간 것(회사명·문서 종류)과 제목은 뺀 나머지를 4열 표로. 개수가 홀수면 마지막 값 칸을 넓혀 빈칸이 없게 한다 */
+    static String metaTable(Map<String, String> meta) {
         List<String[]> rows = new ArrayList<>();
         for (var e : meta.entrySet()) {
             if (Set.of("제목", "회사명", "문서 종류").contains(e.getKey())) continue;
@@ -206,14 +208,25 @@ public class PdfHtmlService {
         if (rows.isEmpty()) return "";
         StringBuilder sb = new StringBuilder("<table class=\"meta\">");
         for (int i = 0; i < rows.size(); i += 2) {
-            sb.append("<tr>").append(cell(rows.get(i)));
-            sb.append(i + 1 < rows.size() ? cell(rows.get(i + 1)) : "<th></th><td></td>").append("</tr>");
+            sb.append("<tr>");
+            if (i + 1 < rows.size()) sb.append(cell(rows.get(i), 1)).append(cell(rows.get(i + 1), 1));
+            else sb.append(cell(rows.get(i), 3));
+            sb.append("</tr>");
         }
         return sb.append("</table>\n").toString();
     }
 
-    private static String cell(String[] kv) {
-        return "<th>" + PdfMarkdownService.escapeHtml(kv[0]) + "</th><td>" + PdfMarkdownService.inline(kv[1]) + "</td>";
+    /** 메일 머리: 보낸 사람, 받는 사람, 참조, 보낸 날짜, 제목을 한 줄씩 표로 */
+    static String mailTable(Map<String, String> meta) {
+        StringBuilder sb = new StringBuilder("<table class=\"meta mail\">");
+        for (String k : List.of("보낸 사람", "받는 사람", "참조", "보낸 날짜", "제목")) {
+            if (meta.containsKey(k)) sb.append("<tr>").append(cell(new String[] {k, meta.get(k)}, 1)).append("</tr>");
+        }
+        return sb.append("</table>\n").toString();
+    }
+
+    private static String cell(String[] kv, int span) {
+        return "<th>" + PdfMarkdownService.escapeHtml(kv[0]) + "</th><td" + (span > 1 ? " colspan=\"" + span + "\"" : "") + ">" + PdfMarkdownService.inline(kv[1]) + "</td>";
     }
 
     // ----- 글 뽑기 -----

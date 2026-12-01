@@ -17,7 +17,7 @@ public final class PdfMarkdownService {
     private PdfMarkdownService() {}
 
     /** 머리 정보 블록에서 인정하는 키 */
-    static final List<String> META_KEYS = List.of("문서 종류", "회사명", "문서번호", "작성일", "작성 부서", "작성자", "보안 등급", "수신", "참조", "제목", "일시", "장소", "참석자");
+    static final List<String> META_KEYS = List.of("문서 종류", "회사명", "문서번호", "작성일", "작성 부서", "작성자", "보안 등급", "수신", "참조", "제목", "일시", "장소", "참석자", "보낸 사람", "받는 사람", "보낸 날짜");
 
     private static final Pattern HEADING = Pattern.compile("^(#{1,2})\\s+(.+)$");
     private static final Pattern BULLET = Pattern.compile("^-\\s+(.+)$");
@@ -108,6 +108,19 @@ public final class PdfMarkdownService {
             out.add(l.replace("**", "").stripTrailing());
         }
         return String.join("\n", out).strip();
+    }
+
+    /** 첫 쪽 맨 앞 머리 정보 블록을 meta 로 바꾼다(first 에 든 키를 맨 앞에). 머리 정보가 없던 글이면 블록과 빈 줄을 새로 붙인다 */
+    public static List<String> withMeta(List<String> pages, Map<String, String> meta, List<String> first) {
+        List<String> ls = lines(pages.getFirst());
+        List<String> rest = new ArrayList<>(ls.subList(metaLineCount(ls), ls.size()));
+        StringBuilder head = new StringBuilder();
+        for (String k : first) if (meta.containsKey(k)) head.append(k).append(": ").append(meta.get(k).replace('\n', ' ')).append('\n');
+        for (var e : meta.entrySet()) if (!first.contains(e.getKey())) head.append(e.getKey()).append(": ").append(e.getValue().replace('\n', ' ')).append('\n');
+        while (!rest.isEmpty() && rest.getFirst().isBlank()) rest.removeFirst();
+        List<String> out = new ArrayList<>(pages);
+        out.set(0, head + "\n" + String.join("\n", rest));
+        return out;
     }
 
     // ----- 내부 -----

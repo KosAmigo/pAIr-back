@@ -241,12 +241,12 @@ class BizCheckServiceTest {
     }
 
     @Test
-    @DisplayName("한 쪽 글이 너무 길어 PDF 쪽이 늘거나, 글꼴에 없는 글자(이모지)가 있으면 형식이 실패한다")
+    @DisplayName("한 쪽 글이 길어 PDF 쪽이 늘어도 이어 찍히니 괜찮고, 글꼴에 없는 글자(이모지)가 있으면 형식이 실패한다")
     void pdfProblems() {
         BizDraftDto d = BizFixtures.good("c");
         String longPage = "가나다라마바사 아자차카타파하 ".repeat(40).replace(" ", "\n").repeat(3);
         var tooLong = edit(d, b -> b.documents(List.of(new BizDraftDto.DocDraft(DOC1, List.of(longPage)), d.documents().get(1))));
-        assertThat(BizCheckService.formatProblem(tooLong, pdf)).contains("쪽이 늘어납니다");
+        assertThat(BizCheckService.formatProblem(tooLong, pdf)).isNull();
         var emoji = edit(d, b -> b.documents(List.of(new BizDraftDto.DocDraft(DOC1, List.of("좋아요 😀")), d.documents().get(1))));
         assertThat(BizCheckService.formatProblem(emoji, pdf)).contains("PDF 로 만들 수 없습니다");
     }

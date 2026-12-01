@@ -202,7 +202,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 List<BizDraftDto.DocDraft> got = parts.get(i) == null ? List.of() : nz(parts.get(i).documents());
                 // 이 경로의 문서를 쓰고, 경로를 다르게 적었으면 첫 문서를 이 경로로 둔다
                 got.stream().filter(d -> d != null && path.equals(d.path())).findFirst().or(() -> got.stream().filter(Objects::nonNull).findFirst())
-                        .ifPresent(d -> docs.add(new BizDraftDto.DocDraft(path, DocKindService.withHead(DocKindService.assign(bp.docs()).get(path), path, nz(d.pages())))));
+                        .ifPresent(d -> docs.add(new BizDraftDto.DocDraft(path, DocKindService.withHead(DocKindService.assign(bp.docs()).get(path), path, nz(d.pages()), DocKindService.company(bp)))));
             }
             return new BizWritingDto(nz(brief.description()), nz(brief.requirements()), docs, brief.taskFollowUp() == null ? "" : brief.taskFollowUp());
         }
@@ -224,7 +224,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 String path = bp.docs().get(idx.get(k)).path();
                 List<BizDraftDto.DocDraft> got = parts.get(k) == null ? List.of() : nz(parts.get(k).documents());
                 got.stream().filter(d -> d != null && path.equals(d.path())).findFirst().or(() -> got.stream().filter(Objects::nonNull).findFirst())
-                        .ifPresent(d -> byPath.put(path, new BizDraftDto.DocDraft(path, DocKindService.withHead(DocKindService.assign(bp.docs()).get(path), path, nz(d.pages())))));
+                        .ifPresent(d -> byPath.put(path, new BizDraftDto.DocDraft(path, DocKindService.withHead(DocKindService.assign(bp.docs()).get(path), path, nz(d.pages()), DocKindService.company(bp)))));
             }
             return new BizWritingDto(writing.description(), writing.requirements(), new ArrayList<>(byPath.values()), writing.taskFollowUp());
         }
@@ -287,6 +287,14 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             out.add(TaskWritingService.metaCheck(docText.toString()));
             out.add(TaskWritingService.fillerCheck(docText.toString()));
             out.add(TaskWritingService.circularCheck(writing.documents().stream().map(doc -> doc.pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList()));
+            if (filler != null) { // 관련 적은 문서에도 같은 군더더기 검사를 건다(걸리면 관련 적은 자료 단계를 다시)
+                List<String> fillerTexts = FillerService.bizDocs(filler, bp).stream()
+                        .map(doc -> doc.pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList();
+                if (!fillerTexts.isEmpty()) {
+                    out.add(forFiller(TaskWritingService.fillerCheck(String.join("\n", fillerTexts))));
+                    out.add(forFiller(TaskWritingService.circularCheck(fillerTexts)));
+                }
+            }
             out.add(TaskWritingService.genMetaCheck(String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()) + "\n" + docText));
             java.util.List<String> visible = new ArrayList<>();
             writing.documents().forEach(doc -> visible.add(doc.path()));
@@ -320,6 +328,11 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             }
             return out;
         }
+    }
+
+    /** 필요한 문서용 검사 결과를 관련 적은 문서의 것으로 바꾼다: 이름에 표시하고 다시 돌릴 단계를 관련 적은 자료로 */
+    private static GenCheckResultDto forFiller(GenCheckResultDto c) {
+        return new GenCheckResultDto(c.name() + " (관련 적은 문서)", c.ok(), c.detail(), c.level()).withStages("FILLER");
     }
 
     /** 응시자가 기획안을 쓰는 파일(GeneratedTaskRepository 가 저장할 때 제목·머리말만 있는 틀로 만든다) */

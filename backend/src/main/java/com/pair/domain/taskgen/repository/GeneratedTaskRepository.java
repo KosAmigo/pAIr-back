@@ -277,8 +277,10 @@ public class GeneratedTaskRepository {
             fileIds.put(f.path(), r.getId());
         }
         int n = 0;
+        Map<String, PdfService.Result> madeByPath = new LinkedHashMap<>();
         for (var doc : d.documents()) {
             PdfService.Result made = pdf.make(BizCheckService.titleOf(doc.path()), doc.pages());
+            madeByPath.put(doc.path(), made);
             String key = TaskFileStorage.keyOf(id, ++n);
             uploaded.add(key);
             storage.put(key, made.bytes());
@@ -287,7 +289,7 @@ public class GeneratedTaskRepository {
             r.setStorageKey(key);
             r = files.save(r);
             fileIds.put(doc.path(), r.getId());
-            // 완성된 PDF 에서 뽑은 쪽별 일반 글을 넣는다 (형식 검사가 PDF 쪽 수 = 글 쪽 수를 확인했다)
+            // 실제 PDF 쪽마다 나눈 글을 넣는다(AI 가 쓴 쪽은 섹션이라 PDF 에 이어 찍힌다)
             for (int i = 0; i < made.pageTexts().size(); i++) pages.save(new DocumentPage(r.getId(), i + 1, made.pageTexts().get(i)));
         }
         files.save(file(id, "기획안.md", "# " + d.title() + "\n\n" + String.join("\n\n", BIZ_HEADINGS) + "\n", TaskFile.VISIBLE, false));
@@ -311,7 +313,9 @@ public class GeneratedTaskRepository {
             }
             Map<Long, String> pagesByFile = new LinkedHashMap<>();
             for (var s : q.sources()) {
-                pagesByFile.merge(fileIds.get(s.path()), s.pages() == null ? "" : s.pages().strip(), (a, b) -> a.isEmpty() ? b : a + "," + b);
+                PdfService.Result made = madeByPath.get(s.path()); // 문서 근거는 AI 가 센 쪽(섹션) 번호라 실제 PDF 쪽 번호로 바꾼다. CSV 는 그대로
+                String pg = s.pages() == null ? "" : s.pages().strip();
+                pagesByFile.merge(fileIds.get(s.path()), made == null ? pg : made.actualPages(pg), (a, b) -> a.isEmpty() ? b : a + "," + b);
             }
             pagesByFile.forEach((fileId, pg) -> sources.save(new QuestionSource(qid, fileId, pg.isEmpty() ? null : cut(pg, 50))));
         }

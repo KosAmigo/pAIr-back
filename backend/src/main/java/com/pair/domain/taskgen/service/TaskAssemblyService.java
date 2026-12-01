@@ -56,7 +56,7 @@ final class TaskAssemblyService {
         String own = w.taskFollowUp() == null || w.taskFollowUp().isBlank() ? GeneratedTaskRepository.DEV_FOLLOW_UPS.get(2) : w.taskFollowUp().strip();
         List<String> followUps = List.of(GeneratedTaskRepository.BIZ_FOLLOW_UPS.getFirst(), GeneratedTaskRepository.BIZ_FOLLOW_UPS.get(1), own);
         List<BizDraftDto.DocDraft> docs = new ArrayList<>(bizDocs(b, w));
-        docs.addAll(FillerService.bizDocs(filler));
+        docs.addAll(FillerService.bizDocs(filler, b));
         List<DevDraftDto.FileDraft> csvs = new ArrayList<>(BizNumbersService.csvFiles(b));
         csvs.addAll(FillerService.bizCsvs(filler));
         // 문항 근거(sources)는 실제 파일 경로로만. 글자 차이만 나는 경로는 고치고, 그래도 없는 경로는 버린다(저장 때 task_file_id 가 비면 DB 오류).

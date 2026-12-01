@@ -277,12 +277,12 @@ class MaterialLimitTest {
     }
 
     @Test
-    @DisplayName("BIZ 문서는 코드가 쪽으로 나눈다: 쪽마다 글자 수 상한 안")
-    void paginate() {
-        String text = "회의록\n\n" + ("월간 집행 점검 내용을 정리했다. 담당자는 일정과 예산을 확인했다.\n\n").repeat(40);
-        List<String> pages = FillerService.paginate(text);
-        assertThat(pages.size()).isGreaterThan(3);
-        assertThat(pages).allSatisfy(p -> assertThat(p.length()).isLessThanOrEqualTo(FillerService.PAGE_CHARS));
+    @DisplayName("관련 적은 문서는 \"## \" 소제목마다 섹션으로 나눈다(글이 끊기지 않는다)")
+    void sections() {
+        String text = "문서 종류: 보고서\n작성일: 2026-04-12\n\n## 1. 요약\n내용\n\n## 2. 현황\n| a | b |\n|---|---|\n| 1 | 2 |";
+        List<String> pages = FillerService.sections(text);
+        assertThat(pages).hasSize(2);
+        assertThat(pages.get(1)).startsWith("## 2. 현황");
         assertThat(String.join("", pages).replaceAll("\\s", "")).isEqualTo(text.replaceAll("\\s", ""));
     }
 
@@ -397,7 +397,8 @@ class MaterialLimitTest {
 
         assertThat(ai.order).contains(FillerDto.class); // 관련 적은 자료는 설계도 직후 작성 등과 동시에 돈다(순서는 정해지지 않음)
         assertThat(d.documents()).extracting(BizDraftDto.DocDraft::path).containsExactly("자료/검토 안내.pdf", "자료/운영 메모.pdf", "자료/지난 회의록.pdf");
-        assertThat(d.documents().get(2).pages().size()).isGreaterThan(5);
+        // 관련 적은 문서도 필요한 문서와 같은 틀(머리 정보)로 찍힌다
+        assertThat(PdfMarkdownService.parse(d.documents().get(2).pages()).meta()).containsKeys("문서 종류", "회사명", "문서번호", "작성일");
         assertThat(d.csvFiles()).extracting(DevDraftDto.FileDraft::path).containsExactly("자료/캠페인 실적.csv", "자료/타 캠페인 집행.csv");
         var m6 = run.checks().stream().filter(c -> c.name().equals(TaskPipelineService.M6_NEEDED_CHECK) || c.name().equals(TaskPipelineService.M6_TOTAL_CHECK)).toList();
         assertThat(m6).hasSize(2).allSatisfy(c -> assertThat(c.ok()).as(c.detail()).isTrue());
