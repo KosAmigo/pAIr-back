@@ -161,7 +161,7 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
     protected Extra afterChecks(TaskGenRequest form, DevDraftDto draft, List<GenCheckResultDto> results, java.util.function.Consumer<String> onStep) {
         Extra base = afterChecks(form, draft, results);
         VARIANTS.set(List.of());
-        if (variants == null) return base;
+        if (variants == null || variants.skipsAllLanguages()) return base;
         Map<String, Object> languages = new LinkedHashMap<>();
         List<GenCheckResultDto> shown = new ArrayList<>(base.checks()); // 언어별 결과를 자동 확인 목록에도 보인다(경고 등급이라 다시 생성하지 않는다)
         if (results.stream().anyMatch(GenCheckResultDto::needsRegeneration)) {
@@ -170,7 +170,10 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
             try {
                 LanguageVariantService.Outcome o = variants.generate(form, draft, onStep);
                 if (o.variants().stream().allMatch(LanguageVariantDto::passed)) VARIANTS.set(o.variants());
-                if (o.skipped() != null) languages.put("skipped", o.skipped());
+                if (o.skipped() != null) {
+                    languages.put("skipped", o.skipped());
+                    shown.add(new GenCheckResultDto(LANGUAGES_CHECK, false, o.skipped()));
+                }
                 o.variants().forEach(v -> {
                     languages.put(v.language(), v.summary());
                     shown.add(languageCheck(v));
@@ -180,7 +183,6 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
                 languages.put("skipped", "번역 단계 오류: " + e.getMessage());
             }
         }
-        if (languages.get("skipped") instanceof String why) shown.add(new GenCheckResultDto(LANGUAGES_CHECK, false, why, GenCheckResultDto.WARN));
         Map<String, Object> details = new LinkedHashMap<>(base.details());
         details.put("languages", languages);
         return new Extra(shown, details, base.files());

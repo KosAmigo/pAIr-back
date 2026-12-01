@@ -55,6 +55,11 @@ public class LanguageVariantService {
         if (cfg.requireDocker() && !run.multiLanguage()) throw new IllegalArgumentException(LOCAL_MODE_MESSAGE);
     }
 
+    /** 설정(require-docker=false, 테스트용)이 local 실행을 허용했으면 번역 단계를 아예 돌리지 않는다 */
+    boolean skipsAllLanguages() {
+        return !cfg.requireDocker() && !run.multiLanguage();
+    }
+
     /** 번역을 할 수 없는 이유. 할 수 있으면 null */
     String unavailable() {
         return run.multiLanguage() ? null : "pair.run.mode 가 local 이라 Python·C++ 를 실행할 수 없어 번역을 건너뜀(docker 또는 remote 필요)";
