@@ -69,8 +69,10 @@ A rule that nothing enforces is only advice. When a mistake repeats, enforce it 
 | Flyway file name `V<n>__snake.sql`, unique number | `MigrationFilesTest` |
 | No duplicate import line | `SourceHygieneTest` |
 | No field `@Autowired` (constructor injection) | `SourceHygieneTest` |
+| No unused import | `SourceHygieneTest` |
+| 1-minute call-limit window lives only in `RateWindowService` (no new `peekFirst()` copies) | `SourceHygieneTest` |
 | No batch ids (`g33`) in comments; history lives in commit messages | `CommentRulesTest` |
-| Unused code, duplicate code, null/`Optional` checks, `RoundingMode`, `@Transactional` self-call | Qodana report in CI only (not enforced; Error Prone/NullAway proposed, would affect every build) |
+| Unused code (except imports), duplicate code, null/`Optional` checks, `RoundingMode`, `@Transactional` self-call | Qodana report in CI only (not enforced; Error Prone/NullAway proposed, would affect every build) |
 | Everything else in this file | judgment, no check |
 
 ## DB migrations (Flyway) (MUST)
