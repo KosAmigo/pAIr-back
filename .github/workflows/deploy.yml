@@ -82,9 +82,7 @@ jobs:
           GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # 비밀이 아닌 설정은 Variables 에 한 줄씩 둔다 (비어 있으면 백엔드 기본값을 쓴다)
-          PAIR_VISION_RUNPOD_IMAGE: ${{ vars.PAIR_VISION_RUNPOD_IMAGE }}
-          PAIR_VISION_RUNPOD_GPU_IDS: ${{ vars.PAIR_VISION_RUNPOD_GPU_IDS }}
-          PAIR_VISION_RUNPOD_GLOBAL_VOLUME_ID: ${{ vars.PAIR_VISION_RUNPOD_GLOBAL_VOLUME_ID }}
+          PAIR_VISION_RUNPOD_GPU_IDS: ${{ vars.PAIR_VISION_RUNPOD_GPU_IDS }} 
         run: |
           SSH="ssh -i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes $EC2_USER@$EC2_HOST"
           # 서버의 incoming/ 에 먼저 올린다. 제자리로 옮기는 일은 아래 단계에서 잠금을 잡고 한 번에 한다
