@@ -388,10 +388,11 @@ class TaskGenFlowTest {
         return TaskGenFixtures.edit(TaskGenFixtures.good(), b -> b.code(code).description(List.of("쿠폰이 중복 적용 되어 금액이 줄어듭니다.")));
     }
 
-    /** 정답 변경이 1줄뿐이라 분량 경고(warn)만 나오는 Draft */
+    /** 정답 변경이 33줄이라(60분 실패선 28줄 이상, 목표 35줄 미만) 분량 경고(warn)만 나오는 Draft */
     private static DevDraftDto small(String code) {
-        return TaskGenFixtures.edit(TaskGenFixtures.withSolution(TaskGenFixtures.good(),
-                TaskGenFixtures.CART_START.replace("sum += 1;", "sum += 9; // FIXED")), b -> b.code(code));
+        String solved = TaskGenFixtures.CART_SOLVED.replace("sum += 44;", "").replace("sum += 43;", "").replace("sum += 42;", "")
+                .replace("sum += 41;", "").replace("sum += 40;", "");
+        return TaskGenFixtures.edit(TaskGenFixtures.withSolution(TaskGenFixtures.good(), solved), b -> b.code(code));
     }
 
     @Test

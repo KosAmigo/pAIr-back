@@ -21,7 +21,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 @EnabledIfEnvironmentVariable(named = "PAIR_LIVE_AI", matches = "1")
 class ModelClientStepLiveTest {
 
-    private static final TaskGenProperties PROPS = new TaskGenProperties(null, null, "medium", 48000, null, null, null, null, null, null, null, null, null, null, null, "high");
+    private static final TaskGenProperties PROPS = new TaskGenProperties(null, null, "medium", 48000, null, null, null, null, null, null, null, null, null, "high");
     private static final List<ModelClient.ToolSpec> TOOLS = List.of(new ModelClient.ToolSpec("get_code",
             "Return the secret code of an item. Always call this tool to learn the code.",
             "{\"type\":\"object\",\"properties\":{\"item\":{\"type\":\"string\"}},\"required\":[\"item\"],\"additionalProperties\":false}"));

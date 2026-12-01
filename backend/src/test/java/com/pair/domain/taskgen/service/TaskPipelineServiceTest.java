@@ -323,7 +323,7 @@ class TaskPipelineServiceTest {
     static BlueprintDto bizBlueprint() {
         return new BlueprintDto("캠페인 검토", "배정 후보를 검토합니다.", "campaign-review", "기획안 작성", List.of("control"), "구독 서비스 캠페인 예산을 검토한다.",
                 List.of(), List.of(new BlueprintDto.Fact(BIZ_F1, "자료/검토 안내.pdf"), new BlueprintDto.Fact(BIZ_F2, "자료/운영 메모.pdf"), new BlueprintDto.Fact(BIZ_F3, "자료/운영 메모.pdf")),
-                List.of(), List.of(new BlueprintDto.Flaw("1퍼센트는 변화 폭이고 심사 변화율은 상대 변화율이다", "운영 메모 대 검토 안내", BIZ_F2, "Q2")),
+                List.of(), List.of(new BlueprintDto.Flaw("1퍼센트는 변화 폭이고 심사 변화율은 상대 변화율이다", "운영 메모 대 검토 안내", BIZ_F2, "Q2", "1", null)),
                 List.of(new BlueprintDto.Judgment("먼저 할 작업", BIZ_F3, List.of(new BlueprintDto.Option("안내문", BIZ_F1), new BlueprintDto.Option("상담", BIZ_F3)))),
                 List.of("퍼센트포인트", "상대 변화율"), new BlueprintDto.Conclusion("새봄만 후보로 정한다.", "모두 보류한다."),
                 List.of(new BlueprintDto.Table("자료/캠페인 실적.csv", List.of("캠페인", "월", "방문자 수", "전환 건수"), List.of(List.of("새봄", "4월", "10000", "400"), List.of("새봄", "6월", "10000", "500")))),
@@ -569,7 +569,7 @@ class TaskPipelineServiceTest {
         assertThat(bp).contains("records and observations").contains("Not a fact").contains("Fact: \"견적서").contains("one raw record line");
         assertThat(TaskPromptService.blueprint(false, 20, "깊이")).contains("must already pass on the flawed starter code");
         assertThat(TaskPromptService.WRITING_DEV).contains("write only background").contains("문자 그대로 취급한다");
-        assertThat(TaskPromptService.writingBizDoc(20, false, 2)).contains("write only background");
+        assertThat(TaskPromptService.writingBizDoc(20, false, 2, 0)).contains("write only background");
         assertThat(TaskPromptService.QUESTIONS_BIZ).contains("Do not put another question's value").contains("copy the given candidates exactly");
         assertThat(TaskPromptService.answerBiz("깊이")).contains("You write only the answer keys").doesNotContain("taskFollowUp");
         assertThat(TaskPromptService.answerDev(20)).contains("situation input values exactly");
@@ -745,7 +745,7 @@ class TaskPipelineServiceTest {
         assertThat(PROPS.stage(false, "ANSWER").effort()).isEqualTo("medium");
         assertThat(PROPS.staged()).isTrue();
 
-        var custom = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, "oneshot",
+        var custom = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, "oneshot",
                 new TaskGenProperties.Stages(new TaskGenProperties.Track(null, new TaskGenProperties.Stage("m-1", "low", 5000), null, null, null, null, null), null), "high");
         assertThat(custom.staged()).isFalse();
         assertThat(custom.stage(true, "WRITING")).isEqualTo(new TaskGenProperties.Stage("m-1", "low", 5000));

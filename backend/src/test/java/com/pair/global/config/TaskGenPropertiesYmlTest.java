@@ -54,6 +54,5 @@ class TaskGenPropertiesYmlTest {
         assertThat(p.staged()).isTrue();
         // 그대로 두기로 한 값
         assertThat(p.suggestModel()).isEqualTo("gpt-6-luna");
-        assertThat(p.leakModel()).isEqualTo("gpt-6.1-terra");
     }
 }

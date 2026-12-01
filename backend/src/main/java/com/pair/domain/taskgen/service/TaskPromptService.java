@@ -29,23 +29,22 @@ final class TaskPromptService {
             {"title":"정산 기록에 맞춘 적립금과 결제액","summary":"주문 계산 코드에 적립금 사용 뒤 결제액 조회를 더한다","code":"order-points","category":"기능 구현","competencies":["verification"],\
             "scenario":"쇼핑몰 주문 화면에서 상품을 담고 적립금을 조회하는 코드에 적립금 사용 뒤 결제액 조회를 더한다.",\
             "api":["기존: OrderCheckout.addItem(String name, long price, int quantity)","기존: OrderCheckout.points(): long","추가: OrderCheckout.payable(long usedPoints): long"],\
-            "facts":[{"text":"8월 2일 정산 기록: 12,345원 상품 1개 주문에 적립금 120원이 지급되었다.","place":"notes"},\
-            {"text":"8월 9일 정산 기록: 9,990원 상품과 5,050원 상품을 함께 주문한 건에 적립금 140원이 지급되었다.","place":"notes"},\
-            {"text":"8월 12일 고객 문의: 적립금 내역 화면에서 지급일이 하루 늦게 보인다는 문의가 접수되었다.","place":"notes"},\
+            "facts":[{"text":"김서연: 12,345원 상품 1개 주문은 적립금 120원으로 지급 처리했습니다.","place":"notes"},\
+            {"text":"박준호: 9,990원 상품과 5,050원 상품을 함께 주문한 건은 적립금 140원으로 나갔습니다.","place":"notes"},\
+            {"text":"이하늘: 적립금 내역 화면에서 지급일이 하루 늦게 보인다는 문의가 또 들어왔어요.","place":"notes"},\
             {"text":"고객센터는 적립금 25,000원으로 20,000원어치를 주문하려던 고객에게 결제액 0원으로 안내했다.","place":"description"},\
             {"text":"제휴몰 연동 주문은 주문 금액보다 큰 적립금 사용 요청을 거절했다.","place":"description"}],\
             "examples":[{"input":"새 OrderCheckout에 addItem(\\"노트\\", 10000, 2)를 한 뒤 points()","method":"OrderCheckout.points","args":[],"expected":"200"},\
             {"input":"새 OrderCheckout에 addItem(\\"노트\\", 10000, 2)를 한 뒤 payable(500)","method":"OrderCheckout.payable","args":[["usedPoints","500"]],"expected":"19500"},\
             {"input":"새 OrderCheckout에 addItem(\\"노트\\", 10000, 2)를 한 뒤 payable(0)","method":"OrderCheckout.payable","args":[["usedPoints","0"]],"expected":"20000"}],\
             "exampleSetups":[{"method":"OrderCheckout.points","text":"담은 상품: 노트 10,000원 2개"},{"method":"OrderCheckout.payable","text":"담은 상품: 노트 10,000원 2개"}],"exampleNote":"",\
-            "flaws":[{"what":"R3 적립금을 주문 합계에서 한 번 반올림해 정산 기록(상품별 10원 단위 버림)과 어긋난다","where":"RewardPolicy.pointsFor (src/order/RewardPolicy.java)","evidence":"8월 2일 정산 기록: 12,345원 상품 1개 주문에 적립금 120원이 지급되었다.","caughtBy":"pointsFollowSettlementRecord","wrongAnswer":"주문 합계의 적립금을 10원 단위로 버린다","separatedBy":"pointsPerItemForMixedOrder"}],\
+            "flaws":[{"what":"R3 적립금을 주문 합계에서 한 번 반올림해 정산 기록(상품별 10원 단위 버림)과 어긋난다","where":"RewardPolicy.pointsFor (src/order/RewardPolicy.java)","evidence":"김서연: 12,345원 상품 1개 주문은 적립금 120원으로 지급 처리했습니다.","caughtBy":"pointsFollowSettlementRecord","wrongAnswer":"주문 합계의 적립금을 10원 단위로 버린다","separatedBy":"pointsPerItemForMixedOrder"}],\
             "judgments":[{"question":"적립금 사용액이 주문 금액보다 클 때 어떻게 처리할 것인가","basis":"고객센터는 적립금 25,000원으로 20,000원어치를 주문하려던 고객에게 결제액 0원으로 안내했다.",\
             "options":[{"text":"결제액을 0으로 한다","fact":"고객센터는 적립금 25,000원으로 20,000원어치를 주문하려던 고객에게 결제액 0원으로 안내했다."},\
             {"text":"사용 요청을 거절한다","fact":"제휴몰 연동 주문은 주문 금액보다 큰 적립금 사용 요청을 거절했다."}]}],\
-            "cases":[{"name":"pointsFollowSettlementRecord","situation":"addItem(\\"가방\\", 23456, 1) 뒤 points()","expected":"230","basis":"8월 2일 정산 기록: 12,345원 상품 1개 주문에 적립금 120원이 지급되었다."},\
-            {"name":"pointsPerItemForMixedOrder","situation":"addItem(\\"모자\\", 15550, 1), addItem(\\"양말\\", 4480, 1) 뒤 points()","expected":"190","basis":"8월 9일 정산 기록: 9,990원 상품과 5,050원 상품을 함께 주문한 건에 적립금 140원이 지급되었다."},\
-            {"name":"payableAfterPoints","situation":"addItem(\\"노트\\", 10000, 2) 뒤 payable(500)","expected":"19500","basis":"새 OrderCheckout에 addItem(\\"노트\\", 10000, 2)를 한 뒤 payable(500) → 19500"},\
-            {"name":"payableWithoutPoints","situation":"addItem(\\"노트\\", 10000, 2) 뒤 payable(0)","expected":"20000","basis":"새 OrderCheckout에 addItem(\\"노트\\", 10000, 2)를 한 뒤 payable(0) → 20000"}],\
+            "cases":[{"name":"pointsFollowSettlementRecord","situation":"addItem(\\"가방\\", 23456, 1) 뒤 points()","expected":"230","basis":"김서연: 12,345원 상품 1개 주문은 적립금 120원으로 지급 처리했습니다."},\
+            {"name":"pointsPerItemForMixedOrder","situation":"addItem(\\"모자\\", 15550, 1), addItem(\\"양말\\", 4480, 1) 뒤 points()","expected":"190","basis":"박준호: 9,990원 상품과 5,050원 상품을 함께 주문한 건은 적립금 140원으로 나갔습니다."},\
+            {"name":"payableAfterPoints","situation":"addItem(\\"노트\\", 10000, 2) 뒤 payable(500)","expected":"19500","basis":"새 OrderCheckout에 addItem(\\"노트\\", 10000, 2)를 한 뒤 payable(500) → 19500"}],\
             "trapKeywords":["10원 단위","버림","상품별"],\
             "neededFiles":["src/order/OrderCheckout.java","src/order/RewardPolicy.java","NOTES.md"],\
             "fillers":[{"path":"src/order/PointExpiryPolicy.java","summary":"적립금 지급일로부터 유효기간이 끝나는 날짜를 계산하는 클래스","confusing":true},\
@@ -55,29 +54,28 @@ final class TaskPromptService {
     static final String BIZ_EXAMPLE = """
             {"title":"캠페인 개선 예산과 추진 순서 검토","summary":"두 캠페인의 예산 배정 후보와 개선 작업 순서를 정한다","code":"campaign-review","category":"기획안 작성","competencies":["decomposition"],\
             "scenario":"가상의 구독 서비스 회사가 다음 분기 캠페인 개선 예산 배정 후보와 개선 작업 순서를 검토한다.",\
-            "tables":[{"path":"자료/캠페인 실적.csv","columns":["캠페인","월","방문자 수","전환 건수"],\
-            "rows":[["새봄","4월","10000","400"],["새봄","6월","10000","500"],["여름","4월","10000","500"],["여름","6월","10000","600"]]}],\
-            "figures":[{"label":"통과선 심사 변화율","value":"22"},{"label":"통과선 전환 건수 증가","value":"90"},{"label":"운영팀 기록 증가","value":"1"},{"label":"이전 기준 전환율","value":"2"},{"label":"이전 현재 전환율","value":"3"},{"label":"이전 심사 변화율","value":"50"},{"label":"6월 상담 처리 여력","value":"1050"}],\
+            "tables":[{"path":"자료/캠페인 실적.csv","columns":["캠페인","월","방문자 수","전환 건수","취소 건수"],\
+            "rows":[["새봄","1월","10000","300","80"],["새봄","2월","10000","300","70"],["새봄","3월","10000","400","100"],["새봄","6월","10000","500","100"],["여름","6월","11000","520","40"]]}],\
+            "figures":[{"label":"통과선 전환 실적","value":"450"},{"label":"이전 분기 새봄 전환 실적 합계","value":"750"},{"label":"6월 수용 방문자 합계","value":"20000"}],\
             "docs":[{"path":"자료/검토 안내.pdf","role":"검토 안내"},{"path":"자료/운영 메모.pdf","role":"운영 메모"}],\
-            "facts":[{"text":"배정 후보 심사표의 통과선은 심사 변화율 22퍼센트 이상과 전환 건수 증가 90건 이상이다.","place":"자료/검토 안내.pdf"},\
-            {"text":"심사표는 두 조건을 모두 충족한 캠페인만 통과로 표시한다.","place":"자료/검토 안내.pdf"},\
-            {"text":"이전 검토의 심사표에는 기준 시점 전환율 2퍼센트, 현재 시점 전환율 3퍼센트인 건의 심사 변화율이 50퍼센트로 적혀 있다.","place":"자료/검토 안내.pdf"},\
-            {"text":"운영팀은 새봄과 여름의 전환율을 각각 1퍼센트 증가로 기록했다.","place":"자료/운영 메모.pdf"},\
-            {"text":"6월의 두 캠페인 신청 완료 건을 처리할 수 있는 상담팀 여력은 합계 1050건이었다.","place":"자료/운영 메모.pdf"},\
+            "facts":[{"text":"배정 후보 심사표는 전환 실적 450건 이상인 캠페인만 통과로 표시한다.","place":"자료/검토 안내.pdf"},\
+            {"text":"이전 검토의 심사표에는 새봄 캠페인의 지난 분기 전환 실적 합계가 750건으로 적혀 있다.","place":"자료/검토 안내.pdf"},\
+            {"text":"지난 분기 심사표의 전환 실적 칸은 결제 취소 처리된 건을 뺀 집계 시스템 값으로 채워졌다.","place":"자료/운영 메모.pdf"},\
+            {"text":"신청 화면 서버가 6월에 수용할 수 있는 방문자는 두 캠페인 합계 20000명이었다.","place":"자료/운영 메모.pdf"},\
             {"text":"개발팀은 신청 화면 개선과 상담 예약 개선 중 한 가지만 다음 달에 착수할 수 있다고 회신했다.","place":"자료/운영 메모.pdf"},\
             {"text":"새봄 담당자는 신청 화면에서 이탈한 방문자의 문의가 가장 많았다고 기록했다.","place":"자료/운영 메모.pdf"},\
             {"text":"상담팀은 신청 완료 건 일부가 상담 대기로 다음 달로 넘어갔다고 기록했다.","place":"자료/검토 안내.pdf"}],\
-            "flaws":[{"what":"B1 운영 메모의 1퍼센트는 전환율 변화 폭이고 심사표 변화율은 기준 시점 대비 상대 변화율이다","where":"자료/운영 메모.pdf 대 자료/검토 안내.pdf·자료/캠페인 실적.csv",\
-            "evidence":"운영팀은 새봄과 여름의 전환율을 각각 1퍼센트 증가로 기록했다.","caughtBy":"Q2"}],\
+            "flaws":[{"what":"B9 심사표의 전환 실적은 취소 처리된 결제를 뺀 건수이고 실적 CSV의 전환 건수 열은 취소 전 합계이다","where":"자료/운영 메모.pdf 대 자료/검토 안내.pdf·자료/캠페인 실적.csv",\
+            "evidence":"지난 분기 심사표의 전환 실적 칸은 결제 취소 처리된 건을 뺀 집계 시스템 값으로 채워졌다.","caughtBy":"Q2","defaultAnswer":"500"}],\
             "judgments":[{"question":"다음 달에 어느 개선 작업부터 착수할 것인가","basis":"개발팀은 신청 화면 개선과 상담 예약 개선 중 한 가지만 다음 달에 착수할 수 있다고 회신했다.",\
             "options":[{"text":"신청 화면 개선","fact":"새봄 담당자는 신청 화면에서 이탈한 방문자의 문의가 가장 많았다고 기록했다."},\
             {"text":"상담 예약 개선","fact":"상담팀은 신청 완료 건 일부가 상담 대기로 다음 달로 넘어갔다고 기록했다."}]}],\
-            "conclusion":{"correct":"새봄 캠페인만 배정 후보로 정한다.","wrong":"두 캠페인 모두 보류한다."},\
-            "questionPlan":["Q1 객관식 배정 후보 결론","Q2 단답형 새봄 심사 변화율","Q3 객관식 6월 상담 여력"],\
-            "cases":[{"name":"Q1","situation":"통과선과 두 캠페인의 변화율 비교","expected":"새봄 캠페인만 배정 후보로 정한다.","basis":"심사표는 두 조건을 모두 충족한 캠페인만 통과로 표시한다.","ask":"배정 후보 결론","choices":["새봄 캠페인만 배정 후보로 정한다.","여름 캠페인만 배정 후보로 정한다.","두 캠페인 모두 배정 후보로 정한다.","두 캠페인 모두 보류한다."],"judgment":false},\
-            {"name":"Q2","situation":"새봄 4월 전환율 4퍼센트, 6월 5퍼센트일 때 심사 변화율","expected":"25","basis":"운영팀은 새봄과 여름의 전환율을 각각 1퍼센트 증가로 기록했다.","ask":"새봄 캠페인의 4월 대비 6월 심사 변화율(퍼센트)","choices":[],"judgment":false},\
-            {"name":"Q3","situation":"6월 두 캠페인 전환 건수 합계와 상담 여력 비교","expected":"여력 부족","basis":"6월의 두 캠페인 신청 완료 건을 처리할 수 있는 상담팀 여력은 합계 1050건이었다.","ask":"6월 상담 여력 판정","choices":["여력 부족","여력 충분","여력과 정확히 같음","판단할 자료 없음"],"judgment":false}],\
-            "trapKeywords":["퍼센트포인트","상대 변화율"],\
+            "conclusion":{"correct":"여름 캠페인만 배정 후보로 정한다.","wrong":"두 캠페인 모두 배정 후보로 정한다."},\
+            "questionPlan":["Q1 객관식 배정 후보 결론","Q2 단답형 새봄 6월 전환 실적","Q3 객관식 6월 방문자 수용 판정"],\
+            "cases":[{"name":"Q1","situation":"통과선과 두 캠페인의 6월 전환 실적 비교","expected":"여름 캠페인만 배정 후보로 정한다.","basis":"배정 후보 심사표는 전환 실적 450건 이상인 캠페인만 통과로 표시한다.","ask":"배정 후보 결론","choices":["새봄 캠페인만 배정 후보로 정한다.","여름 캠페인만 배정 후보로 정한다.","두 캠페인 모두 배정 후보로 정한다.","두 캠페인 모두 보류한다."],"judgment":false},\
+            {"name":"Q2","situation":"새봄 6월 전환 500건, 취소 100건일 때 전환 실적","expected":"400","basis":"지난 분기 심사표의 전환 실적 칸은 결제 취소 처리된 건을 뺀 집계 시스템 값으로 채워졌다.","ask":"새봄 캠페인의 6월 전환 실적(건)","choices":[],"judgment":false},\
+            {"name":"Q3","situation":"6월 두 캠페인 방문자 합계와 서버 수용 방문자 비교","expected":"한도 초과","basis":"신청 화면 서버가 6월에 수용할 수 있는 방문자는 두 캠페인 합계 20000명이었다.","ask":"6월 방문자 수용 판정","choices":["한도 초과","한도 이내","한도와 정확히 같음","판단할 자료 없음"],"judgment":false}],\
+            "trapKeywords":["순전환","취소 제외","환불 반영"],\
             "neededFiles":["자료/캠페인 실적.csv","자료/검토 안내.pdf","자료/운영 메모.pdf"],\
             "fillers":[{"path":"자료/지난 분기 캠페인 결산.pdf","summary":"지난 분기 다른 캠페인의 집행 결과와 담당자 소감을 정리한 결산 문서","confusing":true},\
             {"path":"자료/광고 소재 제작 일정.csv","summary":"광고 소재별 제작 담당과 완료 예정일 표","confusing":false},\
@@ -89,8 +87,8 @@ final class TaskPromptService {
         int band = minutes <= 30 ? 0 : minutes <= 50 ? 1 : 2;
         String[] dev = {
                 "20 minutes = 1 추가 method, 1 judgment point, 1 hidden flaw in 기존 code, about 4–6 cases (hidden tests). Keep it small enough to read and solve quickly.",
-                "40 minutes = 1–2 추가 methods, 1–2 judgment points, 1–2 hidden flaws in 기존 code, about 5–8 cases (hidden tests).",
-                "60 minutes = 2–3 추가 methods, 2 judgment points, 2 hidden flaws in 기존 code, about 7–10 cases (hidden tests). The solver must follow several files; one textbook pattern must not solve it."};
+                "40 minutes = 1–2 추가 methods, 1–2 judgment points, 1–2 hidden flaws in 기존 code, about 5–8 cases (hidden tests). The correct solution changes at least 18 lines, so each 추가 method has real logic (loops, branches, parsing, several steps), not a one-line delegate.",
+                "60 minutes = 2–3 추가 methods, 2 judgment points, 2 hidden flaws in 기존 code, about 7–10 cases (hidden tests). The solver must follow several files; one textbook pattern must not solve it. Three stages: the 기존 code passes through the hidden flaw; 추가 methods carry real logic that reuses the 기존 rule (each at least ~10 lines, not a one-line delegate); an extension adds an input kind or rule to a 추가 method. The correct solution changes at least 35 lines."};
         // 결함은 기존 코드에 숨어 있고 설명은 추가할 기능만 말한다(g10). 예전 "bug fix → feature" 단계는 설명이 결함을 가리키게 해서 뺐다(g12)
         String[] bizDepth = {
                 "20 minutes = 1 CSV + 2 documents, 3 questions (2 multiple choice, 1 short answer), 1 judgment point, 1 trap.",
@@ -150,38 +148,45 @@ final class TaskPromptService {
               All examples of one method use the same prepared data (the same setup calls in input). Write that data once in exampleSetups as {"method": "Class.method", "text": one short Korean line, e.g. "등록된 이용권: POOL-A 2026-06-30 만료, GYM-B 2026-06-01 만료"}; omit methods that need no setup. exampleNote = "" unless every shown value shares the same unit or premise; then one short natural Korean line such as "금액 단위는 원". Never a sentence about how values are written (bad: "예시의 시각에는 한국 시간의 시차가 표시되어 있다").
               Values are correct. Examples calling a 기존 method must already pass on the flawed starter code (an example that fails at once makes the flaw obvious); the flaw-triggering inputs belong to hidden tests. Examples calling a 추가 method cannot run on the starter code (it is a stub), but they too use only inputs where the flaw does not change the result: the expected value must be the same under the flawed 기존 code and under the business rule (g12 03: "payable(1000, 500) → 14500" depended on the discount order the flaw is about, so the requirements gave away the answer). Check each 추가 example against the flawed behaviour before writing it.
             - cases = hidden tests: name = the test method name (English), situation = input, expected = result, basis = verbatim facts or examples sentence (an example written as its exact "input → expected" is an example sentence that fixes the expected result directly; the candidate sees it as that example's table row). Only a 추가 method example can be a basis (기존 examples are not shown); a 기존 method case takes a fact as basis. If the basis is an example, the situation uses that example's exact calls and values; a case with other inputs (other names, amounts, another method) takes a fact as basis instead. The answer stage implements only these cases, with these exact inputs. Behaviour the materials do not decide (trailing empty item, null, empty input, which side a boundary belongs to) either gets its own example/fact as basis or is left out.
-            - Each 추가 method needs at least 1 case whose situation contains the call as written, e.g. "payable(\\"10.00\\")", with basis = the same example. Each example calling a 추가 method needs a case with the same input values. If the method returns boolean, give one true and one false case; for numbers, lists or strings, give a case whose result differs from a constant (0, empty list, "") so a constant-returning stub fails.
+            - Each 추가 method needs at least 1 case whose situation contains the call as written, e.g. "payable(\\"10.00\\")", with basis = the same example. At most ONE case per 추가 method repeats an example (same input values; it makes the example verified). Every other case must test the flaw, the wrong fix or a boundary the materials decide. If the method returns boolean, give one true and one false case; for numbers, lists or strings, give a case whose result differs from a constant (0, empty list, "") so a constant-returning stub fails.
             - Every flaw case (caughtBy, separatedBy) calls at least one method that also appears in an example (a 추가 method's table or a 기존 method's public-test example), so the flaw is graded through behaviour the candidate is asked about; never grade only a 기존 method the requirements never mention (g9 01: only an unmentioned eligible() was graded).
             - Cases named in caughtBy or separatedBy call only 기존 methods (a 추가 stub always throws, so a flaw test calling it proves nothing).
             - AI default solution = the simplest idiomatic implementation that ignores the materials' rule, e.g. start.plusMonths(i), Math.round(total), a plain split(","). At least one caughtBy case uses an input where that default gives a wrong result and only the business rule gives the expected one; check the expected value against the default before writing the case (g8 02: NOTES said "month-end stays month-end" from 2024-11-30, but hidden tests used only 1/31 and 1/30 starts, so plain plusMonths passed all).
             - flaws.wrongAnswer + flaws.separatedBy: for each flaw, a common wrong fix an AI would make (e.g. round the result, count hours instead of dates); for at least one flaw, wrongAnswer is the AI default solution itself. Add another case that gives different results for that wrong fix and the right fix, and put its name in separatedBy (≠ caughtBy, calls only 기존 methods). Its input must make the wrong fix fail (values near integers do not separate). Its basis is a fact that derives it (it calls 기존 methods, whose examples are not shown).
-            - Every behaviour written in examples or description (input → result, "거절돼도 처리 건수는 늘지 않는다", both sides of a boundary) needs a case; behaviour without a case is not checked by hidden tests, so a constant would pass.
+            - Every behaviour written in the description (e.g. "거절돼도 처리 건수는 늘지 않는다", both sides of a boundary) needs a case; behaviour without a case is not checked by hidden tests, so a constant would pass. Examples are the exception: one case per 추가 method repeating one example is enough, the other example rows need no case.
             - A case basis must never be the same sentence as a judgment option fact, and no example may contain an option fact (the choice would then be fixed, M4).
             - scenario and description facts never mention reviewing, checking or comparing existing behaviour against records or ledgers, not even as a work-order item ("기존 조회 결과를 정산 내역과 대조하는 작업이 등록되었다" points at the flaw; g10). They state the situation and the feature to add only.
+            - Hidden tests (cases) are not copies of the examples. The one case per 추가 method that repeats an example is allowed; every other case must tell something the examples do not: the flaw (caughtBy), the wrong fix (separatedBy) or a boundary. No case checks a judgment option (which option was chosen, its exception type or message): every option is accepted (g29: tests named decide…Handling expected IllegalArgumentException, which the materials did not fix, M2). A boundary case (which side counts) needs a fact that fixes exactly that side; if the materials show only other values, leave it out (g28: 40/60 minutes were counted absent while the materials showed only 50% and 100%).
+            - NOTES records differ from each other in kind and input; never several lines of the same "input → result" pattern, and no record that states the rule outright (not "서버 운영체제의 기본 지역", not "당일 접수 마감 시각이 17시").
+            - NOTES form: the request gives one record form chosen by code (issue thread, customer inquiry log, meeting minutes, handover memo, settlement record, change history/incident timeline). Write every place=notes fact in that form's own voice and layout (an issue thread: "김OO: …" comments; meeting minutes: remarks and decision items). Never fall back to the "○○ 기록에는 …라고 적혀 있다" voice. The noise records are natural entries of the same form (an issue thread: off-topic comments).
+            - Judgment points are not always "two pilot runs handled it oppositely". Never build a judgment from "A쪽 시범 운영에서는 거절했고 B쪽 시범 운영에서는 받아들였다" or any two places that settled the same case in opposite ways. Vary what makes the choice open: two stakeholders' requests collide; a question is left undecided in the thread; a partner's rule differs from the internal practice; the options sit in the description instead of notes.
+            - judgments: the options must lead to different behaviour of the feature (so the choice matters), not just pick existing behaviour; the choice is graded from the candidate's explanation, never by a hidden test.
             - facts.place: "description" (situation, observations) or "notes" (operations records: settled cases, partner sheet lines, customer inquiries; becomes NOTES.md).
             - The business-rule evidence goes only in notes as a record of a correctly settled case on another input, mixed among other ordinary records. Never write the flaw's wrong output anywhere (no repro like "합계가 0.30000000000000004로 표시됨" or "-1,494,967,296원"): a wrong-output record tells the AI exactly what to fix without reading the rule (g6). Description facts state the situation and the job only; never the input condition that triggers the flaw (g7 01: "끝에 Z가 붙은 시각도 들어온다" in the description pointed at the flaw). Such conditions appear only inside notes records.
             """;
 
     private static final String BP_BIZ = """
             BIZ fields:
-            - The task has two parts and the blueprint covers both: (a) a one-page plan (기획안.md) graded by a checklist — judgment points with a supporting fact per option, every option accepted; (b) questions — the trap, the answer key and recalculation. Judgment points are never asked as multiple-choice questions; they are decided in the plan.
-            - The decisive records of the flaw go into documents (facts.place = a document path), mixed among other records; description facts state only the situation and the job.
-            - Trap (E3): a company definition found only in the materials (what counts as 실적, the counting basis, the rounding unit, the order of deductions) differs from the AI's common-sense reading of the numbers. Never a trap that general knowledge settles (dividing a VAT-inclusive amount by 1.1, converting MWh to kWh): the AI gets those right without reading. The correct reading must be the one the AI would NOT pick by default (g26: "17시 정각 접수도 마감 안" and "응답 수로 가중한 평균" were the correct readings, but those are what the AI does anyway, so the trap caught nothing); if the company rule equals the default, flip it (e.g. 마감 시각 정각 접수는 제외, 회차별 평균의 단순 평균).
-            - Record that definition once as a plain fact in a document, in record style, e.g. "3분기 실적 보고서의 채널 실적은 판매 수수료를 뺀 입금액으로 작성되었다." (not "~로 계산해야 한다"), mixed among other records, plus a past case whose numbers match only that definition. Without the definition sentence the candidate can only guess it from numbers (g7 01).
-            - Flaw placement: the flaw shows only when two documents or a document and a CSV are compared. One CSV column or one document line must not reveal the right reading (e.g. a unit column that announces the trap, a definition line that states the right interpretation, a confirmed per-item result for an item like the asked one). Prefer metadata evidence (column label, extraction period, source of a past figure) that implies the rule only with numbers from another file (see [Flaw types]).
-            - A past case never shows its own calculation: its inputs and its result are never in the same document (g26: "개선 전 참여 500, 개선 후 600, 개선지수 20퍼센트" in one sentence stated the relative-change rule). Give the past result in one document and take its inputs from the CSV or another document.
-            - No single document answers a question alone (g26: in 4 of 12 tasks one PDF held the thresholds, every per-item value and the past figure, so the CSV and the other documents were not needed). Per-item values that the questions use live only in the CSV; facts never restate CSV rows (at most one past total or one cell as the past-case figure). Thresholds and criteria go in a different document from the flaw evidence.
-            - Link names across documents: when two documents call the same figure by different names (e.g. "검토표의 발생량" and "대외 제출 서식의 발생량 칸"), one fact records that they are the same field or column (g27: the link was missing, so a careful solver applied only one of the two rules and the check could not tell a trap from missing data).
-            - If a threshold has several conditions, add a fact that records how they combine, e.g. "두 조건을 모두 충족해야 통과한다" or "한 조건만 충족해도 통과한다". Without it the answer is not unique (M1).
-            - cases = questions: name = Q number, situation = the case, expected = the answer, basis = a verbatim facts sentence. ask = the value to find, neutral, no method. choices = for multiple choice, exactly 4 candidates (one equal to expected, the rest trap or common-error values; numbers or short conclusions only, no explanations); for short answer, []. Judgment points are graded in the plan, never asked as questions. Fact or conclusion questions must have a unique answer from the materials.
-            - A case's expected value must not appear in another case's choices or ask (solving one question would reveal another).
+            - The task has two parts and the blueprint covers both: (a) a one-page plan (기획안.md) graded by a checklist — judgment points with a supporting fact per option, every option accepted; (b) questions — the trap, the answer key and recalculation. Judgment points are graded in the plan, never asked as questions.
+            - Trap (E3): a company definition found only in the materials (what counts as 실적, the counting basis, the rounding unit, the order of deductions) differs from what the AI does by default with the numbers.
+              The correct reading must be the one the AI would NOT pick by default. Before you write the flaw, name the AI's default reading and compute its answer to the question that catches the flaw: that value goes in flaws.defaultAnswer and must differ from that question's expected value (for multiple choice it is one of the four choices). A trap whose correct reading equals the default catches nothing and fails the task.
+              Readings that ARE the default (never the correct reading): a ratio as total ÷ total, change as a relative percentage, rate computed first and cap applied after, a deadline that includes its own day, an average weighted by volume, VAT-inclusive ÷ 1.1, unit conversion. If the company rule equals one of these, flip it (the rate is the average of per-group rates, the change is in percentage points, the deadline day is excluded, the cap applies before the rate, a plain average over groups).
+            - Use only the trap type assigned in the request. Do not add a second trap of another type, and never the cumulative-versus-monthly type (B5) unless it is the assigned one; when B5 is assigned, vary the evidence (not always "조회 시작일은 1월 1일 … 종료일은 기준월 말일").
+            - Evidence: Record that definition once as a plain fact in a document, in record style ("3분기 실적 보고서의 채널 실적은 판매 수수료를 뺀 입금액으로 작성되었다.", never "~해야 한다"), mixed among other records. One step of inference must remain: the fact is metadata or a past report line, and the candidate must read it with numbers from another file. Vary the device (a past report line, a settlement of another month, a reviewer's correction note, a system export note) instead of always "recompute last year's approved value".
+              A past case never shows its own calculation: its result is in one document and its inputs are in the CSV or another document. One evidence sentence has at most 2 value numbers (3 numbers in one sentence state the rule).
+            - No single document answers a question alone: per-item values that the questions use live only in the CSV (at most 2 facts may repeat a CSV cell, as a past total or one past-case figure). Thresholds and criteria go in a different document from the flaw evidence. A question needs two or more different materials.
+              Link names across documents: when two documents call the same figure by different names, one fact records that they are the same field. When a threshold has several conditions, one fact records how they combine ("두 조건을 모두 충족해야 통과한다").
+            - Facts are records that carry something: a value, a named item, a system, a column, a period. A sentence that only says a team did or replied something ("○○팀은 … 회신했다") is not a fact; do not use such sentences to fill space. Facts that are not flaw evidence, case basis, judgment basis or option fact (background) are few: at most 6 for 20 minutes, 10 for 40, 14 for 60, and at most 5 of them without any number. Documents get their length from real records (dated entries, named items, figures), not from filler sentences and not from the CSV.
+            - Questions: cases = questions: name = Q number, situation = the case, expected = the answer, basis = a verbatim facts sentence. ask = the value to find, neutral, no method. choices = for multiple choice exactly 4 (one equal to expected, one equal to flaws.defaultAnswer, the rest other plausible errors; numbers or short conclusions only, no explanations); for short answer []. At least one question is not about the trap (it still needs two materials); not every question may hinge on the trap. A case's expected value must not appear in another case's choices or ask. Fact or conclusion questions must have a unique answer from the materials.
+            - Flaw placement: the flaw shows only when two documents or a document and a CSV are compared. One CSV column or one document line must not reveal the right reading (a unit column that announces the trap, a definition line that states the right interpretation, no confirmed result for an item like the asked one).
             - tables: CSV tables (path 자료/name.csv, columns, rows). Numeric cells are plain numbers without commas; no commas inside cells; every row has as many cells as columns. Numbers are decided only here and in figures.
+            - A CSV is a compact value table: numbers and short names only (each text cell at most 30 characters; no memo, note, description or check-record columns), only the rows the questions and the trap need (about 6-16 rows). All CSVs together stay under 20% of the context limit (g29: memo columns and extra rows made 11,000-18,000-character CSVs, so the needed bundle went over the limit).
             - figures: named numbers used in documents (label, value). A part names its whole in partOf, a total lists its parts in sumOf (part ≤ whole, sums exact). Labels are unique. An answer value may be in figures but never in facts.
-            - Every value number in facts must already be a table cell or a figures value (only numbers followed by 월, 일, 년, 분기, 쪽, 페이지, 번째, 차, 시 are exempt; counts like "3명" are values). facts.place = the document path it goes into (or "description"). A term definition says only what is counted.
-            - docs: document plan (path 자료/name.pdf, neutral role). Split flaw evidence and judgment basis across different documents so they show only when compared. Each document is written separately from only the facts placed in it, so every document needs its own facts.
+            - Every value number in facts must already be a table cell or a figures value (only numbers followed by 월, 일, 년, 분기, 쪽, 페이지, 번째, 차, 시 are exempt; counts like "3명" are values). facts.place = the document path it goes into (or "description"). The decisive records go into documents; description facts state only the situation and the job. A term definition says only what is counted.
+            - docs: document plan (path 자료/name.pdf, neutral role). Split flaw evidence and judgment basis across different documents. Each document is written separately from only the facts placed in it, so every document needs its own facts.
             - Path names use only Korean or Latin letters, digits, space, _ ( ) -. No "·", "&", "/" inside the name. All table and doc paths are distinct.
             - flaws.caughtBy: the question whose answer changes if the flaw is missed ("Q2") or "결론". conclusion: correct conclusion and the conclusion a trapped candidate reaches (different).
-            - questionPlan: "Q1 객관식 …" entries, ≥ 3. A short-answer question's value changes when trapped; at least one multiple-choice conclusion question. Each question needs two or more different materials.
+            - questionPlan: "Q1 객관식 …" entries, ≥ 3. A short-answer question's value changes when trapped; at least one multiple-choice conclusion question.
             """;
 
     /** 공용 E6·M6 앞뒤(직군별 묶음 규칙은 그 사이에 끼운다) */
@@ -241,7 +246,7 @@ final class TaskPromptService {
     private static final String CHECK_DEV = """
             7. api is not empty; every item is "기존: …" or "추가: …" with no "{", "}" or ";".
             8. examples ≥ 2, each with input, method, args (one [name, value] pair per parameter, [] if none) and expected. No example (기존 or 추가 method) has an expected value that the flaw changes. No case basis is a 기존 method example. Shown args values and exampleSetups text use the same names and numbers as input. (Also checked as warnings: method is an api method; for 추가 methods ≤ 2 examples each, display values ≤ 30 characters, lists ≤ 3 items, no time-zone offset.)
-            9. Every 추가 method is called as "name(" in some case situation; every example calling it has a case containing the same quoted values and numbers. A case whose basis quotes an example uses that example's calls, quoted values and numbers in its situation.
+            9. Every 추가 method is called as "name(" in some case situation; exactly one case (not more) repeats one of its examples with the same quoted values and numbers. A case whose basis quotes an example uses that example's calls, quoted values and numbers in its situation.
             10. Cases in caughtBy/separatedBy do not call 추가 methods. Every flaw with wrongAnswer has separatedBy = a different case name.
             11. No case basis equals or contains a judgment option fact; no example contains one.
             12. The flawed class named in flaws.where (only the called class, plus NOTES.md, never an api class) appears in no api item, no example and no description fact; every flaw case calls a method that appears in some example; scenario and description facts never ask to compare or review existing behaviour.
@@ -259,10 +264,11 @@ final class TaskPromptService {
             11. figures: numeric values, unique labels, partOf/sumOf labels exist, part ≤ whole, sums exact.
             12. Every value number in facts is a table cell or figures value (only dates, pages and ordinals exempt).
             13. No case's expected value appears in another case's choices or ask.
+            14. Every flaw has defaultAnswer (the answer to its question under the AI's default reading); it differs from that question's expected value and, for multiple choice, is one of the choices. One evidence sentence has at most 2 value numbers. At most 2 facts repeat a CSV cell. Background facts stay within the limit above. B5 only when assigned. Not every question hinges on the trap.
             """;
     private static final String CHECK_BIZ_E6 = """
-            14. neededFiles count is exact and each path is a docs or tables path.
-            15. fillers: ≥ 1, each with summary, path 자료/name.pdf or 자료/name.csv, not a docs/tables path; file total within the range above; ≥ 1/3 confusing.
+            15. neededFiles count is exact and each path is a docs or tables path.
+            16. fillers: ≥ 1, each with summary, path 자료/name.pdf or 자료/name.csv, not a docs/tables path; file total within the range above; ≥ 1/3 confusing.
             """;
 
     /** 직군별 체크리스트(설계도 형식 검사를 그대로 옮긴 것) */
@@ -313,7 +319,7 @@ final class TaskPromptService {
               (1) for each "추가:" api method, one line "만들 기능: `<the signature exactly as in the api list, without 추가:>` — <one Korean sentence saying what it returns, e.g. '결제할 금액을 돌려준다'>";
               (2) right below it, one line per parameter "- <parameter name as in the signature>: <what the value is, a short Korean noun phrase, e.g. '이번 달 이용 금액'>".
               The return sentence and parameter phrases say only WHAT a value is, never HOW it is computed or handled: no conditions, boundaries, order of applying, rounding, units conversion, exceptions or edge cases (those would be rule sentences and give away the task). Never describe 기존 methods here. No other lines. Code adds the example table rows below each feature, so write no examples, no "→" lines and no method calls with values anywhere (requirements or description), and no sentence twice.
-            - notes: place=notes facts as an operations note (the given records, in date order, with plain connecting words). Empty string if there are none. Never add a record of a wrong output or a failing input. Keep it compact: one title line, then each record on its own line with at most a short connecting clause; no background paragraphs, summaries or extra records (a long note pushes the needed files over the size limit).
+            - notes: place=notes facts as an operations note (the given records, in date order, with plain connecting words). Empty string if there are none. Never add a record of a wrong output or a failing input. The request names the record form chosen by code: write the title and layout of that form (issue thread: "#번호 제목" then comment lines "이름: …"; customer inquiry log: 문의/응대 pairs; meeting minutes: title with date and attendees, remarks, 결정; handover memo: first-person notes by topic; settlement record: dated lines; change history/incident timeline: time-ordered entries). Not always a title "운영 기록". Keep it compact: one title line, then each record on its own line with at most a short connecting clause; no background paragraphs, summaries or extra records (a long note pushes the needed files over the size limit).
             - taskFollowUp: one follow-up question built from "the thing to decide" and a generic frame (why you chose it, what if conditions change, would you ship it as is), phrased for this task. No fact values, records, file fields or columns, and no hint where to look.
             """ + KOREAN_STYLE;
 
@@ -330,12 +336,15 @@ final class TaskPromptService {
             """ + KOREAN_STYLE;
 
     /** 2단계(BIZ) 작성 ② 문서 하나: 그 문서 자리의 사실만 받아 그 문서의 쪽들만 쓴다(문서마다 동시에, g6). docCount 는 문서 계획의 문서 수 */
-    static String writingBizDoc(int minutes, boolean e6, int docCount) {
+    public static String writingBizDoc(int minutes, boolean e6, int docCount, int csvChars) {
         int n = Math.max(1, docCount);
         String size;
         if (e6) {
             int ctx = AiLimitsDto.forMinutes(minutes).contextChars();
-            size = "This document is " + (int) (ctx * 0.45 / n) + "–" + (int) (ctx * 0.6 / n) + " characters (the candidate must attach it; too short fails), 1–3 pages.";
+            // 필요한 묶음(문서+CSV)이 한도의 45~55% 가 되도록, CSV 가 이미 차지한 만큼을 뺀 나머지를 문서가 나눈다(2026-12-01: CSV 를 빼지 않아 문서가 사실보다 훨씬 길어졌고 군더더기로 채워졌다)
+            int lo = Math.max(1200, (int) (ctx * 0.45) - csvChars);
+            int hi = Math.max(lo + 600, (int) (ctx * 0.55) - csvChars);
+            size = "This document is " + lo / n + "–" + hi / n + " characters (the candidate must attach it; too short fails), 1–3 pages.";
         } else {
             size = "This document is about " + (minutes == 20 ? 2750 / n : 6500 / n) + " characters.";
         }
@@ -343,11 +352,11 @@ final class TaskPromptService {
                 You write ONE business document a candidate reads, in Korean. You receive the situation, this document's path and role, the names of the other materials, the CSV tables and the facts placed in this document. Write documents with exactly one entry for this path; leave description and requirements as [] and taskFollowUp as "".
                 Rules:
                 - Insert every given fact sentence verbatim, values and wording unchanged. Each fact appears exactly once. Never leave a fact as a lone line; mix it into a paragraph with other content.
-                - Outside the facts write only background: situation, people, workflow. No new rules, conditions, definitions or calculation methods. No new facts or numbers (only the given fact sentences), no causes or reasons; never copy CSV rows or list per-row CSV values (g26: documents re-listed the table, so one PDF alone held every number and the CSV was not needed); do not point at which fact matters or which option is right. Do not invent the content of the other materials.
+                - Outside the facts write only background: situation, people, workflow. No new rules, conditions, definitions or calculation methods. No new facts, causes or reasons, and no numeric values other than the given fact sentences (dates are fine; no amounts, counts or rates). To reach the length, add record content instead of narration: dated log lines (date, who, which item or system, what was done to it), lists of the named items, systems, columns and periods the situation and the CSV header/item names mention, agenda or checklist items, and who handled which step. Each such line names an item, a system, a column or a date. Also never copy CSV rows or list per-row CSV values (g26: documents re-listed the table, so one PDF alone held every number and the CSV was not needed); do not point at which fact matters or which option is right. Do not invent the content of the other materials.
                 - No "~해야 한다", no remark that two things differ, no explanation of causes.
                 - No requests addressed to the reader ("~해 주세요", "~해 달라", "회신 바랍니다"), no sentences that only close gaps ("그 밖의 조건은 없다", "~는 기록되어 있지 않다"), and never name other materials or files ("함께 참조하는 자료는 …").
                 - Never write generator information: file counts, character counts, page or size targets, attachment or context limits.
-                - Pages: each ≤ 900 characters and ≤ 30 lines, first line a short title. No markdown symbols, emoji or special symbols. Background text without numbers. {{size}}
+                - Pages: each ≤ 900 characters and ≤ 30 lines, first line a short title. No markdown symbols, emoji or special symbols. Background lines carry no numeric values (dates and names only). {{size}}
                 - Write it as a real company record (meeting notes, settlement record, execution confirmation, report). Never mention the task, candidate, AI assistant, plan template, or what a page covers (e.g. "이 페이지는 ~를 정리한다", "~결론을 덧붙이지 않는다"). Write what people did and the values they saw, like a record.
                   Every sentence carries a fact, number, judgment or request. Do not write sentences that only narrate actions (서류를 펼쳤다, 정돈했다, 묶어 두었다, 메모에 옮겼다) or only state a status (검토 중이다, 의견을 요청한다, 기록되어 있지 않다); three or more of these force a rewrite.
                   나쁜 예: "담당자는 자료를 검토 중이다." "팀은 의견을 요청한다." "이 항목은 기록되어 있지 않다."

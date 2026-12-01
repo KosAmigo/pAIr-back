@@ -28,7 +28,14 @@ final class TaskGenFixtures {
             + "        sum += 3;\n        sum += 4;\n        sum += 5;\n        sum += 6;\n        return sum;\n    }\n}\n";
 
     static final String CART_SOLVED = "package shop;\npublic class Cart {\n    int total() {\n        int sum = 0;\n        sum += 11;\n        sum += 12;\n"
-            + "        sum += 13;\n        sum += 14;\n        sum += 15;\n        sum += 16;\n        return sum; // FIXED\n    }\n}\n";
+            + "        sum += 13;\n        sum += 14;\n        sum += 15;\n        sum += 16;\n" + extraLines() + "        return sum; // FIXED\n    }\n}\n";
+
+    /** 정답 변경 줄 수가 60분 목표(35줄)를 넘도록 더하는 24줄(sum += 21 ~ 44) */
+    private static String extraLines() {
+        StringBuilder sb = new StringBuilder();
+        for (int n = 21; n <= 44; n++) sb.append("        sum += ").append(n).append(";\n");
+        return sb.toString();
+    }
 
     static final String NOTES = "# 장애 접수 메모\n- 고객 A: 쿠폰 두 장을 쓴 주문의 결제 금액이 평소보다 훨씬 적게 나옴\n"
             + "- 고객 B: 같은 쿠폰 조합인데 어제는 정상이고 오늘은 금액이 이상함\n- 접수 로그: order=1042 coupons=2 total=3100 expected=6200\n"
