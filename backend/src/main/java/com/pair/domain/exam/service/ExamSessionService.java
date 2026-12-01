@@ -84,12 +84,21 @@ public class ExamSessionService {
             s = sessions.save(new ExamSession(req.companyId(), req.title().trim(), req.startsAt(), req.endsAt(),
                     req.proctoring(), taskIds, createdBy, now));
             if (Boolean.TRUE.equals(req.serverVision())) s.changeServerVision(true);
+            if (req.scoringMode() != null) s.changeScoringMode(parseScoringMode(req.scoringMode()));
             visionRequests.sync(s);
         } catch (org.springframework.dao.DataIntegrityViolationException e) {
             // companies 외래 키 위반: 관리자가 없는 회사 번호를 넣은 경우
             throw new IllegalArgumentException("없는 회사 번호입니다: " + req.companyId());
         }
         return summary(s, now);
+    }
+
+    private static ExamSession.ScoringMode parseScoringMode(String value) {
+        try {
+            return ExamSession.ScoringMode.valueOf(value.trim());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("채점 방식은 BATCH 또는 IMMEDIATE 여야 합니다.");
+        }
     }
 
     private List<Long> liveTaskIds(List<String> codes) {
@@ -135,7 +144,7 @@ public class ExamSessionService {
         long submitted = states.values().stream().filter(ParticipantProgressService.Progress::finished).count();
         SessionSummaryResponse sum = new SessionSummaryResponse(s.getId(), s.getCompanyId(), s.getTitle(), s.getStartsAt(), s.getEndsAt(), s.isProctoring(),
                 s.phase(now), tasks.codesInOrder(s.getTaskIds()), ps.size(), entered, submitted, s.getCanceledAt(), 0, s.getCreatedAt(), s.isServerVision(),
-                companyName(s.getCompanyId()));
+                companyName(s.getCompanyId()), s.getScoringMode());
         return new SessionDetailResponse(sum, now, s.getClosedAt(), ps.stream().map(p -> ParticipantResponse.from(p, states.get(p.getId()), now)).toList());
     }
 
@@ -150,6 +159,7 @@ public class ExamSessionService {
         if (req.serverVision() != null && req.serverVision() != s.isServerVision()) {
             s.changeServerVision(req.serverVision());
         }
+        if (req.scoringMode() != null) s.changeScoringMode(parseScoringMode(req.scoringMode())); // 시작 전 회차만 여기까지 오므로 채점에 들어간 응시에는 영향이 없다
         if (!s.getCompanyId().equals(req.companyId())) throw new IllegalArgumentException("다른 회사의 회차로 옮길 수 없습니다.");
         validateSchedule(req, now);
         List<Long> taskIds = liveTaskIds(req.taskIds());
@@ -360,7 +370,7 @@ public class ExamSessionService {
                                            String companyName) {
         return new SessionSummaryResponse(s.getId(), s.getCompanyId(), s.getTitle(), s.getStartsAt(), s.getEndsAt(), s.isProctoring(), s.phase(now),
                 tasks.codesInOrder(s.getTaskIds()), c == null ? 0 : c.getTotal(), c == null ? 0 : c.getEntered(), submitted,
-                s.getCanceledAt(), open, s.getCreatedAt(), s.isServerVision(), companyName);
+                s.getCanceledAt(), open, s.getCreatedAt(), s.isServerVision(), companyName, s.getScoringMode());
     }
 
     /** 회사 이름(삭제한 회사도 이름은 그대로). 없으면 null */

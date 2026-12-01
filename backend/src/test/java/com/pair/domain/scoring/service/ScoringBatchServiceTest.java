@@ -48,6 +48,7 @@ class ScoringBatchServiceTest {
     ScoringBatchRepository jobs = mock(ScoringBatchRepository.class);
     ScoringResultRepository records = mock(ScoringResultRepository.class);
     AttemptRepository attempts = mock(AttemptRepository.class);
+    com.pair.domain.exam.repository.ExamParticipantRepository participants = mock(com.pair.domain.exam.repository.ExamParticipantRepository.class);
     AttemptStateRepository store = mock(AttemptStateRepository.class);
     BatchClient batch = mock(BatchClient.class);
     PlatformTransactionManager tm = mock(PlatformTransactionManager.class);
@@ -57,7 +58,7 @@ class ScoringBatchServiceTest {
     @BeforeEach
     void setUp() {
         when(tm.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-        svc = new ScoringBatchService(scoring, jobs, records, attempts, store, batch, new ObjectMapper(), tm, 10);
+        svc = new ScoringBatchService(scoring, jobs, records, attempts, participants, store, batch, new ObjectMapper(), tm, 10);
         setNow(T0);
         PromptVersionStateDto v = new PromptVersionStateDto("v1", "v1", null, T0, null, "규칙", Map.of());
         ScoringService.Options opt = new ScoringService.Options(v, 1);
@@ -102,6 +103,16 @@ class ScoringBatchServiceTest {
         assertThat(svc.accepts("1")).isTrue();
         assertThat(svc.accepts("2")).isFalse();
         assertThat(svc.accepts("3")).isFalse();
+    }
+
+    @Test
+    void 회차_채점_방식이_IMMEDIATE_면_배치_대상이_아니다() {
+        when(attempts.findById(1L)).thenReturn(Optional.of(Attempt.live(11L, 1L, "m", T0)));
+        when(attempts.findById(2L)).thenReturn(Optional.of(Attempt.live(12L, 1L, "m", T0)));
+        when(participants.findScoringModeByParticipantId(11L)).thenReturn(Optional.of(com.pair.domain.exam.entity.ExamSession.ScoringMode.BATCH));
+        when(participants.findScoringModeByParticipantId(12L)).thenReturn(Optional.of(com.pair.domain.exam.entity.ExamSession.ScoringMode.IMMEDIATE));
+        assertThat(svc.accepts("1")).isTrue();
+        assertThat(svc.accepts("2")).isFalse();
     }
 
     @Test
