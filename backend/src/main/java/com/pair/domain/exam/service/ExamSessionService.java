@@ -58,11 +58,14 @@ public class ExamSessionService {
     private final ExamProperties props;
     private final Clock clock;
     private final AuthAccountRepository accounts;
+    private final com.pair.domain.company.repository.CompanyRepository companies;
 
     public ExamSessionService(ExamSessionRepository sessions, ExamParticipantRepository participants, TaskCatalogService tasks,
             ApplicationEventPublisher events, SnapshotStorage storage, TaskConsoleService publications,
             com.pair.domain.exam.repository.ProctorEventRepository proctorEvents, com.pair.domain.attempt.repository.AttemptRepository attemptRecords,
-            ParticipantProgressService progress, ExamProperties props, Clock clock, AuthAccountRepository accounts) {
+            ParticipantProgressService progress, ExamProperties props, Clock clock, AuthAccountRepository accounts,
+            com.pair.domain.company.repository.CompanyRepository companies) {
+        this.companies = companies;
         this.sessions = sessions;
         this.participants = participants;
         this.tasks = tasks;
@@ -115,6 +118,8 @@ public class ExamSessionService {
     private List<SessionSummaryResponse> summaries(List<ExamSession> list, Instant now) {
         if (list.isEmpty()) return List.of();
         List<Long> ids = list.stream().map(ExamSession::getId).toList();
+        // 회사 이름은 회차마다 묻지 않고 한 번에 읽는다
+        Map<Long, String> names = companyNames(list.stream().map(ExamSession::getCompanyId).distinct().toList());
         Map<Long, ExamParticipantRepository.SessionCounts> counts = participants.countBySessionIds(ids).stream()
                 .collect(Collectors.toMap(ExamParticipantRepository.SessionCounts::getSessionId, Function.identity()));
         Map<Long, Long> submitted = attemptRecords.countSubmittedBySessionIds(ids).stream()
@@ -124,7 +129,7 @@ public class ExamSessionService {
                 .collect(Collectors.toMap(com.pair.domain.exam.repository.ProctorEventRepository.SessionOpenCount::getSessionId,
                         com.pair.domain.exam.repository.ProctorEventRepository.SessionOpenCount::getOpen));
         return list.stream().map(s -> summary(s, counts.get(s.getId()), submitted.getOrDefault(s.getId(), 0L),
-                open.getOrDefault(s.getId(), 0L), now)).toList();
+                open.getOrDefault(s.getId(), 0L), now, names.get(s.getCompanyId()))).toList();
     }
 
     /** 관리자: 모든 회사의 회차 */
@@ -142,7 +147,8 @@ public class ExamSessionService {
         long entered = ps.stream().filter(p -> p.getEnteredAt() != null).count();
         long submitted = states.values().stream().filter(ParticipantProgressService.Progress::finished).count();
         SessionSummaryResponse sum = new SessionSummaryResponse(s.getId(), s.getCompanyId(), s.getTitle(), s.getStartsAt(), s.getEndsAt(), s.isProctoring(),
-                s.phase(now), tasks.codesInOrder(s.getTaskIds()), ps.size(), entered, submitted, s.getCanceledAt(), 0, s.getCreatedAt(), s.isServerVision());
+                s.phase(now), tasks.codesInOrder(s.getTaskIds()), ps.size(), entered, submitted, s.getCanceledAt(), 0, s.getCreatedAt(), s.isServerVision(),
+                companyName(s.getCompanyId()));
         return new SessionDetailResponse(sum, now, s.getClosedAt(), ps.stream().map(p -> ParticipantResponse.from(p, states.get(p.getId()), now)).toList());
     }
 
@@ -356,12 +362,24 @@ public class ExamSessionService {
     }
 
     private SessionSummaryResponse summary(ExamSession s, ExamParticipantRepository.SessionCounts c, Instant now) {
-        return summary(s, c, 0, 0, now);
+        return summary(s, c, 0, 0, now, companyName(s.getCompanyId()));
     }
 
-    private SessionSummaryResponse summary(ExamSession s, ExamParticipantRepository.SessionCounts c, long submitted, long open, Instant now) {
+    private SessionSummaryResponse summary(ExamSession s, ExamParticipantRepository.SessionCounts c, long submitted, long open, Instant now,
+                                           String companyName) {
         return new SessionSummaryResponse(s.getId(), s.getCompanyId(), s.getTitle(), s.getStartsAt(), s.getEndsAt(), s.isProctoring(), s.phase(now),
                 tasks.codesInOrder(s.getTaskIds()), c == null ? 0 : c.getTotal(), c == null ? 0 : c.getEntered(), submitted,
-                s.getCanceledAt(), open, s.getCreatedAt(), s.isServerVision());
+                s.getCanceledAt(), open, s.getCreatedAt(), s.isServerVision(), companyName);
+    }
+
+    /** 회사 이름(삭제한 회사도 이름은 그대로). 없으면 null */
+    private String companyName(Long companyId) {
+        return companyId == null ? null : companies.findById(companyId).map(com.pair.domain.company.entity.Company::getName).orElse(null);
+    }
+
+    private Map<Long, String> companyNames(List<Long> companyIds) {
+        Map<Long, String> out = new java.util.HashMap<>();
+        companies.findAllById(companyIds).forEach(c -> out.put(c.getId(), c.getName()));
+        return out;
     }
 }
