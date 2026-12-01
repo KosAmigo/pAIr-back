@@ -16,6 +16,7 @@ import com.pair.domain.rating.repository.RatingEventRepository;
 import com.pair.domain.rating.repository.TaskRatingRepository;
 import com.pair.domain.rating.repository.UserRatingRepository;
 import com.pair.domain.stats.service.AdminStatsService;
+import com.pair.domain.task.repository.TaskRepository;
 import com.pair.global.config.RatingProperties;
 import com.pair.global.security.CurrentUser;
 import jakarta.persistence.EntityManager;
@@ -36,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 자가진단 MMR (pAIr-docs 기획/자가진단_MMR_티어_기획안.md). 사용자는 과제를 상대로 Elo 로 겨룬다.
  * <ul>
+ *   <li>언어를 골라 푸는 과제는 언어판 전체를 기준 과제 하나로 센다.</li>
  *   <li>반영: 사용자·과제마다 처음 시작한 자가진단 응시(복기 분기 제외, 지운 응시 포함) 하나. 일반 회원만.</li>
  *   <li>과제 MMR: 응시자 평균 MMR + 400·log10(1/평균 점수 − 1), 둘 다 베이지안 보정(§4.2).</li>
  *   <li>사용자 MMR: R + K·(S − E), K 는 반영 횟수·시즌 초반에 따라(§4.3).</li>
@@ -58,6 +60,7 @@ public class RatingService {
     private final AuthAccountRepository accounts;
     private final ObjectMapper json;
     private final EntityManager em;
+    private final TaskRepository taskRows;
 
     /** 채점이 끝난 응시를 MMR 에 반영한다. 첫 응시가 아니거나 대상이 아니면 아무것도 하지 않는다 */
     @Transactional
@@ -73,7 +76,8 @@ public class RatingService {
         AttemptReport r = reports.findById(attemptId).orElse(null);
         Double score = r == null ? null : AdminStatsService.scoreOf(json, r.getReport());
         if (score == null) return Outcome.NOT_ELIGIBLE;
-        apply(a.getId(), a.getUserId(), a.getTaskId(), score, r.getUpdatedAt());
+        Long groupId = taskRows.findById(a.getTaskId()).orElseThrow().groupId();
+        apply(a.getId(), a.getUserId(), groupId, score, r.getUpdatedAt());
         return Outcome.APPLIED;
     }
 

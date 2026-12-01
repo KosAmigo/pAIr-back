@@ -49,7 +49,8 @@ public interface AttemptReportRepository extends JpaRepository<AttemptReport, Lo
             select a.userId as userId, a.id as attemptId, a.forkedFromCheckpointId as forkedFrom, r.report as report,
                    r.updatedAt as scoredAt, u.nickname as nickname, u.rankingPublic as rankingPublic
             from AttemptReport r, com.pair.domain.attempt.entity.Attempt a, com.pair.domain.auth.entity.AuthAccount u
-            where r.attemptId = a.id and u.id = a.userId and a.taskId = :taskId
+            where r.attemptId = a.id and u.id = a.userId
+              and a.taskId in (select t.id from com.pair.domain.task.entity.Task t where t.id = :taskId or t.baseTaskId = :taskId)
               and a.mode = com.pair.domain.attempt.entity.Attempt.Mode.SELF and a.deletedAt is null
               and u.role = com.pair.global.security.CurrentUser.Role.USER and u.memberStatus = 'ACTIVE'
               and r.updatedAt >= :from and r.updatedAt < :to
