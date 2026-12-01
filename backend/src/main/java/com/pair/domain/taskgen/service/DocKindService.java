@@ -64,6 +64,7 @@ public final class DocKindService {
                 if (l.startsWith("소제목:")) headings = l.substring(4).isBlank() ? List.of() : List.of(l.substring(4).strip().split("\\s*\\|\\s*"));
                 else if (l.startsWith("필수:")) required = List.of(l.substring(3).strip().split("\\s*,\\s*"));
                 else if (l.startsWith("최소:")) min = Integer.parseInt(l.substring(3).strip());
+                else if (l.startsWith("말투:")) guide.append("말투(문장 끝맺음, 사실 문장은 원문 그대로 두고 그 밖의 문장에 적용): ").append(l.substring(3).strip()).append('\n');
                 else if (l.startsWith("머리 정보:")) guide.append("머리 정보 키(\"키: 값\" 줄, 맨 앞): ").append(l.substring(6).strip()).append('\n');
                 else if (l.startsWith("틀:")) inGuide = true;
             }
@@ -270,5 +271,61 @@ public final class DocKindService {
         }
         return hit >= Math.min(kind.min(), kind.headings().size()) ? null
                 : "소제목이 모자랍니다(" + kind.headings() + " 중 " + kind.min() + "개 이상, 없는 것: " + missing + ")";
+    }
+
+    // ── 문서 종류별 말투(g34, 경고) ──
+
+    public static final String VOICE_CHECK = "문서 종류와 말투가 맞음";
+    /** 말투를 보려면 본문 문장이 이만큼은 있어야 한다 */
+    static final int VOICE_MIN_SENTENCES = 5;
+    /** 종류에 안 맞는 끝맺음이 이 비율(%) 이상이면 경고 */
+    static final int VOICE_BAD_PERCENT = 60;
+    private static final Pattern FORMAL_END = Pattern.compile("니다[.]?$");
+    private static final Pattern PLAIN_END = Pattern.compile("[가-힣]다[.]?$");
+
+    /** 평서체 "~다"(~니다 아님)로 끝나는 문장인가 */
+    static boolean plainEnding(String sentence) {
+        String t = sentence.strip().replaceAll("[\\s)\"'”’]+$", "");
+        return PLAIN_END.matcher(t).find() && !FORMAL_END.matcher(t).find();
+    }
+
+    /** 본문 문장(머리 정보·소제목·표 줄 뺀 것) */
+    private static List<String> bodySentences(List<String> pages) {
+        List<String> out = new ArrayList<>();
+        for (String page : pages) {
+            for (String line : TaskWritingService.withoutHeaderLines(PdfMarkdownService.plain(page)).split("\\R")) {
+                String t = line.strip().replaceFirst("^[-*]\\s+", "");
+                if (t.isEmpty() || t.startsWith("#") || t.startsWith("|") || t.length() < 6) continue;
+                for (String s : TaskWritingService.sentences(t)) if (s.strip().length() >= 6) out.add(s.strip());
+            }
+        }
+        return out;
+    }
+
+    /** 종류와 말투가 크게 어긋나면 문제 문장, 아니면 null. 회의록·공문·메일만 본다(보고서·정산서는 서술과 표를 섞어 쓰므로 보지 않는다) */
+    static String voiceProblem(String kind, List<String> pages) {
+        if (kind == null || pages == null) return null;
+        boolean plainIsBad = kind.equals("회의록") || kind.equals("공문") || kind.equals("메일");
+        if (!plainIsBad) return null;
+        List<String> body = bodySentences(pages);
+        if (body.size() < VOICE_MIN_SENTENCES) return null;
+        long plain = body.stream().filter(DocKindService::plainEnding).count();
+        if (plain * 100 < (long) body.size() * VOICE_BAD_PERCENT) return null;
+        String want = kind.equals("회의록") ? "개조식(명사·\"~함\"으로 끝)" : kind.equals("공문") ? "격식체(\"~합니다/~바랍니다\")" : "존댓말(\"~드립니다/~입니다\")";
+        String sample = body.stream().filter(DocKindService::plainEnding).limit(2).collect(java.util.stream.Collectors.joining(" / "));
+        return "본문 문장 " + body.size() + "개 중 " + plain + "개가 평서체 \"~다\"로 끝납니다(" + kind + "은 " + want + "): " + sample;
+    }
+
+    /** 경고만: 문서 종류 말투와 크게 어긋나는 문서 */
+    public static GenCheckResultDto voiceCheck(BlueprintDto bp, List<BizDraftDto.DocDraft> docs) {
+        Map<String, String> assigned = assign(bp.docs());
+        List<String> bad = new ArrayList<>();
+        for (var d : docs == null ? List.<BizDraftDto.DocDraft>of() : docs) {
+            String kind = assigned.get(d.path());
+            String problem = voiceProblem(kind, d.pages());
+            if (problem != null) bad.add(BizCheckService.titleOf(d.path()) + "(" + kind + "): " + problem);
+        }
+        return bad.isEmpty() ? new GenCheckResultDto(VOICE_CHECK, true, "문서 종류에 맞는 말투입니다.")
+                : new GenCheckResultDto(VOICE_CHECK, false, String.join(" / ", bad), GenCheckResultDto.WARN);
     }
 }

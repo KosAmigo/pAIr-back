@@ -25,6 +25,9 @@ final class MaterialGateService {
     static final double CONFUSING_MIN_SHARE = 1.0 / 3;
     /** 자료 전체는 한도의 2배 이상 */
     static final double TOTAL_MIN_RATIO = 2.0;
+    /** 필러 파일 하나의 분량 배수(필요한 파일 평균 대비): 헷갈리는 자료 목표, 그 밖의 필러 상한(분량 범위가 겹치도록, g34) */
+    static final double LIKE_RATIO = 1.5;
+    static final double PLAIN_MAX_RATIO = 2.0;
     /** 단계 4' 가 노리는 자료 전체(한도의 2.3배): 2배 선에 아슬아슬하게 걸리지 않게 여유를 둔다 */
     static final double TOTAL_TARGET_RATIO = 2.3;
 
@@ -203,12 +206,20 @@ final class MaterialGateService {
             return out;
         }
         int neededCount = Math.max(1, bp.neededFiles() == null ? 1 : bp.neededFiles().size());
-        int like = Math.max(800, (int) Math.round(neededChars / (double) neededCount / 100.0) * 100); // 필요한 파일 하나의 평균
-        like = Math.min(like, even); // 고르게 나눈 분량보다 크게 만들지는 않는다
+        int avg = Math.max(800, (int) Math.round(neededChars / (double) neededCount / 100.0) * 100); // 필요한 파일 하나의 평균
         int target = (int) Math.ceil(limits.contextChars() * TOTAL_TARGET_RATIO);
+        // g34: 필요한 문서는 3~8쪽인데 아무 관련 없는 필러는 20쪽 이상이라 분량으로 필요한 문서가 티 났다. 분량 범위를 겹치게:
+        // 헷갈리는 자료는 필요한 파일 평균의 1.5배, 그 밖의 필러는 평균의 2배까지만 쓰고, 그래도 전체 목표에 모자라면 필러 모두 같은 분량으로 나눈다(필러 수가 많을수록 상한 안에서 맞음)
+        int like = (int) Math.round(avg * LIKE_RATIO / 100.0) * 100;
+        int cap = (int) Math.round(avg * PLAIN_MAX_RATIO / 100.0) * 100;
         int rest = Math.max(0, target - neededChars - like * confusing.size());
-        int each = Math.max(800, (int) Math.ceil(rest / (double) plain.size() / 100.0) * 100);
-        for (var f : bp.fillers()) out.put(f.path(), f.confusingFlag() ? like : each);
+        int each = (int) Math.ceil(rest / (double) plain.size() / 100.0) * 100;
+        if (each > cap) { // 상한으로는 전체 목표에 모자란다: 필러 모두 같은 분량으로 고르게 나눈다(분량 차이가 가장 작다)
+            for (var f : bp.fillers()) out.put(f.path(), even);
+            return out;
+        }
+        each = Math.max(800, each);
+        for (var f : bp.fillers()) out.put(f.path(), f.confusingFlag() ? Math.max(800, like) : each);
         return out;
     }
 

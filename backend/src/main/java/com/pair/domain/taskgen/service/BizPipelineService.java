@@ -58,7 +58,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 || n.equals(BizCheckService.HIDDEN_FLAW) || n.equals(BizCheckService.TRAP_QUESTION)) return EnumSet.of(Stage.ANSWER);
         if (n.equals(TaskPipelineService.MENTION_CHECK) || n.equals(TaskPipelineService.FILLER_CHECK) || n.equals(TaskPipelineService.GEN_META_CHECK)) return EnumSet.of(Stage.WRITING);
         if (n.equals(TaskWritingService.CIRCULAR_CHECK)) return EnumSet.of(Stage.WRITING); // 사건 없는 순환 문장이 많다: 문서를 다시 쓴다
-        if (n.equals(DocKindService.CHECK)) return EnumSet.of(Stage.WRITING); // 머리 정보·소제목이 틀과 다르다: 문서를 다시 쓴다
+        if (n.equals(DocKindService.CHECK) || n.equals(DocKindService.VOICE_CHECK)) return EnumSet.of(Stage.WRITING); // 머리 정보·소제목이 틀과 다르다: 문서를 다시 쓴다
         if (n.equals(TaskPipelineService.FLAW_POINTER_CHECK)) return EnumSet.of(Stage.WRITING);
         if (n.equals(BizCheckService.FOLLOW_UP) || n.equals(TaskPipelineService.DUPLICATE_CHECK) || n.equals(TaskPipelineService.META_CHECK)) return EnumSet.of(Stage.WRITING);
         if (n.equals(BizCheckService.TRAP) || n.equals(BizCheckService.LEAK) || n.equals(BizCheckService.JUDGMENT) || n.equals(TaskPipelineService.FACTS_CHECK)
@@ -277,6 +277,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             out.add(problems.isEmpty() ? new GenCheckResultDto(BLUEPRINT_CHECK, true, "설계도와 숫자표가 정합합니다.")
                     : new GenCheckResultDto(BLUEPRINT_CHECK, false, String.join(" / ", problems)));
             out.add(DocKindService.check(bp, writing.documents()));
+            out.add(DocKindService.voiceCheck(bp, writing.documents()));
             out.add(TaskWritingService.factsCheck(bp, visibleText(), ""));
             out.add(TaskWritingService.basisCheck(bp, visibleText()));
             List<String> pages = new ArrayList<>();

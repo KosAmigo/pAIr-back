@@ -398,6 +398,10 @@ final class TaskWritingService {
     /** 이 길이(띄어쓰기 뺀 글자 수)보다 짧은 자료 이름은 지목 동사가 있을 때만 지목으로 본다 */
     private static final int SHORT_NAME = 7;
 
+    private static String deptStem(String dept) {
+        return DEPARTMENT.matcher(dept).replaceFirst(m -> m.group().substring(0, m.group().length() - m.group(1).length()));
+    }
+
     static GenCheckResultDto bizMaterialPointerCheck(BlueprintDto bp, List<String> description, List<String> requirements, List<String> questions) {
         List<String> hits = new ArrayList<>();
         java.util.Map<String, List<String>> parts = new java.util.LinkedHashMap<>();
@@ -414,7 +418,8 @@ final class TaskWritingService {
             for (var e : parts.entrySet()) {
                 for (String s : sentences(String.join("\n", e.getValue()))) {
                     String sf = s.replaceAll("\\s+", "");
-                    String dept = depts.stream().filter(sf::contains).findFirst().orElse(null);
+                    // 부분 일치도 지목: "서비스기획팀" 이름이면 설명의 "서비스기획 담당자"도 잡는다(g34). 줄기(팀·본부 등을 뺀 말)가 3글자 이상일 때만
+                    String dept = depts.stream().filter(d -> sf.contains(d) || (deptStem(d).length() >= 3 && sf.contains(deptStem(d)))).findFirst().orElse(null);
                     if (dept != null) {
                         hits.add("[" + e.getKey() + "] 필요한 자료 '" + name + "' 의 부서명 '" + dept + "': " + s.strip());
                         break;
@@ -458,6 +463,9 @@ final class TaskWritingService {
 
     private static final Pattern FILLER = Pattern.compile("(펼쳤|펼쳐 [놓두]|정돈했|정리해 [놓두]|묶어 [두놓]|옮겨 [적놓]|옮겼|꺼내 [놓두]|훑어보았|넘겨 보았|올려 [놓두])[가-힣 ]{0,6}[.]?$");
 
+    /** 내용 없는 덧붙임 문장("…를 업무 표기로 남겼다", "…에 함께 적었다"): 무엇을 했는지 없이 어디에 남겼는지만 말한다(g34) */
+    private static final Pattern EMPTY_NOTE = Pattern.compile("(함께|따로|같이|별도로)\\s*(적었|남겼|적어|기록했|표기했)|(표기|메모|기록|업무 표기|비고)(로|으로)\\s*(남겼|적었|옮겼|적어)[가-힣 ]{0,6}[.]?$");
+
     private static final Pattern PERSON_SUBJECT = Pattern.compile("(담당자|팀장|[가-힣]{0,6}팀)(은|는|이|가|에서는)\\s");
     private static final Pattern STATUS_END = Pattern.compile("(중이다|중입니다|요청한다|요청했다|요청하였다|요청합니다|않다|않았다|않습니다|했다|하였다|했습니다|한다|합니다)[.]?$");
     private static final int REPEAT_LIMIT = 3;
@@ -478,12 +486,44 @@ final class TaskWritingService {
      */
     static GenCheckResultDto fillerCheck(String documentText) {
         List<String> hits = new ArrayList<>();
-        for (String s : sentences(documentText)) if (FILLER.matcher(s.strip()).find()) hits.add(s);
+        for (String s : sentences(documentText)) if (FILLER.matcher(s.strip()).find() || (!s.matches(".*\\d.*") && EMPTY_NOTE.matcher(s.strip()).find())) hits.add(s);
         List<String> repeated = repeatedFiller(documentText);
         repeated.stream().filter(r -> !hits.contains(r)).forEach(hits::add);
+        // g34: "…에는 …로 등록되어 있다/기재되어 있다" 한 틀의 반복, 사실 뒤에 덧붙이는 부정문("…참고 금액은 아니었다", "…요청은 남아 있지 않다")
+        List<String> frames = repeatedFrame(documentText);
+        List<String> negations = appendedNegations(documentText);
+        frames.stream().filter(r -> !hits.contains(r)).forEach(hits::add);
+        negations.stream().filter(r -> !hits.contains(r)).forEach(hits::add);
         if (hits.isEmpty()) return new GenCheckResultDto(TaskPipelineService.FILLER_CHECK, true, "동작만 서술하는 문장이 없습니다.");
-        return new GenCheckResultDto(TaskPipelineService.FILLER_CHECK, false, "문서에 사람의 동작만 서술하거나 같은 꼴로 되풀이되는 문장이 있습니다(" + hits.size() + "개): "
-                + String.join(" / ", hits.subList(0, CIRCULAR_MIN)), GenCheckResultDto.WARN);
+        String kind = (frames.isEmpty() ? "" : " 같은 틀('…에는 …로 등록·기재되어 있다')이 " + frames.size() + "개 되풀이되고")
+                + (negations.isEmpty() ? "" : " 덧붙이는 부정문이 " + negations.size() + "개 있고");
+        return new GenCheckResultDto(TaskPipelineService.FILLER_CHECK, false, "문서에 사람의 동작만 서술하거나 같은 꼴로 되풀이되는 문장이 있습니다(" + hits.size() + "개):" + kind + " "
+                + String.join(" / ", hits.subList(0, Math.min(CIRCULAR_MIN, hits.size()))), GenCheckResultDto.WARN);
+    }
+
+    /** "…에는 … 등록·기재·기록·표기·입력되어 있다 / … 적혀 있다" 한 틀 */
+    private static final Pattern RECORD_FRAME = Pattern.compile("(에는|에서는|에도)\\s.*((등록|기재|기록|표기|입력)(되어|돼)\\s*있(다|었다)|적혀\\s*있(다|었다))[.]?$");
+    /** 사실 뒤에 덧붙이는 부정문: "…참고 금액은 아니었다", "…요청은 남아 있지 않다", "…기록은 없었다" */
+    private static final Pattern NEGATION_TAIL = Pattern.compile("(아니었다|아니다|남아\\s*있지\\s*않(다|았다)|없었다|없다|않았다)[.]?$");
+    /** 한 문서에서 이 수 이상이면 반복으로 본다(경고) */
+    static final int FRAME_LIMIT = 4;
+    static final int NEGATION_LIMIT = 3;
+
+    /** 같은 "등록되어 있다" 틀 문장이 FRAME_LIMIT 개 이상이면 그 문장들. 아니면 빈 목록 */
+    static List<String> repeatedFrame(String documentText) {
+        List<String> hits = new ArrayList<>();
+        for (String s : sentences(documentText)) if (RECORD_FRAME.matcher(s.strip()).find()) hits.add(s);
+        return hits.size() >= FRAME_LIMIT ? hits : List.of();
+    }
+
+    /** 숫자 없이 부정으로 끝나는 짧은 덧붙임 문장이 NEGATION_LIMIT 개 이상이면 그 문장들. 아니면 빈 목록 */
+    static List<String> appendedNegations(String documentText) {
+        List<String> hits = new ArrayList<>();
+        for (String s : sentences(documentText)) {
+            String t = s.strip();
+            if (t.length() <= 60 && !t.matches(".*\\d.*") && NEGATION_TAIL.matcher(t).find()) hits.add(s);
+        }
+        return hits.size() >= NEGATION_LIMIT ? hits : List.of();
     }
 
     static final String CIRCULAR_CHECK = "문서가 사건 없이 항목만 나열하지 않음";

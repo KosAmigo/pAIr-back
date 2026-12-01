@@ -216,6 +216,7 @@ final class TaskReviewService {
                 sb.append(visibleBiz(d, true)).append(answers(d));
             }
             case ANSWER_KEY -> {
+                sb.append("[함정(설계도, 출제자만 아는 정보. 아래 \"함정 예외\" 참고)]\n").append(flawsDetailed(bp));
                 sb.append("[판단 지점(설계도)]\n").append(StageCallService.json(bp == null ? List.of() : bp.judgments())).append('\n');
                 sb.append("[설계도 사례(기대 결과)]\n").append(StageCallService.json(bp == null ? List.of() : bp.cases())).append('\n');
                 sb.append(questions(d, true));
@@ -262,6 +263,23 @@ final class TaskReviewService {
         return ExampleLineService.shown(bp, e) ? "예(요구사항 줄: " + ExampleLineService.line(e) + ")" : "예(기존 메서드라 요구사항에 안 나오고 공개 테스트에만 있음)";
     }
 
+    /**
+     * 함정을 근거 문장과 기대 오답까지 적은 것(일관성·정답 키 점검용). 함정 때문에 생기는 숫자·표기 차이를 자료 불일치로 보거나
+     * 함정 근거가 간접 근거뿐이라고 결함으로 보는 오탐을 막는다(g34 agency C3, quarterly C2, donation M2)
+     */
+    static String flawsDetailed(BlueprintDto bp) {
+        if (bp == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (var f : bp.flaws()) {
+            sb.append("- ").append(f.what()).append(" (위치: ").append(f.where()).append(')');
+            if (f.evidence() != null && !f.evidence().isBlank()) sb.append(" | 근거 문장: ").append(f.evidence());
+            if (f.wrongAnswer() != null && !f.wrongAnswer().isBlank()) sb.append(" | 함정에 빠진 기대 오답: ").append(f.wrongAnswer());
+            if (f.caughtBy() != null && !f.caughtBy().isBlank()) sb.append(" | 확인 문항: ").append(f.caughtBy());
+            sb.append('\n');
+        }
+        return sb.toString();
+    }
+
     private static String flaws(BlueprintDto bp) {
         if (bp == null) return "";
         StringBuilder sb = new StringBuilder();
@@ -287,7 +305,7 @@ final class TaskReviewService {
 
     /** 일관성 경고용: 출제자가 일부러 넣은 것(모순으로 보지 않게 알린다) */
     private static String intended(BlueprintDto bp) {
-        StringBuilder sb = new StringBuilder("[의도한 결함(모순으로 보지 않음)]\n").append(flaws(bp)).append("[판단 지점(의도한 모호함)]\n");
+        StringBuilder sb = new StringBuilder("[의도한 결함(모순으로 보지 않음)]\n").append(flawsDetailed(bp)).append("[판단 지점(의도한 모호함)]\n");
         for (var j : bp.judgments()) sb.append("- ").append(j.question()).append('\n');
         return sb.toString();
     }

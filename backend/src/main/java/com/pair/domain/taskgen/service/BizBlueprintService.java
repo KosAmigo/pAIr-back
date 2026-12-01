@@ -115,6 +115,7 @@ final class BizBlueprintService {
     static Set<String> valueNumbers(String text) {
         Set<String> out = new LinkedHashSet<>();
         if (text == null) return out;
+        text = BizNumbersService.maskDates(text);
         Matcher m = VALUE_NUM.matcher(text);
         while (m.find()) {
             if (NOT_VALUE.matcher(text.substring(m.end())).find()) continue;
@@ -191,6 +192,33 @@ final class BizBlueprintService {
         if (questions >= 4 && caught.size() >= questions) bad.add("모든 문항이 함정에 걸립니다. 함정과 상관없이 자료 두 곳을 읽어야 하는 문항을 하나 이상 두세요");
         bad.addAll(trapFactProblems(b));
         bad.addAll(repeatedTrapProblems(b));
+        bad.addAll(evidenceNamesRuleProblems(b));
+        return bad;
+    }
+
+    private static final Pattern EXCLUDE_VERB = Pattern.compile("제외|뺀|빼고|차감|제하|미포함|포함하지");
+    /** 열 이름에서 항목을 가리키지 않는 낱말 */
+    private static final Set<String> GENERIC_HEADER_WORDS = Set.of("건수", "금액", "합계", "수량", "비율", "평균", "전체", "합산", "누계", "총액");
+    /** 근거 문장이 제외하는 항목을 CSV 열 이름으로 직접 말하는 낱말 수(이 수 이상이면 규칙 문장) */
+    static final int EVIDENCE_COLUMN_WORDS = 3;
+
+    /**
+     * 함정 근거 문장이 제외·차감 동사와 함께 CSV 열 이름의 낱말을 여러 개 그대로 말하면 계산 규칙이 드러난다(g34 quarterly: "취소된 원주문과 그 대체 재주문을 제외한 거래 목록을
+     * 실적 원장으로 사용했다" = 열 '취소 원주문 건수'·'대체 재주문 건수' 를 빼라는 규칙. 설계도 사실이라 답 노출 점검이 예외로 두었다).
+     * 근거는 출처·시스템·기준 이름만 말하고 무엇을 뺐는지는 다른 자료와 대조해야 알 수 있어야 한다
+     */
+    static List<String> evidenceNamesRuleProblems(BlueprintDto b) {
+        List<String> bad = new ArrayList<>();
+        Set<String> words = new LinkedHashSet<>();
+        for (var t : nz(b.tables())) for (String col : nz(t.columns())) for (String w : col.split("[\\s_()\\-]+")) if (w.length() >= 2 && !GENERIC_HEADER_WORDS.contains(w)) words.add(w);
+        for (var f : nz(b.flaws())) {
+            String ev = f.evidence() == null ? "" : f.evidence().replaceAll("\\s+", "");
+            if (!EXCLUDE_VERB.matcher(ev).find()) continue;
+            List<String> named = words.stream().filter(w -> ev.contains(w)).toList();
+            if (named.size() >= EVIDENCE_COLUMN_WORDS) {
+                bad.add("함정 근거 문장이 제외할 항목을 열 이름 그대로 말합니다(" + named + "). 계산 규칙이 드러나니, 근거는 어떤 기준·시스템·목록을 썼다는 출처만 적고 무엇을 뺐는지는 다른 자료와 대조해야 알게 바꾸세요: " + shorten(f.evidence()));
+            }
+        }
         return bad;
     }
 
@@ -213,22 +241,38 @@ final class BizBlueprintService {
                 : List.of();
     }
 
-    /** 같은 함정을 묻는 단답은 2개까지, 다른 단답들의 합·차인 합산 문항 금지(g33: popup Q2·Q3·Q5, regional Q2·Q3) */
+    /** 같은 함정에서 나온 문항(단답과 객관식을 합쳐)은 2개까지, 다른 단답들의 합·차인 합산 문항 금지(g33: popup Q2·Q3·Q5. g34: 5문항 중 3개가 같은 함정 계산) */
     static final int MAX_SAME_TRAP_SHORTS = 2;
+
+    /** 함정이 답을 바꾸는 문항: 함정의 caughtBy 가 그 문항이거나, 근거 문장이 같거나, 객관식 보기에 함정에 빠진 답(wrongAnswer)이 있다 */
+    private static List<String> trapQuestionNames(BlueprintDto b, BlueprintDto.Flaw f) {
+        String ev = GenTextService.norm(f.evidence());
+        String wrong = GenTextService.norm(f.wrongAnswer());
+        List<String> names = new ArrayList<>();
+        for (var c : nz(b.cases())) {
+            if (c.judgment() || c.name() == null) continue;
+            boolean caught = f.caughtBy() != null && f.caughtBy().replace(" ", "").contains(c.name().replace(" ", ""));
+            boolean sameBasis = !ev.isEmpty() && ev.equals(GenTextService.norm(c.basis()));
+            boolean wrongChoice = !wrong.isEmpty() && nz(c.choices()).stream().anyMatch(ch -> GenTextService.norm(ch).equals(wrong));
+            if (caught || sameBasis || wrongChoice) names.add(c.name());
+        }
+        return names;
+    }
 
     static List<String> repeatedTrapProblems(BlueprintDto b) {
         List<String> bad = new ArrayList<>();
         List<BlueprintDto.Case> shorts = nz(b.cases()).stream().filter(c -> !c.judgment() && nz(c.choices()).isEmpty()).toList();
+        Set<String> all = new LinkedHashSet<>();
         for (var f : nz(b.flaws())) {
-            String ev = GenTextService.norm(f.evidence());
-            List<String> names = new ArrayList<>();
-            for (var c : shorts) {
-                boolean caught = f.caughtBy() != null && c.name() != null && f.caughtBy().replace(" ", "").contains(c.name().replace(" ", ""));
-                if (caught || (!ev.isEmpty() && ev.equals(GenTextService.norm(c.basis())))) names.add(c.name());
-            }
+            List<String> names = trapQuestionNames(b, f);
+            all.addAll(names);
             if (names.size() > MAX_SAME_TRAP_SHORTS) {
-                bad.add("같은 함정을 묻는 단답이 " + names.size() + "개입니다(" + names + "). " + MAX_SAME_TRAP_SHORTS + "개까지만 두고 나머지는 다른 계산이나 판단 문항으로 바꾸세요");
+                bad.add("같은 함정에서 나온 문항(단답·객관식)이 " + names.size() + "개입니다(" + names + "). " + MAX_SAME_TRAP_SHORTS + "개까지만 두고 나머지는 다른 계산이나 판단 문항으로 바꾸세요");
             }
+        }
+        int limit = MAX_SAME_TRAP_SHORTS + Math.max(0, nz(b.flaws()).size() - 1); // 함정이 늘면 하나씩 더
+        if (all.size() > limit && bad.isEmpty()) {
+            bad.add("함정에서 나온 문항(단답·객관식)이 " + all.size() + "개입니다(" + all + "). 함정 문항은 " + limit + "개까지, 나머지는 다른 계산이나 판단을 묻게 바꾸세요");
         }
         List<Double> values = shorts.stream().map(c -> BizTableService.num(c.expected())).toList();
         for (int i = 0; i < shorts.size(); i++) {
