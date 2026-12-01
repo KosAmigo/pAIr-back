@@ -34,6 +34,38 @@ class AnthropicEffortInterceptorTest {
         assertEquals(sent.get().length, req.getHeaders().getContentLength());
     }
 
+    private JsonNode send(String body) throws Exception {
+        var req = new MockClientHttpRequest(HttpMethod.POST, URI.create("https://api.anthropic.com/v1/messages"));
+        AtomicReference<byte[]> sent = new AtomicReference<>();
+        new AnthropicEffortInterceptor("medium").intercept(req, body.getBytes(StandardCharsets.UTF_8), (r, b) -> {
+            sent.set(b);
+            return new MockClientHttpResponse(new byte[0], HttpStatus.OK);
+        });
+        return new ObjectMapper().readTree(sent.get());
+    }
+
+    @Test
+    void addsAutoCacheWhenToolsPresent() throws Exception {
+        JsonNode out = send("{\"model\":\"m\",\"tools\":[{\"name\":\"t\"}]}");
+        assertEquals("ephemeral", out.path("cache_control").path("type").asText());
+    }
+
+    @Test
+    void noAutoCacheWithoutTools() throws Exception {
+        assertFalse(send("{\"model\":\"m\"}").has("cache_control"));
+    }
+
+    @Test
+    void noAutoCacheWithEmptyTools() throws Exception {
+        assertFalse(send("{\"model\":\"m\",\"tools\":[]}").has("cache_control"));
+    }
+
+    @Test
+    void keepsExistingTopLevelCacheControl() throws Exception {
+        JsonNode out = send("{\"model\":\"m\",\"tools\":[{\"name\":\"t\"}],\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1h\"}}");
+        assertEquals("1h", out.path("cache_control").path("ttl").asText());
+    }
+
     @Test
     void leavesOtherPathsAlone() throws Exception {
         var req = new MockClientHttpRequest(HttpMethod.POST, URI.create("https://api.anthropic.com/v1/models"));
