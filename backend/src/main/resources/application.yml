@@ -170,6 +170,15 @@ pair:
     reset-factor: 0.5
     season-start: 2026-11-29T15:00:00Z   # 시즌 1 = 2026-11-30 00:00 KST, 3주마다
     season-days: 21
+    # 시즌이 끝날 때 티어별 보상 크레딧(랭킹 공개 + 배치 완료로 순위가 있는 사람만, 시즌당 한 번)
+    tier-rewards:
+      CHALLENGER: 300
+      MASTER: 200
+      DIAMOND: 150
+      PLATINUM: 100
+      GOLD: 70
+      SILVER: 50
+      BRONZE: 30
   ip-limit:
     window: 1h
     mail: 40     # 인증 메일 요청

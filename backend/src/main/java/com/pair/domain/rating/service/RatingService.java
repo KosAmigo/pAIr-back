@@ -204,6 +204,11 @@ public class RatingService {
         return props.placementCount();
     }
 
+    /** 티어별 시즌 보상 크레딧(설정값) */
+    public java.util.Map<String, Integer> tierRewards() {
+        return props.tierRewards();
+    }
+
     // ── 계산 (단위 테스트용으로 패키지 공개) ─────────────
 
     /** 기대 점수 E = 1 / (1 + 10^((과제 − 사용자) / 400)) */

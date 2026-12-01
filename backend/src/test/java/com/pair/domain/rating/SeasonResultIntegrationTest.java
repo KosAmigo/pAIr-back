@@ -42,6 +42,8 @@ class SeasonResultIntegrationTest extends BearerIntegrationTest {
     @Autowired RatingService ratings;
     @Autowired SeasonResultService seasons;
     @Autowired TaskRepository tasks;
+    @Autowired com.pair.domain.credit.service.CreditService credits;
+    @Autowired com.pair.domain.credit.repository.CreditLedgerRepository ledger;
 
     @BeforeEach
     void seed() {
@@ -77,9 +79,20 @@ class SeasonResultIntegrationTest extends BearerIntegrationTest {
         assertThat(placing.tier()).isNull();
         assertThat(placing.ratedCount()).isEqualTo(2);
 
-        // 다시 마감해도 같은 결과(원장에서 다시 만든다)
+        // 티어 보상: 순위가 있는 사람만, 그 티어 금액만큼. 비공개·배치 중은 없음
+        java.util.Map<String, Integer> rewards = ratings.tierRewards();
+        assertThat(view.me().rewardCredits()).isEqualTo(rewards.get(ea.tier()));
+        assertThat(credits.tierReward(a.user().id(), season)).isEqualTo(rewards.get(ea.tier()));
+        assertThat(credits.tierReward(c.user().id(), season)).isNull();
+        assertThat(credits.tierReward(d.user().id(), season)).isNull();
+        int balanceAfterFirst = credits.balance(a.user().id());
+
+        // 다시 마감해도 같은 결과(원장에서 다시 만든다)이고 보상은 두 번 주지 않는다
         seasons.close(season);
         assertThat(entry(seasons.page(season, a.user().id(), true, 0, 100), "a" + tag).rank()).isEqualTo(ea.rank());
+        assertThat(credits.balance(a.user().id())).isEqualTo(balanceAfterFirst);
+        assertThat(ledger.findAll()).filteredOn(l -> "TIER_REWARD".equals(l.getReason()) && l.getSeasonId() != null
+                && l.getSeasonId() == season && credits.tierReward(a.user().id(), season) != null).isNotEmpty();
     }
 
     @Test
