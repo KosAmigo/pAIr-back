@@ -39,17 +39,22 @@ class RunPodClientTest {
     void setUp() {
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
-        RunPodProperties props = new RunPodProperties(KEY, "https://runpod.test", "reg-auth-id", List.of("GPU-A", "GPU-B"),
+        RunPodProperties props = new RunPodProperties(KEY, "https://runpod.test", "reg-auth-id", "vol-123", "/vol", List.of("GPU-A", "GPU-B"),
                 null, 0, null, null, "https://cb.test/internal/vision/events", null, null, true, 60, 30_000, 10);
         client = new RunPodClient(props, RunPodClient.configure(props, builder, false), new ObjectMapper());
     }
 
     @Test
-    @DisplayName("Pod 생성 요청: 이미지·GPU 1장·8000/http·디스크·레지스트리·Secrets 참조 환경 변수, 키는 헤더로만")
+    @DisplayName("Pod 생성 요청: 기본 PyTorch 이미지·GPU 1장·8000/http·디스크·Global 볼륨·시작 명령·Secrets 참조 환경 변수, 키는 헤더로만")
     void createBody() {
         server.expect(requestTo("https://runpod.test/v2/pods")).andExpect(method(HttpMethod.POST))
                 .andExpect(header("Authorization", "Bearer " + KEY))
-                .andExpect(jsonPath("$.image").value("ghcr.io/kosamigo/pair-vision:gpu"))
+                .andExpect(jsonPath("$.image").value(RunPodProperties.DEFAULT_IMAGE))
+                .andExpect(jsonPath("$.mounts.global[0].volumeId").value("vol-123"))
+                .andExpect(jsonPath("$.mounts.global[0].path").value("/vol"))
+                .andExpect(jsonPath("$.env.VISION_VOLUME").value("/vol"))
+                .andExpect(jsonPath("$.entrypoint[0]").value("/bin/bash")).andExpect(jsonPath("$.entrypoint[1]").value("-c"))
+                .andExpect(jsonPath("$.cmd[0]").value(RunPodClient.START_SCRIPT))
                 .andExpect(jsonPath("$.gpu.id").value("GPU-A")).andExpect(jsonPath("$.gpu.count").value(1))
                 .andExpect(jsonPath("$.ports[0]").value("8000/http")).andExpect(jsonPath("$.disk").value(40))
                 .andExpect(jsonPath("$.registry").value("reg-auth-id"))
