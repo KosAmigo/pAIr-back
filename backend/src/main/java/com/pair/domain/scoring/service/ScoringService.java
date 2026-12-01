@@ -560,7 +560,7 @@ public class ScoringService {
                 .toList();
         if (!usedAi) {
             checks.stream().filter(c -> NEEDS_AI.contains(c.item()) && c.method() == Method.JUDGE)
-                    .forEach(c -> results.put(c.code(), skipped(checks, c.code(), "AI를 쓰지 않아 판정하지 않음 (U0, C0, K0, J0)")));
+                    .forEach(c -> results.put(c.code(), skipped(checks, c.code())));
         }
         String prefixReference = null; // full: 자료를 앞부분(캐시)에
         String reference = null;       // rag: 자료를 뒷부분에
@@ -942,7 +942,8 @@ public class ScoringService {
         return new CheckOutcome(code, c.label(), "AUTO", c.points(), deducted, deducted > 0 ? "DEDUCTED" : "PASSED", List.of(), reason);
     }
 
-    private static CheckOutcome skipped(List<Check> checks, String code, String reason) {
+    private static CheckOutcome skipped(List<Check> checks, String code) {
+        String reason = "AI를 쓰지 않아 판정하지 않음 (U0, C0, K0, J0)";
         Check c = check(checks, code);
         return new CheckOutcome(code, c.label(), c.method().name(), c.points(), 0, "SKIPPED", List.of(), reason);
     }

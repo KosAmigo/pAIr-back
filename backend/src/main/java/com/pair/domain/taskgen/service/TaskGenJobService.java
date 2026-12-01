@@ -111,6 +111,14 @@ public class TaskGenJobService {
 
     // ── 시작·조회·취소 ──
 
+    private static final java.util.concurrent.atomic.AtomicLong LAST_CREATED_MILLIS = new java.util.concurrent.atomic.AtomicLong();
+
+    /** 대기 순번은 createdAt 순서로 센다. 같은 밀리초에 들어온 작업도 순서가 갈리도록 1ms 씩 늘려 준다 */
+    private static Instant nextCreatedAt() {
+        long now = System.currentTimeMillis();
+        return Instant.ofEpochMilli(LAST_CREATED_MILLIS.updateAndGet(prev -> Math.max(now, prev + 1)));
+    }
+
     /** 폼은 검증이 끝난 것이어야 한다. 바로 생성(NOW) 작업을 대기열에 넣고 jobId 를 돌려준다 */
     public String start(TaskGenRequest form, long adminId) {
         return start(form, adminId, TaskGenJob.NOW, null, null);
@@ -120,7 +128,7 @@ public class TaskGenJobService {
     public String start(TaskGenRequest form, long adminId, String mode, Integer deadlineHours, String batchId) {
         storageGuard.requireSafe(form.track()); // AI 를 부르기 전에 막는다
         String m = checkedMode(mode);
-        Instant now = Instant.now();
+        Instant now = nextCreatedAt();
         Instant deadline = null;
         if (TaskGenJob.BATCH.equals(m)) {
             int h = deadlineHours == null ? 3 : deadlineHours;

@@ -90,4 +90,10 @@ class RunRateLimitServiceTest {
         // 1000개째 키에서 쓸어 내므로 이후에도 새 키가 정상 동작한다
         assertThatCode(() -> limiter.check("new")).doesNotThrowAnyException();
     }
+
+    @Test
+    void 한도가_0이어도_빈_큐에서_NPE가_나지_않는다() {
+        var limiter = service(0);
+        assertThatCode(() -> limiter.check("a")).doesNotThrowAnyException();
+    }
 }

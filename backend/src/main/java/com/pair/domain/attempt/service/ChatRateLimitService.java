@@ -49,12 +49,12 @@ public class ChatRateLimitService {
             Deque<Instant> mine = calls.computeIfAbsent(key, k -> new ArrayDeque<>());
             prune(mine, now);
             prune(all, now);
-            if (mine.size() >= perUser) {
+            if (!mine.isEmpty() && mine.size() >= perUser) {
                 long wait = waitSeconds(mine, now);
                 throw new TooManyChatsException("AI 질문을 너무 자주 보냈습니다. 1분에 " + perUser + "번까지 보낼 수 있습니다. "
                         + wait + "초 뒤에 다시 보내 주세요.", wait);
             }
-            if (all.size() >= total) {
+            if (!all.isEmpty() && all.size() >= total) {
                 long wait = waitSeconds(all, now);
                 throw new TooManyChatsException("지금 AI 질문이 몰려 잠시 받을 수 없습니다. " + wait + "초 뒤에 다시 보내 주세요.", wait);
             }
