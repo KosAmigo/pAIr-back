@@ -26,7 +26,6 @@ import com.pair.domain.scoring.service.ScoringService.JudgeView;
 import com.pair.domain.task.repository.TaskRepository;
 import com.pair.domain.task.TestTasks;
 
-/** 리포트를 읽을 때 점수와 판정이 채점 테이블 기준으로 나오는지 (H2) */
 class ScoringReportRepositoryTest extends ExamIntegrationTest {
 
     @Autowired ScoringResultRepository records;
@@ -68,7 +67,7 @@ class ScoringReportRepositoryTest extends ExamIntegrationTest {
 
         JsonNode rep = store.readReport(String.valueOf(attemptId));
 
-        assertThat(rep.path("notes").get(0).asText()).isEqualTo("안내 문구"); // JSON 에서
+        assertThat(rep.path("notes").get(0).asText()).isEqualTo("안내 문구");
         assertThat(rep.path("total").asInt()).isEqualTo(100 - 4 - 10);
         assertThat(rep.path("max").asInt()).isEqualTo(100);
         assertThat(rep.path("promptVersion").asText()).isEqualTo(version.id());

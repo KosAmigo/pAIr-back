@@ -2,7 +2,7 @@ package com.pair.domain.scoring.service;
 
 /**
  * 채점 프롬프트의 코드 기본값. 채점 툴의 기본 버전(v2_기본)이 이 값으로 만들어진다.
- * 실제 채점은 채점 툴에서 지정한 버전(grader/versions)의 프롬프트를 쓴다.
+ * 실제 채점은 활성 프롬프트 버전을 쓴다.
  */
 public final class ScoringPromptService {
 

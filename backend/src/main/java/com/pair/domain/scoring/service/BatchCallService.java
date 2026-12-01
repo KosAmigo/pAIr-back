@@ -17,7 +17,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  * 배치 채점용 채점 모델 호출. 채점 코드(ScoringService.evaluate)를 그대로 두 번 돌리면서
  * - 이미 받은 배치 결과(known)가 있으면 그 결과를 돌려주고
  * - 없으면 보낼 요청으로 모아 두고(pending) 빈 결과를 돌려준다.
- * 1단계: 판정 요청이 모인다.
  * 마지막(last): 받은 결과로 실제 리포트를 만든다. 빠진 결과는 실패로 처리한다.
  * custom_id 는 [a-zA-Z0-9_-]{1,64} 여야 해서 "u3-claude-1" 처럼 만든다.
  */

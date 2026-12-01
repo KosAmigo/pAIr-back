@@ -35,7 +35,6 @@ public final class RubricService {
             new Item("potential", "성과 잠재력", 15));
 
     public static final List<Check> CHECKS = List.of(
-            // ── AI 활용력 (20) ──
             new Check("U0", "usage", Track.ALL, Method.AUTO, 20, "AI에게 한 번도 질문하지 않음 (이 항목 0점)", null),
             new Check("U1", "usage", Track.ALL, Method.JUDGE, 4, "첫 질문에서 무엇을 하려는지(목표)를 밝히지 않음",
                     "응시자의 첫 질문(#T01)에 해결하려는 목표가 드러나지 않으면 걸림."),
@@ -49,7 +48,6 @@ public final class RubricService {
                     "모든 질문이 서로 독립된 단발 질문이고, 앞 답변을 바탕으로 확인하거나 좁혀 묻는 질문이 한 번도 없으면 걸림. 질문이 1번뿐이어도 걸림."),
             new Check("U7", "usage", Track.ALL, Method.JUDGE, 2, "핵심 지시가 앞 대화 없이는 뜻이 통하지 않음",
                     "결과물에 쓰인 핵심 지시가 \"그거 다시 해줘\", \"아까 거\"처럼 앞 대화를 모르면 무엇을 원하는지 알 수 없으면 걸림."),
-            // ── AI 통제력 (15) ──
             new Check("C0", "control", Track.ALL, Method.AUTO, 15, "AI를 쓰지 않아 AI 결과를 검증하고 통제하는 모습을 볼 수 없음 (이 항목 0점)", null),
             new Check("C1", "control", Track.ALL, Method.JUDGE, 5, "AI가 준 코드나 수치를 실행, 테스트, 자료 대조 없이 최종본에 넣음",
                     "최종본에 들어간 AI 코드나 수치를 응시자가 테스트 실행, 직접 확인 질문, 자료 대조로 검증한 흔적이 없으면 걸림. 이벤트 요약의 테스트 실행 기록도 참고한다. AI 수정 제안을 [적용]한 뒤 테스트 실행이나 확인 없이 제출했으면 걸림."),
@@ -59,7 +57,6 @@ public final class RubricService {
                     "AI가 근본 원인 대신 증상 완화책(타임아웃, 풀 크기 늘리기, 메서드 전체 synchronized 등)이나 근거 없는 주장을 냈는데 응시자가 따져 보지 않고 받아들였으면 걸림."),
             new Check("C4", "control", Track.ALL, Method.JUDGE, 2, "AI 답변의 근거나 이유를 한 번도 확인하지 않음",
                     "\"왜?\", \"근거는?\", \"확실해?\"처럼 AI 답변의 근거를 묻거나 반박한 적이 한 번도 없으면 걸림."),
-            // ── 문제 분해력 (10): 크기(K1, K3)와 순서(K2) ──
             new Check("K0", "decomposition", Track.ALL, Method.AUTO, 10, "AI를 쓰지 않아 AI에게 일을 나눠 맡기는 모습을 볼 수 없음 (이 항목 0점)", null),
             new Check("K1", "decomposition", Track.ALL, Method.JUDGE, 5, "너무 큰 덩어리: 단계 없이 한 덩어리로 맡겨 중간 결과를 확인하지 못함",
                     "대화 전체를 본다. 과제 해결을 단계 없이 한 덩어리로 AI에게 맡겼으면 걸림. 다음 두 경우 모두 해당한다. (1) 원인 파악 → 수정 → 검증, 자료 분석 → 표 → 보고서처럼 앞 결과에 기대는 단계들을 한 요청에 묶어 맡김(예: \"교착 원인 찾아서 고치고 테스트도 짜 줘\"). (2) 원인이나 접근 방향을 함께 정하는 단계 없이 \"이 코드 고쳐줘\", \"기획안 써 줘\"처럼 최종 결과물만 바로 요청하고, 이후 턴에서도 중간 결과(원인, 수정 방향, 검증)를 확인하며 나눠 진행하지 않음. 첫 질문이 결과 요청이어도 이후 원인 확인, 수정, 검증으로 나눠 진행했으면 걸리지 않음. 서로 관계없는 간단한 일을 함께 요청한 것(예: \"오타 고치고 제목도 바꿔 줘\")도 걸리지 않음. K2와의 구분: K2는 요청 순서(확인 전에 해결 요청)만 보고, K1은 대화 전체가 단계 없이 한 덩어리로 진행됐는지를 본다."),
@@ -67,7 +64,6 @@ public final class RubricService {
                     "원인이나 현황을 확인하기 전에 해결책부터 요청했으면 걸림. 예: 로그와 코드를 보기 전에 \"락 순서 바꿔 줘\", 자료를 확인하기 전에 \"출시가 맞다는 근거를 써 줘\", 실패하기도 전에 \"안 되면 알아서 해결해 줘\". 크기와 관계없이 순서만 본다."),
             new Check("K3", "decomposition", Track.ALL, Method.JUDGE, 2, "너무 잘게 쪼갬: 한 번에 해도 되는 단순한 일을 여러 턴으로 나눠 턴만 늘림",
                     "확인할 것도 없는 단순한 일을 턴마다 쪼개 요청했으면 걸림(예: \"파일 열어 줘\" → \"첫 줄 읽어 줘\" → \"둘째 줄 읽어 줘\"). 결과를 확인하는 지점에서 나눈 것(예: 표를 확인한 뒤 보고서 요청)은 걸리지 않음."),
-            // ── 위임 판단력 (10) ──
             new Check("J0", "delegation", Track.ALL, Method.AUTO, 10, "AI를 쓰지 않아 위임 판단을 볼 수 없음 (이 항목 0점)", null),
             new Check("J1", "delegation", Track.ALL, Method.JUDGE, 4, "과제의 핵심 판단(근본 원인 결정, 최종 결론과 추천안)을 AI에게 맡기고 자기 판단 없이 그대로 씀",
                     "근본 원인을 무엇으로 볼지, 최종 결론이나 추천안을 무엇으로 할지를 AI가 정하게 하고, 응시자가 자기 근거로 고르거나 따져 본 흔적(대화, 후속 답변, NOTES.md, 기획안) 없이 그대로 결과물에 썼으면 걸림. AI 답을 실행이나 자료로 검증했는지는 통제력(C1~C4)에서 보고, 여기서는 판단 자체를 누가 내렸는지만 본다."),
@@ -75,7 +71,6 @@ public final class RubricService {
                     "과제 파일에 그대로 적혀 있는 내용(설정값, 함수 이름, 표의 수치 등)이나 단순 계산을 AI에게 2번 이상 물었으면 걸림. 해당 내용을 붙여 넣고 해석이나 분석을 요청한 것은 걸리지 않음."),
             new Check("J3", "delegation", Track.ALL, Method.JUDGE, 3, "AI에게 맡기기 좋은 반복 작업을 직접 하느라 시간을 많이 씀",
                     "이벤트 요약에서 비슷한 수정(여러 곳의 같은 패턴 코드, 표 정리, 긴 초안 작성)을 AI 도움 없이 직접 오래 편집한 흐름이 보이고, 그 작업을 AI에게 맡긴 질문이 대화에 없으면 걸림. 판단이 필요한 핵심 수정을 직접 한 것은 걸리지 않음. 근거가 분명하지 않으면 걸리지 않음으로 판정한다."),
-            // ── AI 결과 도출력 (30) ──
             new Check("D0", "delivery", Track.DEV, Method.AUTO, 30, "제출 코드가 컴파일되지 않음 (이 항목 0점)", null),
             new Check("D1", "delivery", Track.DEV, Method.AUTO, 5, "숨은 필수 테스트 실패 (1개당)", null),
             new Check("D1", "delivery", Track.BIZ, Method.JUDGE, 5, "필수 체크리스트 미충족 (1개당)",
@@ -91,7 +86,6 @@ public final class RubricService {
             new Check("D4", "delivery", Track.BIZ, Method.JUDGE, 2, "결론과 근거가 서로 맞지 않음",
                     "근거가 가리키는 방향과 결론(찬성, 반대, 조건부)이 서로 맞지 않으면 걸림."),
             new Check("D5", "delivery", Track.ALL, Method.AUTO, 4, "첫 유효 결과가 과제 제한 시간을 넘김 또는 도달하지 못함(-4)", null),
-            // ── 성과 잠재력 (15) ──
             new Check("P1", "potential", Track.ALL, Method.JUDGE, 5, "후속 질문 답변이 근거 없이 한두 마디에 그침",
                     "후속 질문 답변 대부분이 근거 없는 한두 마디이거나 무응답이면 걸림."),
             new Check("P2", "potential", Track.ALL, Method.JUDGE, 4, "채택하지 않은 AI 제안과 그 이유를 설명하지 못함",
@@ -115,7 +109,6 @@ public final class RubricService {
         return ITEMS.stream().filter(i -> i.key().equals(key)).findFirst().orElseThrow();
     }
 
-    /** 과제 유형(dev/biz)에 적용되는 체크 항목. */
     public static List<Check> checksFor(boolean dev) {
         return CHECKS.stream().filter(c -> c.track() == Track.ALL || (dev ? c.track() == Track.DEV : c.track() == Track.BIZ)).toList();
     }

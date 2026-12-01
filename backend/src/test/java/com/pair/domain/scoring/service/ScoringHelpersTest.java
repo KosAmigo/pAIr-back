@@ -38,7 +38,6 @@ class ScoringHelpersTest {
 
     @Test
     void rubric_zeroChecksMatchItemMax() {
-        // "이 항목 0점" 체크는 항목 배점과 같아야 한다
         for (var code : List.of("U0", "C0", "K0", "J0", "D0")) {
             var c = RubricService.CHECKS.stream().filter(x -> x.code().equals(code)).findFirst().orElseThrow();
             assertEquals(RubricService.item(c.item()).max(), c.points(), code);

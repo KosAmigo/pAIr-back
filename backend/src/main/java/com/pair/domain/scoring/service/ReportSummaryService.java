@@ -20,7 +20,6 @@ import com.pair.infra.ai.ModelClient;
 @Slf4j
 public class ReportSummaryService {
 
-    /** 모델이 돌려주는 형식. 각각 한국어 한 문장 */
     public record SummaryOutput(String strength, String weakness, String next) {}
 
     static final String SYSTEM = """

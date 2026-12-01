@@ -27,15 +27,12 @@ import com.pair.domain.scoring.entity.PromptVersion;
 import com.pair.domain.scoring.repository.PromptVersionRepository;
 
 /**
- * 채점 프롬프트 버전 저장소. 원본은 DB(prompt_versions, prompt_check_hints)다.
  * - 버전 한 개 = prompt_versions 한 행. 한 번 저장한 버전은 고치지 않고 새 버전으로 저장한다.
  * - 실제 채점에 쓸 버전 = is_active 인 행 하나(활성 변경은 한 트랜잭션에서 기존 활성 끄기 → 새로 켜기).
- * - 옛 grader/versions 파일은 LegacyPromptImportService 가 시작할 때 DB 로 한 번 옮긴다.
  */
 @Component
 public class PromptVersionStateRepository {
 
-    /** 2026-11-12: 6개 역량(재현성 제외, 문제 분해력·위임 판단력 추가) 기준의 기본 버전. v1_기본은 예전 5개 항목 기준. */
     public static final String DEFAULT_ID = "v2_기본";
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm").withZone(ZoneId.of("Asia/Seoul"));
     private static final int TITLE_MAX = 100;
@@ -53,7 +50,6 @@ public class PromptVersionStateRepository {
         this.tx = new TransactionTemplate(txManager);
     }
 
-    /** 코드 기본값으로 만든 버전 (v2_기본). */
     public static PromptVersionStateDto builtin() {
         Map<String, PromptVersionStateDto.CheckPrompt> checks = new LinkedHashMap<>();
         for (RubricService.Check c : RubricService.CHECKS) checks.put(RubricService.key(c), new PromptVersionStateDto.CheckPrompt(c.judgeHint(), c.points()));
@@ -62,8 +58,8 @@ public class PromptVersionStateRepository {
     }
 
     /**
-     * 시작할 때: DB 에 버전이 하나도 없으면 내장 기본 버전을 넣고, 활성 버전이 없으면 기본 버전(없으면 가장 오래된 버전)을 활성으로 한다.
-     * 옛 파일 가져오기(LegacyPromptImportService)가 먼저 돈 뒤에 실행된다.
+     * 버전이 없으면 내장 기본 버전을 넣고, 활성이 없으면 기본(없으면 가장 오래된) 버전을 활성으로 한다.
+     * LegacyPromptImportService 가져오기가 먼저 돈 뒤에 실행된다.
      */
     @EventListener(ApplicationReadyEvent.class)
     public void onReady() {
@@ -104,7 +100,7 @@ public class PromptVersionStateRepository {
         return toVersion(r);
     }
 
-    /** 새 버전 저장. id 는 "날짜-시각_이름". 같은 이름이 이미 있으면 뒤에 -2, -3 을 붙인다. */
+    /** id 는 "날짜-시각_이름", 같은 이름이 있으면 뒤에 -2, -3 을 붙인다. */
     public synchronized PromptVersionStateDto create(PromptVersionStateDto draft) {
         String name = clean(draft.name());
         if (name.isEmpty()) throw new IllegalArgumentException("버전 이름을 입력하세요.");
@@ -117,7 +113,7 @@ public class PromptVersionStateRepository {
         for (RubricService.Check c : RubricService.CHECKS) {
             String k = RubricService.key(c);
             PromptVersionStateDto.CheckPrompt p = draft.checks() == null ? null : draft.checks().get(k);
-            int points = c.points(); // 배점은 고정: 보낸 값과 관계없이 기준표 배점을 저장
+            int points = c.points();
             String hint = c.method() == RubricService.Method.JUDGE ? (p == null || p.hint() == null || p.hint().isBlank() ? c.judgeHint() : p.hint().trim()) : null;
             checks.put(k, new PromptVersionStateDto.CheckPrompt(hint, points));
         }
@@ -128,13 +124,12 @@ public class PromptVersionStateRepository {
         return get(id);
     }
 
-    /** 활성 버전의 id(name). 활성 행이 없으면 기본 버전 id. */
+    /** 활성 행이 없으면 기본 버전 id. */
     public String activeId() {
         List<PromptVersion> active = versions.findByActiveTrue();
         return active.isEmpty() ? DEFAULT_ID : active.getFirst().getName();
     }
 
-    /** 실제 응시 채점에 쓸 버전. */
     public PromptVersionStateDto active() {
         List<PromptVersion> active = versions.findByActiveTrue();
         if (!active.isEmpty()) return toVersion(active.getFirst());
@@ -145,7 +140,7 @@ public class PromptVersionStateRepository {
         }
     }
 
-    /** 활성 버전 변경: 한 트랜잭션에서 기존 활성을 끄고(먼저 반영) 새로 켠다. 활성은 항상 하나. */
+    /** 한 트랜잭션에서 기존 활성을 먼저 끄고 새로 켠다. */
     public synchronized void setActive(String id) {
         tx.executeWithoutResult(s -> {
             PromptVersion rec = versions.findFirstByNameOrderByIdAsc(id == null ? "" : id)
@@ -158,7 +153,6 @@ public class PromptVersionStateRepository {
         });
     }
 
-    /** 이미 있는 버전 id 인지. */
     public boolean exists(String id) {
         return versions.existsByName(id);
     }
@@ -173,9 +167,7 @@ public class PromptVersionStateRepository {
         tx.executeWithoutResult(s -> insertRow(v, ids));
     }
 
-    // ───────── 내부 ─────────
-
-    /** 트랜잭션 안에서 버전 행과 판정 기준 행을 넣는다. 활성은 건드리지 않는다. */
+    /** 활성은 건드리지 않는다. 트랜잭션 안에서 부른다. */
     private void insertRow(PromptVersionStateDto v, Map<String, Long> checkIds) {
         Long parentId = v.parent() == null ? null
                 : versions.findFirstByNameOrderByIdAsc(v.parent()).map(PromptVersion::getId).orElse(null);
@@ -197,7 +189,7 @@ public class PromptVersionStateRepository {
         return toVersion(r, parent, hintByCheck, keyById());
     }
 
-    /** DB 행 → 객체. 체크는 기준표(RubricService) 전체를 키 순서대로 채우고, 판정 기준은 행에서, 배점은 기준표에서 가져온다. */
+    /** 체크는 기준표 전체를 키 순서로 채우고, 판정 기준은 행에서, 배점은 기준표에서 가져온다. */
     private static PromptVersionStateDto toVersion(PromptVersion r, String parentName, Map<Long, String> hintByCheck,
                                            Map<Long, String> keyById) {
         Map<String, String> hintByKey = new HashMap<>();
@@ -214,7 +206,7 @@ public class PromptVersionStateRepository {
         return new PromptVersionStateDto(r.getName(), title, r.getNote(), r.getCreatedAt(), parentName, r.getJudgeSystem(), checks);
     }
 
-    /** RubricService.key → check_id (기준표가 DB 에 맞춰져 있지 않으면 먼저 맞춘다). 트랜잭션 밖에서 부른다. */
+    /** 트랜잭션 밖에서 부른다. 기준표가 DB 에 없으면 먼저 맞춘다. */
     private Map<String, Long> checkIds() {
         Map<String, Long> ids = new HashMap<>();
         for (Check c : RubricService.CHECKS) ids.put(RubricService.key(c), catalog.checkId(RubricService.key(c)));
@@ -227,7 +219,7 @@ public class PromptVersionStateRepository {
         return out;
     }
 
-    /** 버전 id 에 쓸 수 있게 한글, 영문, 숫자, -, _ 만 남기고 공백은 - 로. */
+    /** 한글·영문·숫자·-·_ 만 남기고 공백은 - 로. */
     public static String clean(String s) {
         if (s == null) return "";
         String t = s.trim().replaceAll("\\s+", "-").replaceAll("[^0-9A-Za-z가-힣_\\-]", "");
