@@ -47,12 +47,24 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
         }
     }
 
-    /** 모델 가격($/1M 토큰) */
-    public record Price(double input, double output) {}
+    /** 모델 가격($/1M 토큰). cachedInput: 캐시에서 읽은 입력 가격. 비우면 input 의 10% */
+    public record Price(double input, double output, Double cachedInput) {
+
+        @org.springframework.boot.context.properties.bind.ConstructorBinding
+        public Price {}
+
+        public Price(double input, double output) {
+            this(input, output, null);
+        }
+
+        double cachedInputPrice() {
+            return cachedInput == null ? input * 0.1 : cachedInput;
+        }
+    }
 
     private static final java.util.Map<String, Price> DEFAULT_PRICES = java.util.Map.of(
             "gpt-6-luna", new Price(0.10, 0.50), "gpt-6.1-terra", new Price(1.0, 5.0), "gpt-6.1-sol", new Price(2.0, 10.0),
-            "claude-haiku-5-5", new Price(0.10, 0.50), "claude-sonnet-5-5", new Price(2.0, 10.0));
+            "claude-haiku-5-5", new Price(0.10, 0.50, 0.01), "claude-sonnet-5-5", new Price(2.0, 10.0, 0.10));
 
     /**
      * 한 직군의 단계: 설계도(blueprint), 작성(writing), 시작 코드(code, DEV), 문항 글(questions, BIZ), 정답 쪽(answer),
@@ -92,10 +104,16 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
         };
     }
 
-    /** 호출 1번의 비용($). 가격을 모르는 모델은 0 */
-    public double cost(String model, long inputTokens, long outputTokens) {
+    /** 호출 1번의 비용($). 가격을 모르는 모델은 0. cachedInputTokens 는 inputTokens 에 포함된 값(캐시 가격) */
+    public double cost(String model, long inputTokens, long outputTokens, long cachedInputTokens) {
         Price p = pricing.get(model);
-        return p == null ? 0 : (inputTokens * p.input() + outputTokens * p.output()) / 1_000_000.0;
+        if (p == null) return 0;
+        long cached = Math.clamp(cachedInputTokens, 0, inputTokens);
+        return ((inputTokens - cached) * p.input() + cached * p.cachedInputPrice() + outputTokens * p.output()) / 1_000_000.0;
+    }
+
+    public double cost(String model, long inputTokens, long outputTokens) {
+        return cost(model, inputTokens, outputTokens, 0);
     }
 
     /** 단계 설정 없이 만든다(테스트용): 기본값을 쓴다 */

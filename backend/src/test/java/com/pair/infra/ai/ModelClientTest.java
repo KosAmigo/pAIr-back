@@ -134,6 +134,11 @@ class ModelClientTest {
                     ChatResponseMetadata.builder().usage(new DefaultUsage(10, 5, 15)).build());
         }
 
+        String cacheStrategy(int i) {
+            var o = ((org.springframework.ai.anthropic.AnthropicChatOptions) prompts.get(i).getOptions()).getCacheOptions();
+            return o == null ? null : o.getStrategy().name();
+        }
+
         boolean strict(int i) {
             return ((org.springframework.ai.anthropic.AnthropicChatOptions) prompts.get(i).getOptions()).getOutputSchema() != null;
         }
@@ -155,6 +160,17 @@ class ModelClientTest {
 
         assertThat(r.value()).isEqualTo(new Small("x"));
         assertThat(chat.strict(0)).isTrue();
+    }
+
+    @Test
+    @DisplayName("system 글이 있으면 cachedPrefix 가 없어도 system 캐시(SYSTEM_ONLY)를 켠다. 엄격이든 아니든 같다")
+    void systemIsAlwaysCached() {
+        var chat = new FakeChat().then("{\"name\":\"x\"}").then("```json\n{\"title\":\"t\"}\n```");
+        anthropic(chat).json("claude-sonnet-5-5", "s", null, "u", Small.class, 1000, "medium");
+        anthropic(chat).json("claude-sonnet-5-5", "시스템", null, "u", com.pair.domain.taskgen.dto.BlueprintDto.class, 1000, "medium");
+
+        assertThat(chat.cacheStrategy(0)).isEqualTo("SYSTEM_ONLY");
+        assertThat(chat.cacheStrategy(1)).isEqualTo("SYSTEM_ONLY");
     }
 
     @Test

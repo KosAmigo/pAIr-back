@@ -74,11 +74,7 @@ public class BatchClient {
         ObjectNode p = json.createObjectNode();
         p.put("model", cfg.model());
         p.put("max_tokens", cfg.maxTokens());
-        ArrayNode sys = p.putArray("system");
-        ObjectNode block = sys.addObject();
-        block.put("type", "text");
-        block.put("text", prefix == null || prefix.isBlank() ? system : system + "\n\n" + prefix);
-        block.putObject("cache_control").put("type", "ephemeral");
+        cachedSystem(p, prefix == null || prefix.isBlank() ? system : system + "\n\n" + prefix);
         ObjectNode msg = p.putArray("messages").addObject();
         msg.put("role", "user");
         ObjectNode content = msg.putArray("content").addObject();
@@ -132,7 +128,7 @@ public class BatchClient {
             ObjectNode p = json.createObjectNode();
             p.put("model", model);
             p.put("max_tokens", maxTokens);
-            if (sys != null && !sys.isBlank()) p.put("system", sys);
+            if (sys != null && !sys.isBlank()) cachedSystem(p, sys);
             ObjectNode msg = p.putArray("messages").addObject();
             msg.put("role", "user");
             msg.put("content", user);
@@ -153,6 +149,14 @@ public class BatchClient {
         msgs.addObject().put("role", "user").put("content", user);
         putOpenAiOptions(b, maxTokens, effort, schema);
         return new Req(customId, b);
+    }
+
+    /** Anthropic 요청의 system 을 캐시 표시가 붙은 text 블록 하나로 넣는다 */
+    private static void cachedSystem(ObjectNode params, String text) {
+        ObjectNode block = params.putArray("system").addObject();
+        block.put("type", "text");
+        block.put("text", text);
+        block.putObject("cache_control").put("type", "ephemeral");
     }
 
     /** 배치로 받은 글을 type 으로 읽는다(ModelClient 와 같은 변환). 못 읽으면 AiUnavailableException */

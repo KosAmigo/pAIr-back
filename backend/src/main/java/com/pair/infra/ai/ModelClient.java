@@ -223,7 +223,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     @Override
     public <T> Output<T> generate(String model, String system, String user, Class<T> type, int maxTokens, String effort) {
         Result<T> r = json(model, system, user, type, maxTokens, effort);
-        return new Output<>(r.value(), r.inputTokens(), r.outputTokens(), r.effortLowered());
+        return new Output<>(r.value(), r.inputTokens(), r.outputTokens(), r.cachedInputTokens(), r.effortLowered());
     }
 
     /** 풀이 검사: 추론 강도는 pair.taskgen.solver-effort */
@@ -580,7 +580,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             String sys = system;
             if (strict) options.outputSchema(converter.getJsonSchema());
             else sys = (has(system) ? system + "\n\n" : "") + converter.getFormat(); // 스키마를 안내로만 준다
-            if (has(cachedPrefix)) options.cacheOptions(AnthropicCacheOptions.builder().strategy(AnthropicCacheStrategy.SYSTEM_ONLY).build());
+            if (has(sys) || has(cachedPrefix)) options.cacheOptions(AnthropicCacheOptions.builder().strategy(AnthropicCacheStrategy.SYSTEM_ONLY).build());
             Prompt prompt = new Prompt(messages(sys, cachedPrefix, user), options.build());
             ChatResponse res = SpringAi.call("Claude " + model, () -> chat.call(prompt));
             long[] u = usageOf(res);

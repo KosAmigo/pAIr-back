@@ -50,7 +50,10 @@ class BatchClientGenerateReqTest {
         JsonNode b = client.generateReq("c2", "claude-sonnet-5-5", "SYS", "USER", ReviewResultDto.class, 16000, "Medium").body();
         assertThat(b.path("model").asText()).isEqualTo("claude-sonnet-5-5");
         assertThat(b.path("max_tokens").asInt()).isEqualTo(16000);
-        assertThat(b.path("system").asText()).isEqualTo("SYS");
+        assertThat(b.path("system")).hasSize(1); // 문자열이 아니라 캐시 표시가 붙은 text 블록
+        assertThat(b.path("system").path(0).path("type").asText()).isEqualTo("text");
+        assertThat(b.path("system").path(0).path("text").asText()).isEqualTo("SYS");
+        assertThat(b.path("system").path(0).path("cache_control").path("type").asText()).isEqualTo("ephemeral");
         assertThat(b.path("messages").path(0).path("role").asText()).isEqualTo("user");
         assertThat(b.path("messages").path(0).path("content").asText()).isEqualTo("USER");
         assertThat(b.path("output_config").path("effort").asText()).isEqualTo("medium");
@@ -65,7 +68,8 @@ class BatchClientGenerateReqTest {
         assumeTrue(schema.length() > ModelClient.AnthropicBackend.STRICT_MAX_SCHEMA_CHARS);
         JsonNode b = client.generateReq("c3", "claude-sonnet-5-5", "SYS", "USER", BlueprintDto.class, 24000, "none").body();
         assertThat(b.has("output_config")).isFalse();
-        assertThat(b.path("system").asText()).startsWith("SYS\n\n").contains(new BeanOutputConverter<>(BlueprintDto.class).getFormat());
+        assertThat(b.path("system").path(0).path("cache_control").path("type").asText()).isEqualTo("ephemeral");
+        assertThat(b.path("system").path(0).path("text").asText()).startsWith("SYS\n\n").contains(new BeanOutputConverter<>(BlueprintDto.class).getFormat());
     }
 
     @Test

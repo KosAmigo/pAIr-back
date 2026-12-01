@@ -96,6 +96,26 @@ class StageCallBatchTest {
     }
 
     @Test
+    @DisplayName("배치로 받은 캐시 토큰은 사용 기록과 호출 행에 남고, 이어 가기로 다시 읽어도 같다. 비용은 캐시 가격")
+    void batchCachedTokensRecordedAndReused() {
+        batch.answerFor = id -> new BatchClient.Answer(true, BatchTestKit.EMPTY_REVIEW, 1000, 2000, 600, "stop", null);
+        var s = stageCalls(Duration.ofHours(3));
+        var f = callAsync(s, Stage.REVIEW, "u");
+        sendNow();
+        finishBatchAfterPoll();
+        f.join();
+        assertThat(s.usage()).singleElement().satisfies(u -> assertThat(u.cachedInputTokens()).isEqualTo(600));
+        assertThat(calls.all()).singleElement().satisfies(c -> assertThat(c.getCachedInputTokens()).isEqualTo(600));
+        double expected = (400 * 2.0 + 600 * 0.2 + 2000 * 10.0) / 1_000_000 / 2; // sol: 캐시 가격은 input 의 10%
+        assertThat(s.cost()).isCloseTo(expected, within(1e-12));
+        JobCallService.unbind();
+        var again = stageCalls(Duration.ofHours(3));
+        again.call(Stage.REVIEW, "sys", "u", ReviewResultDto.class);
+        assertThat(again.usage()).singleElement().satisfies(u -> assertThat(u.cachedInputTokens()).isEqualTo(600));
+        assertThat(again.cost()).isCloseTo(expected, within(1e-12));
+    }
+
+    @Test
     @DisplayName("대기 상한을 넘으면 그 호출만 바로 호출로 바꾸고(이유 wait), 같은 기록 행이 DONE + DIRECT 가 된다")
     void waitLimitFallsBackToDirect() {
         var s = stageCalls(Duration.ofHours(6));
