@@ -16,11 +16,16 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
 
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 import org.hibernate.annotations.ColumnDefault;
 
 /** 실전 시험 회차. 시작·종료 시각은 서버 시각 기준이다. */
 @Entity
 @Table(name = "exam_sessions")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ExamSession {
 
     /** CANCELED: 시작 전에 취소한 회차. 시각과 상관없이 입장·시작이 막힌다 */
@@ -74,8 +79,6 @@ public class ExamSession {
     @CollectionTable(name = "exam_session_tasks", joinColumns = @JoinColumn(name = "session_id"))
     private Set<SessionTask> tasks = new HashSet<>();
 
-    protected ExamSession() {}
-
     public ExamSession(Long companyId, String title, Instant startsAt, Instant endsAt, boolean proctoring,
             List<Long> taskIds, Long createdBy, Instant createdAt) {
         this.companyId = companyId;
@@ -123,22 +126,9 @@ public class ExamSession {
         this.participantsCsvKey = key;
     }
 
-    public Long getId() { return id; }
-    public Long getCompanyId() { return companyId; }
-    public String getTitle() { return title; }
-    public Instant getStartsAt() { return startsAt; }
-    public Instant getEndsAt() { return endsAt; }
-    public boolean isProctoring() { return proctoring; }
-    public boolean isServerVision() { return serverVision; }
-
     public void changeServerVision(boolean enabled) {
         this.serverVision = enabled;
     }
-    public Long getCreatedBy() { return createdBy; }
-    public Instant getCreatedAt() { return createdAt; }
-    public Instant getClosedAt() { return closedAt; }
-    public Instant getCanceledAt() { return canceledAt; }
-    public String getParticipantsCsvKey() { return participantsCsvKey; }
     /** 회차 과제의 tasks.task_id (순서대로) */
     public List<Long> getTaskIds() {
         return tasks.stream().sorted(Comparator.comparingInt(SessionTask::sortOrder)).map(SessionTask::taskId).toList();

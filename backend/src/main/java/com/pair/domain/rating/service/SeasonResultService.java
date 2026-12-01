@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
  * </ul>
  */
 @Service
+@RequiredArgsConstructor
 public class SeasonResultService {
 
     private static final int MAX_SIZE = 100;
@@ -41,15 +43,6 @@ public class SeasonResultService {
     private final SeasonResultRepository results;
     private final AuthAccountRepository accounts;
     private final com.pair.domain.credit.service.CreditService credits;
-
-    public SeasonResultService(RatingService ratings, RatingEventRepository events, SeasonResultRepository results,
-                               AuthAccountRepository accounts, com.pair.domain.credit.service.CreditService credits) {
-        this.credits = credits;
-        this.ratings = ratings;
-        this.events = events;
-        this.results = results;
-        this.accounts = accounts;
-    }
 
     /** 끝난 시즌 목록(최근 것부터). 아직 저장하지 않은 끝난 시즌이 있으면 먼저 저장한다 */
     @Transactional

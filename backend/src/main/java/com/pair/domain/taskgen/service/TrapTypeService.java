@@ -16,8 +16,8 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
@@ -28,9 +28,10 @@ import org.springframework.stereotype.Component;
  * 기록은 자동 생성이 trap 맨 앞에 붙이는 "[R4 적용 순서]" 표시로 찾는다.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor
 public class TrapTypeService {
 
-    private static final Logger log = LoggerFactory.getLogger(TrapTypeService.class);
     /** 놓침 비율을 믿을 만큼의 기록 수(이보다 적으면 '기록 적음'으로 고르게 돌린다) */
     static final int MIN_RECORDS = 5;
     private static final Pattern LINE = Pattern.compile("^([RB]\\d+) (.+?) — (.*)$");
@@ -57,12 +58,6 @@ public class TrapTypeService {
     private final TaskRepository tasks;
     private final GeneratedTaskRepository generated;
     private final ObjectMapper json;
-
-    public TrapTypeService(TaskRepository tasks, GeneratedTaskRepository generated, ObjectMapper json) {
-        this.tasks = tasks;
-        this.generated = generated;
-        this.json = json;
-    }
 
     /** 직군(DEV/BIZ)의 유형 목록 */
     public static List<TrapType> types(String track) {

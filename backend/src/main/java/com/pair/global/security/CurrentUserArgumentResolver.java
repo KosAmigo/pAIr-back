@@ -1,6 +1,7 @@
 package com.pair.global.security;
 
 import com.pair.global.error.UnauthorizedException;
+import lombok.RequiredArgsConstructor;
 import org.springframework.core.MethodParameter;
 import org.springframework.stereotype.Component;
 import org.springframework.web.bind.support.WebDataBinderFactory;
@@ -12,13 +13,10 @@ import jakarta.servlet.http.HttpServletRequest;
 
 /** 컨트롤러 파라미터 CurrentUser 를 채운다. 로그인하지 않았으면 401 */
 @Component
+@RequiredArgsConstructor
 public class CurrentUserArgumentResolver implements HandlerMethodArgumentResolver {
 
     private final CurrentUserResolver resolver;
-
-    public CurrentUserArgumentResolver(CurrentUserResolver resolver) {
-        this.resolver = resolver;
-    }
 
     @Override
     public boolean supportsParameter(MethodParameter parameter) {

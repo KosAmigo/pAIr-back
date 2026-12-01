@@ -1,5 +1,6 @@
 package com.pair.domain.exam.service;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -11,15 +12,11 @@ import com.pair.global.security.InviteTokenService;
 
 /** 실전 응시 하나를 다룰 수 있는 사람인지 확인한다 (/api/attempts/{id}/**). */
 @Service
+@RequiredArgsConstructor
 public class LiveAttemptAccessService {
 
     private final ExamParticipantRepository participants;
     private final ConsoleAccessService console;
-
-    public LiveAttemptAccessService(ExamParticipantRepository participants, ConsoleAccessService console) {
-        this.participants = participants;
-        this.console = console;
-    }
 
     /** 초대 토큰의 주인이 이 응시의 대상자인지. 다시 발급돼 무효가 된 옛 토큰도 막힌다 */
     @Transactional(readOnly = true)

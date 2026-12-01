@@ -22,8 +22,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -40,9 +39,8 @@ import org.springframework.stereotype.Component;
  * 상태 바꾸기는 tick 한 곳에서만 한다(스케줄러 스레드 하나).
  */
 @Component
+@Slf4j
 public class BatchCallService {
-
-    private static final Logger log = LoggerFactory.getLogger(BatchCallService.class);
 
     /** 바로 호출로 바꾸는 이유(report 의 directReason) */
     public static final String WAIT = "wait", DEADLINE = "deadline", LENGTH = "length", FAILED = "failed";

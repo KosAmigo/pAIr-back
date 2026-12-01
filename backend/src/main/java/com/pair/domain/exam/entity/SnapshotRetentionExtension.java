@@ -9,6 +9,9 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 /**
  * 감독 사진 보관 연장 이력 1건. 회차 단위로 쌓이고, (회차, 순번)이 유니크라 동시에 눌러도 최대 횟수를 못 넘긴다.
@@ -16,6 +19,8 @@ import jakarta.persistence.UniqueConstraint;
 @Entity
 @Table(name = "snapshot_retention_extensions",
         uniqueConstraints = @UniqueConstraint(name = "uq_retention_ext_seq", columnNames = {"session_id", "seq"}))
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class SnapshotRetentionExtension {
 
     @Id
@@ -45,8 +50,6 @@ public class SnapshotRetentionExtension {
     @Column(name = "expires_after", nullable = false)
     private Instant expiresAfter;
 
-    protected SnapshotRetentionExtension() {}
-
     public SnapshotRetentionExtension(Long sessionId, int seq, Long extendedBy, Instant extendedAt, int days,
             Instant expiresBefore, Instant expiresAfter) {
         this.sessionId = sessionId;
@@ -59,11 +62,4 @@ public class SnapshotRetentionExtension {
     }
 
     public Long getId() { return id; }
-    public Long getSessionId() { return sessionId; }
-    public int getSeq() { return seq; }
-    public Long getExtendedBy() { return extendedBy; }
-    public Instant getExtendedAt() { return extendedAt; }
-    public int getDays() { return days; }
-    public Instant getExpiresBefore() { return expiresBefore; }
-    public Instant getExpiresAfter() { return expiresAfter; }
 }

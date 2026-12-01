@@ -13,8 +13,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Consumer;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -48,9 +47,9 @@ import com.pair.infra.ai.BatchClient;
  */
 @Service
 @ConditionalOnProperty(prefix = "pair.scoring.live-batch", name = "enabled", havingValue = "true")
+@Slf4j
 public class ScoringBatchService {
 
-    private static final Logger log = LoggerFactory.getLogger(ScoringBatchService.class);
     static final int MAX_FAILURES = 3;
     /** 한 번에 진행하는 작업 수 (마지막 리포트 단계에 코드 실행이 있어 너무 크게 잡지 않는다) */
     private static final int PARALLEL = 4;

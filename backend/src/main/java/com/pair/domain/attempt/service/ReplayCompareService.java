@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,6 +23,7 @@ import com.pair.domain.task.repository.TaskDefRepository;
  * 복기에서 두 풀이의 감점 근거를 항목·체크별로 나란히 맞춘다. 점수가 왜 달라졌는지(어느 체크가 감점에서 통과로 바뀌었는지)를 보여 주기 위한 것.
  */
 @Service
+@RequiredArgsConstructor
 public class ReplayCompareService {
 
     /** 한 풀이에서 체크 하나의 결과. status: DEDUCTED 감점, PASSED 통과, SKIPPED 적용 안 함, NO_EVIDENCE 근거 없어 감점 안 함, SPLIT 판정 엇갈림 */
@@ -44,13 +46,6 @@ public class ReplayCompareService {
     private final ReplayReportService reports;
     private final AttemptStateRepository store;
     private final TaskDefRepository tasks;
-
-    public ReplayCompareService(AttemptRepository records, ReplayReportService reports, AttemptStateRepository store, TaskDefRepository tasks) {
-        this.records = records;
-        this.reports = reports;
-        this.store = store;
-        this.tasks = tasks;
-    }
 
     /**
      * 두 풀이의 최종 작업 파일을 과제 원본과 함께 돌려준다. 원본과 두 풀이가 모두 같은 파일은 빼고 경로 순으로 준다.

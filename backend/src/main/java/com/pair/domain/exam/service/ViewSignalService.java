@@ -2,6 +2,7 @@ package com.pair.domain.exam.service;
 
 import java.util.Set;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -14,6 +15,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  * 프론트 src/proctor/relay/viewerSignal.ts · rtcSignal.ts 와 같은 값을 쓴다.
  */
 @Component
+@RequiredArgsConstructor
 public class ViewSignalService {
 
     public enum Direction { VIEWER_TO_PC, PC_TO_VIEWER }
@@ -30,10 +32,6 @@ public class ViewSignalService {
     private static final Set<String> FROM_PC = Set.of("offer", "candidate", "unavailable");
 
     private final ObjectMapper json;
-
-    public ViewSignalService(ObjectMapper json) {
-        this.json = json;
-    }
 
     public boolean isChannel(String channel) {
         return CHANNELS.contains(channel);

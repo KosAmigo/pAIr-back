@@ -4,6 +4,7 @@ import com.pair.domain.company.dto.InquiryResponse;
 import com.pair.domain.company.service.CompanyInquiryService;
 import java.nio.charset.StandardCharsets;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -17,15 +18,12 @@ import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/company-inquiries")
+@RequiredArgsConstructor
 public class CompanyInquiryController {
 
     static final String CSV_TEMPLATE = "\uFEFF회원명,회원이메일,역할\r\n홍길동,manager@example.com,MANAGER\r\n";
 
     private final CompanyInquiryService inquiries;
-
-    public CompanyInquiryController(CompanyInquiryService inquiries) {
-        this.inquiries = inquiries;
-    }
 
     @GetMapping("/members-template.csv")
     public ResponseEntity<byte[]> memberTemplate() {

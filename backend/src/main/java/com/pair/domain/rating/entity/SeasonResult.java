@@ -5,6 +5,9 @@ import jakarta.persistence.EmbeddedId;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 /**
  * 끝난 시즌의 사용자별 결과 (season_results). 그 시즌에 반영된 응시가 있는 사람만.
@@ -13,6 +16,8 @@ import java.time.Instant;
  */
 @Entity
 @Table(name = "season_results")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class SeasonResult {
 
     @EmbeddedId
@@ -34,8 +39,6 @@ public class SeasonResult {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
-    protected SeasonResult() {}
-
     public SeasonResult(int seasonId, Long userId, double mmr, String tier, Integer rankNo, int ratedCount, Instant createdAt) {
         this.id = new SeasonResultKey(seasonId, userId);
         this.mmr = mmr;
@@ -47,8 +50,4 @@ public class SeasonResult {
 
     public int getSeasonId() { return id.getSeasonId(); }
     public Long getUserId() { return id.getUserId(); }
-    public double getMmr() { return mmr; }
-    public String getTier() { return tier; }
-    public Integer getRankNo() { return rankNo; }
-    public int getRatedCount() { return ratedCount; }
 }

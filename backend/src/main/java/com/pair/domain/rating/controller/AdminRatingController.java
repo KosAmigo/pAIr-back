@@ -6,6 +6,7 @@ import com.pair.domain.rating.service.RatingService;
 import com.pair.domain.rating.service.SeasonResultService;
 import com.pair.global.error.ForbiddenException;
 import com.pair.global.security.CurrentUser;
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -13,17 +14,12 @@ import org.springframework.web.bind.annotation.RestController;
 /** 관리자 MMR 관리. 지금은 기존 응시 기록으로 처음부터 다시 계산하기만 있다(수치 보정·첫 반영) */
 @RestController
 @RequestMapping("/api/admin/ratings")
+@RequiredArgsConstructor
 public class AdminRatingController {
 
     private final RatingService ratings;
     private final RankingService rankings;
     private final SeasonResultService seasons;
-
-    public AdminRatingController(RatingService ratings, RankingService rankings, SeasonResultService seasons) {
-        this.ratings = ratings;
-        this.rankings = rankings;
-        this.seasons = seasons;
-    }
 
     @PostMapping("/rebuild")
     public RatingRebuildResponse rebuild(CurrentUser user) {

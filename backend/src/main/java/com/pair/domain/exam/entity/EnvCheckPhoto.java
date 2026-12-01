@@ -10,10 +10,12 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.Getter;
 
 /** 환경 점검 사진 1장 (왼쪽 귀·오른쪽 귀·손목). 대상자·단계마다 한 장이고 파일은 저장소(storageKey)에 있다. */
 @Entity
 @Table(name = "env_check_photos")
+@Getter
 public class EnvCheckPhoto {
 
     /** PHONE_SETUP: 서버 추론 회차에서 휴대폰 점검을 통과하지 못하고 저장했을 때 서버가 남긴 휴대폰 화면 (V39) */
@@ -68,11 +70,4 @@ public class EnvCheckPhoto {
         this.deletedAt = at;
     }
 
-    public Long getId() { return id; }
-    public Long getParticipantId() { return participantId; }
-    public Stage getStage() { return stage; }
-    public String getStorageKey() { return storageKey; }
-    public int getSizeBytes() { return sizeBytes; }
-    public Instant getCapturedAt() { return capturedAt; }
-    public Instant getDeletedAt() { return deletedAt; }
 }

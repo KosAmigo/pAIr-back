@@ -14,8 +14,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.HashMap;
 import java.util.regex.Pattern;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.BinaryMessage;
@@ -57,8 +57,9 @@ import jakarta.annotation.PreDestroy;
 // resource: WebSocketSession 은 서버가 연결 시작부터 끝까지 따로 관리한다(afterConnectionClosed). 여기서는 맵에서 꺼낸 것을 쓸 뿐이라 닫을 책임이 없다
 @SuppressWarnings("resource")
 @Component
+@Slf4j
+@RequiredArgsConstructor
 public class ProctorRelayService extends AbstractWebSocketHandler {
-    private static final Logger log = LoggerFactory.getLogger(ProctorRelayService.class);
     private static final Pattern PAIR_CODE = Pattern.compile("[A-Za-z0-9_-]{16,64}");
     /** 사전 테스트(연습) 키: 이 브라우저가 만든 값이라 입장 토큰 확인 없이 붙는다. 어떤 기록도 저장하지 않는다 */
     private static final Pattern PRACTICE_KEY = Pattern.compile("practice-[a-f0-9]{42}");
@@ -133,16 +134,6 @@ public class ProctorRelayService extends AbstractWebSocketHandler {
     /** 아직 hello 를 보내지 않은 연결과 연결 시각 (제한 시간 안에 안 보내면 닫는다) */
     private final Map<WebSocketSession, Long> unauthenticated = new ConcurrentHashMap<>();
     private final ExecutorService sender = Executors.newVirtualThreadPerTaskExecutor();
-
-    public ProctorRelayService(RelayAuthService authorizer, ViewerAccessService viewerAccess, ViewSignalService signals,
-            ExamProperties props, ObjectMapper json, Clock clock) {
-        this.authorizer = authorizer;
-        this.viewerAccess = viewerAccess;
-        this.signals = signals;
-        this.props = props;
-        this.json = json;
-        this.clock = clock;
-    }
 
     @Override
     public void afterConnectionEstablished(WebSocketSession raw) {

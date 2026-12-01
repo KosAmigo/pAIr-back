@@ -1,7 +1,7 @@
 package com.pair.domain.exam.service;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -14,16 +14,11 @@ import com.pair.domain.exam.dto.VisionServerStatusResponse.State;
  */
 @Component
 @ConditionalOnProperty(name = "pair.exam.scheduler-enabled", havingValue = "true", matchIfMissing = true)
+@Slf4j
+@RequiredArgsConstructor
 public class VisionServerRequestSchedulerService {
-    private static final Logger log = LoggerFactory.getLogger(VisionServerRequestSchedulerService.class);
-
     private final VisionServerRequestService requests;
     private final VisionServerService server;
-
-    public VisionServerRequestSchedulerService(VisionServerRequestService requests, VisionServerService server) {
-        this.requests = requests;
-        this.server = server;
-    }
 
     @Scheduled(fixedDelayString = "${pair.vision.runpod.request-tick-interval-ms:30000}", initialDelay = 30_000)
     public void tick() {

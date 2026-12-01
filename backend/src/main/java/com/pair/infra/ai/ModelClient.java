@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.anthropic.AnthropicChatOptions;
 import org.springframework.ai.anthropic.api.AnthropicApi;
 import org.springframework.ai.anthropic.api.AnthropicCacheOptions;
@@ -24,8 +25,6 @@ import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.openai.api.OpenAiApi;
 import org.springframework.ai.openai.api.ResponseFormat;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -48,6 +47,7 @@ import com.pair.global.config.TaskGenProperties;
  * 스트리밍·배치 호출은 모양이 달라 여기에 넣지 않는다(AssistantClient, BatchClient).
  */
 @Component
+@Slf4j
 public class ModelClient implements TaskGenAiService, TaskGenSolverService {
 
     /** cachedInputTokens: 입력 중 캐시에서 읽은 토큰(inputTokens 에 포함) */
@@ -120,8 +120,6 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     private final TaskGenProperties cfg;
     private final Backend openai;
     private final Backend anthropic;
-
-    private static final Logger log = LoggerFactory.getLogger(ModelClient.class);
 
     /**
      * fake=true 면 실제 모델을 부르지 않고 latency(± jitter 비율)만큼 기다린 뒤 빈 결과를 돌려준다(부하 테스트 전용, loadtest/).

@@ -1,5 +1,6 @@
 package com.pair.domain.taskissue.controller;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,12 +19,9 @@ import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api/admin/task-issues")
+@RequiredArgsConstructor
 public class AdminTaskIssueController {
     private final TaskIssueService issues;
-
-    public AdminTaskIssueController(TaskIssueService issues) {
-        this.issues = issues;
-    }
 
     @GetMapping
     public TaskIssuePageResponse list(CurrentUser user,

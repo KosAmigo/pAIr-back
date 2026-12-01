@@ -3,6 +3,7 @@ package com.pair.domain.credit.service;
 import java.time.Duration;
 import java.time.Instant;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -16,15 +17,12 @@ import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
  */
 @Component
 @ConditionalOnProperty(name = "pair.toss.refund-recheck-enabled", havingValue = "true", matchIfMissing = true)
+@RequiredArgsConstructor
 public class CreditRefundRecheckService {
     static final Duration STALE_AFTER = Duration.ofMinutes(2);
     static final int BATCH = 20;
 
     private final CreditPurchaseService purchases;
-
-    public CreditRefundRecheckService(CreditPurchaseService purchases) {
-        this.purchases = purchases;
-    }
 
     @Scheduled(fixedDelay = 300_000, initialDelay = 120_000)
     @SchedulerLock(name = "creditRefundRecheck", lockAtMostFor = "PT10M", lockAtLeastFor = "PT4M")

@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,6 +27,7 @@ import com.pair.domain.task.repository.TaskQuestionRepository;
  * 실전 복사본은 원본 과제의 내용을 쓴다.
  */
 @Service
+@RequiredArgsConstructor
 public class TaskReviewService {
 
     public record FileView(String path, String visibility, boolean readOnly, String content) {}
@@ -43,16 +45,6 @@ public class TaskReviewService {
     private final QuestionChoiceRepository choices;
     private final ShortAnswerKeyRepository keys;
     private final QuestionSourceRepository sources;
-
-    public TaskReviewService(TaskCatalogService catalog, TaskFileRepository files, TaskQuestionRepository questions,
-            QuestionChoiceRepository choices, ShortAnswerKeyRepository keys, QuestionSourceRepository sources) {
-        this.catalog = catalog;
-        this.files = files;
-        this.questions = questions;
-        this.choices = choices;
-        this.keys = keys;
-        this.sources = sources;
-    }
 
     private long contentTaskId(String code) {
         return catalog.require(catalog.definitionCode(catalog.require(code))).getId();

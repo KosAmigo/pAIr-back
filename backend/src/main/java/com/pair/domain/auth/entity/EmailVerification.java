@@ -6,10 +6,15 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 /** 가입 이메일 인증 코드의 해시와 사용·만료 상태. */
 @Entity
 @Table(name = "email_verifications")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class EmailVerification {
 
     @Id
@@ -31,20 +36,12 @@ public class EmailVerification {
     @Column(name = "consumed_at")
     private Instant consumedAt;
 
-    protected EmailVerification() {}
-
     public EmailVerification(String email, String codeHash, Instant createdAt, Instant expiresAt) {
         this.email = email;
         this.codeHash = codeHash;
         this.createdAt = createdAt;
         this.expiresAt = expiresAt;
     }
-
-    public String getCodeHash() { return codeHash; }
-    public Instant getCreatedAt() { return createdAt; }
-    public Instant getExpiresAt() { return expiresAt; }
-    public int getFailedAttempts() { return failedAttempts; }
-    public Instant getConsumedAt() { return consumedAt; }
 
     public void replaceCode(String codeHash, Instant createdAt, Instant expiresAt) {
         this.codeHash = codeHash;

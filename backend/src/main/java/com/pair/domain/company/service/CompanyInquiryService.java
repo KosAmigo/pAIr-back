@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +30,7 @@ import com.pair.global.error.ConflictException;
 import com.pair.global.security.CurrentUser;
 
 @Service
+@RequiredArgsConstructor
 public class CompanyInquiryService {
 
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]{1,64}@[^@\\s]+\\.[^@\\s]+$");
@@ -45,15 +47,6 @@ public class CompanyInquiryService {
         if (file == null || file.isEmpty()) throw new IllegalArgumentException("회원 명단 파일(엑셀 또는 CSV)을 올려 주세요.");
         String filename = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase();
         if (!filename.endsWith(".csv") && !filename.endsWith(".xlsx")) throw new IllegalArgumentException("회원 명단은 엑셀(.xlsx) 또는 CSV 파일만 올릴 수 있습니다.");
-    }
-
-    public CompanyInquiryService(CompanyInquiryRepository inquiries, CompanyInquiryMemberRepository members,
-            CompanyRepository companies, AuthAccountRepository accounts, CorporateAccountService corporateAccounts) {
-        this.inquiries = inquiries;
-        this.members = members;
-        this.companies = companies;
-        this.accounts = accounts;
-        this.corporateAccounts = corporateAccounts;
     }
 
     @Transactional

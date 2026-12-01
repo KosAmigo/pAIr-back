@@ -10,8 +10,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -36,8 +36,9 @@ import jakarta.annotation.PreDestroy;
  * 사진·키는 로그에 남기지 않는다. 보관은 회차 종료 뒤 stream-retention-days(3일), 지우는 일은 {@link #purgeExpired()}.
  */
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class StreamRecorderService {
-    private static final Logger log = LoggerFactory.getLogger(StreamRecorderService.class);
     private static final int PURGE_BATCH = 500;
     private static final long[] RETRY_DELAYS_MS = {1_000, 2_000, 4_000};
     static final long WINDOW_MS = 10_000;
@@ -70,15 +71,6 @@ public class StreamRecorderService {
     private final Clock clock;
     private final Map<String, Slot> slots = new ConcurrentHashMap<>();
     private final ExecutorService uploader = Executors.newVirtualThreadPerTaskExecutor();
-
-    public StreamRecorderService(ProctorStreamPackRepository packs, ExamSessionRepository sessions, SnapshotStorage storage,
-            VisionProperties props, Clock clock) {
-        this.packs = packs;
-        this.sessions = sessions;
-        this.storage = storage;
-        this.props = props;
-        this.clock = clock;
-    }
 
     /** 사진 1장을 받았다. 같은 초에 이미 고른 장이 있으면 버린다 (채널마다 초당 1장) */
     public void offer(Long sessionId, Long participantId, ProctorStreamPack.Channel channel, long recvMs, byte[] jpeg) {

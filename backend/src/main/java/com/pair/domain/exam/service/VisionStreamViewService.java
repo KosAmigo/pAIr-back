@@ -7,8 +7,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,8 +36,9 @@ import com.pair.infra.storage.SnapshotStorage;
  * 휴대폰 채널은 phone-viewable 설정으로 막을 수 있다(사용자 확인 대기 중인 가정).
  */
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class VisionStreamViewService {
-    private static final Logger log = LoggerFactory.getLogger(VisionStreamViewService.class);
     public static final int DEFAULT_LIMIT = 120;
     public static final int MAX_LIMIT = 300;
 
@@ -53,20 +54,6 @@ public class VisionStreamViewService {
     private final SnapshotStorage storage;
     private final VisionProperties props;
     private final Clock clock;
-
-    public VisionStreamViewService(ExamParticipantRepository participants, ProctorEventRepository events, ProctorStreamPackRepository packs,
-            ProctorStreamAccessLogRepository accessLogs, SupervisionPauseService pauses, VisionSessionService vision, SnapshotStorage storage,
-            VisionProperties props, Clock clock) {
-        this.participants = participants;
-        this.events = events;
-        this.packs = packs;
-        this.accessLogs = accessLogs;
-        this.pauses = pauses;
-        this.vision = vision;
-        this.storage = storage;
-        this.props = props;
-        this.clock = clock;
-    }
 
     @Transactional
     public StreamListResponse list(Long sessionId, Long participantId, Long eventId, String channelWire, Instant from, Integer limitParam, Long viewerId) {

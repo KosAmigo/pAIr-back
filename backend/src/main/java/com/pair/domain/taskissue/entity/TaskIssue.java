@@ -15,9 +15,14 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "task_issue_reports")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class TaskIssue {
     public enum Category { QUESTION_ERROR, ANSWER_EXPLANATION, DESCRIPTION_GAP, DIFFICULTY, OTHER }
     public enum Status { NEW, IN_REVIEW, RESOLVED, CLOSED }
@@ -55,8 +60,6 @@ public class TaskIssue {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    protected TaskIssue() {}
-
     public TaskIssue(Task task, AuthAccount submittedBy, Category category, String questionNumber, String message, Instant now) {
         this.task = task;
         this.submittedBy = submittedBy;
@@ -73,13 +76,4 @@ public class TaskIssue {
         this.updatedAt = now;
     }
 
-    public Long getId() { return id; }
-    public Task getTask() { return task; }
-    public AuthAccount getSubmittedBy() { return submittedBy; }
-    public Category getCategory() { return category; }
-    public String getQuestionNumber() { return questionNumber; }
-    public String getMessage() { return message; }
-    public Status getStatus() { return status; }
-    public Instant getCreatedAt() { return createdAt; }
-    public Instant getUpdatedAt() { return updatedAt; }
 }

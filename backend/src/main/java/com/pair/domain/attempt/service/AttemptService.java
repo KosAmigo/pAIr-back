@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.TreeSet;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -40,6 +41,7 @@ import com.pair.domain.task.repository.TaskDefRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 
 @Service
+@RequiredArgsConstructor
 public class AttemptService {
 
     private final AttemptStateRepository store;
@@ -59,31 +61,6 @@ public class AttemptService {
     private final TaskMaterialService materials;
     private final RunRateLimitService runRateLimit;
     private final ChatRateLimitService chatRateLimit;
-
-    public AttemptService(AttemptStateRepository store, TaskDefRepository tasks, CodeRunner runner,
-                          AssistantClient assistant, ScoringService scoring, PairProperties props,
-                          TaskCatalogService catalog, AttemptRegistryService registry, CheckpointService checkpoints, CreditService credits,
-                          ChatTurnRepository chatRecords, TransactionTemplate transactions,
-                          ChatAttachmentService attachments, JavaDiagnostics diagnostics,
-                          TaskMaterialService materials, RunRateLimitService runRateLimit, ChatRateLimitService chatRateLimit) {
-        this.store = store;
-        this.tasks = tasks;
-        this.runner = runner;
-        this.assistant = assistant;
-        this.scoring = scoring;
-        this.props = props;
-        this.catalog = catalog;
-        this.registry = registry;
-        this.checkpoints = checkpoints;
-        this.credits = credits;
-        this.chatRecords = chatRecords;
-        this.transactions = transactions;
-        this.attachments = attachments;
-        this.diagnostics = diagnostics;
-        this.materials = materials;
-        this.runRateLimit = runRateLimit;
-        this.chatRateLimit = chatRateLimit;
-    }
 
     /** 자가진단 시작: 공개한 자가진단(SELF) 과제만. 응시 행(DB)을 먼저 만들고 그 ID 로 파일을 만든다 */
     @Transactional

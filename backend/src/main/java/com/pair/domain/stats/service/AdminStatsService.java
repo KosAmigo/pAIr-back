@@ -10,8 +10,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,9 +44,10 @@ import com.pair.global.security.CurrentUser;
  * 점수는 리포트의 총점을 100점 만점으로 바꿔 평균한다(지금 루브릭은 만점이 100점이라 총점 그대로).
  */
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class AdminStatsService {
 
-    private static final Logger log = LoggerFactory.getLogger(AdminStatsService.class);
     static final ZoneId KST = ZoneId.of("Asia/Seoul");
     static final int DEFAULT_DAYS = 30;
     static final int MAX_DAYS = 366;
@@ -68,28 +69,6 @@ public class AdminStatsService {
     private final SessionAiCostService pricing;
     private final ObjectMapper json;
     private final Clock clock;
-
-    public AdminStatsService(AuthAccountRepository accounts, CompanyRepository companies, AttemptRepository attempts,
-            AttemptReportRepository reports, ChatTurnRepository chatTurns, JudgeCallRepository judgeCalls,
-            TaskGenCallRepository taskGenCalls, TaskGenJobRepository taskGenJobs, CreditPurchaseRepository purchases,
-            ExamSessionRepository sessions, ExamParticipantRepository participants, TaskRepository tasks, SessionAiCostService pricing,
-            ObjectMapper json, Clock clock) {
-        this.accounts = accounts;
-        this.companies = companies;
-        this.attempts = attempts;
-        this.reports = reports;
-        this.chatTurns = chatTurns;
-        this.judgeCalls = judgeCalls;
-        this.taskGenCalls = taskGenCalls;
-        this.taskGenJobs = taskGenJobs;
-        this.purchases = purchases;
-        this.sessions = sessions;
-        this.participants = participants;
-        this.tasks = tasks;
-        this.pricing = pricing;
-        this.json = json;
-        this.clock = clock;
-    }
 
     /** from·to 는 한국 시간 날짜(to 포함). 둘 다 없으면 오늘까지 최근 30일, 하나만 있으면 나머지를 30일 간격으로 채운다 */
     @Transactional(readOnly = true)

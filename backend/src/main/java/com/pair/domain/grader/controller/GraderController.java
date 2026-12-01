@@ -3,6 +3,7 @@ package com.pair.domain.grader.controller;
 import java.util.List;
 import java.util.Map;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,17 +25,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 /** 채점 툴 API. 관리자만 쓸 수 있다 (AuthWebConfig 가 /api/grader/** 를 AdminAccessInterceptor 로 막는다). */
 @RestController
 @RequestMapping("/api/grader")
+@RequiredArgsConstructor
 public class GraderController {
 
     private final PromptVersionStateRepository prompts;
     private final GraderService grader;
     private final PairProperties props;
-
-    public GraderController(PromptVersionStateRepository prompts, GraderService grader, PairProperties props) {
-        this.prompts = prompts;
-        this.grader = grader;
-        this.props = props;
-    }
 
     /** 체크 항목 정보 (편집 화면용). key 로 버전의 checks 와 연결한다. */
     public record CheckInfo(String key, String code, String item, String itemName, String track, String method, String label,

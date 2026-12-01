@@ -11,6 +11,9 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 /**
  * 회원 계정. ERD 의 users 테이블(V1)을 그대로 쓴다. 응시·회차가 가리키는 user_id 와 같은 ID 라서 따로 계정 테이블을 두지 않는다.
@@ -18,6 +21,8 @@ import jakarta.persistence.Table;
  */
 @Entity
 @Table(name = "users")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class AuthAccount {
 
     @Id
@@ -74,8 +79,6 @@ public class AuthAccount {
     @Column(name = "ranking_public", nullable = false)
     private boolean rankingPublic;
 
-    protected AuthAccount() {}
-
     public AuthAccount(String email, String name, String passwordHash) {
         this.email = email;
         this.name = name;
@@ -114,21 +117,7 @@ public class AuthAccount {
         this.onboardingMailStatus = "SENT";
     }
 
-    public Long getId() { return id; }
-    public String getEmail() { return email; }
-    public String getName() { return name; }
-    public String getPasswordHash() { return passwordHash; }
-    public String getMemberStatus() { return memberStatus; }
-    public CurrentUser.Role getRole() { return role; }
-    public Long getCompanyId() { return companyId; }
-    public java.time.Instant getCreatedAt() { return createdAt; }
     public boolean isActive() { return "ACTIVE".equals(memberStatus); }
-    public long getTokenVersion() { return tokenVersion; }
-    public boolean isEmailVerified() { return emailVerified; }
-    public boolean isPasswordChangeRequired() { return passwordChangeRequired; }
-    public String getOnboardingMailStatus() { return onboardingMailStatus; }
-    public String getNickname() { return nickname; }
-    public boolean isRankingPublic() { return rankingPublic; }
 
     /** 닉네임을 정한다. key 는 부르는 쪽이 만든 중복 검사용 값(NicknameService.key) */
     public void changeNickname(String nickname, String key) {

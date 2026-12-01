@@ -21,6 +21,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,6 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 요청마다 계산한다(과제 수·내 응시 수만큼만 읽는다).
  */
 @Service
+@RequiredArgsConstructor
 public class TaskRecommendationService {
 
     /** 최근 직군이 아닌 과제에 더하는 거리(기대 점수 0~1 단위). 직군을 섞되 최근 직군을 조금 앞에 */
@@ -47,18 +49,6 @@ public class TaskRecommendationService {
     private final AttemptReportRepository reports;
     private final RatingService ratings;
     private final ObjectMapper json;
-
-    public TaskRecommendationService(TaskRepository tasks, TaskRatingRepository taskRatings, UserRatingRepository userRatings,
-                                     AttemptRepository attempts, AttemptReportRepository reports, RatingService ratings,
-                                     ObjectMapper json) {
-        this.tasks = tasks;
-        this.taskRatings = taskRatings;
-        this.userRatings = userRatings;
-        this.attempts = attempts;
-        this.reports = reports;
-        this.ratings = ratings;
-        this.json = json;
-    }
 
     /** 추천 후보 하나(계산용) */
     record Candidate(Task task, double rating, Double average, int people, double expected) {}

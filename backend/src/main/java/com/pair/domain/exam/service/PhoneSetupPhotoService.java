@@ -2,8 +2,8 @@ package com.pair.domain.exam.service;
 
 import java.util.Optional;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -17,16 +17,11 @@ import com.pair.domain.exam.entity.ExamParticipant;
  * 사진을 남기지 못해도 입장은 막지 않는다 (점검 결과는 그대로 저장되고 콘솔 "점검 미통과" 에 나온다).
  */
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class PhoneSetupPhotoService {
-    private static final Logger log = LoggerFactory.getLogger(PhoneSetupPhotoService.class);
-
     private final VisionRelayService relay;
     private final EnvCheckPhotoService photos;
-
-    public PhoneSetupPhotoService(VisionRelayService relay, EnvCheckPhotoService photos) {
-        this.relay = relay;
-        this.photos = photos;
-    }
 
     /** 점검 결과(envCheck)의 휴대폰 항목이 통과하지 못했으면 마지막 휴대폰 사진을 남긴다. @return 남겼는지 */
     public boolean captureIfFailed(ExamParticipant p, JsonNode envCheck) {

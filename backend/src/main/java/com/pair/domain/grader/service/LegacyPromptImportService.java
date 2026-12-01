@@ -11,8 +11,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
@@ -29,9 +28,8 @@ import com.pair.global.config.PairProperties;
  * 팀원 로컬 DB 에도 들어가야 하므로 파일은 지우지 않는다. 모두 옮긴 뒤 이 클래스와 파일을 함께 정리한다.
  */
 @Component
+@Slf4j
 public class LegacyPromptImportService {
-
-    private static final Logger log = LoggerFactory.getLogger(LegacyPromptImportService.class);
 
     private final PromptVersionStateRepository store;
     private final ObjectMapper json;

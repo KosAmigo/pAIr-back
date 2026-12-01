@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.NoSuchElementException;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,6 +35,7 @@ import com.pair.domain.task.entity.Task;
  * 시작 가능 여부는 서버 시각으로만 판단한다. 응시자 PC 시계가 틀려도 모두 같은 순간에 시작한다.
  */
 @Service
+@RequiredArgsConstructor
 public class ExamEntryService {
 
     private static final int MAX_ENV_CHECK_CHARS = 20_000;
@@ -51,25 +53,6 @@ public class ExamEntryService {
     private final Clock clock;
     private final VisionSessionService vision;
     private final PhoneSetupPhotoService phoneSetupPhotos;
-
-    public ExamEntryService(ExamParticipantRepository participants, ProctorConsentRepository consents,
-            AttemptSubmitService attempts, AttemptRegistryService registry, ParticipantProgressService progress, ConnectionGraceService grace, TaskCatalogService catalog,
-            CompanyRepository companies, PairProperties props, ObjectMapper json, Clock clock, VisionSessionService vision,
-            PhoneSetupPhotoService phoneSetupPhotos) {
-        this.phoneSetupPhotos = phoneSetupPhotos;
-        this.companies = companies;
-        this.vision = vision;
-        this.participants = participants;
-        this.consents = consents;
-        this.attempts = attempts;
-        this.registry = registry;
-        this.progress = progress;
-        this.grace = grace;
-        this.catalog = catalog;
-        this.props = props;
-        this.json = json;
-        this.clock = clock;
-    }
 
     @Transactional(readOnly = true)
     public EntryInfoResponse info(String token) {

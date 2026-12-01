@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.NoSuchElementException;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +28,7 @@ import com.pair.global.config.ExamProperties;
  * 보관 기간은 감독 사진과 같다 (회차 종료 후 기본 7일, 지나면 파일만 지우고 기록은 남긴다).
  */
 @Service
+@RequiredArgsConstructor
 public class EnvCheckPhotoService {
     private static final Duration LATE_GRACE = Duration.ofMinutes(5);
     private static final int PURGE_BATCH = 500;
@@ -37,16 +39,6 @@ public class EnvCheckPhotoService {
     private final SnapshotStorage storage;
     private final ExamProperties props;
     private final Clock clock;
-
-    public EnvCheckPhotoService(ExamParticipantRepository participants, EnvCheckPhotoRepository photos, SnapshotValidationService validator,
-            SnapshotStorage storage, ExamProperties props, Clock clock) {
-        this.participants = participants;
-        this.photos = photos;
-        this.validator = validator;
-        this.storage = storage;
-        this.props = props;
-        this.clock = clock;
-    }
 
     @Transactional
     public EnvCheckPhotoResponse upload(String token, EnvCheckPhotoRequest req) {

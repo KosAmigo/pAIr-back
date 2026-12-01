@@ -10,6 +10,7 @@ import com.pair.domain.credit.entity.CreditLedger;
 import com.pair.domain.credit.repository.CreditLedgerRepository;
 import com.pair.domain.credit.service.CreditPurchaseService;
 import com.pair.domain.credit.service.CreditService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,19 +33,12 @@ import com.pair.domain.attempt.repository.ChatTurnRepository;
 
 @RestController
 @RequestMapping("/api/credits")
+@RequiredArgsConstructor
 public class CreditController {
     private final CreditService credits;
     private final CreditPurchaseService purchases;
     private final CreditLedgerRepository ledger;
     private final ChatTurnRepository turns;
-
-    public CreditController(CreditService credits, CreditPurchaseService purchases, CreditLedgerRepository ledger,
-                            ChatTurnRepository turns) {
-        this.credits = credits;
-        this.purchases = purchases;
-        this.ledger = ledger;
-        this.turns = turns;
-    }
 
     @GetMapping
     public BalanceResponse balance(CurrentUser user) {

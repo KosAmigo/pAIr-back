@@ -1,6 +1,7 @@
 package com.pair.global.security;
 
 import com.pair.global.error.UnauthorizedException;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
@@ -9,13 +10,10 @@ import jakarta.servlet.http.HttpServletResponse;
 
 /** Unfinished corporate accounts may only use account activation endpoints. */
 @Component
+@RequiredArgsConstructor
 public class OnboardingAccessInterceptor implements HandlerInterceptor {
 
     private final CurrentUserResolver users;
-
-    public OnboardingAccessInterceptor(CurrentUserResolver users) {
-        this.users = users;
-    }
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {

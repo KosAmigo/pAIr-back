@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +38,7 @@ import com.pair.domain.task.service.TaskCatalogService;
  * 응시 행(attempts)은 AttemptRegistryService 가 먼저 만들고, 여기서는 그 행을 고치기만 한다.
  */
 @Component
+@RequiredArgsConstructor
 public class DbAttemptStateRepository implements AttemptStateRepository {
 
     private static final TypeReference<List<String>> STRINGS = new TypeReference<>() {};
@@ -52,19 +54,6 @@ public class DbAttemptStateRepository implements AttemptStateRepository {
 
     /** DB task_id → 과제 내용 code. 과제 code 는 바뀌지 않아 한 번 읽으면 둔다 */
     private final Map<Long, String> taskCodes = new ConcurrentHashMap<>();
-
-    public DbAttemptStateRepository(AttemptRepository records, AttemptFileRepository files, ChatTurnRepository turns,
-                          AttemptEventRepository events, AttemptReportRepository reports, TaskCatalogService catalog,
-                          ObjectMapper json, ScoringReportRepository scoringReports) {
-        this.records = records;
-        this.files = files;
-        this.turns = turns;
-        this.events = events;
-        this.reports = reports;
-        this.catalog = catalog;
-        this.json = json;
-        this.scoringReports = scoringReports;
-    }
 
     // ── 응시 상태 ─────────────────────
 

@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.pair.domain.taskgen.service.TaskPipelineService.Stage;
@@ -27,6 +28,7 @@ import com.pair.domain.taskgen.service.TaskPipelineService.Stage;
  * 숫자표 대조(M1)는 코드가 한다. 실패한 검사를 낸 단계만 다시 돌린다(설계 5장).
  */
 @Component
+@RequiredArgsConstructor
 public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
 
     private static final Set<Stage> ALL = EnumSet.of(Stage.BLUEPRINT, Stage.WRITING, Stage.QUESTIONS, Stage.ANSWER);
@@ -35,11 +37,6 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
 
     private final TaskGenAiService ai;
     private final TaskGenProperties props;
-
-    public BizPipelineService(TaskGenAiService ai, TaskGenProperties props) {
-        this.ai = ai;
-        this.props = props;
-    }
 
     @Override
     public Run<BizDraftDto> start(TaskGenRequest form) {

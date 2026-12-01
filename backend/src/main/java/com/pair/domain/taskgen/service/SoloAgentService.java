@@ -7,8 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -42,13 +42,14 @@ import com.pair.infra.sandbox.CodeRunner.RunResult;
  * 예산을 넘거나 모델 호출이 실패하면 decided=false 로 돌려주고, 부르는 쪽이 기존 한 번 호출 풀이로 바꾼다. 어떤 경우에도 예외를 던지지 않는다.
  */
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class SoloAgentService {
 
     static final String BIZ_AGENT = "solo-solver-biz";
     static final String DEV_AGENT = "solo-solver-dev";
     static final String SUBMIT = "submit_answer";
 
-    private static final Logger log = LoggerFactory.getLogger(SoloAgentService.class);
     private static final AiLimitsDto DEFAULT_LIMITS = AiLimitsDto.forMinutes(40);
 
     /** 풀이 결과 공통: 토큰, 읽은 파일, 질문 수, 한 줄 설명. decided 가 아니면 reason 이 못 한 이유 */
@@ -65,13 +66,6 @@ public class SoloAgentService {
     private final AgentDefinitionService definitions;
     private final AgentProperties props;
     private final PairProperties pair;
-
-    public SoloAgentService(AgentRunnerService runner, AgentDefinitionService definitions, AgentProperties props, PairProperties pair) {
-        this.runner = runner;
-        this.definitions = definitions;
-        this.props = props;
-        this.pair = pair;
-    }
 
     public boolean enabled() {
         return props.soloSolverEnabled();

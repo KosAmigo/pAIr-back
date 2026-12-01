@@ -10,10 +10,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 /** 만들기 전 예상 비용: 같은 조건으로 최근 끝난 작업의 실제 비용 중앙값, 기록이 모자라면 상한에서 어림(2026-11-27) */
 @Service
+@RequiredArgsConstructor
 public class TaskGenCostService {
 
     static final int MIN_SAMPLES = 3;
@@ -25,12 +27,6 @@ public class TaskGenCostService {
     private final TaskGenJobRepository jobs;
     private final TaskGenProperties props;
     private final ObjectMapper json;
-
-    public TaskGenCostService(TaskGenJobRepository jobs, TaskGenProperties props, ObjectMapper json) {
-        this.jobs = jobs;
-        this.props = props;
-        this.json = json;
-    }
 
     public TaskGenCostEstimateResponse estimate(String track, Integer minutes, String mode, Integer count) {
         String t = "BIZ".equalsIgnoreCase(track) ? "BIZ" : "DEV";

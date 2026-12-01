@@ -4,8 +4,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
@@ -21,22 +21,14 @@ import com.pair.global.config.PairProperties;
  * 채점이 rag 를 쓰지 않을 과제(자료가 기준 이하이거나 설정이 full)는 채우지 않는다.
  */
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class TaskChunkIndexService {
-
-    private static final Logger log = LoggerFactory.getLogger(TaskChunkIndexService.class);
 
     private final TaskCatalogService catalog;
     private final TaskDefRepository tasks;
     private final ReferenceDocService referenceDocs;
     private final PairProperties props;
-
-    public TaskChunkIndexService(TaskCatalogService catalog, TaskDefRepository tasks, ReferenceDocService referenceDocs,
-            PairProperties props) {
-        this.catalog = catalog;
-        this.tasks = tasks;
-        this.referenceDocs = referenceDocs;
-        this.props = props;
-    }
 
     /** 별도 스레드에서 채운다. 공개 트랜잭션이 커밋된 뒤에 부른다 */
     @Async

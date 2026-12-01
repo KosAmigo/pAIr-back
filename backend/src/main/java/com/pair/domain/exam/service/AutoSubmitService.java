@@ -9,8 +9,8 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,9 +29,9 @@ import com.pair.domain.exam.repository.ExamSessionRepository;
  * 재시도 상태는 서버 메모리에만 둔다 (서버를 다시 켜면 처음부터 다시 센다).
  */
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class AutoSubmitService {
-    private static final Logger log = LoggerFactory.getLogger(AutoSubmitService.class);
-
     /** 응시를 채점으로 넘기지 못한 채 회차를 다시 시도하는 최대 횟수 (이 횟수째 실패하면 포기하고 닫는다) */
     public static final int MAX_FAILED_ROUNDS = 5;
     static final Duration BASE_BACKOFF = Duration.ofSeconds(2);
@@ -53,16 +53,6 @@ public class AutoSubmitService {
     private final com.pair.domain.attempt.service.AttemptRegistryService registry;
     private final ParticipantProgressService progress;
     private final Clock clock;
-
-    public AutoSubmitService(ExamSessionRepository sessions, ExamParticipantRepository participants,
-            AttemptSubmitService attempts, com.pair.domain.attempt.service.AttemptRegistryService registry, ParticipantProgressService progress, Clock clock) {
-        this.sessions = sessions;
-        this.participants = participants;
-        this.attempts = attempts;
-        this.registry = registry;
-        this.progress = progress;
-        this.clock = clock;
-    }
 
     @Transactional(readOnly = true)
     public List<Long> dueSessionIds() {

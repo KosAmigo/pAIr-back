@@ -3,8 +3,8 @@ package com.pair.domain.task.service;
 import static com.pair.domain.task.service.TaskConsoleService.afterCommit;
 import java.util.List;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,9 +20,9 @@ import com.pair.infra.storage.TaskFileStorage;
  * 생성 작업(task_gen_jobs)은 기록이라 행은 두고 task_code 만 비운다.
  */
 @Service
+@Slf4j
+@RequiredArgsConstructor
 public class TaskDeleteService {
-
-    private static final Logger log = LoggerFactory.getLogger(TaskDeleteService.class);
 
     private static final String FILES_OF_TASK = "select task_file_id from task_files where task_id = ?";
     private static final String QUESTIONS_OF_TASK = "select question_id from task_questions where task_id = ?";
@@ -31,13 +31,6 @@ public class TaskDeleteService {
     private final JdbcTemplate jdbc;
     private final TaskFileStorage storage;
     private final DocumentChunkRepository chunks;
-
-    public TaskDeleteService(TaskCatalogService catalog, JdbcTemplate jdbc, TaskFileStorage storage, DocumentChunkRepository chunks) {
-        this.catalog = catalog;
-        this.jdbc = jdbc;
-        this.storage = storage;
-        this.chunks = chunks;
-    }
 
     @Transactional
     public void delete(String code) {

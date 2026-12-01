@@ -22,8 +22,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import jakarta.annotation.PreDestroy;
@@ -47,9 +46,9 @@ import com.fasterxml.jackson.databind.SerializationFeature;
  * 응시는 두 곳에서 고른다: 샘플(grader/samples, git 공유)과 내 응시(DB, 후속 질문까지 마친 응시).
  */
 @Service
+@Slf4j
 public class GraderService {
 
-    private static final Logger log = LoggerFactory.getLogger(GraderService.class);
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneId.of("Asia/Seoul"));
     /** 예상 시간: 채점 한 번에 걸리는 대략의 시간(분). 두 채점 모델을 동시에 부른 기준. */
     private static final double MINUTES_PER_SCORING = 0.8;

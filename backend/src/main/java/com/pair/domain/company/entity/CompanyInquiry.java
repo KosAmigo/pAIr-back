@@ -10,9 +10,14 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "company_inquiries")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class CompanyInquiry {
 
     public enum Status { PENDING, APPROVED, REJECTED }
@@ -57,8 +62,6 @@ public class CompanyInquiry {
     @Column(name = "dismissed_at")
     private Instant dismissedAt;
 
-    protected CompanyInquiry() {}
-
     public CompanyInquiry(String companyName, String businessNo, String contactName, String contactEmail,
             String message, Instant createdAt) {
         this.companyName = companyName;
@@ -94,21 +97,8 @@ public class CompanyInquiry {
         this.dismissedAt = null;
     }
 
-    public Instant getDismissedAt() { return dismissedAt; }
-
     private void requirePending() {
         if (status != Status.PENDING) throw new IllegalStateException("이미 처리된 기업 문의입니다.");
     }
 
-    public Long getId() { return id; }
-    public String getCompanyName() { return companyName; }
-    public String getBusinessNo() { return businessNo; }
-    public String getContactName() { return contactName; }
-    public String getContactEmail() { return contactEmail; }
-    public String getMessage() { return message; }
-    public Status getStatus() { return status; }
-    public Long getCompanyId() { return companyId; }
-    public Long getHandledBy() { return handledBy; }
-    public Instant getHandledAt() { return handledAt; }
-    public Instant getCreatedAt() { return createdAt; }
 }

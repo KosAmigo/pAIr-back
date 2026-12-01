@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.NoSuchElementException;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,6 +21,7 @@ import com.pair.domain.exam.dto.NoticeResponse;
  * 응시자는 확인(읽음)만 누를 수 있고 답장은 없다.
  */
 @Service
+@RequiredArgsConstructor
 public class NoticeService {
 
     public static final int MAX_LENGTH = 500;
@@ -27,12 +29,6 @@ public class NoticeService {
     private final ExamParticipantRepository participants;
     private final ProctorNoticeRepository notices;
     private final Clock clock;
-
-    public NoticeService(ExamParticipantRepository participants, ProctorNoticeRepository notices, Clock clock) {
-        this.participants = participants;
-        this.notices = notices;
-        this.clock = clock;
-    }
 
     @Transactional
     public NoticeResponse send(Long sessionId, Long participantId, String message, Long senderId) {

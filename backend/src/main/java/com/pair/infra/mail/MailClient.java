@@ -1,5 +1,6 @@
 package com.pair.infra.mail;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.mail.MailPreparationException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
@@ -14,13 +15,10 @@ import jakarta.mail.internet.MimeMessage;
  * 실패 처리(기록, 재시도, 예외 바꾸기)는 부르는 쪽이 정한다.
  */
 @Component
+@RequiredArgsConstructor
 public class MailClient {
 
     private final JavaMailSender mail;
-
-    public MailClient(JavaMailSender mail) {
-        this.mail = mail;
-    }
 
     public void send(String from, String to, String subject, String text, String html) {
         try {
