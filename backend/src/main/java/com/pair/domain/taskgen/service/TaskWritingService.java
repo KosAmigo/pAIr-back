@@ -361,11 +361,7 @@ final class TaskWritingService {
             if (comparesExisting(s)) hits.add("기존 동작을 기록과 대조·검토하라는 문장: " + s.strip());
         }
         boolean strong = !hits.isEmpty(); // ①②④ 는 실패, 아래 ③ 만 있으면 경고
-        java.util.Set<String> flawCases = new java.util.HashSet<>();
-        for (var f : bp.flaws() == null ? List.<BlueprintDto.Flaw>of() : bp.flaws()) {
-            if (f.caughtBy() != null) flawCases.add(f.caughtBy().strip());
-            if (f.separatedBy() != null) flawCases.add(f.separatedBy().strip());
-        }
+        java.util.Set<String> flawCases = CaseCheckService.flawCaseNames(bp);
         // ③ 결함 사례 입력값: 예(요구사항·설명의 "→" 줄, 설계도 examples)에 이미 나온 값은 뺀다(g8 경고 5개가 모두 예와 같은 이름이라 오탐)
         StringBuilder exampleText = new StringBuilder();
         for (String line : requirements) exampleText.append(line).append('\n');

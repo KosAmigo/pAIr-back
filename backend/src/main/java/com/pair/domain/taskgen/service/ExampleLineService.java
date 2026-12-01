@@ -1,5 +1,9 @@
 package com.pair.domain.taskgen.service;
 
+import static com.pair.domain.taskgen.service.GenTextService.shorten;
+import static com.pair.domain.taskgen.service.StageCallService.json;
+import static com.pair.domain.taskgen.service.GenTextService.nz;
+import static com.pair.domain.taskgen.service.GenTextService.blank;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.domain.taskgen.dto.BlueprintDto;
@@ -204,7 +208,7 @@ final class ExampleLineService {
         for (var e : nz(bp.examples())) {
             if (e == null) continue;
             String method = blank(e.method()) ? "" : e.method().strip();
-            if (method.isEmpty()) hits.add("표 칸(method) 없는 예: " + clip(e.input()));
+            if (method.isEmpty()) hits.add("표 칸(method) 없는 예: " + shorten(e.input()));
             else if (apiMethods.stream().noneMatch(a -> a.equals(method) || a.endsWith("." + method))) hits.add("api 에 없는 예시 method " + method);
             if (!shown(bp, e)) continue; // 기존 메서드 예시는 화면에 안 나오니 모양을 보지 않는다
             perMethod.merge(method, 1, Integer::sum);
@@ -212,10 +216,10 @@ final class ExampleLineService {
             for (var a : nz(e.args())) if (a != null && a.size() > 1) values.add(str(a.get(1)));
             values.add(str(e.expected()));
             for (String v : values) {
-                if (v.length() > MAX_VALUE_CHARS) hits.add(method + " 표시값 " + v.length() + "자: " + clip(v));
+                if (v.length() > MAX_VALUE_CHARS) hits.add(method + " 표시값 " + v.length() + "자: " + shorten(v));
                 int items = listItems(v);
-                if (items > MAX_LIST_ITEMS) hits.add(method + " 목록 " + items + "개: " + clip(v));
-                if (OFFSET.matcher(v).find()) hits.add(method + " 표시값에 시간대 오프셋: " + clip(v));
+                if (items > MAX_LIST_ITEMS) hits.add(method + " 목록 " + items + "개: " + shorten(v));
+                if (OFFSET.matcher(v).find()) hits.add(method + " 표시값에 시간대 오프셋: " + shorten(v));
             }
         }
         perMethod.forEach((m, n) -> {
@@ -275,7 +279,7 @@ final class ExampleLineService {
     }
 
     private static String mismatch(String method, String what, BlueprintDto.Example e) {
-        return "예시 " + method + " 의 " + what + "(input: " + clip(e.input()) + "). " + MISMATCH_RULE;
+        return "예시 " + method + " 의 " + what + "(input: " + shorten(e.input()) + "). " + MISMATCH_RULE;
     }
 
     /** 글 속 숫자들을 값으로(쉼표·앞 0·끝 0 뺌): "2026-06-10" → 2026, 6, 10, "40,000" → 40000, "0.10" → 0.1 */
@@ -308,28 +312,8 @@ final class ExampleLineService {
         return inner.isEmpty() ? 0 : inner.split(",").length;
     }
 
-    private static String json(Object o) {
-        try {
-            return JSON.writeValueAsString(o);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    private static String clip(String s) {
-        String t = s == null ? "" : s;
-        return t.length() > 40 ? t.substring(0, 40) + "…" : t;
-    }
-
     private static String str(String s) {
         return s == null ? "" : s.strip();
     }
 
-    private static boolean blank(String s) {
-        return s == null || s.isBlank();
-    }
-
-    private static <T> List<T> nz(List<T> l) {
-        return l == null ? List.of() : l;
-    }
 }

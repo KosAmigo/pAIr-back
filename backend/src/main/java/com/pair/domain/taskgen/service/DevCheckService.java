@@ -1,5 +1,9 @@
 package com.pair.domain.taskgen.service;
 
+import static com.pair.domain.taskgen.service.GenTextService.nz;
+import static com.pair.domain.taskgen.service.GenCheckService.ok;
+import static com.pair.domain.taskgen.service.GenCheckService.fail;
+import static com.pair.domain.taskgen.service.GenCheckService.warnResult;
 import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
@@ -154,7 +158,7 @@ final class DevCheckService {
      * (숨은 테스트가 특정 구현 구조를 전제해 올바른 풀이를 떨어뜨리는 경우). 없으면 warn.
      */
     private static GenCheckResultDto altSolutions(DevDraftDto d, DevRunService runs) {
-        List<DevDraftDto.AltSolution> alts = d.altSolutions() == null ? List.of() : d.altSolutions();
+        List<DevDraftDto.AltSolution> alts = nz(d.altSolutions());
         if (alts.isEmpty()) {
             return warnResult("정답과 다른 방식의 올바른 풀이(altSolutions)가 없어 숨은 테스트가 올바른 풀이를 떨어뜨리는지 확인하지 못했습니다.");
         }
@@ -442,19 +446,7 @@ final class DevCheckService {
         return r;
     }
 
-    private static GenCheckResultDto ok(String detail) {
-        return new GenCheckResultDto("", true, detail);
-    }
-
     /** 통과하지 못했지만 다시 생성하지는 않고 알리기만 하는 결과 */
-    private static GenCheckResultDto warnResult(String detail) {
-        return new GenCheckResultDto("", false, detail, GenCheckResultDto.WARN);
-    }
-
-    private static GenCheckResultDto fail(String detail) {
-        return new GenCheckResultDto("", false, detail);
-    }
-
     private static GenCheckResultDto skipped() {
         return fail("형식이 맞지 않아 실행하지 않았습니다.");
     }

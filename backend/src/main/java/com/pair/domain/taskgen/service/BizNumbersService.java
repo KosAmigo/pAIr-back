@@ -1,5 +1,6 @@
 package com.pair.domain.taskgen.service;
 
+import static com.pair.domain.taskgen.service.GenTextService.nz;
 import com.pair.domain.taskgen.dto.BizDraftDto;
 import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.DevDraftDto;
@@ -66,7 +67,7 @@ final class BizNumbersService {
     }
 
     private static List<BlueprintDto.Table> tables(BlueprintDto b) {
-        return b.tables() == null ? List.of() : b.tables();
+        return nz(b.tables());
     }
 
     /** 표 칸의 모든 숫자 */
@@ -172,7 +173,7 @@ final class BizNumbersService {
                 + (bad.size() > SHOWN ? " 외 " + (bad.size() - SHOWN) + "개" : "") + ". 사실 목록의 숫자만 쓰세요.");
     }
 
-    private static String trim(double v) {
+    static String trim(double v) {
         return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v);
     }
 }

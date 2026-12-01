@@ -158,7 +158,7 @@ public class ScoringBatchService {
                 Map<String, BatchClient.Status> statuses = new LinkedHashMap<>();
                 boolean allDone = true;
                 for (var e : sent.entrySet()) {
-                    BatchClient.Status st = e.getKey().equals("claude") ? batch.anthropicStatus(e.getValue()) : batch.openaiStatus(e.getValue());
+                    BatchClient.Status st = BatchClient.statusGroup(batch, e.getKey(), e.getValue());
                     statuses.put(e.getKey(), st);
                     allDone &= st.done();
                 }
@@ -172,7 +172,7 @@ public class ScoringBatchService {
                         cancel(e.getKey(), sent.get(e.getKey()));
                         continue;
                     }
-                    collect(e.getKey(), e.getValue(), known);
+                    BatchClient.collect(batch, e.getKey(), e.getValue(), known);
                 }
                 if (timedOut) {
                     log.info("배치 마감 {} 초과, 남은 호출은 바로 호출로: attempt={}", job.getDeadlineAt(), attemptId);
@@ -197,12 +197,12 @@ public class ScoringBatchService {
             }
             Map<String, List<BatchClient.Req>> groups = new LinkedHashMap<>();
             for (BatchCallService.Pending p : pending) {
-                String g = p.kind().equals("claude") ? "claude" : "openai:" + p.model();
+                String g = BatchClient.groupOf(p.kind(), p.model());
                 groups.computeIfAbsent(g, k -> new ArrayList<>()).add(new BatchClient.Req(p.customId(), p.body()));
             }
             Map<String, String> newSent = new LinkedHashMap<>();
             for (var e : groups.entrySet()) {
-                String bid = e.getKey().equals("claude") ? batch.anthropicCreate(e.getValue()) : batch.openaiCreate(e.getValue());
+                String bid = BatchClient.createGroup(batch, e.getKey(), e.getValue());
                 newSent.put(e.getKey(), bid);
                 created.add(new String[] {e.getKey(), bid});
             }
@@ -263,19 +263,9 @@ public class ScoringBatchService {
 
     private void cancel(String group, String id) {
         try {
-            if (group.equals("claude")) batch.anthropicCancel(id);
-            else batch.openaiCancel(id);
+            BatchClient.cancelGroup(batch, group, id);
         } catch (RuntimeException ex) {
             log.warn("배치 취소 실패: {} {}", id, ex.getMessage());
-        }
-    }
-
-    /** 배치 결과를 known 에 모은다. */
-    private void collect(String group, BatchClient.Status st, Map<String, BatchClient.Answer> known) {
-        if (group.equals("claude")) {
-            if (st.resultsUrl() != null) batch.anthropicResults(st.resultsUrl()).forEach((k, v) -> known.put(k, BatchClient.fromAnthropic(v)));
-        } else {
-            batch.openaiResults(st).forEach((k, v) -> known.put(k, BatchClient.fromOpenai(v)));
         }
     }
 

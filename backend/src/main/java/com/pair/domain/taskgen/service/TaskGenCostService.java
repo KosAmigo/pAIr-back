@@ -54,20 +54,12 @@ public class TaskGenCostService {
         List<Double> out = new ArrayList<>();
         for (TaskGenJob j : jobs.findTop200ByStatusAndCostUsdNotNullOrderByFinishedAtDesc(TaskGenJob.DONE)) {
             if (!mode.equals(j.getMode()) || j.getCostUsd() <= 0) continue;
-            TaskGenRequest f = readForm(j.getForm());
+            TaskGenRequest f = TaskGenJobService.readForm(json, j.getForm());
             if (f == null || !track.equalsIgnoreCase(f.track()) || f.minutes() == null || f.minutes() != minutes) continue;
             out.add(j.getCostUsd());
             if (out.size() >= MAX_SAMPLES) break;
         }
         return out;
-    }
-
-    private TaskGenRequest readForm(String text) {
-        try {
-            return json.readValue(text, TaskGenRequest.class);
-        } catch (Exception e) {
-            return null;
-        }
     }
 
     static double median(List<Double> values) {

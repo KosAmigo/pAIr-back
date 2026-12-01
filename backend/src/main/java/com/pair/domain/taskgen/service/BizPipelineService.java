@@ -1,5 +1,6 @@
 package com.pair.domain.taskgen.service;
 
+import static com.pair.domain.taskgen.service.GenTextService.nz;
 import com.pair.domain.taskgen.dto.BizAnswerDto;
 import com.pair.domain.taskgen.dto.BizDraftDto;
 import com.pair.domain.taskgen.dto.BizQuestionsDto;
@@ -412,7 +413,4 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
     /** BIZ 작성 문서 호출의 입력 첫 줄(요청 글 호출과 가른다) */
     static final String DOC_CALL_MARK = "[문서 하나만 쓴다]";
 
-    private static <T> List<T> nz(List<T> l) {
-        return l == null ? List.of() : l;
-    }
 }

@@ -1,5 +1,6 @@
 package com.pair.domain.taskgen.service;
 
+import static com.pair.domain.taskgen.service.GenTextService.nz;
 import com.pair.domain.task.dto.AiLimitsDto;
 import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.DevAnswerDto;
@@ -355,7 +356,4 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
         return nz(files).stream().filter(f -> f != null && f.path() != null && f.path().startsWith("src/")).toList();
     }
 
-    private static <T> List<T> nz(List<T> l) {
-        return l == null ? List.of() : l;
-    }
 }

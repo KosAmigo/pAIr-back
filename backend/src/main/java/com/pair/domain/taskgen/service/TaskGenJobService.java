@@ -259,7 +259,7 @@ public class TaskGenJobService {
     private JobStatus view(TaskGenJob j) {
         Integer position = TaskGenJob.QUEUED.equals(j.getStatus())
                 ? (int) jobs.countByEnvAndStatusAndCreatedAtBefore(j.getEnv(), TaskGenJob.QUEUED, j.getCreatedAt()) + 1 : null;
-        TaskGenRequest form = readForm(j.getForm());
+        TaskGenRequest form = readForm(json, j.getForm());
         return new JobStatus(j.getId(), State.valueOf(j.getStatus()), j.getStep(), j.getTaskCode(), j.getPassed(), readChecks(j.getChecks()), j.getError(),
                 j.getMode(), j.getDeadlineAt(), position, j.getBatchId(), form == null ? null : form.topic(), form == null ? null : form.track(),
                 form == null ? null : form.minutes(), j.getCostUsd(), j.getCreatedAt(), waitingBatch(j),
@@ -277,7 +277,8 @@ public class TaskGenJobService {
         }
     }
 
-    private TaskGenRequest readForm(String text) {
+    /** 저장된 요청 글을 읽는다. 읽지 못하면 null */
+    static TaskGenRequest readForm(com.fasterxml.jackson.databind.ObjectMapper json, String text) {
         try {
             return json.readValue(text, TaskGenRequest.class);
         } catch (Exception e) {

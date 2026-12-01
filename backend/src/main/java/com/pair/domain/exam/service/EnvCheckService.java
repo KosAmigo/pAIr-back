@@ -59,9 +59,7 @@ public class EnvCheckService {
     @Transactional
     public void saveProgress(String token, JsonNode result) {
         Instant now = clock.instant();
-        if (!InviteTokenService.looksValid(token)) throw new NoSuchElementException("입장 링크가 올바르지 않습니다.");
-        ExamParticipant p = participants.findByInviteTokenHash(InviteTokenService.hash(token))
-                .orElseThrow(() -> new NoSuchElementException("입장 링크가 올바르지 않습니다."));
+        ExamParticipant p = participants.requireByInviteToken(token);
         ExamSession s = p.getSession();
         if (!s.isProctoring()) throw new IllegalStateException("감독을 쓰지 않는 회차입니다.");
         if (s.getCanceledAt() != null) throw new IllegalStateException("취소된 회차입니다.");

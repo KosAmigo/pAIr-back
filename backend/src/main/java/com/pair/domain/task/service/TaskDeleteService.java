@@ -1,5 +1,6 @@
 package com.pair.domain.task.service;
 
+import static com.pair.domain.task.service.TaskConsoleService.afterCommit;
 import java.util.List;
 
 import org.slf4j.Logger;
@@ -86,16 +87,4 @@ public class TaskDeleteService {
         return n == null ? 0 : n;
     }
 
-    private static void afterCommit(Runnable r) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            r.run();
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                r.run();
-            }
-        });
-    }
 }

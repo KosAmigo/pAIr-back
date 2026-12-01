@@ -58,13 +58,13 @@ public class NoticeService {
     /** 응시자: 내가 받은 메시지 (끝난 뒤에도 읽을 수 있다) */
     @Transactional(readOnly = true)
     public List<NoticeResponse> forEntry(String token) {
-        return notices.findByParticipantIdOrderByIdAsc(byToken(token).getId()).stream().map(NoticeResponse::from).toList();
+        return notices.findByParticipantIdOrderByIdAsc(participants.requireByInviteToken(token).getId()).stream().map(NoticeResponse::from).toList();
     }
 
     /** 응시자가 확인을 누름. 이미 읽은 메시지는 처음 읽은 시각을 지킨다. 남의 메시지는 없는 것으로 본다 */
     @Transactional
     public void markRead(String token, Long noticeId) {
-        ExamParticipant p = byToken(token);
+        ExamParticipant p = participants.requireByInviteToken(token);
         ProctorNotice n = notices.findById(noticeId)
                 .filter(x -> x.getParticipantId().equals(p.getId()))
                 .orElseThrow(() -> new NoSuchElementException("없는 안내입니다."));
@@ -75,11 +75,5 @@ public class NoticeService {
         return participants.findById(participantId)
                 .filter(x -> x.getSession().getId().equals(sessionId))
                 .orElseThrow(() -> new NoSuchElementException("없는 대상자입니다."));
-    }
-
-    private ExamParticipant byToken(String token) {
-        if (!InviteTokenService.looksValid(token)) throw new NoSuchElementException("입장 링크가 올바르지 않습니다.");
-        return participants.findByInviteTokenHash(InviteTokenService.hash(token))
-                .orElseThrow(() -> new NoSuchElementException("입장 링크가 올바르지 않습니다."));
     }
 }

@@ -58,11 +58,6 @@ public class BizSoloSolveService {
         return props.soloEnabled();
     }
 
-    /** 건너뛴 검사 한 줄 (통과도 실패도 아님) */
-    public static GenCheckResultDto skipped(String why) {
-        return new GenCheckResultDto(NAME, true, "건너뜀: " + why, GenCheckResultDto.WARN);
-    }
-
     /** 응시자가 AI 에 붙여 넣을 만한 글(제한 없이 자료 전부). 정답, 계산식, 체크리스트, 함정 정보는 넣지 않는다 */
     static String prompt(BizDraftDto d) {
         return prompt(d, (AiLimitsDto) null);

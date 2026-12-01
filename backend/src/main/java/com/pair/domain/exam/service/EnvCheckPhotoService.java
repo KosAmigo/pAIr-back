@@ -52,7 +52,7 @@ public class EnvCheckPhotoService {
     @Transactional
     public EnvCheckPhotoResponse upload(String token, EnvCheckPhotoRequest req) {
         Instant now = clock.instant();
-        ExamParticipant p = findParticipant(token);
+        ExamParticipant p = participants.requireByInviteToken(token);
         ExamSession s = p.getSession();
         if (!s.isProctoring()) throw new IllegalStateException("감독을 쓰지 않는 회차입니다.");
         if (s.getCanceledAt() != null) throw new IllegalStateException("취소된 회차입니다.");
@@ -122,10 +122,5 @@ public class EnvCheckPhotoService {
             total += batch.size();
         } while (batch.size() == PURGE_BATCH);
         return total;
-    }
-
-    private ExamParticipant findParticipant(String token) {
-        if (!InviteTokenService.looksValid(token)) throw new NoSuchElementException("입장 링크가 올바르지 않습니다.");
-        return participants.findByInviteTokenHash(InviteTokenService.hash(token)).orElseThrow(() -> new NoSuchElementException("입장 링크가 올바르지 않습니다."));
     }
 }

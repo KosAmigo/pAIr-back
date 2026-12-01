@@ -3,6 +3,7 @@ package com.pair.domain.exam.repository;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -13,6 +14,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.pair.domain.exam.entity.ExamParticipant;
+import com.pair.global.security.InviteTokenService;
 
 import jakarta.persistence.LockModeType;
 
@@ -38,6 +40,13 @@ public interface ExamParticipantRepository extends JpaRepository<ExamParticipant
 
     @EntityGraph(attributePaths = "session")
     Optional<ExamParticipant> findByInviteTokenHash(String inviteTokenHash);
+
+    /** 입장 링크 토큰으로 대상자를 찾는다. 형식이 틀렸거나 없는 링크면 NoSuchElementException */
+    default ExamParticipant requireByInviteToken(String token) {
+        if (!InviteTokenService.looksValid(token)) throw new NoSuchElementException("입장 링크가 올바르지 않습니다.");
+        return findByInviteTokenHash(InviteTokenService.hash(token))
+                .orElseThrow(() -> new NoSuchElementException("입장 링크가 올바르지 않습니다."));
+    }
 
     /** 추론 서버가 보낸 이벤트·판정의 sessionKey(= vision_key)로 응시자를 찾는다 */
     @EntityGraph(attributePaths = "session")

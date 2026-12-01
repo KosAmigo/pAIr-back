@@ -82,9 +82,7 @@ public class EvidenceClipService {
     /** 응시자 PC 가 이벤트(clientId)에 증거 사진을 올린다. 같은 (출처, 시점)은 한 장만 있고 다시 보내면 건너뛴다 */
     @Transactional
     public void upload(String token, String clientId, ClipUploadRequest req) {
-        if (!InviteTokenService.looksValid(token)) throw new NoSuchElementException("입장 링크가 올바르지 않습니다.");
-        ExamParticipant p = participants.findByInviteTokenHash(InviteTokenService.hash(token))
-                .orElseThrow(() -> new NoSuchElementException("입장 링크가 올바르지 않습니다."));
+        ExamParticipant p = participants.requireByInviteToken(token);
         ExamSession s = p.getSession();
         if (!s.isProctoring()) throw new IllegalStateException("감독을 쓰지 않는 회차입니다.");
         // 서버 추론 회차의 증거 구간은 백엔드가 상시 저장분에서 승격한다. 응시자 PC 가 올리는 것은 받지 않는다
