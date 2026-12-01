@@ -9,9 +9,9 @@ import java.util.List;
  */
 public record RetentionResponse(Instant expiresAt, int extensionsUsed, int maxExtensions, int extensionDays, boolean canExtend,
         List<Entry> history,
-        /** 회차 종료 뒤 기본 보관일 (서버 추론 회차 3, 아니면 7) */
+        /* 회차 종료 뒤 기본 보관일 (서버 추론 회차 3, 아니면 7) */
         int baseDays,
-        /** 삭제 예정 며칠 전부터 연장할 수 있는지 (서버 추론 회차 1, 아니면 2) */
+        /* 삭제 예정 며칠 전부터 연장할 수 있는지 (서버 추론 회차 1, 아니면 2) */
         int extendableFromDaysBefore) {
     public record Entry(int seq, Long extendedBy, Instant extendedAt, int days, Instant expiresBefore, Instant expiresAfter) {}
 }

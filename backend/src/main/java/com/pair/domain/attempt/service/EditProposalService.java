@@ -29,7 +29,7 @@ public final class EditProposalService {
 
     public record Proposal(int index, String path, List<Hunk> hunks) {
         public boolean newFile() {
-            return hunks.size() == 1 && hunks.get(0).search().isBlank();
+            return hunks.size() == 1 && hunks.getFirst().search().isBlank();
         }
     }
 
@@ -59,7 +59,7 @@ public final class EditProposalService {
      */
     public static Optional<String> apply(Proposal p, String current) {
         if (p.newFile()) {
-            return current == null || current.isBlank() ? Optional.of(p.hunks().get(0).replace()) : Optional.empty();
+            return current == null || current.isBlank() ? Optional.of(p.hunks().getFirst().replace()) : Optional.empty();
         }
         if (current == null) return Optional.empty();
         boolean crlf = current.contains("\r\n");

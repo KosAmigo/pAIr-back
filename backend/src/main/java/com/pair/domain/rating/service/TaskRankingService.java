@@ -67,7 +67,7 @@ public class TaskRankingService {
                 .toList();
         List<Integer> ranks = ranks(listed);
 
-        int safeSize = Math.max(1, Math.min(MAX_SIZE, size));
+        int safeSize = Math.clamp(size, 1, MAX_SIZE);
         int start = Math.max(0, page) * safeSize;
         List<TaskRankingResponse.Entry> entries = new ArrayList<>();
         for (int i = start; i < Math.min(listed.size(), start + safeSize); i++) {

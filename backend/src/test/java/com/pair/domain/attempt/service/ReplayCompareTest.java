@@ -92,12 +92,12 @@ class ReplayCompareTest extends BearerIntegrationTest {
         var r = compare.compare(owner.user().id(), a, b);
 
         assertThat(r.items()).hasSize(1);
-        var item = r.items().get(0);
+        var item = r.items().getFirst();
         assertThat(item.name()).isEqualTo("AI 통제력");
         assertThat(item.a()).isEqualTo(12);
         assertThat(item.b()).isEqualTo(18);
 
-        var c1 = item.checks().get(0);
+        var c1 = item.checks().getFirst();
         assertThat(c1.code()).isEqualTo("C1");
         assertThat(c1.changed()).isTrue();
         assertThat(c1.a().status()).isEqualTo("DEDUCTED");
@@ -163,7 +163,7 @@ class ReplayCompareTest extends BearerIntegrationTest {
 
         // 원본과 두 풀이가 모두 같은 파일은 빠지고, 고친 파일과 B 에만 있는 파일만 경로 순으로 나온다
         assertThat(diffs).extracting(ReplayCompareService.FileDiff::path).containsExactly(javaPath, "src/shop/OnlyInB.java");
-        assertThat(diffs.get(0).base()).isEqualTo(files.get(javaPath));
+        assertThat(diffs.getFirst().base()).isEqualTo(files.get(javaPath));
         assertThat(diffs.get(0).a()).isEqualTo(files.get(javaPath));
         assertThat(diffs.get(0).b()).isEqualTo(files.get(javaPath) + "\n// B 에서 고침");
         // 풀이에서 새로 만든 파일은 원본(base)도 A 도 없다
@@ -184,10 +184,10 @@ class ReplayCompareTest extends BearerIntegrationTest {
 
         // A 와 B 가 같아도 원본과 다르면 나온다: 각 풀이가 원본에서 무엇을 바꿨는지 보여 주기 위해서
         assertThat(diffs).hasSize(1);
-        assertThat(diffs.get(0).path()).isEqualTo(javaPath);
-        assertThat(diffs.get(0).base()).isEqualTo(files.get(javaPath));
-        assertThat(diffs.get(0).a()).isEqualTo(edited);
-        assertThat(diffs.get(0).b()).isEqualTo(edited);
+        assertThat(diffs.getFirst().path()).isEqualTo(javaPath);
+        assertThat(diffs.getFirst().base()).isEqualTo(files.get(javaPath));
+        assertThat(diffs.getFirst().a()).isEqualTo(edited);
+        assertThat(diffs.getFirst().b()).isEqualTo(edited);
     }
 
     @Test

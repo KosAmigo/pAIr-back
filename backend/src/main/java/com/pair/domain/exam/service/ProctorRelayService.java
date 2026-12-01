@@ -554,7 +554,7 @@ public class ProctorRelayService extends AbstractWebSocketHandler {
     private static Map<String, String> authOf(JsonNode auth) {
         Map<String, String> out = new HashMap<>();
         if (auth == null || !auth.isObject()) return out;
-        auth.fields().forEachRemaining(e -> {
+        auth.properties().forEach(e -> {
             String key = e.getKey().toLowerCase();
             JsonNode v = e.getValue();
             if (AUTH_HEADERS.contains(key) && v.isTextual() && v.asText().length() <= MAX_AUTH_VALUE) out.put(key, v.asText());
@@ -624,7 +624,7 @@ public class ProctorRelayService extends AbstractWebSocketHandler {
     /** PC 가 화면에 그대로 쓸 수 있으므로 휴대폰이 보낸 상태에서 숫자·참거짓·짧은 문자열만 넘긴다 (중첩 값은 버린다) */
     private ObjectNode scalarsOnly(JsonNode status) {
         ObjectNode out = json.createObjectNode();
-        status.fields().forEachRemaining(e -> {
+        status.properties().forEach(e -> {
             JsonNode v = e.getValue();
             if (e.getKey().length() > 32) return;
             if (v.isBoolean()) out.put(e.getKey(), v.asBoolean());

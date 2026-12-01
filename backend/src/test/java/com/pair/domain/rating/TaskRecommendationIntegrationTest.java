@@ -60,9 +60,9 @@ class TaskRecommendationIntegrationTest extends BearerIntegrationTest {
         // 풀던 응시가 있으면 그 과제를 이어서 풀라고 맨 앞에, 처음 풀 과제 목록에서는 빠진다
         String attemptId = attemptService.startSelf(TestTasks.SELF_DEV, userId).id();
         List<TaskRecommendationResponse> withResume = recommendations.recommend(userId, 10);
-        assertThat(withResume.get(0).reason()).isEqualTo("RESUME");
-        assertThat(withResume.get(0).taskId()).isEqualTo(TestTasks.SELF_DEV);
-        assertThat(withResume.get(0).attemptId()).isEqualTo(attemptId);
+        assertThat(withResume.getFirst().reason()).isEqualTo("RESUME");
+        assertThat(withResume.getFirst().taskId()).isEqualTo(TestTasks.SELF_DEV);
+        assertThat(withResume.getFirst().attemptId()).isEqualTo(attemptId);
         assertThat(withResume.stream().skip(1)).noneMatch(r -> r.taskId().equals(TestTasks.SELF_DEV));
     }
 

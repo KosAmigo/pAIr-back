@@ -223,7 +223,7 @@ public class ProctorService {
         int total = 0;
         for (Long sessionId : endedSessions) {
             ExamSession ended = sessions.findById(sessionId).orElse(null);
-            if (ended == null || retention.expiryOf(ended, (long) extensions.findBySessionIdOrderBySeqAsc(sessionId).size()).isAfter(now)) continue;
+            if (ended == null || retention.expiryOf(ended, extensions.findBySessionIdOrderBySeqAsc(sessionId).size()).isAfter(now)) continue;
             List<ProctorEvent> batch;
             do {
                 batch = events.findLiveSnapshotsOfSession(sessionId, PageRequest.of(0, PURGE_BATCH));

@@ -44,12 +44,12 @@ class EditProposalServiceTest {
         assertEquals("src/shop/OrderService.java", ps.get(0).path());
         assertEquals(1, ps.get(0).hunks().size());
         assertTrue(ps.get(1).newFile());
-        assertEquals("class NewTest {}", ps.get(1).hunks().get(0).replace());
+        assertEquals("class NewTest {}", ps.get(1).hunks().getFirst().replace());
     }
 
     @Test
     void apply_replacesExactAndKeepsCrlf() {
-        var p = EditProposalService.parse(REPLY).get(0);
+        var p = EditProposalService.parse(REPLY).getFirst();
         String file = "class A {\r\n    for (Item i : items) {\r\n        lock(i);\r\n    }\r\n}\r\n";
         String out = EditProposalService.apply(p, file).orElseThrow();
         assertTrue(out.contains("sorted(items)"));
@@ -58,7 +58,7 @@ class EditProposalServiceTest {
 
     @Test
     void apply_ignoresTrailingSpaces_andFailsWhenMissing() {
-        var p = EditProposalService.parse(REPLY).get(0);
+        var p = EditProposalService.parse(REPLY).getFirst();
         String file = "    for (Item i : items) {   \n        lock(i);\n    }\n";
         assertTrue(EditProposalService.apply(p, file).orElseThrow().contains("sorted"));
         assertTrue(EditProposalService.apply(p, "nothing here").isEmpty());

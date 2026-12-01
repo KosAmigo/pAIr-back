@@ -82,7 +82,7 @@ public class SupervisionPauseService {
     }
 
     private void updateDuration(Open o, Instant now) {
-        long ms = Math.max(0, Math.min(Integer.MAX_VALUE, now.toEpochMilli() - o.startedAt().toEpochMilli()));
+        long ms = Math.clamp(now.toEpochMilli() - o.startedAt().toEpochMilli(), 0, Integer.MAX_VALUE);
         try {
             tx.executeWithoutResult(status -> events.findById(o.eventId()).ifPresent(e -> e.extendDurationTo((int) ms)));
         } catch (RuntimeException failed) {

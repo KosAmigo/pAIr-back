@@ -12,7 +12,6 @@ import com.pair.infra.payment.PaymentRejectedException;
 import com.pair.infra.payment.PaymentUnavailableException;
 import com.pair.infra.payment.TossPaymentClient;
 import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import java.util.UUID;
@@ -145,7 +144,7 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
         assertThat(credits.balance(user)).isEqualTo(990);
         assertThatThrownBy(() -> purchases.refund(user, id)).isInstanceOf(InsufficientCreditException.class)
                 .hasMessageContaining("남은 크레딧(990)이 구매한 크레딧(1000)보다 적어");
-        assertThat(purchases.history(user, 0, 20).getContent().get(0).status()).isEqualTo(CreditPurchase.Status.PAID);
+        assertThat(purchases.history(user, 0, 20).getContent().getFirst().status()).isEqualTo(CreditPurchase.Status.PAID);
         verify(toss, never()).cancel(anyString(), anyString(), anyString());
     }
 
@@ -170,7 +169,7 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
                 .thenThrow(new PaymentUnavailableException("unknown"));
         when(toss.find(key)).thenReturn(new TossPaymentClient.Payment(key, id, 4990, "EXPIRED"));
         assertThatThrownBy(() -> purchases.confirm(user, id, key, 4990)).isInstanceOf(PaymentRejectedException.class);
-        assertThat(purchases.history(user, 0, 20).getContent().get(0).status()).isEqualTo(CreditPurchase.Status.FAILED);
+        assertThat(purchases.history(user, 0, 20).getContent().getFirst().status()).isEqualTo(CreditPurchase.Status.FAILED);
         assertThat(credits.balance(user)).isEqualTo(200);
     }
 
@@ -182,7 +181,7 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
         when(toss.confirm(anyString(), anyString(), anyInt(), anyString()))
                 .thenReturn(new TossPaymentClient.Payment(key, "other-order", 4990, "EXPIRED"));
         assertThatThrownBy(() -> purchases.confirm(user, id, key, 4990)).isInstanceOf(PaymentUnavailableException.class);
-        assertThat(purchases.history(user, 0, 20).getContent().get(0).status()).isEqualTo(CreditPurchase.Status.CONFIRMING);
+        assertThat(purchases.history(user, 0, 20).getContent().getFirst().status()).isEqualTo(CreditPurchase.Status.CONFIRMING);
     }
 
     @Test
@@ -195,7 +194,7 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
         assertThatThrownBy(() -> purchases.confirm(user, id, key, 4990))
                 .isInstanceOf(PaymentUnavailableException.class);
         assertThat(credits.balance(user)).isEqualTo(200);
-        assertThat(purchases.history(user, 0, 20).getContent().get(0).status())
+        assertThat(purchases.history(user, 0, 20).getContent().getFirst().status())
                 .isEqualTo(CreditPurchase.Status.CONFIRMING);
     }
 
@@ -297,10 +296,10 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
     void paidOrderShowsRefundDeadlineOf168Hours() {
         long user = user();
         String id = paid(user);
-        var paid = purchases.history(user, 0, 20).getContent().get(0);
+        var paid = purchases.history(user, 0, 20).getContent().getFirst();
         assertThat(paid.refundableUntil()).isEqualTo(paid.paidAt().plus(java.time.Duration.ofHours(168)));
         purchases.refund(user, id);
-        assertThat(purchases.history(user, 0, 20).getContent().get(0).refundableUntil()).isNull();
+        assertThat(purchases.history(user, 0, 20).getContent().getFirst().refundableUntil()).isNull();
     }
 
     @Test
@@ -351,7 +350,7 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
         // 결과를 모르는 동안 크레딧은 빠진 채로 둔다(그 사이 써 버리면 돈과 크레딧을 둘 다 돌려주게 된다)
         assertThat(status(user, id)).isEqualTo(CreditPurchase.Status.REFUNDING);
         assertThat(credits.balance(user)).isEqualTo(200);
-        assertThat(purchases.history(user, 0, 20).getContent().get(0).refundableUntil()).isNull();
+        assertThat(purchases.history(user, 0, 20).getContent().getFirst().refundableUntil()).isNull();
 
         assertThat(purchases.refund(user, id).status()).isEqualTo(CreditPurchase.Status.REFUNDED);
         assertThat(credits.balance(user)).isEqualTo(200);

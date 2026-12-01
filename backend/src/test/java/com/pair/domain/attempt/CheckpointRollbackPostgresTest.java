@@ -129,7 +129,7 @@ class CheckpointRollbackPostgresTest {
 
         // 갈라진 응시에서 새 질문 3 → 한 번 더 롤백, 트리
         checkpoints.appendQuestion(forkId, turn(3, "user"), checkpoints.restore(forkId, Integer.MAX_VALUE));
-        Long forkCp = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(forkId)).get(0).getId();
+        Long forkCp = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(forkId)).getFirst().getId();
         String grandId = rollbacks.rollback(userId, forkCp).attemptId();
         assertThat(credits.balance(userId)).isEqualTo(180);
         var nodes = replayTree.tree(userId, grandId);

@@ -65,7 +65,7 @@ public class TaskRecommendationService {
 
     @Transactional(readOnly = true)
     public List<TaskRecommendationResponse> recommend(Long userId, int limit) {
-        int max = Math.max(1, Math.min(10, limit));
+        int max = Math.clamp(limit, 1, 10);
         List<Task> open = tasks.findByUsageAndStatusInOrderByIdAsc(Task.Usage.SELF, List.of(Task.Status.OPEN));
         if (open.isEmpty()) return List.of();
         Map<Long, TaskRating> stats = new HashMap<>();

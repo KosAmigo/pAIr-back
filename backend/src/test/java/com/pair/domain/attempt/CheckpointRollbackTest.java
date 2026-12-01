@@ -157,7 +157,7 @@ class CheckpointRollbackTest {
     @Test
     void 남의_체크포인트는_롤백할_수_없다() {
         Long other = accounts.save(new AuthAccount(UUID.randomUUID() + "@pair.test", "다른 사람", "x")).getId();
-        Long cp1 = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).get(0).getId();
+        Long cp1 = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).getFirst().getId();
 
         assertThatThrownBy(() -> rollbacks.rollback(other, cp1)).isInstanceOf(NoSuchElementException.class);
     }
@@ -167,7 +167,7 @@ class CheckpointRollbackTest {
         Long cp3 = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).get(1).getId();
         String a = rollbacks.rollback(userId, cp3).attemptId();                   // 원래 응시 → A (질문 3에서)
         ask(a, 3, checkpoints.restore(a, Integer.MAX_VALUE));                      // A 에서 새 질문 3
-        Long aCp = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(a)).get(0).getId();
+        Long aCp = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(a)).getFirst().getId();
         String b = rollbacks.rollback(userId, aCp).attemptId();                   // A → B (질문 3에서)
         assertThat(credits.balance(userId)).isEqualTo(180);
 
@@ -185,23 +185,23 @@ class CheckpointRollbackTest {
 
     @Test
     void 체크포인트에_이름을_붙이고_지운다() {
-        Long cp1 = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).get(0).getId();
+        Long cp1 = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).getFirst().getId();
 
         assertThat(checkpoints.rename(userId, cp1, "  처음 접근  ").label()).isEqualTo("처음 접근");
-        assertThat(checkpoints.list(id).get(0).label()).isEqualTo("처음 접근");
+        assertThat(checkpoints.list(id).getFirst().label()).isEqualTo("처음 접근");
 
         assertThat(checkpoints.rename(userId, cp1, "   ").label()).isNull();
-        assertThat(checkpoints.list(id).get(0).label()).isNull();
+        assertThat(checkpoints.list(id).getFirst().label()).isNull();
     }
 
     @Test
     void 이름이_너무_길거나_남의_체크포인트면_바꿀_수_없다() {
-        Long cp1 = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).get(0).getId();
+        Long cp1 = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).getFirst().getId();
         Long other = accounts.save(new AuthAccount(UUID.randomUUID() + "@pair.test", "다른 사람", "x")).getId();
 
         assertThatThrownBy(() -> checkpoints.rename(userId, cp1, "가".repeat(101))).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> checkpoints.rename(other, cp1, "내 것")).isInstanceOf(NoSuchElementException.class);
-        assertThat(checkpoints.list(id).get(0).label()).isNull();
+        assertThat(checkpoints.list(id).getFirst().label()).isNull();
     }
 
     @Test
@@ -217,20 +217,20 @@ class CheckpointRollbackTest {
                 "items", List.of(java.util.Map.of("key", "usage", "name", "AI 활용력", "max", 20, "score", 16))));
 
         var nodes = replayTree.tree(userId, fork);
-        var root = nodes.get(0);
+        var root = nodes.getFirst();
         assertThat(root.attemptId()).isEqualTo(id);
         assertThat(root.score().total()).isEqualTo(80);
         assertThat(root.score().max()).isEqualTo(100);
         assertThat(root.score().items()).hasSize(1);
-        assertThat(root.score().items().get(0).name()).isEqualTo("AI 활용력");
-        assertThat(root.score().items().get(0).score()).isEqualTo(16);
+        assertThat(root.score().items().getFirst().name()).isEqualTo("AI 활용력");
+        assertThat(root.score().items().getFirst().score()).isEqualTo(16);
         // 아직 풀이 중인 갈래는 점수가 없다
         assertThat(nodes.get(1).attemptId()).isEqualTo(fork);
         assertThat(nodes.get(1).score()).isNull();
 
         // 이전 형식 리포트(다시 채점 필요)는 점수를 주지 않는다
         store.writeReport(id, java.util.Map.of("version", 1, "total", 70));
-        assertThat(replayTree.tree(userId, fork).get(0).score()).isNull();
+        assertThat(replayTree.tree(userId, fork).getFirst().score()).isNull();
     }
 
     @Test
@@ -241,7 +241,7 @@ class CheckpointRollbackTest {
 
     @Test
     void 같은_체크포인트_반복_롤백은_각각_차감한다() {
-        Long cp = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).get(0).getId();
+        Long cp = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).getFirst().getId();
         String first = rollbacks.rollback(userId, cp).attemptId();
         String second = rollbacks.rollback(userId, cp).attemptId();
         assertThat(first).isNotEqualTo(second);
@@ -252,7 +252,7 @@ class CheckpointRollbackTest {
 
     @Test
     void 잔액_부족이면_응시와_원장을_만들지_않는다() {
-        Long cp = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).get(0).getId();
+        Long cp = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).getFirst().getId();
         for (int i = 0; i < 20; i++) rollbacks.rollback(userId, cp);
         int before = records.findByUserIdAndModeOrderByStartedAtDesc(userId, Attempt.Mode.SELF).size();
         long ledgerCount = ledger.count();
@@ -264,7 +264,7 @@ class CheckpointRollbackTest {
 
     @Test
     void 복원_실패시_응시와_차감이_모두_취소된다() {
-        Long cp = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).get(0).getId();
+        Long cp = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).getFirst().getId();
         int before = records.findByUserIdAndModeOrderByStartedAtDesc(userId, Attempt.Mode.SELF).size();
         long ledgerCount = ledger.count();
         doThrow(new IllegalStateException("restore failed")).when(checkpoints).restore(eq(id), anyInt());
@@ -291,7 +291,7 @@ class CheckpointRollbackTest {
 
     @Test
     void 동시_롤백은_잔액을_초과할_수_없다() throws Exception {
-        Long cp = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).get(0).getId();
+        Long cp = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).getFirst().getId();
         for (int i = 0; i < 19; i++) rollbacks.rollback(userId, cp);
         var ready = new CountDownLatch(2);
         var go = new CountDownLatch(1);

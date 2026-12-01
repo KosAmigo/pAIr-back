@@ -235,7 +235,7 @@ class EnvNoticeIntegrationTest {
         assertThat(list).singleElement().satisfies(f -> {
             assertThat(f.participantId()).isEqualTo(failedId);
             assertThat(f.failed()).extracting(EnvCheckFailureResponse.Item::id).containsExactly("light", "desk"); // warn 은 제외
-            assertThat(f.failed().get(0).detail()).isEqualTo("너무 어둡습니다");
+            assertThat(f.failed().getFirst().detail()).isEqualTo("너무 어둡습니다");
             assertThat(f.noticeSent()).isFalse();
         });
 
@@ -345,7 +345,7 @@ class EnvNoticeIntegrationTest {
         assertThatThrownBy(() -> notices.listOf(other.id(), pid)).isInstanceOf(NoSuchElementException.class);
 
         String otherToken = invite(other.id(), "other@test.dev");
-        Long noticeId = notices.listOf(s.id(), pid).get(0).id();
+        Long noticeId = notices.listOf(s.id(), pid).getFirst().id();
         assertThatThrownBy(() -> notices.markRead(otherToken, noticeId)).isInstanceOf(NoSuchElementException.class);
 
         Long otherPid = pid(other.id(), "other@test.dev");

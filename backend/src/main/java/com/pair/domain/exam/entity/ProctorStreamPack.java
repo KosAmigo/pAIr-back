@@ -78,7 +78,7 @@ public class ProctorStreamPack {
     @Column(name = "size_bytes", nullable = false)
     private int sizeBytes;
 
-    @Column(name = "storage_key", nullable = false, length = 255)
+    @Column(name = "storage_key", nullable = false)
     private String storageKey;
 
     @Column(name = "created_at", nullable = false)

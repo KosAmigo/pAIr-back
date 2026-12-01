@@ -117,7 +117,7 @@ public class ApiExceptionHandler {
         return body(HttpStatus.BAD_REQUEST, e.getMessage());
     }
 
-    /** @Valid 요청 검증 실패, 잘못된 JSON·enum 값, 필수 파라미터 누락 */
+    /** {@code @Valid} 요청 검증 실패, 잘못된 JSON·enum 값, 필수 파라미터 누락 */
     @ExceptionHandler({org.springframework.web.bind.MethodArgumentNotValidException.class,
             org.springframework.web.method.annotation.HandlerMethodValidationException.class,
             org.springframework.http.converter.HttpMessageNotReadableException.class,

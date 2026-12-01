@@ -48,7 +48,7 @@ public class CorporateAccountService {
 
     @Transactional
     public AuthAccount create(String email, String name, CurrentUser.Role role, Long companyId) {
-        return createAll(List.of(new InquiryMemberDto(name, email, role)), companyId).get(0);
+        return createAll(List.of(new InquiryMemberDto(name, email, role)), companyId).getFirst();
     }
 
     /** 로그인할 수 없는 상태로 계정을 만든다. 임시 비밀번호와 메일은 커밋된 뒤 CorporateCredentialService 가 처리한다. */
@@ -56,7 +56,7 @@ public class CorporateAccountService {
     public List<AuthAccount> createAll(List<InquiryMemberDto> members, Long companyId) {
         List<String> emails = members.stream().map(m -> normalize(m.email())).toList();
         List<String> registered = accounts.findRegisteredEmails(emails);
-        if (!registered.isEmpty()) throw new ConflictException("이미 가입된 이메일입니다: " + registered.get(0));
+        if (!registered.isEmpty()) throw new ConflictException("이미 가입된 이메일입니다: " + registered.getFirst());
         emailVerification.removeForEmails(emails);
 
         Map<String, AuthAccount> withdrawn = accounts.lockByEmailIn(

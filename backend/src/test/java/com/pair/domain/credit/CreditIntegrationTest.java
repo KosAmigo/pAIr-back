@@ -310,10 +310,10 @@ class CreditIntegrationTest extends BearerIntegrationTest {
         assertThat(charged).hasSize(1);
         assertThat(rejected).hasSize(1);
         assertThat(credits.balance(userId)).isZero();
-        assertThat(store.turns(charged.get(0))).hasSize(2);
+        assertThat(store.turns(charged.getFirst())).hasSize(2);
         // 차감에 실패한 쪽은 질문·답·체크포인트도 남지 않는다
-        assertThat(store.turns(rejected.get(0))).isEmpty();
-        assertThat(checkpoints.list(rejected.get(0))).isEmpty();
+        assertThat(store.turns(rejected.getFirst())).isEmpty();
+        assertThat(checkpoints.list(rejected.getFirst())).isEmpty();
     }
 
     @Test

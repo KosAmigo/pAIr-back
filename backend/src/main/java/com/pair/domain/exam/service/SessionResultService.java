@@ -49,10 +49,10 @@ public class SessionResultService {
     public record Bucket(int from, int to, int count) {}
 
     public record Metrics(
-            /** 자동 제출 처리 시각 - 종료 시각 (서버 시각 기준, 공정성 지표) */
+            /* 자동 제출 처리 시각 - 종료 시각 (서버 시각 기준, 공정성 지표) */
             Long autoSubmitLagMs,
             long snapshotBytes,
-            /** 시험 시간 동안 영상 스트리밍으로 보냈을 양 (응시 시작한 인원 기준) */
+            /* 시험 시간 동안 영상 스트리밍으로 보냈을 양 (응시 시작한 인원 기준) */
             long videoBytesEstimate,
             Double savedRatio) {}
 
@@ -218,7 +218,7 @@ public class SessionResultService {
         int[] counts = new int[100 / BUCKET];
         for (Row r : scored) {
             int pct = r.maxScore() == null || r.maxScore() == 0 ? 0 : (int) Math.floor(100.0 * r.score() / r.maxScore());
-            counts[Math.min(counts.length - 1, Math.max(0, pct / BUCKET))]++;
+            counts[Math.clamp(pct / BUCKET, 0, counts.length - 1)]++;
         }
         List<Bucket> out = new ArrayList<>();
         for (int i = 0; i < counts.length; i++) out.add(new Bucket(i * BUCKET, (i + 1) * BUCKET, counts[i]));

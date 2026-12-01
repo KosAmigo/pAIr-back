@@ -1,6 +1,5 @@
 package com.pair.domain.attempt.service;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -94,7 +93,7 @@ class AiLimitsAttemptTest extends BearerIntegrationTest {
         String id = attempts.startSelf(TestTasks.SELF_DEV, userId).id();
         List<String> names = new ArrayList<>(store.readFiles(id).keySet());
 
-        assertThatThrownBy(() -> attempts.chat(id, "q", List.of(file(names.get(0)), file(names.get(1))), null))
+        assertThatThrownBy(() -> attempts.chat(id, "q", List.of(file(names.getFirst()), file(names.get(1))), null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("1개");
         verify(assistant, never()).send(any());
         attempts.chat(id, "q", List.of(file(names.get(0))), null); // 1개는 된다
@@ -104,7 +103,7 @@ class AiLimitsAttemptTest extends BearerIntegrationTest {
     void 과제의_첨부_맥락_글자_합계를_넘으면_거절한다() throws Exception {
         limit(10, 3, 50);
         String id = attempts.startSelf(TestTasks.SELF_DEV, userId).id();
-        String name = new ArrayList<>(store.readFiles(id).keySet()).get(0);
+        String name = new ArrayList<>(store.readFiles(id).keySet()).getFirst();
         store.writeWorkspaceFile(id, name, "가".repeat(51));
 
         assertThatThrownBy(() -> attempts.chat(id, "q", List.of(file(name)), null)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("50");

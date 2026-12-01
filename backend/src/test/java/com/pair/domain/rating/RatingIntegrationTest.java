@@ -71,7 +71,7 @@ class RatingIntegrationTest extends BearerIntegrationTest {
         assertThat(ratings.applyScored(retake)).isEqualTo(Outcome.NOT_ELIGIBLE);
         assertThat(ratings.applyScored(fork)).isEqualTo(Outcome.NOT_ELIGIBLE);
 
-        RatingEvent e = events.findByUserIdOrderByScoredAtAscIdAsc(userId).get(0);
+        RatingEvent e = events.findByUserIdOrderByScoredAtAscIdAsc(userId).getFirst();
         assertThat(events.findByUserIdOrderByScoredAtAscIdAsc(userId)).hasSize(1);
         assertThat(e.getType()).isEqualTo(RatingEvent.Type.FIRST_ATTEMPT);
         assertThat(e.getK()).isEqualTo(120); // 배치 중
