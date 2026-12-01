@@ -17,7 +17,6 @@ final class GenTextService {
 
     private static final Pattern LINE_COMMENT = Pattern.compile("//[^\\n]*");
     private static final Pattern BLOCK_COMMENT = Pattern.compile("/\\*[\\s\\S]*?\\*/");
-    private static final Pattern TEST_METHOD = Pattern.compile("@(?:Test|ParameterizedTest|RepeatedTest)\\b[\\s\\S]*?void\\s+(\\w+)\\s*\\(");
     private static final Pattern JOSA = Pattern.compile("(으로|에서|에게|까지|부터|은|는|이|가|을|를|의|에|로|과|와|도|만)$");
 
     private GenTextService() {}
@@ -116,14 +115,12 @@ final class GenTextService {
         return new ArrayList<>(out);
     }
 
-    /** 테스트 파일들의 @Test 메서드 이름 */
+    /** 테스트 파일들의 테스트 이름(Java @Test 메서드, Python test_ 함수, C++ TEST 의 두 번째 이름) */
     static List<String> testNames(List<DevDraftDto.FileDraft> tests) {
         Set<String> out = new LinkedHashSet<>();
         if (tests != null) {
             for (var f : tests) {
-                if (f == null || f.content() == null) continue;
-                Matcher m = TEST_METHOD.matcher(f.content());
-                while (m.find()) out.add(m.group(1));
+                if (f != null) out.addAll(LanguageRuleService.testNames(f.path(), f.content()));
             }
         }
         return new ArrayList<>(out);

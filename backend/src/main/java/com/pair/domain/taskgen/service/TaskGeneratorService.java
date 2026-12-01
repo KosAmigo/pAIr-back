@@ -184,6 +184,11 @@ public abstract class TaskGeneratorService<D> {
         return Extra.NONE;
     }
 
+    /** 진행 단계를 알릴 수 있는 afterChecks. 기본은 단계 알림 없이 위 메서드를 부른다 */
+    protected Extra afterChecks(TaskGenRequest form, D draft, List<GenCheckResultDto> results, Consumer<String> onStep) {
+        return afterChecks(form, draft, results);
+    }
+
     /** extraFiles 가 있는 하위 클래스만 덮어쓴다 */
     protected String save(TaskGenRequest form, D draft, GenReport report, long adminId, java.util.Map<String, String> extraFiles) {
         return save(form, draft, report, adminId);
@@ -262,7 +267,13 @@ public abstract class TaskGeneratorService<D> {
         return out;
     }
 
-    public final Outcome generate(TaskGenRequest form, long adminId, Consumer<String> onStep) {
+    /** 생성을 시작할 때 폼을 한 번 다듬는다(예: 세 언어 출제를 설정의 기본값으로 정함). 기본은 그대로 */
+    protected TaskGenRequest prepare(TaskGenRequest form) {
+        return form;
+    }
+
+    public final Outcome generate(TaskGenRequest requested, long adminId, Consumer<String> onStep) {
+        TaskGenRequest form = prepare(requested);
         EXTRA_USAGE.set(new ArrayList<>());
         RUN_TALLY.set(new long[3]);
         try {
@@ -395,7 +406,7 @@ public abstract class TaskGeneratorService<D> {
         if (gateSkipped) finalChecks.add(new GenCheckResultDto(GATE_SKIPPED, false, "관문 검사를 하지 못했어요(" + retryError + ")", GenCheckResultDto.WARN));
         Map<String, Object> warnLog = new LinkedHashMap<>();
         if (gated && !gateSkipped && allPassed(finalChecks)) warnLog = addWarnings(reviewer, form, run, draft, gates, finalChecks);
-        Extra extra = afterChecks(form, draft, finalChecks);
+        Extra extra = afterChecks(form, draft, finalChecks, onStep);
         finalChecks.addAll(extra.checks());
         results = finalChecks;
 

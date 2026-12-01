@@ -4,6 +4,7 @@ import com.pair.domain.task.dto.AiLimitsDto;
 import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
+import com.pair.domain.taskgen.dto.LanguageVariantDto;
 import com.pair.domain.taskgen.repository.GeneratedTaskRepository;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import com.pair.global.config.TaskGenProperties;
@@ -75,6 +76,10 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
     private final CodeRunner runner;
     private final GeneratedTaskRepository writer;
     private final SoloSolveService solo;
+    /** 같은 과제를 Java·Python·C++ 로 내는 단계. 없으면(테스트·옛 생성) 세 언어 출제를 하지 않는다 */
+    private final LanguageVariantService variants;
+    /** 이 생성에서 번역을 통과한 언어판(afterChecks 가 채우고 save 가 쓴다). 생성은 한 스레드에서 돈다 */
+    private static final ThreadLocal<List<LanguageVariantDto>> VARIANTS = new ThreadLocal<>();
 
     /** 단계별 생성 없이(옛 방식만) 만든다(테스트용) */
     public DevTaskGeneratorService(TaskGenAiService ai, TaskGenProperties props, CodeRunner runner, GeneratedTaskRepository writer,
@@ -84,16 +89,35 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
 
     @org.springframework.beans.factory.annotation.Autowired
     public DevTaskGeneratorService(TaskGenAiService ai, TaskGenProperties props, TaskGenRunService run, GeneratedTaskRepository writer,
+            SoloSolveService solo, DevPipelineService pipeline, LanguageVariantService variants) {
+        this(ai, props, run.runner(), writer, solo, pipeline, variants);
+    }
+
+    /** 세 언어 출제 없이 만든다(테스트용) */
+    public DevTaskGeneratorService(TaskGenAiService ai, TaskGenProperties props, TaskGenRunService run, GeneratedTaskRepository writer,
             SoloSolveService solo, DevPipelineService pipeline) {
-        this(ai, props, run.runner(), writer, solo, pipeline);
+        this(ai, props, run.runner(), writer, solo, pipeline, null);
     }
 
     public DevTaskGeneratorService(TaskGenAiService ai, TaskGenProperties props, CodeRunner runner, GeneratedTaskRepository writer,
             SoloSolveService solo, DevPipelineService pipeline) {
+        this(ai, props, runner, writer, solo, pipeline, null);
+    }
+
+    public DevTaskGeneratorService(TaskGenAiService ai, TaskGenProperties props, CodeRunner runner, GeneratedTaskRepository writer,
+            SoloSolveService solo, DevPipelineService pipeline, LanguageVariantService variants) {
         super(ai, props, pipeline);
         this.runner = runner;
         this.writer = writer;
         this.solo = solo;
+        this.variants = variants;
+    }
+
+    /** 폼이 세 언어 출제를 정하지 않았으면 설정(pair.taskgen.translate.default-enabled)을 따라 정한다. 이 값이 프롬프트·report 에 남는다 */
+    @Override
+    protected TaskGenRequest prepare(TaskGenRequest form) {
+        if (variants == null || form.threeLanguages() != null) return form;
+        return form.withThreeLanguages(variants.enabled(form));
     }
 
     @Override
@@ -128,6 +152,31 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
     @Override
     protected Extra afterChecks(TaskGenRequest form, DevDraftDto draft, List<GenCheckResultDto> results) {
         return soloExtra(draft, results, AiLimitsDto.forMinutes(form.minutes()));
+    }
+
+    /** 단독 풀이 뒤에, 세 언어 출제가 켜져 있고 다른 검사가 모두 통과했으면 Python·C++ 로 번역해 검사한다(실패해도 Java 과제는 그대로) */
+    @Override
+    protected Extra afterChecks(TaskGenRequest form, DevDraftDto draft, List<GenCheckResultDto> results, java.util.function.Consumer<String> onStep) {
+        Extra base = afterChecks(form, draft, results);
+        VARIANTS.set(List.of());
+        if (variants == null || !Boolean.TRUE.equals(form.threeLanguages())) return base;
+        Map<String, Object> languages = new LinkedHashMap<>();
+        if (results.stream().anyMatch(GenCheckResultDto::needsRegeneration)) {
+            languages.put("skipped", "다른 검사가 실패해 번역하지 않음");
+        } else {
+            try {
+                LanguageVariantService.Outcome o = variants.generate(form, draft, onStep);
+                VARIANTS.set(o.variants());
+                if (o.skipped() != null) languages.put("skipped", o.skipped());
+                o.variants().forEach(v -> languages.put(v.language(), v.summary()));
+                o.usage().forEach(TaskGeneratorService::recordUsage);
+            } catch (RuntimeException e) { // 번역 단계가 통째로 실패해도 Java 과제는 저장한다
+                languages.put("skipped", "번역 단계 오류: " + e.getMessage());
+            }
+        }
+        Map<String, Object> details = new LinkedHashMap<>(base.details());
+        details.put("languages", languages);
+        return new Extra(base.checks(), details, base.files());
     }
 
     private Extra soloExtra(DevDraftDto draft, List<GenCheckResultDto> results, AiLimitsDto limits) {
@@ -168,7 +217,9 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
 
     @Override
     protected String save(TaskGenRequest form, DevDraftDto draft, GenReport report, long adminId, Map<String, String> extraFiles) {
-        return writer.saveDev(form, draft, report, adminId, extraFiles);
+        List<LanguageVariantDto> saved = VARIANTS.get() == null ? List.of() : VARIANTS.get();
+        VARIANTS.remove();
+        return writer.saveDev(form, draft, report, adminId, extraFiles, saved);
     }
 
     // ── 관문 검사(AI) 연결 ─────────────────────────────
@@ -208,12 +259,11 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
         notes.put("altSolutionFiles", alt);
         if (!r.compiled() || r.failed() == 0) return new ReviewExtra(List.of(), notes);
         // 검수자 풀이 자체의 버그는 숨은 테스트 탓이 아니다: 공개 테스트에서 떨어지거나, 숨은 결함을 고치지 않아(결함을 잡는 테스트에서만) 떨어진 것은 위반으로 치지 않는다
-        List<String> hiddenClasses = new java.util.ArrayList<>();
-        for (var f : draft.hiddenTests()) hiddenClasses.add(f.path().substring(f.path().lastIndexOf('/') + 1).replaceAll("\\.java$", ""));
+        java.util.function.Predicate<String> isHidden = LanguageRuleService.isHiddenTest(draft);
         List<String> flawTests = draft.hiddenFlaws() == null ? List.of() : draft.hiddenFlaws().stream().filter(x -> x != null && x.caughtBy() != null)
                 .map(x -> x.caughtBy().strip().replaceAll("\\(\\)$", "")).toList();
         var failed = r.tests().stream().filter(t -> !t.passed()).toList();
-        if (failed.stream().anyMatch(t -> hiddenClasses.stream().noneMatch(c -> t.name().contains(c)))) {
+        if (failed.stream().anyMatch(t -> !isHidden.test(t.name()))) {
             notes.put("altSolutionIgnored", "검수자 풀이가 공개 테스트에서 떨어져 풀이 쪽 문제로 보고 위반으로 치지 않음");
             return new ReviewExtra(List.of(), notes);
         }

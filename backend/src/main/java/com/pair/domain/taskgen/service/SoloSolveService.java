@@ -8,6 +8,7 @@ import com.pair.global.config.PairProperties;
 import com.pair.global.config.TaskGenProperties;
 import com.pair.infra.sandbox.CodeRunner;
 import com.pair.infra.sandbox.CodeRunner.RunResult;
+import com.pair.infra.sandbox.SourceLanguage;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -159,7 +160,7 @@ public class SoloSolveService {
                 }
                 in += o.inputTokens();
                 out += o.outputTokens();
-                answer = answerFiles(o.value());
+                answer = answerFiles(o.value(), LanguageRuleService.of(d));
             }
             for (var e : answer.entrySet()) files.put(n + "/" + e.getKey(), e.getValue());
             Map<String, String> sources = DevRunService.toMap(d.files());
@@ -221,7 +222,7 @@ public class SoloSolveService {
         }
         if (r.millis() >= DevCheckService.TIME_LIMIT_MS) return "시간 초과";
         java.util.Set<String> publicClasses = new java.util.HashSet<>();
-        for (var f : d.files()) if (f.path() != null && f.path().startsWith("test/") && f.path().endsWith(".java")) publicClasses.add(simpleClass(f.path()));
+        for (var f : d.files()) if (f.path() != null && f.path().startsWith("test/") && SourceLanguage.isAnySource(f.path())) publicClasses.add(simpleClass(f.path()));
         java.util.Set<String> flawTests = new java.util.HashSet<>();
         for (var h : d.hiddenFlaws() == null ? List.<DevDraftDto.HiddenFlaw>of() : d.hiddenFlaws()) if (h.caughtBy() != null && !h.caughtBy().isBlank()) flawTests.add(h.caughtBy().strip());
         List<String> failed = r.tests().stream().filter(t -> !t.passed()).map(com.pair.infra.sandbox.CodeRunner.TestCase::name).toList();
@@ -233,8 +234,7 @@ public class SoloSolveService {
     }
 
     private static String simpleClass(String path) {
-        String base = path.substring(path.lastIndexOf('/') + 1);
-        return base.endsWith(".java") ? base.substring(0, base.length() - 5) : base;
+        return LanguageRuleService.stem(path);
     }
 
     /** 테스트 이름 "패키지.클래스.메서드" 의 클래스 이름 */
@@ -274,13 +274,13 @@ public class SoloSolveService {
     }
 
     /** AI 답에서 src/ 아래 .java 경로만 받는다(테스트 파일을 덮어쓰거나 폴더 밖으로 나가는 경로는 버림) */
-    private static Map<String, String> answerFiles(SoloAnswerDto a) {
+    private static Map<String, String> answerFiles(SoloAnswerDto a, SourceLanguage lang) {
         Map<String, String> m = new LinkedHashMap<>();
         List<DevDraftDto.FileDraft> list = a == null || a.files() == null ? new ArrayList<>() : a.files();
         for (var f : list) {
             if (f == null || f.path() == null || f.content() == null) continue;
             String p = f.path().strip();
-            if (DevRunService.PATH.matcher(p).matches() && p.startsWith("src/") && !p.contains("//")) m.put(p, f.content());
+            if (LanguageRuleService.path(lang).matcher(p).matches() && p.startsWith("src/") && !p.contains("//")) m.put(p, f.content());
         }
         return m;
     }

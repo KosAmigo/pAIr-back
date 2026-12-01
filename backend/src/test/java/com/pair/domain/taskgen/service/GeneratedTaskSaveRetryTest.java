@@ -79,6 +79,27 @@ class GeneratedTaskSaveRetryTest {
     }
 
     @Test
+    void savesPassedLanguageVariantsLinkedToBaseTask() {
+        // 세 언어 출제: 번역을 통과한 언어판만 기준 과제와 함께 저장하고 base_task_id 로 기준 과제를 가리킨다
+        var py = new com.pair.domain.taskgen.dto.LanguageVariantDto("PYTHON", true, 1,
+                TranslationService.assemble(LanguageVariantFixtures.java(), LanguageVariantFixtures.python()), List.of(), List.of());
+        var dropped = new com.pair.domain.taskgen.dto.LanguageVariantDto("CPP", false, 3, null, List.of("실패"), List.of());
+
+        String code = writer.saveDev(TaskGenFixtures.form(), draft("lang-base"), report(), 1L, Map.of(), List.of(py, dropped));
+
+        Task base = realFind(code).orElseThrow();
+        Task variant = realFind(code + "-py").orElseThrow();
+        assertThat(base.getBaseTaskId()).isNull();
+        assertThat(variant.getBaseTaskId()).isEqualTo(base.getId());
+        assertThat(variant.getStatus()).isEqualTo(Task.Status.HIDDEN);
+        assertThat(realFind(code + "-cpp")).as("실패한 언어는 저장하지 않는다").isEmpty();
+        var rows = files.findAll().stream().filter(f -> variant.getId().equals(f.getTaskId())).toList();
+        assertThat(rows).anyMatch(f -> f.getPath().equals("src/shop/price.py") && "VISIBLE".equals(f.getVisibility()));
+        assertThat(rows).anyMatch(f -> f.getPath().equals("shop/test_hidden_price.py") && "HIDDEN".equals(f.getVisibility()));
+        assertThat(rows).anyMatch(f -> f.getPath().equals(GeneratedTaskRepository.REPORT_PATH));
+    }
+
+    @Test
     void conflictAtSaveRetriesWithNextCode() {
         writer.saveDev(TaskGenFixtures.form(), draft("retry-solo"), report(), 1L);
 

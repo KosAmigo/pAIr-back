@@ -64,7 +64,7 @@ final class StageRouteService {
             d = loc;
             Set<Stage> s = EnumSet.noneOf(Stage.class);
             if (biz && (d.contains("문항") || d.contains("보기") || d.contains("question:") || d.contains("choice:") || d.matches("(?s).*\\bQ\\d.*"))) s.add(Stage.QUESTIONS);
-            if (!biz && (d.contains("src/") || d.contains("test/") || d.contains("시작 코드") || d.contains(".java"))) s.add(Stage.CODE);
+            if (!biz && (d.contains("src/") || d.contains("test/") || d.contains("시작 코드") || d.matches("(?s).*\\.(java|py|cpp|h|hpp)\\b.*"))) s.add(Stage.CODE);
             if (s.isEmpty() || d.contains("설명") || d.contains("요구사항") || d.contains("문서") || d.contains("NOTES") || d.contains("CSV")) s.add(Stage.WRITING);
             return s;
         }

@@ -29,6 +29,7 @@ import com.pair.global.config.PairProperties;
 import com.pair.infra.ai.ModelClient;
 import com.pair.infra.sandbox.CodeRunner;
 import com.pair.infra.sandbox.CodeRunner.RunResult;
+import com.pair.infra.sandbox.SourceLanguage;
 
 /**
  * "AI 단독 풀이" 에이전트(solo-solver, AI_에이전트_설계.md 4.2). 응시자처럼 AI 만 써서 푸는 흉내를 도구를 쓰는 에이전트로 낸다.
@@ -265,8 +266,9 @@ public class SoloAgentService {
             String path = AgentTextService.req(args, "path").strip();
             String content = args.path("content").asText(null);
             if (content == null) throw new AgentToolException("Missing required argument: content");
-            if (!DevRunService.PATH.matcher(path).matches() || !path.startsWith("src/") || path.contains("//")) {
-                throw new AgentToolException("Only Java files under src/ can be edited (for example src/main/Foo.java): " + path);
+            SourceLanguage lang = SourceLanguage.of(start.keySet());
+            if (!LanguageRuleService.path(lang).matcher(path).matches() || !path.startsWith("src/") || path.contains("//")) {
+                throw new AgentToolException("Only " + LanguageRuleService.label(lang) + " files under src/ can be edited (same kind as the starter files): " + path);
             }
             edits.put(path, content);
             return "saved " + path + " (" + content.length() + " chars)";

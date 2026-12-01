@@ -3,10 +3,12 @@ package com.pair.domain.taskgen.repository;
 import com.pair.domain.task.dto.AiLimitsDto;
 import com.pair.domain.taskgen.dto.BizDraftDto;
 import com.pair.domain.taskgen.dto.DevDraftDto;
+import com.pair.domain.taskgen.dto.LanguageVariantDto;
 import com.pair.domain.taskgen.service.BizCheckService;
 import com.pair.domain.taskgen.service.PdfService;
 import com.pair.domain.taskgen.service.TaskGeneratorService;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
+import com.pair.infra.sandbox.SourceLanguage;
 import com.pair.infra.storage.TaskFileStorage;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -132,12 +134,21 @@ public class GeneratedTaskRepository {
 
     /** soloFiles: "AI 혼자 바로 풀림" 검사에서 AI 가 낸 풀이. 키는 "1/src/x/Y.java"(시도 번호/경로) */
     public String saveDev(TaskGenRequest form, DevDraftDto d, TaskGeneratorService.GenReport report, long adminId, Map<String, String> soloFiles) {
-        return withCodeRetry(attempt -> tx.execute(status -> saveDevOnce(form, d, report, adminId, soloFiles, attempt)));
+        return saveDev(form, d, report, adminId, soloFiles, List.of());
+    }
+
+    /**
+     * variants: 같은 과제의 다른 언어판(Python·C++). 검사를 통과한 언어판만 기준 과제와 한 트랜잭션으로 저장한다(base_task_id 로 기준 과제를 가리킴).
+     * 언어판도 기준 과제처럼 검수 전(HIDDEN)이라, 공개는 언어판마다 따로 한다
+     */
+    public String saveDev(TaskGenRequest form, DevDraftDto d, TaskGeneratorService.GenReport report, long adminId, Map<String, String> soloFiles,
+            List<LanguageVariantDto> variants) {
+        return withCodeRetry(attempt -> tx.execute(status -> saveDevOnce(form, d, report, adminId, soloFiles, variants, attempt)));
     }
 
     /** 한 번의 시도(= 한 트랜잭션). attempt 가 클수록 code 번호를 건너뛴다 */
     private String saveDevOnce(TaskGenRequest form, DevDraftDto d, TaskGeneratorService.GenReport report, long adminId,
-            Map<String, String> soloFiles, int attempt) {
+            Map<String, String> soloFiles, List<LanguageVariantDto> variants, int attempt) {
         String code = uniqueCode(d.code(), d.title(), "dev-task", attempt);
         Instant now = clock.instant();
         long id = nextTaskId();
@@ -148,21 +159,37 @@ public class GeneratedTaskRepository {
         t.setContent(String.join("\n", d.description()), String.join("\n", d.requirements()), settings(d, form));
         records.save(t);
 
+        List<TaskFile> rows = devRows(id, d);
+        rows.add(file(id, REPORT_PATH, toJson(report), TaskFile.HIDDEN, true));
+        // 정답 코드처럼 .java 로 컴파일되지 않게 끝에 .txt 를 붙인다
+        soloFiles.forEach((path, content) -> rows.add(file(id, SOLO_DIR + path + ".txt", content, TaskFile.HIDDEN, true)));
+        addAlternativeRows(rows, id, d);
+        files.saveAll(rows);
+        saveDevFollowUps(id, d);
+        for (LanguageVariantDto v : variants) {
+            if (v.passed() && v.draft() != null) saveVariant(id, code, form, v, adminId, now, attempt);
+        }
+        return code;
+    }
+
+    /** 시작 코드·공개 테스트(보임), 숨은 테스트(앞의 test/ 를 뗌), 정답 설명, 정답 코드 */
+    private List<TaskFile> devRows(long id, DevDraftDto d) {
         List<TaskFile> rows = new ArrayList<>();
         for (var f : d.files()) rows.add(file(id, f.path(), f.content(), TaskFile.VISIBLE, false));
         for (var f : d.hiddenTests()) rows.add(file(id, f.path().substring("test/".length()), f.content(), TaskFile.HIDDEN, true));
         rows.add(file(id, "answer.md", d.answer(), TaskFile.HIDDEN, true));
         for (var f : d.solution()) rows.add(file(id, SOLUTION_DIR + f.path() + ".txt", f.content(), TaskFile.HIDDEN, true));
-        rows.add(file(id, REPORT_PATH, toJson(report), TaskFile.HIDDEN, true));
-        // 정답 코드처럼 .java 로 컴파일되지 않게 끝에 .txt 를 붙인다
-        soloFiles.forEach((path, content) -> rows.add(file(id, SOLO_DIR + path + ".txt", content, TaskFile.HIDDEN, true)));
+        return rows;
+    }
+
+    /** 검수자용 오답·다른 풀이(HIDDEN). 정답 코드처럼 컴파일되지 않게 끝에 .txt 를 붙인다 */
+    private void addAlternativeRows(List<TaskFile> rows, long id, DevDraftDto d) {
         if (d.wrongFixes() != null) {
             int n = 0;
             for (var w : d.wrongFixes()) {
                 n++;
                 String dir = WRONG_FIX_DIR + n + "/";
                 rows.add(file(id, dir + "reason.md", orElse(w.reason(), "(이유 없음)"), TaskFile.HIDDEN, true));
-                // 정답 코드처럼 .java 로 컴파일되지 않게 끝에 .txt 를 붙인다
                 if (w.files() != null) for (var f : w.files()) rows.add(file(id, dir + f.path() + ".txt", f.content(), TaskFile.HIDDEN, true));
             }
         }
@@ -175,15 +202,37 @@ public class GeneratedTaskRepository {
                 if (a.files() != null) for (var f : a.files()) rows.add(file(id, dir + f.path() + ".txt", f.content(), TaskFile.HIDDEN, true));
             }
         }
-        files.saveAll(rows);
+    }
 
-        // 앞의 공용 질문 2개 + 이 과제의 함정에 맞춘 질문. 맞춤 질문이 비었으면(검사 실패) 공용 3번째 문구를 쓴다
+    /** 앞의 공용 질문 2개 + 이 과제의 함정에 맞춘 질문. 맞춤 질문이 비었으면(검사 실패) 공용 3번째 문구를 쓴다 */
+    private void saveDevFollowUps(long id, DevDraftDto d) {
         List<String> followUps = new ArrayList<>(DEV_FOLLOW_UPS.subList(0, COMMON_FOLLOW_UPS));
         followUps.add(d.taskFollowUp() == null || d.taskFollowUp().isBlank() ? DEV_FOLLOW_UPS.get(COMMON_FOLLOW_UPS) : d.taskFollowUp().strip());
         for (int i = 0; i < followUps.size(); i++) {
             questions.save(new TaskQuestion(id, TaskQuestion.FOLLOWUP, "ESSAY", i + 1, followUps.get(i)));
         }
-        return code;
+    }
+
+    /** 언어판 한 행: 기준 과제와 글·설정이 같고(번역하지 않음), 코드·숨은 테스트·정답은 그 언어 것이다. 기준 과제를 base_task_id 로 가리킨다 */
+    private void saveVariant(long baseId, String baseCode, TaskGenRequest form, LanguageVariantDto v, long adminId, Instant now, int attempt) {
+        DevDraftDto d = v.draft();
+        String code = uniqueCode(baseCode + "-" + variantSuffix(v.language()), d.title(), "dev-task", attempt);
+        long id = nextTaskId();
+        Task t = new Task(id, code, cut(d.title(), 200), "DEV", form.minutes(), form.usageValue(), Task.Status.HIDDEN, null, adminId, now);
+        t.setCard(cut(orElse(d.summary(), d.title()), 200), cut(orElse(d.category(), "기능 구현"), 30), TaskGenRequest.difficultyOf(form.minutes()));
+        t.setContent(String.join("\n", d.description()), String.join("\n", d.requirements()), settings(d, form));
+        t.setBaseTaskId(baseId);
+        records.save(t);
+        List<TaskFile> rows = devRows(id, d);
+        rows.add(file(id, REPORT_PATH, toJson(v.summary()), TaskFile.HIDDEN, true));
+        addAlternativeRows(rows, id, d);
+        files.saveAll(rows);
+        saveDevFollowUps(id, d);
+    }
+
+    /** 언어판 code 뒤에 붙는 짧은 이름: PYTHON → py, CPP → cpp */
+    static String variantSuffix(String language) {
+        return "PYTHON".equals(language) ? "py" : language.toLowerCase(java.util.Locale.ROOT);
     }
 
     /** 비개발 배점: 객관식 5점, 단답형 3점 */
@@ -356,11 +405,11 @@ public class GeneratedTaskRepository {
      * 파일은 피한다. 설명·요구사항이 이름을 대는 src 파일(호출하는 쪽)을 먼저, 없으면 결함과 상관없는 첫 src 파일, 그것도 없으면 첫 src 파일
      */
     static String openFile(DevDraftDto d) {
-        List<String> src = d.files().stream().map(DevDraftDto.FileDraft::path).filter(p -> p.startsWith("src/") && p.endsWith(".java")).toList();
+        List<String> src = d.files().stream().map(DevDraftDto.FileDraft::path).filter(p -> p.startsWith("src/") && SourceLanguage.isAnySource(p)).toList();
         String flaws = d.hiddenFlaws() == null ? "" : d.hiddenFlaws().stream().map(f -> f.description() + " " + f.verifyWith()).reduce("", String::concat);
         String text = String.join("\n", d.description() == null ? List.of() : d.description()) + "\n" + String.join("\n", d.requirements() == null ? List.of() : d.requirements());
         // g8: 공개 테스트를 먼저 연다(g7 판정 10: 설명이 이름을 대는 호출 쪽 파일을 열어 두면 필요한 코드 파일을 고를 일이 없음)
-        java.util.Optional<String> test = d.files().stream().map(DevDraftDto.FileDraft::path).filter(p -> p.startsWith("test/") && p.endsWith(".java") && !named(flaws, p)).findFirst();
+        java.util.Optional<String> test = d.files().stream().map(DevDraftDto.FileDraft::path).filter(p -> p.startsWith("test/") && SourceLanguage.isAnySource(p) && !named(flaws, p)).findFirst();
         if (test.isPresent()) return test.get();
         List<String> clean = src.stream().filter(p -> !named(flaws, p)).toList();
         return clean.stream().filter(p -> named(text, p)).findFirst().orElse(clean.stream().findFirst().orElse(src.stream().findFirst().orElse(null)));
@@ -368,7 +417,9 @@ public class GeneratedTaskRepository {
 
     /** 글에 파일 경로나 클래스 이름(파일 이름에서 .java 뺀 것)이 단어로 있는가 */
     private static boolean named(String text, String path) {
-        String stem = path.substring(path.lastIndexOf('/') + 1).replaceFirst("\\.java$", "");
+        String base = path.substring(path.lastIndexOf('/') + 1);
+        int dot = base.lastIndexOf('.');
+        String stem = dot > 0 ? base.substring(0, dot) : base;
         return text.contains(path) || java.util.regex.Pattern.compile("(?<![A-Za-z0-9_])" + java.util.regex.Pattern.quote(stem) + "(?![A-Za-z0-9_])").matcher(text).find();
     }
 
@@ -409,6 +460,8 @@ public class GeneratedTaskRepository {
 
     private static String mime(String path) {
         if (path.endsWith(".java")) return "text/x-java-source";
+        if (path.endsWith(".py")) return "text/x-python";
+        if (path.endsWith(".cpp") || path.endsWith(".h") || path.endsWith(".hpp")) return "text/x-c++src";
         if (path.endsWith(".md")) return "text/markdown";
         if (path.endsWith(".json")) return "application/json";
         return "text/plain";

@@ -14,9 +14,10 @@ import com.pair.domain.task.entity.Task;
  * 직무와 난이도는 받지 않는다. 난이도는 생성 모델이 과제를 보고 정한다.
  * competencies 는 이 과제가 특히 보는 역량 key 0~2개(선택). 추천 카드를 골라 만들면 그 카드의 값이 온다.
  * 비어 있으면 생성 모델이 정한다.
+ * threeLanguages 는 개발 과제를 Java·Python·C++ 세 언어로 같은 문제로 내는지(null 이면 설정 pair.taskgen.translate.default-enabled 를 따른다).
  */
 public record TaskGenRequest(String track, String topic, String trap, String usage, Integer minutes,
-        List<String> competencies) {
+        List<String> competencies, @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Boolean threeLanguages) {
 
     public static final Set<String> COMPETENCY_KEYS = RubricService.ITEMS.stream().map(RubricService.Item::key)
             .collect(Collectors.toUnmodifiableSet());
@@ -26,6 +27,11 @@ public record TaskGenRequest(String track, String topic, String trap, String usa
 
     /** 생성 프롬프트에 덧붙일 역량 안내 */
     public static final String COMPETENCY_PROMPT = "\n- competencies 는 이 과제가 특히 보는 역량 key 1~2개입니다. 가능한 key: " + COMPETENCY_HELP;
+
+    /** 세 언어 출제를 정하지 않고 만든다(설정을 따른다) */
+    public TaskGenRequest(String track, String topic, String trap, String usage, Integer minutes, List<String> competencies) {
+        this(track, topic, trap, usage, minutes, competencies, null);
+    }
 
     /** 역량 없이 만든다(테스트·옛 코드용) */
     public TaskGenRequest(String track, String topic, String trap, String usage, Integer minutes) {
@@ -59,12 +65,17 @@ public record TaskGenRequest(String track, String topic, String trap, String usa
         if (!u.equals("SELF") && !u.equals("LIVE")) throw new IllegalArgumentException("usage 는 SELF 또는 LIVE 여야 합니다.");
         int m = minutes == null ? 60 : minutes;
         if (!MINUTES.contains(m)) throw new IllegalArgumentException("제한 시간(minutes)은 20, 40, 60 중 하나여야 합니다.");
-        return new TaskGenRequest(t, tp, tr, u, m, checkedCompetencies(competencies));
+        return new TaskGenRequest(t, tp, tr, u, m, checkedCompetencies(competencies), threeLanguages);
+    }
+
+    /** 세 언어 출제 여부를 정한 새 폼 */
+    public TaskGenRequest withThreeLanguages(boolean on) {
+        return new TaskGenRequest(track, topic, trap, usage, minutes, competencies, on);
     }
 
     /** 역량을 바꾼 새 폼 */
     public TaskGenRequest withCompetencies(List<String> keys) {
-        return new TaskGenRequest(track, topic, trap, usage, minutes, keys);
+        return new TaskGenRequest(track, topic, trap, usage, minutes, keys, threeLanguages);
     }
 
     /** 요청의 역량 검사: 6개 key 만, 중복 없이 최대 2개. 아니면 IllegalArgumentException(400) */

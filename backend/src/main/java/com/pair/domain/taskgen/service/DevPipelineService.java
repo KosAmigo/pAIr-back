@@ -177,7 +177,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
 
         private BlueprintDto blueprint(String feedback) {
             String system = TaskPromptService.blueprint(false, form.minutes(), TaskPromptService.stageDepth(false, form.minutes(), e6), e6);
-            String user = blueprintInput(form, notesFormat, feedback);
+            String user = blueprintInput(form, notesFormat, feedback) + LanguageRuleService.blueprintLine(form);
             return blueprintWithRetries(system, user, com.pair.domain.taskgen.dto.DevBlueprintDto.class, com.pair.domain.taskgen.dto.DevBlueprintDto::toBlueprint, false);
         }
 
@@ -190,7 +190,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
         }
 
         private DevWritingDto write(String feedback) {
-            DevWritingDto w = calls.call(Stage.WRITING, TaskPromptService.WRITING_DEV, writingInput(bp, form.minutes(), notesFormat, feedback), DevWritingDto.class);
+            DevWritingDto w = calls.call(Stage.WRITING, TaskPromptService.WRITING_DEV, writingInput(bp, form.minutes(), notesFormat, feedback) + LanguageRuleService.writingLine(form), DevWritingDto.class);
             // 예시 줄은 작성 모델이 아니라 코드가 설계도에서 만들어 붙인다(Q7): 모델이 쓴 예 줄은 빼고 함수별 표 줄을 만들 기능 줄 뒤에 넣는다
             List<String> requirements = ExampleLineService.withExamples(bp, nz(w.requirements()));
             List<String> description = ExampleLineService.descriptionWithoutExamples(bp, TaskWritingService.withoutRequirementLines(nz(w.description()), requirements));
@@ -198,7 +198,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
         }
 
         private DevCodeDto writeCode(String feedback) {
-            String user = StageCallService.json(bp) + (feedback.isEmpty() ? "" : "\n\n" + feedback);
+            String user = StageCallService.json(bp) + (feedback.isEmpty() ? "" : "\n\n" + feedback) + LanguageRuleService.codeLine(form);
             int notesChars = writing == null || writing.notes() == null ? TaskPromptService.ASSUMED_NOTES_CHARS : writing.notes().length(); // 작성 단계가 먼저 돈다
             DevCodeDto c = calls.call(Stage.CODE, TaskPromptService.code(TaskPromptService.stageDepth(false, form.minutes(), e6), e6, form.minutes(), notesChars), user, DevCodeDto.class);
             return new DevCodeDto(nz(c.files()));

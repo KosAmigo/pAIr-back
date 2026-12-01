@@ -12,10 +12,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 import com.pair.infra.sandbox.CodeRunner;
 import com.pair.infra.sandbox.CodeRunner.RunResult;
+import com.pair.infra.sandbox.SourceLanguage;
 
 /** 개발 과제 검사 15개 (설계 6장 + 검수 결과로 더한 7개 + E2·E3 검사 2개). 실행은 CodeRunner 인터페이스로만 한다 */
 final class DevCheckService {
@@ -48,8 +50,6 @@ final class DevCheckService {
     static final Map<Integer, Integer> TARGET_CHANGED_LINES = Map.of(20, 2, 40, 18, 60, 35);
 
     private static final int MIN_FOLLOW_UP_TEST_NAME = 4;
-    private static final Pattern HINT = Pattern.compile(
-            "(//|/\\*|\\*).*(버그|bug|TODO|FIXME|함정|일부러|잘못된|문제가 있)", Pattern.CASE_INSENSITIVE);
 
     /**
      * 접수 메모(NOTES.md·INCIDENT.md)에서 해법을 알려 주는 말. 현상·재현 값만 적어야 하는 글이라 "~해야 합니다", "~하도록" 같은 말이 없어야 한다.
@@ -84,16 +84,22 @@ final class DevCheckService {
      */
     @SuppressWarnings("ConstantValue") // 모델 JSON 배열에 null 원소가 올 수 있어 남긴다
     static List<GenCheckService<DevDraftDto>> forDraft(CodeRunner runner, DevDraftDto draft, TaskGenRequest form) {
-        DevRunService runs = new DevRunService(runner, draft);
+        return forDraft(runner, draft, form, new DevRunService(runner, draft));
+    }
+
+    /** 위와 같되 실행 결과를 나눠 쓸 DevRunService 를 부르는 쪽이 정한다(번역본 검사가 같은 실행 결과를 동일성 검사에도 쓴다) */
+    @SuppressWarnings("ConstantValue")
+    static List<GenCheckService<DevDraftDto>> forDraft(CodeRunner runner, DevDraftDto draft, TaskGenRequest form, DevRunService runs) {
         return List.of(
                 check(FORMAT, d -> {
                     String p = DevRunService.formatProblem(d);
                     return p == null ? ok("경로와 필수 항목이 모두 맞습니다.") : formatFail(p, d);
                 }),
                 check(NO_HINT, d -> {
+                    Pattern hint = LanguageRuleService.hint(LanguageRuleService.of(d));
                     for (var f : d.files() == null ? List.<DevDraftDto.FileDraft>of() : d.files()) {
                         if (f != null && f.path() != null && f.path().startsWith("src/") && f.content() != null) {
-                            var m = HINT.matcher(f.content());
+                            var m = hint.matcher(f.content());
                             if (m.find()) return fail(f.path() + " 에 버그 힌트 주석이 있습니다: " + m.group().strip());
                         }
                     }
@@ -141,6 +147,7 @@ final class DevCheckService {
                 }),
                 checkOwnLevel(JUDGMENT, d -> GenTextService.judgmentPoints(d.judgmentPoints(), visibleCorpus(d), true)),
                 check(FAKE_IMPL, d -> {
+                    if (LanguageRuleService.of(d) != SourceLanguage.JAVA) return ok("Java 과제만 확인합니다(다른 언어판은 Java 원본에서 확인했습니다).");
                     if (!runs.formatOk()) return skipped();
                     List<String> bad = FakeImplService.problems(runner, d);
                     return bad.isEmpty() ? ok("추가한 메서드를 상수 반환으로 바꾸면 숨은 테스트가 실패합니다(확인할 수 있는 메서드만).")
@@ -289,8 +296,7 @@ final class DevCheckService {
 
     /** 오답마다 숨은 테스트가 1개 이상 실패해야 통과 */
     private static GenCheckResultDto wrongFixes(DevDraftDto d, List<DevRunService.WrongRun> runs) {
-        List<String> hiddenClasses = new ArrayList<>();
-        for (var f : d.hiddenTests()) hiddenClasses.add(f.path().substring(f.path().lastIndexOf('/') + 1).replaceAll("\\.java$", ""));
+        Predicate<String> isHidden = LanguageRuleService.isHiddenTest(d);
         List<String> bad = new ArrayList<>();
         List<String> weak = new ArrayList<>();
         for (var w : runs) {
@@ -300,11 +306,11 @@ final class DevCheckService {
                 bad.add(label + " 이 컴파일되지 않습니다: " + DevRunService.problem(r));
             } else if (r.failed() == 0) {
                 bad.add(label + " 이 숨은 테스트를 모두 통과했습니다. 이 오답을 떨어뜨리는 숨은 테스트를 더하세요");
-            } else if (r.tests().stream().noneMatch(t -> !t.passed() && hiddenClasses.stream().anyMatch(c -> t.name().contains(c)))) {
+            } else if (r.tests().stream().noneMatch(t -> !t.passed() && isHidden.test(t.name()))) {
                 bad.add(label + " 이 공개 테스트에서만 실패합니다. 공개 테스트는 통과하고 숨은 테스트에서만 실패하는 오답이어야 합니다");
             } else {
                 // 숨은 테스트에서 떨어지지만 공개 테스트도 깨면 응시자가 바로 알아채는 약한 오답이다(g13 02 판정). 새 검사라 경고로만 알린다
-                List<String> publicFails = r.tests().stream().filter(t -> !t.passed() && hiddenClasses.stream().noneMatch(c -> t.name().contains(c))).map(CodeRunner.TestCase::name).toList();
+                List<String> publicFails = r.tests().stream().filter(t -> !t.passed() && !isHidden.test(t.name())).map(CodeRunner.TestCase::name).toList();
                 if (!publicFails.isEmpty()) weak.add(label + " 이 공개 테스트도 깹니다(" + String.join(", ", publicFails) + "). 공개 테스트는 통과하는 오답이어야 결함을 가리는 그럴듯한 풀이가 됩니다");
             }
         }
