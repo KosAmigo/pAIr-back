@@ -121,7 +121,7 @@ final class TaskGenFixtures {
         Dev judgmentPoints(List<DevDraftDto.JudgmentPoint> v) { judgmentPoints = v; return this; }
         Dev hiddenFlaws(List<DevDraftDto.HiddenFlaw> v) { hiddenFlaws = v; return this; }
         Dev taskFollowUp(String v) { taskFollowUp = v; return this; }
-        Dev difficulty(String v) { difficulty = v; return this; }
+        Dev hard() { difficulty = "어려움"; return this; }
         Dev competencies(List<String> v) { competencies = v; return this; }
 
         /** 시작 코드 파일(src/shop/Cart.java)만 바꾼다 */

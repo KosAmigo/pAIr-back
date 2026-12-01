@@ -5,26 +5,27 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** 테스트에서 서버 시각을 마음대로 옮기는 시계 */
 public class MutableClock extends Clock {
-    private volatile Instant now;
+    private final AtomicReference<Instant> now;
 
     public MutableClock(Instant start) {
-        this.now = start;
+        this.now = new AtomicReference<>(start);
     }
 
     public void set(Instant at) {
-        this.now = at;
+        this.now.set(at);
     }
 
     public void advance(Duration d) {
-        this.now = now.plus(d);
+        this.now.updateAndGet(t -> t.plus(d));
     }
 
     @Override
     public Instant instant() {
-        return now;
+        return now.get();
     }
 
     @Override

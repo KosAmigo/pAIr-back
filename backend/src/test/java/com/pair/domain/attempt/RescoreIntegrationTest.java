@@ -104,7 +104,7 @@ class RescoreIntegrationTest extends BearerIntegrationTest {
     }
 
     @Test
-    void 상태가_저장된_뒤에_채점을_시작한다() throws Exception {
+    void 상태가_저장된_뒤에_채점을_시작한다() {
         set(Status.ERROR);
         var seen = new AtomicReference<Status>();
         doAnswer(call -> {

@@ -130,7 +130,7 @@ class MaterialLimitTest {
         GenCheckResultDto fail = MaterialGateService.needed(b, big, limit);
         assertThat(fail.ok()).isFalse();
         assertThat(fail.name()).isEqualTo(TaskPipelineService.M6_NEEDED_CHECK);
-        assertThat(DevPipelineService.owners(fail, List.of(), List.of())).containsExactly(Stage.CODE); // NOTES.md 가 없으니 코드만
+        assertThat(DevPipelineService.owners(fail, List.of())).containsExactly(Stage.CODE); // NOTES.md 가 없으니 코드만
         assertThat(fail.stages()).containsExactly("CODE");
         assertThat(BizPipelineService.owners(fail.withStages("BLUEPRINT"))).containsExactly(Stage.BLUEPRINT); // BIZ 는 호출부(BizPipelineService)가 언제나 설계도로 바꿔 담는다
     }
@@ -219,10 +219,10 @@ class MaterialLimitTest {
         GenCheckResultDto missingCode = MaterialGateService.needed(b, Map.of("NOTES.md", "m"), new AiLimitsDto(10, 2, 1000));
         assertThat(missingCode.ok()).isFalse();
         assertThat(missingCode.stages()).containsExactly("CODE");
-        assertThat(DevPipelineService.owners(missingCode, List.of(), List.of())).containsExactly(Stage.CODE);
+        assertThat(DevPipelineService.owners(missingCode, List.of())).containsExactly(Stage.CODE);
         GenCheckResultDto missingNotes = MaterialGateService.needed(b, Map.of("src/a.java", "m"), new AiLimitsDto(10, 2, 1000));
         assertThat(missingNotes.stages()).containsExactly("WRITING");
-        assertThat(DevPipelineService.owners(missingNotes, List.of(), List.of())).containsExactly(Stage.WRITING);
+        assertThat(DevPipelineService.owners(missingNotes, List.of())).containsExactly(Stage.WRITING);
         assertThat(MaterialGateService.needed(bp(List.of(), List.of()), Map.of(), new AiLimitsDto(10, 2, 1000)).stages()).containsExactly("BLUEPRINT"); // 필요한 묶음이 설계도에 없음
     }
 
@@ -236,7 +236,7 @@ class MaterialLimitTest {
         GenCheckResultDto fail = MaterialGateService.total(b, Map.of("src/a.java", "x".repeat(500), "src/f1.java", "x".repeat(1499)), limit);
         assertThat(fail.ok()).isFalse();
         assertThat(fail.detail()).contains("2000").contains("부족 약 1자");
-        assertThat(DevPipelineService.owners(fail, List.of(), List.of())).containsExactly(Stage.FILLER);
+        assertThat(DevPipelineService.owners(fail, List.of())).containsExactly(Stage.FILLER);
         assertThat(BizPipelineService.owners(fail)).containsExactly(Stage.FILLER);
         // 설계도가 정한 관련 적은 자료 파일이 빠져도 실패
         GenCheckResultDto missing = MaterialGateService.total(b, Map.of("src/a.java", "x".repeat(3000)), limit);
@@ -258,7 +258,7 @@ class MaterialLimitTest {
     @DisplayName("단계 4' 입력에는 시나리오·관련 적은 자료 목록·필요한 묶음 이름만 있고 결함·사실·사례는 없다")
     void fillerInputHidesFlaw() {
         BlueprintDto b = bp(List.of("src/shop/PaymentDiscount.java"), List.of(conf("src/shop/AuditLog.java", "감사 로그 기록")));
-        String input = FillerService.input(b, 3000, "");
+        String input = FillerService.input(b);
         assertThat(input).contains(b.scenario()).contains("src/shop/AuditLog.java").contains("감사 로그 기록").contains("src/shop/PaymentDiscount.java").contains("3000");
         for (String secret : List.of(b.flaws().getFirst().what(), b.flaws().getFirst().where(), "totalsExactly", "double", "부동소수점", TaskPipelineServiceTest.F_SETTLE, TaskPipelineServiceTest.EX1_IN)) {
             assertThat(input).as(secret).doesNotContain(secret);
@@ -422,7 +422,7 @@ class MaterialLimitTest {
         assertThat(TaskReviewService.gates(true)).anyMatch(g -> g.name().equals(TaskPipelineService.FILLER_GATE) && g.stage() == Stage.FILLER_REVIEW);
         assertThat(TaskReviewService.gates(false)).anyMatch(g -> g.name().equals(TaskPipelineService.FILLER_GATE));
         var fail = new GenCheckResultDto(TaskPipelineService.FILLER_GATE, false, "M6 [src/shop/Filler1.java] 인용 → 이 문장 없이 다시 쓴다");
-        assertThat(DevPipelineService.owners(fail, List.of(), List.of())).containsExactly(Stage.FILLER);
+        assertThat(DevPipelineService.owners(fail, List.of())).containsExactly(Stage.FILLER);
         assertThat(BizPipelineService.owners(fail)).containsExactly(Stage.FILLER);
         assertThat(E6.stage(true, "FILLER").model()).isEqualTo("gpt-6.1-terra");
         assertThat(E6.stage(true, "FILLER_REVIEW").model()).isEqualTo("claude-sonnet-5-5");

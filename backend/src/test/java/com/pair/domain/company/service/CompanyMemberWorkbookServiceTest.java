@@ -58,7 +58,7 @@ class CompanyMemberWorkbookServiceTest {
     }
 
     @Test
-    void rejectsRoleOtherThanManagerOrProctorWithExcelRowNumber() throws Exception {
+    void rejectsRoleOtherThanManagerOrProctorWithExcelRowNumber() {
         assertThatThrownBy(() -> CompanyMemberWorkbookService.read(filled("관리자", "admin@corp.com", "ADMIN")))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("6번째 행");
     }

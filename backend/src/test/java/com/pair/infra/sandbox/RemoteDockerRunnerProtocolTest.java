@@ -3,6 +3,7 @@ package com.pair.infra.sandbox;
 import org.junit.jupiter.api.Tag;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -49,7 +50,9 @@ class RemoteDockerRunnerProtocolTest {
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(SandboxServerTestSupport.url(server) + path))
                 .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
         if (auth != null) b.header("Authorization", auth);
-        return HttpClient.newHttpClient().send(b.build(), HttpResponse.BodyHandlers.ofString());
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            return client.send(b.build(), HttpResponse.BodyHandlers.ofString());
+        }
     }
 
     @Test
@@ -65,7 +68,7 @@ class RemoteDockerRunnerProtocolTest {
     void compileError_comesBackWithLocation() {
         var runner = new RemoteDockerRunner(SandboxServerTestSupport.props(SandboxServerTestSupport.url(server), SandboxServerTestSupport.TOKEN));
         var build = runner.build(Map.of("src/shop/Hello.java", "package shop; public class Hello { int x = ; }"));
-        assertEquals(false, build.compiled());
+        assertFalse(build.compiled());
         assertEquals("src/shop/Hello.java", build.diagnostics().getFirst().file());
     }
 

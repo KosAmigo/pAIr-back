@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.service.TaskPipelineService.Stage;
-import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -23,8 +22,8 @@ class StageOwnersFromChecksTest {
         assertThat(DevCheckService.formatFail("정체 모를 경로 문제", draft).stages()).containsExactly("ANSWER");
         var unknown = DevCheckService.formatFail("제목이 비어 있습니다.", draft);
         assertThat(unknown.stages()).isEmpty();
-        assertThat(DevPipelineService.owners(unknown, List.of())).isEmpty();
-        assertThat(DevPipelineService.owners(DevCheckService.formatFail("설명(description)이 비어 있습니다.", draft).withStages("CODE"), List.of())).containsExactly(Stage.CODE);
+        assertThat(DevPipelineService.owners(unknown)).isEmpty();
+        assertThat(DevPipelineService.owners(DevCheckService.formatFail("설명(description)이 비어 있습니다.", draft).withStages("CODE"))).containsExactly(Stage.CODE);
     }
 
     @Test
@@ -42,14 +41,14 @@ class StageOwnersFromChecksTest {
     void hanStages() {
         var r = TaskWritingService.hanCheck(new java.util.LinkedHashMap<>(java.util.Map.of("[코드]", "結論")) {{ put("[관련 적은 자료]", "結論"); put("[설계도]", "정상"); }});
         assertThat(r.stages()).containsExactlyInAnyOrder("CODE", "FILLER");
-        assertThat(DevPipelineService.owners(r, List.of())).containsExactlyInAnyOrder(Stage.CODE, Stage.FILLER);
+        assertThat(DevPipelineService.owners(r)).containsExactlyInAnyOrder(Stage.CODE, Stage.FILLER);
     }
 
     @Test
     @DisplayName("담긴 단계가 없으면 검사 이름 표로, 관문은 담긴 단계보다 앞선다")
     void gateAndNameTableFirst() {
         var named = new GenCheckResultDto(TaskPipelineService.FACTS_CHECK, false, "x");
-        assertThat(DevPipelineService.owners(named, List.of())).containsExactly(Stage.WRITING);
+        assertThat(DevPipelineService.owners(named)).containsExactly(Stage.WRITING);
         var gate = new GenCheckResultDto(TaskPipelineService.KEY_GATE, false, "M2 [Q1] 정답 키").withStages("CODE");
         assertThat(BizPipelineService.owners(gate)).containsExactly(Stage.ANSWER);
     }

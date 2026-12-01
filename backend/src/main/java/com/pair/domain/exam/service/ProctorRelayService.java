@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.lang.NonNull;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.BinaryMessage;
@@ -41,13 +42,13 @@ import jakarta.annotation.PreDestroy;
  * 짝(pair)은 메모리에만 있다: 서버가 여러 대가 되면 같은 짝이 같은 서버로 붙도록 하거나 공유 저장소가 필요하다 (지금은 한 대 기준).
  * 자원 보호: 전체 연결·짝·휴대폰 수 상한, 휴대폰 1대당 초당 프레임 상한(초과분은 버리고 심하면 끊음), hello 제한 시간, 소켓당 hello 1회.
  * 상한 값은 RelayLimitService 의 임시값이며 구현 뒤 실측으로 정한다.
- *
+ * <p>
  * 메시지 (JSON 텍스트):
  *  PC → hello-pc {invite[, practice]}      서버 → paired {pairCode, phoneUrl}, peer {phone: connected|disconnected|stale}
  *  휴대폰 → hello-phone {pairCode}         서버 → phone-joined
  *  휴대폰 → heartbeat (5초마다 생존 신호), phone-status {status} (숫자·참거짓·짧은 문자열만 PC 로 전달), binary JPEG (PC 로 전달)
  *  오류: {type:error, message} 후 연결을 닫는다
- *
+ * <p>
  * 감독관 실시간 보기 (영상은 응시자 PC → 감독관 브라우저로 직접 가고 이 서버를 지나지 않는다. 서버는 시그널링만 넘긴다):
  *  감독관 → watch {sessionId, participantId, auth}   서버 → watch-state {state: watching|offline|denied|full|error, message?}
  *  서버 → 응시자 PC viewer-request {viewer, channel}, viewer-gone {viewer}
@@ -199,7 +200,7 @@ public class ProctorRelayService extends AbstractWebSocketHandler {
     }
 
     @Override
-    protected void handleBinaryMessage(WebSocketSession raw, BinaryMessage message) {
+    protected void handleBinaryMessage(@NonNull WebSocketSession raw, @NonNull BinaryMessage message) {
         Pair pair = phonePair(raw);
         if (pair == null) return;
         ByteBuffer buf = message.getPayload();
@@ -329,7 +330,7 @@ public class ProctorRelayService extends AbstractWebSocketHandler {
     // 잠그는 pair 는 byCode/byInvite 맵에서 꺼낸 공유 객체라 모두 같은 인스턴스다. removed 플래그로 정리와의 경합도 막는다
     @SuppressWarnings("SynchronizationOnLocalVariableOrMethodParameter")
     @Override
-    public void afterConnectionClosed(WebSocketSession raw, CloseStatus status) {
+    public void afterConnectionClosed(@NonNull WebSocketSession raw, @NonNull CloseStatus status) {
         unauthenticated.remove(raw);
         if (raw.getAttributes().remove(COUNTED) != null) connections.decrementAndGet();
         if (VIEWER_ROLE.equals(raw.getAttributes().get(ROLE))) stopWatching(raw);
@@ -351,7 +352,7 @@ public class ProctorRelayService extends AbstractWebSocketHandler {
         }
         if (PHONE_ROLE.equals(role)) phones.decrementAndGet(); // 교체된 이전 연결은 새 연결이 대신 세므로 여기서 한 번만 뺀다
         if (phoneLeft) setPhoneState(pair, PhoneState.DISCONNECTED);
-        if (pcLeft) notifyViewers(pair, "offline"); // 응시자 PC 가 끊겼다. 다시 붙으면 welcomeViewers 가 이어 준다
+        if (pcLeft) notifyViewersOffline(pair); // 응시자 PC 가 끊겼다. 다시 붙으면 welcomeViewers 가 이어 준다
     }
 
     /** 휴대폰이 감시 중인데 신호가 끊기면 PC 에 알린다. hello 를 안 보낸 연결을 닫고, 둘 다 없는 짝은 일정 시간 뒤 지운다 */
@@ -506,8 +507,8 @@ public class ProctorRelayService extends AbstractWebSocketHandler {
         }
     }
 
-    private void notifyViewers(Pair pair, String state) {
-        for (WebSocketSession viewer : pair.viewers.values()) sendWatchState(viewer, state, null);
+    private void notifyViewersOffline(Pair pair) {
+        for (WebSocketSession viewer : pair.viewers.values()) sendWatchState(viewer, "offline", null);
     }
 
     /** 감독관 viewer 에게 응시자 PC 가 채널마다 영상을 보내도록 요청한다 */

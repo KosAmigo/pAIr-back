@@ -28,7 +28,6 @@ import com.pair.domain.task.dto.AiLimitsDto;
 import com.pair.domain.taskgen.dto.BizDraftDto;
 import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
-import com.pair.domain.taskgen.dto.SoloBizAnswerDto;
 import com.pair.global.config.AgentProperties;
 import com.pair.global.config.PairProperties;
 import com.pair.global.config.TaskGenProperties;
@@ -61,7 +60,7 @@ class SoloAgentServiceTest {
         seenTools = new ArrayList<>();
         script = new ArrayDeque<>();
         when(model.step(any(), any(), any(), any(), anyInt(), any())).thenAnswer(i -> {
-            List<ModelClient.StepMessage> msgs = new ArrayList<>((List<ModelClient.StepMessage>) i.getArgument(2));
+            List<ModelClient.StepMessage> msgs = new ArrayList<>(i.<List<ModelClient.StepMessage>>getArgument(2));
             seen.add(msgs);
             seenTools.add(i.getArgument(3));
             var next = script.poll();
@@ -380,10 +379,5 @@ class SoloAgentServiceTest {
         assertThat(seen).isEmpty();
         assertThat(r.check().ok()).isTrue();
         assertThat(ai.calls).isPositive();
-    }
-
-    @SuppressWarnings("unused")
-    private static SoloBizAnswerDto unused() {
-        return null;
     }
 }

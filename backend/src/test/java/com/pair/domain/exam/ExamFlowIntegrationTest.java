@@ -55,7 +55,10 @@ import com.pair.domain.exam.service.ExamEntryService;
 import com.pair.domain.exam.exception.LinkExpiredException;
 import com.pair.domain.exam.service.ExamSessionService;
 import com.pair.global.security.InviteTokenService;
+import com.pair.domain.exam.dto.ClipFrameDto;
 import com.pair.domain.exam.dto.InvitesCreatedDto;
+import com.pair.domain.exam.dto.RetentionResponse;
+import com.pair.domain.exam.repository.ProctorEventRepository;
 import com.pair.domain.exam.service.ProctorService;
 import com.pair.domain.exam.service.ReminderService;
 import com.pair.domain.exam.dto.SessionNoticeDto;
@@ -110,7 +113,7 @@ class ExamFlowIntegrationTest {
     @Autowired com.pair.domain.company.repository.CompanyRepository companies;
     @Autowired AutoSubmitService autoSubmit;
     @Autowired ProctorService proctor;
-    @Autowired com.pair.domain.exam.repository.ProctorEventRepository eventRepo;
+    @Autowired ProctorEventRepository eventRepo;
     @Autowired com.pair.domain.exam.service.ConnectionGraceService grace;
     @Autowired SessionResultService results;
     @Autowired ExamParticipantRepository participants;
@@ -368,7 +371,7 @@ class ExamFlowIntegrationTest {
     @DisplayName("초대 메일: 등록이 커밋된 뒤 비동기로 보내고 성공·실패를 기록한다")
     void inviteMailAsync() throws InterruptedException {
         SessionSummaryResponse s = createSession(106L, true);
-        doThrowForAddress("fail@test.dev");
+        doThrowForFailAddress();
 
         sessions.addParticipants(s.id(), List.of(new ParticipantInputDto("성공", "ok@test.dev"),
                 new ParticipantInputDto("실패", "fail@test.dev")));
@@ -789,7 +792,7 @@ class ExamFlowIntegrationTest {
         clock.set(end.plus(Duration.ofDays(12)));
         var second = retention.extend(sid, 10L);
         assertThat(second.expiresAt()).isEqualTo(end.plus(Duration.ofDays(21)));
-        assertThat(second.history()).extracting(h -> h.extendedBy()).containsExactly(9L, 10L);
+        assertThat(second.history()).extracting(RetentionResponse.Entry::extendedBy).containsExactly(9L, 10L);
 
         clock.set(end.plus(Duration.ofDays(19)));
         assertThat(retention.view(sid).canExtend()).isFalse();
@@ -936,7 +939,7 @@ class ExamFlowIntegrationTest {
         clips.upload(token, "clip-evt-0001", req); // 재전송
 
         var clip = clips.clipOf(s.id(), ev.id());
-        assertThat(clip.frames()).extracting(f -> f.offsetMs()).containsExactly(-8000, -500, 3000);
+        assertThat(clip.frames()).extracting(ClipFrameDto::offsetMs).containsExactly(-8000, -500, 3000);
         assertThat(clips.frameImage(s.id(), ev.id(), clip.frames().getFirst().id())).isEqualTo(JPEG);
         assertThat(clips.countsOfSession(s.id())).containsEntry(ev.id(), 3L);
 
@@ -974,7 +977,7 @@ class ExamFlowIntegrationTest {
         retention.extend(s.id(), 9L);
         clock.set(s.endsAt().plus(Duration.ofDays(8)));
         proctor.purgeExpiredSnapshots();
-        assertThat(clips.clipOf(s.id(), ev.id()).frames()).singleElement().extracting(f -> f.deleted()).isEqualTo(false);
+        assertThat(clips.clipOf(s.id(), ev.id()).frames()).singleElement().extracting(ClipFrameDto::deleted).isEqualTo(false);
 
         clock.set(s.endsAt().plus(Duration.ofDays(14)).plusSeconds(1));
         proctor.purgeExpiredSnapshots();
@@ -1129,7 +1132,7 @@ class ExamFlowIntegrationTest {
         assertThat(open).isEmpty(); // 브라우저 이벤트만 있으면 미확인 0건
 
         proctor.record(token, camEvent(s.startsAt().plusSeconds(60), null));
-        assertThat(eventRepo.countUnreviewedBySessionIds(List.of(s.id()))).singleElement().extracting(o -> o.getOpen()).isEqualTo(1L);
+        assertThat(eventRepo.countUnreviewedBySessionIds(List.of(s.id()))).singleElement().extracting(ProctorEventRepository.SessionOpenCount::getOpen).isEqualTo(1L);
     }
 
     @Test
@@ -1146,7 +1149,7 @@ class ExamFlowIntegrationTest {
 
     @Test
     @DisplayName("결과: 점수 순위(동점 같은 순위), 분포, 감독 이벤트 합계, 데이터 절감률, CSV")
-    void results() throws Exception {
+    void results() {
         SessionSummaryResponse s = createSession(113L, true);
         String a = startWithConsent(s, "a@test.dev");
         String b = startWithConsent(s, "b@test.dev");
@@ -1248,15 +1251,16 @@ class ExamFlowIntegrationTest {
         }
     }
 
-    private void doThrowForAddress(String address) {
+    private void doThrowForFailAddress() {
         org.mockito.Mockito.doAnswer(inv -> {
             MimeMessage m = inv.getArgument(0);
-            if (recipientsOf(m).contains(address)) throw new MailSendException("smtp down");
+            if (recipientsOf(m).contains("fail@test.dev")) throw new MailSendException("smtp down");
             return null;
         }).when(mail).send(any(MimeMessage.class));
     }
 
     /** 메일 결과 저장은 다른 스레드라 잠깐 기다린다 (최대 3초) */
+    @SuppressWarnings("BusyWait") // 다른 스레드의 저장 완료를 짧게 폴링한다
     private void awaitInviteStatus(Long sessionId, String email, ExamParticipant.InviteStatus expected)
             throws InterruptedException {
         long deadline = System.currentTimeMillis() + 3000;

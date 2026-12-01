@@ -16,6 +16,7 @@ public interface CreditLedgerRepository extends JpaRepository<CreditLedger, Long
     java.util.Optional<CreditLedger> findFirstByUserIdAndSeasonIdAndReason(Long userId, Integer seasonId, String reason);
 
     /** 관리자 회원 목록: 회원별 현재 잔액(마지막 원장 행의 잔액) */
+    @SuppressWarnings("unused") // 스프링 데이터가 구현하는 조회 결과 인터페이스
     interface UserBalance {
         Long getUserId();
         int getBalance();

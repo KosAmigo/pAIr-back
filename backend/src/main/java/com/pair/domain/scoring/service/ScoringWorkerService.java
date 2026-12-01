@@ -114,7 +114,7 @@ public class ScoringWorkerService {
 
     private void loop() {
         while (running) {
-            if (!pollOnce()) pause(REDIS_DOWN_PAUSE);
+            if (!pollOnce()) pauseRedisDown();
         }
     }
 
@@ -184,9 +184,9 @@ public class ScoringWorkerService {
         }
     }
 
-    private static void pause(Duration d) {
+    private static void pauseRedisDown() {
         try {
-            Thread.sleep(d);
+            Thread.sleep(REDIS_DOWN_PAUSE);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

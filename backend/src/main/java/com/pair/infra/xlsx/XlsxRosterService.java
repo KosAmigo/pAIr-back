@@ -192,7 +192,7 @@ public final class XlsxRosterService {
     }
 
     /** "작성 안내" 시트: 제목 띠, 머리(순서·항목·내용), rows 의 {항목, 내용} 행. 인쇄 설정은 부르는 쪽이 한다. */
-    public static XSSFSheet guideSheet(XSSFWorkbook wb, XlsxStyleService st, String[][] rows) {
+    public static void guideSheet(XSSFWorkbook wb, XlsxStyleService st, String[][] rows) {
         XSSFSheet sh = wb.createSheet("작성 안내");
         sh.setDisplayGridlines(false);
         sh.setTabColor(XlsxStyleService.MUTED);
@@ -229,7 +229,6 @@ public final class XlsxRosterService {
             c.setCellValue(rows[i][1]);
             c.setCellStyle(text);
         }
-        return sh;
     }
 
     public static byte[] toBytes(Workbook wb) throws IOException {

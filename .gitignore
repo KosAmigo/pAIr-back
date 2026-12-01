@@ -21,8 +21,10 @@ bin/
 # 검사 설정(inspectionProfiles)만 팀이 공유한다. 나머지 .idea 는 커밋하지 않는다.
 .idea/*
 !.idea/inspectionProfiles/
+!.idea/misc.xml
 **/.idea/*
 !**/.idea/inspectionProfiles/
+!**/.idea/misc.xml
 *.iws
 *.iml
 *.ipr

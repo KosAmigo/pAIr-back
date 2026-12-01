@@ -11,13 +11,13 @@ import org.junit.jupiter.api.Test;
 /** 생성 프롬프트에 기준 문서(좋은_과제_기준.md, 2026-11-24 개정)의 핵심 정의·E1~E5·경계·품질 규칙이 들어갔는지 확인한다 */
 class GoodTaskPromptTest {
 
-    private static TaskGenRequest form(String track, int minutes) {
-        return new TaskGenRequest(track, "주제", "함정", "LIVE", minutes);
+    private static TaskGenRequest form(String track) {
+        return new TaskGenRequest(track, "주제", "함정", "LIVE", 60);
     }
 
     private static List<String> systems() {
-        return List.of(new DevTaskGeneratorService(null, null, null, null, null).system(form("DEV", 60)),
-                new BizTaskGeneratorService(null, null, null, null, null, null).system(form("BIZ", 60)));
+        return List.of(new DevTaskGeneratorService(null, null, null, null, null).system(form("DEV")),
+                new BizTaskGeneratorService(null, null, null, null, null, null).system(form("BIZ")));
     }
 
     @Test
@@ -37,7 +37,7 @@ class GoodTaskPromptTest {
         for (String s : systems()) {
             assertThat(s).contains("[명세와 답 노출의 경계]", "줘도 되는 것은 무엇이 맞는 결과인지입니다", "주면 안 되는 것은 왜 틀렸는지와 어디를 어떻게 고칠지입니다",
                     "계산 순서나 절차", "문항 문구도 계산법을 지정하지 않습니다", "여러 예 가운데 하나로 두고, 따로 떼어 규칙 문장으로 강조하지 않습니다");
-            assertThat(s.split("\\[명세와 답 노출의 경계\\]", -1)).hasSize(2);
+            assertThat(s.split("\\[명세와 답 노출의 경계]", -1)).hasSize(2);
         }
     }
 

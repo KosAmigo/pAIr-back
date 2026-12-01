@@ -55,6 +55,7 @@ class TaskgenAgentMeasureLiveTest {
     private final ModelClient model = new ModelClient(props, new AiKeyProperties(System.getenv("OPENAI_API_KEY"), ""));
     private final CodeRunner runner = new LocalJvmRunner(pair);
 
+    @SuppressWarnings("unchecked") // 목 저장소를 CrudRepository 로 다룬다
     private static <T> T repo(Class<T> type) {
         T r = mock(type);
         when(((org.springframework.data.repository.CrudRepository<Object, Object>) r).save(any())).thenAnswer(i -> i.getArgument(0));
@@ -105,7 +106,6 @@ class TaskgenAgentMeasureLiveTest {
         var ag = soloAgent();
         long t = System.currentTimeMillis();
         var s = ag.solveBiz(d, limits);
-        var res = new BizSoloSolveService(model, props, pair, ag);
         log("- 에이전트: decided=" + s.solve().decided() + " reason=" + s.solve().reason() + " 질문 " + s.solve().questions() + " 읽은 파일 " + s.solve().readFiles() + " 모델호출 " + s.solve().steps() + " 도구 " + s.solve().toolCalls()
                 + " 토큰 " + s.solve().inputTokens() + "/" + s.solve().outputTokens() + " $" + String.format("%.4f", lunaCost(s.solve().inputTokens(), s.solve().outputTokens())) + " " + (System.currentTimeMillis() - t) / 1000 + "초 답 "
                 + s.items().stream().map(i -> i.no() + ":" + i.answer()).toList());

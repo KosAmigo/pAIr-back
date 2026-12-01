@@ -113,6 +113,7 @@ class ScoringShutdownTest {
         verify(queue, never()).recoverStale(org.mockito.ArgumentMatchers.eq(Duration.ZERO), org.mockito.ArgumentMatchers.anyInt());
     }
 
+    @SuppressWarnings("BusyWait") // 남은 시간만큼 다시 잠드는 짧은 대기 도우미
     private static void sleep(long ms) {
         long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ms);
         while (System.nanoTime() < end) {

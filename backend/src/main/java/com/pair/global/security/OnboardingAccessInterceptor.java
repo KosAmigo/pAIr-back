@@ -2,6 +2,7 @@ package com.pair.global.security;
 
 import com.pair.global.error.UnauthorizedException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
@@ -16,7 +17,7 @@ public class OnboardingAccessInterceptor implements HandlerInterceptor {
     private final CurrentUserResolver users;
 
     @Override
-    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+    public boolean preHandle(@NonNull HttpServletRequest request, @NonNull HttpServletResponse response, @NonNull Object handler) {
         if (allowedWhileOnboarding(request.getRequestURI())) return true;
         users.resolve(request).ifPresent(user -> {
             if (!user.emailVerified() || user.passwordChangeRequired()) {

@@ -156,6 +156,7 @@ public class BatchClient {
     }
 
     /** 배치로 받은 글을 type 으로 읽는다(ModelClient 와 같은 변환). 못 읽으면 AiUnavailableException */
+    @SuppressWarnings("ConstantValue") // convert 가 null 을 줄 수 있어 방어로 남긴다
     public static <T> T read(Class<T> type, String text) {
         try {
             T v = new BeanOutputConverter<>(type).convert(text);

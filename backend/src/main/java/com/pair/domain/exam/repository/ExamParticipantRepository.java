@@ -104,13 +104,13 @@ public interface ExamParticipantRepository extends JpaRepository<ExamParticipant
             update ExamParticipant p set p.inviteStatus = :status, p.inviteError = :error
             where p.id = :id and p.inviteTokenHash = :hash
             """)
-    int recordInviteResult(@Param("id") Long id, @Param("hash") String hash,
+    void recordInviteResult(@Param("id") Long id, @Param("hash") String hash,
             @Param("status") ExamParticipant.InviteStatus status, @Param("error") String error);
 
     /** 알림 발송 자리 잡기. 같은 이유로 reminded_at 만 바꾼다 */
     @Modifying
     @Query("update ExamParticipant p set p.remindedAt = :at where p.id in :ids and p.remindedAt is null")
-    int markReminded(@Param("ids") Collection<Long> ids, @Param("at") Instant at);
+    void markReminded(@Param("ids") Collection<Long> ids, @Param("at") Instant at);
 
     @Query("select p.email from ExamParticipant p where p.session.id = :sessionId and lower(p.email) in :emails")
     List<String> findExistingEmails(@Param("sessionId") Long sessionId, @Param("emails") Collection<String> emails);

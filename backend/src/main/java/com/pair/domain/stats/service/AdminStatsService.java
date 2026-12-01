@@ -128,7 +128,7 @@ public class AdminStatsService {
 
     private AdminStatsResponse.LiveExams live(Instant start, Instant end) {
         Counts c = counts(Attempt.Mode.LIVE, start, end);
-        Scores s = scores(Attempt.Mode.LIVE, start, end);
+        Scores s = liveScores(start, end);
         return new AdminStatsResponse.LiveExams(sessions.countStartingBetween(start, end),
                 participants.countInSessionsStartingBetween(start, end), c.started, c.submitted, s.scored(), s.average(), s.bands());
     }
@@ -142,8 +142,8 @@ public class AdminStatsService {
 
     record Scores(long scored, Double average, List<Band> bands) {}
 
-    private Scores scores(Attempt.Mode mode, Instant start, Instant end) {
-        return summarize(scoresOf(reports.findReportsBetween(start, end).stream().filter(r -> r.getMode() == mode).toList()));
+    private Scores liveScores(Instant start, Instant end) {
+        return summarize(scoresOf(reports.findReportsBetween(start, end).stream().filter(r -> r.getMode() == Attempt.Mode.LIVE).toList()));
     }
 
     private List<Double> scoresOf(List<AttemptReportRepository.ModeReport> rows) {

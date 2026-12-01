@@ -187,8 +187,8 @@ final class ResultWorkbookService {
         return row;
     }
 
-    private static int events(XSSFSheet sh, XlsxStyleService st, SessionResultService.Result r, int start) {
-        if (r.eventTotals().isEmpty()) return start;
+    private static void events(XSSFSheet sh, XlsxStyleService st, SessionResultService.Result r, int start) {
+        if (r.eventTotals().isEmpty()) return;
         sectionTitle(sh, st, start, "감독 이벤트 합계");
         XSSFCellStyle head = tableHead(st);
         XSSFCellStyle key = st.style(st.font(11, false, XlsxStyleService.INK, false), XlsxStyleService.WHITE, HorizontalAlignment.LEFT, true, false);
@@ -202,7 +202,6 @@ final class ResultWorkbookService {
             text(x, 0, e.getKey().name(), key);
             num(x, 1, e.getValue(), num);
         }
-        return row;
     }
 
     // ── 응시자 결과 시트 ──
@@ -257,7 +256,7 @@ final class ResultWorkbookService {
         }
 
         int lastRow = Math.max(i - 1, TABLE_HEADER_ROW + 1);
-        conditional(sh, lastRow, 3, 7, 9 + itemKeys.size(), lastCol);
+        conditional(sh, lastRow, 9 + itemKeys.size(), lastCol);
         int[] fixed = {7, 14, 30, 11, 19, 19, 19, 9, 9};
         for (int c = 0; c < head.size(); c++) sh.setColumnWidth(c, (c < fixed.length ? fixed[c] : 14) * 256 + 512);
         sh.createFreezePane(3, TABLE_HEADER_ROW + 1);
@@ -271,7 +270,9 @@ final class ResultWorkbookService {
     }
 
     /** 상태(제출 초록, 미입장 회색, 응시 중 파랑)·총점 색 단계·감독 이벤트가 있는 칸 강조 */
-    private static void conditional(XSSFSheet sh, int lastRow, int stateCol, int scoreCol, int eventStartCol, int lastCol) {
+    private static void conditional(XSSFSheet sh, int lastRow, int eventStartCol, int lastCol) {
+        final int stateCol = 3;
+        final int scoreCol = 7;
         int first = TABLE_HEADER_ROW + 1;
         SheetConditionalFormatting cf = sh.getSheetConditionalFormatting();
         String[][] states = {{"제출", "S"}, {"미입장", "G"}, {"응시 중", "B"}, {"대기", "B"}};

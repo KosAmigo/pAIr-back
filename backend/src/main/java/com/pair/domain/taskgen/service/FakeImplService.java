@@ -46,6 +46,7 @@ final class FakeImplService {
     }
 
     /** 시작 코드에서 틀(본문이 예외만 던짐)인 메서드마다, 정답 파일의 같은 메서드 본문을 상수 반환으로 바꾼 가짜들 */
+    @SuppressWarnings("ConstantValue") // 모델 JSON 배열에 null 원소가 올 수 있어 남긴다
     static List<Fake> fakes(DevDraftDto d) {
         List<Fake> out = new ArrayList<>();
         Map<String, String> solution = DevRunService.toMap(d.solution());

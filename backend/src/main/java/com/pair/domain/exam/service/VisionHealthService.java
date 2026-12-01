@@ -6,6 +6,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -29,11 +30,8 @@ public class VisionHealthService {
     private final AtomicInteger sendFailures = new AtomicInteger();
     private final Map<String, Long> lastState = new ConcurrentHashMap<>();
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
+    @Getter
     private volatile boolean up = true;
-
-    public boolean isUp() {
-        return up;
-    }
 
     /** 상태가 바뀔 때(up↔down) 불리는 리스너 */
     public void onChange(Runnable listener) {

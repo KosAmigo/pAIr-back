@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Objects;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -54,7 +55,7 @@ class VisionInternalControllerTest {
         VisionRegisterResponse res = controller(endpoint).register("k1", ts(), sig(SECRET, b), b).getBody();
         assertThat(res).isEqualTo(new VisionRegisterResponse(POD_URL, true));
         assertThat(endpoint.baseUrl()).isEqualTo(POD_URL);
-        assertThat(controller(endpoint).register("k1", ts(), sig(SECRET, b), b).getBody().changed()).isFalse();
+        assertThat(Objects.requireNonNull(controller(endpoint).register("k1", ts(), sig(SECRET, b), b).getBody()).changed()).isFalse();
     }
 
     @Test

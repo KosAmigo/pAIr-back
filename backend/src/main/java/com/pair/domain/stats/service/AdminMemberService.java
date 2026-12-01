@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -75,7 +76,7 @@ public class AdminMemberService {
                 if (score != null) scores.computeIfAbsent(r.getUserId(), k -> new ArrayList<>()).add(score);
             }
             ledger.findBalancesOfUsers(ids).forEach(b -> balances.put(b.getUserId(), b.getBalance()));
-            List<Long> companyIds = found.getContent().stream().map(AuthAccount::getCompanyId).filter(id -> id != null).distinct().toList();
+            List<Long> companyIds = found.getContent().stream().map(AuthAccount::getCompanyId).filter(Objects::nonNull).distinct().toList();
             companies.findAllById(companyIds).forEach(c -> companyNames.put(c.getId(), c.getName()));
         }
 

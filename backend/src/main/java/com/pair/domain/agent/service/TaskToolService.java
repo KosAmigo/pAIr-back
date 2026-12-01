@@ -18,6 +18,7 @@ import com.pair.domain.agent.dto.AgentToolDto;
 import com.pair.domain.agent.exception.AgentToolException;
 import com.pair.domain.task.entity.DocumentPage;
 import com.pair.domain.task.entity.QuestionChoice;
+import com.pair.domain.task.entity.ShortAnswerKey;
 import com.pair.domain.task.entity.Task;
 import com.pair.domain.task.entity.TaskFile;
 import com.pair.domain.task.entity.TaskQuestion;
@@ -113,7 +114,7 @@ public class TaskToolService implements AgentToolService {
                     sb.append("  ").append(c.isCorrect() ? "[correct] " : "[wrong]   ").append(c.getSeq()).append(". ").append(c.getContent().strip()).append('\n');
                 }
                 var accepted = shortKeys.findByQuestionIdOrderByIdAsc(q.getId());
-                if (!accepted.isEmpty()) sb.append("  accepted answers: ").append(accepted.stream().map(k -> k.getAccepted()).collect(Collectors.joining(" | "))).append('\n');
+                if (!accepted.isEmpty()) sb.append("  accepted answers: ").append(accepted.stream().map(ShortAnswerKey::getAccepted).collect(Collectors.joining(" | "))).append('\n');
             }
         }
         String trap = null;

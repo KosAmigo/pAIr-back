@@ -143,7 +143,7 @@ public class AgentRunnerService {
         AgentRun.Status status = AgentRun.Status.UNDECIDED;
 
         try {
-            while (verdict == null && undecided == null) {
+            while (undecided == null) {
                 if (stepNo >= budget.maxSteps()) {
                     undecided = "step budget exceeded (" + budget.maxSteps() + " model calls)";
                     break;
@@ -187,7 +187,7 @@ public class AgentRunnerService {
                 ModelClient.ToolCall verdictCall = r.toolCalls().stream().filter(c -> verdictName.equals(c.name())).findFirst().orElse(null);
                 if (verdictCall != null) {
                     Outcome o = checkVerdict(def, verdictCall, verdictName);
-                    steps.save(step(run, stepNo, verdictCall, o, first ? r : null, modelMs));
+                    steps.save(step(run, stepNo, verdictCall, o, r, modelMs));
                     first = false;
                     toolCalls++;
                     if (o.verdict != null) {

@@ -198,7 +198,7 @@ public abstract class TaskGeneratorService<D> {
     // ── 관문 검사(AI) 연결(단계별 생성 전용). 하위 클래스가 Draft 모양에 맞게 채운다 ─────────────────────────────
 
     /** 관문 검사 점검 하나의 입력. 이 직군에 안 맞으면 null */
-    protected String checkInput(TaskReviewService.Check check, TaskGenRequest form, BlueprintDto bp, D draft) {
+    String checkInput(TaskReviewService.Check check, TaskGenRequest form, BlueprintDto bp, D draft) {
         return null;
     }
 

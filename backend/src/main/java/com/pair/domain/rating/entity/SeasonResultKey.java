@@ -5,8 +5,11 @@ import jakarta.persistence.Embeddable;
 import java.io.Serializable;
 import java.util.Objects;
 
+import lombok.Getter;
+
 /** 시즌 결과의 키: (시즌, 사용자) */
 @Embeddable
+@Getter
 public class SeasonResultKey implements Serializable {
 
     @Column(name = "season_id", nullable = false)
@@ -21,9 +24,6 @@ public class SeasonResultKey implements Serializable {
         this.seasonId = seasonId;
         this.userId = userId;
     }
-
-    public int getSeasonId() { return seasonId; }
-    public Long getUserId() { return userId; }
 
     @Override
     public boolean equals(Object o) {

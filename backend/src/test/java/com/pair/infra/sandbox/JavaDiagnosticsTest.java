@@ -93,16 +93,13 @@ class JavaDiagnosticsTest {
         String bad = "public class A {\n    int x = \"s\";\n}\n";
         // 처음 호출은 javac 를 읽어 오느라 느리다. 예열하지 않으면 자리를 기다리는 요청이 2초 한도를 넘겨 거절될 수 있다
         diagnostics.check(Map.of("src/A.java", "public class A {}\n"));
-        var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
-        try {
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(8)) {
             List<java.util.concurrent.Future<Integer>> fs = new java.util.ArrayList<>();
             for (int i = 0; i < 16; i++) {
                 final boolean broken = i % 2 == 0;
                 fs.add(pool.submit(() -> diagnostics.check(Map.of("src/A.java", broken ? bad : "public class A {}\n")).size()));
             }
             for (int i = 0; i < fs.size(); i++) assertThat(fs.get(i).get()).isEqualTo(i % 2 == 0 ? 1 : 0);
-        } finally {
-            pool.shutdownNow();
         }
     }
 

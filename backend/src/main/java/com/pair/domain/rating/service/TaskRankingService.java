@@ -51,7 +51,7 @@ public class TaskRankingService {
         int current = ratings.currentSeason();
         int season = seasonParam == null ? current : seasonParam;
         if (season < 0 || season > current) throw new NoSuchElementException("없는 시즌입니다.");
-        Instant from = season <= 0 ? Instant.EPOCH : ratings.seasonStartsAt(season);
+        Instant from = season == 0 ? Instant.EPOCH : ratings.seasonStartsAt(season);
         Instant to = ratings.seasonEndsAt(season);
 
         List<Best> bests = bests(reports.findTaskReports(task.getId(), from, to));

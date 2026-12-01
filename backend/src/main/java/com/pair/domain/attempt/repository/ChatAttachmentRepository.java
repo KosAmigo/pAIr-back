@@ -13,6 +13,7 @@ public interface ChatAttachmentRepository extends JpaRepository<ChatAttachment, 
     List<ChatAttachment> findByTurnIdInOrderByIdAsc(Collection<Long> turnIds);
 
     /** 화면에 보일 첨부 요약. 원문(sent_text)은 읽지 않고 길이만 받는다 (원격 DB 에서는 읽는 글자가 곧 전송량이다) */
+    @SuppressWarnings("unused") // 스프링 데이터가 구현하는 조회 결과 인터페이스
     interface Summary {
         Integer getTurnNo();
 

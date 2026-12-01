@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -27,9 +26,9 @@ class SandboxConcurrencyLimitTest {
     /** 병렬로 도는 다른 Docker 테스트(SandboxRunnerTest 등)의 pair-run-* 컨테이너를 세지 않게 이 테스트만의 이름을 쓴다 */
     private static final String PREFIX = "pair-limit-test-";
 
-    private static SandboxRunner runner(int timeout, int max, int queueWait) {
+    private static SandboxRunner runner(int max, int queueWait) {
         return new SandboxRunner(new PairProperties(null, null, null, null,
-                new PairProperties.Run(timeout, null, null, max, queueWait), null, null), PREFIX);
+                new PairProperties.Run(30, null, null, max, queueWait), null, null), PREFIX);
     }
 
     private static int runningContainers() throws Exception {
@@ -42,8 +41,9 @@ class SandboxConcurrencyLimitTest {
     private static final Map<String, String> OK = Map.of("src/a/A.java", "package a; public class A {}");
 
     @Test
+    @SuppressWarnings("BusyWait") // 떠 있는 컨테이너 수를 0.1초마다 확인한다
     void neverRunsMoreContainersThanTheLimit_andAllRequestsFinish() throws Exception {
-        SandboxRunner runner = runner(30, 2, 120);
+        SandboxRunner runner = runner(2, 120);
         AtomicInteger peak = new AtomicInteger();
         AtomicBoolean done = new AtomicBoolean();
         Thread watcher = Thread.ofVirtual().start(() -> {
@@ -57,7 +57,7 @@ class SandboxConcurrencyLimitTest {
         List<CodeRunner.BuildResult> results = new ArrayList<>();
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
             List<Future<CodeRunner.BuildResult>> fs = new ArrayList<>();
-            for (int i = 0; i < 6; i++) fs.add(pool.submit((Callable<CodeRunner.BuildResult>) () -> runner.build(OK)));
+            for (int i = 0; i < 6; i++) fs.add(pool.submit(() -> runner.build(OK)));
             for (var f : fs) results.add(f.get());
         }
         done.set(true);
@@ -68,7 +68,7 @@ class SandboxConcurrencyLimitTest {
 
     @Test
     void rejectsWhenQueueWaitIsExceeded() throws Exception {
-        SandboxRunner runner = runner(30, 1, 1);
+        SandboxRunner runner = runner(1, 1);
         Map<String, String> slow = Map.of("src/s/SlowTest.java", """
                 package s;
                 import org.junit.jupiter.api.Test;
@@ -78,7 +78,7 @@ class SandboxConcurrencyLimitTest {
             Future<CodeRunner.RunResult> first = pool.submit(() -> runner.run(slow));
             Thread.sleep(2000); // 첫 요청이 자리를 잡을 때까지
             assertThrows(SandboxRunner.BusyException.class, () -> runner.build(OK));
-            assertTrue(first.get().passed() == 1, "자리를 잡은 요청은 영향받지 않아야 한다");
+            assertEquals(1, first.get().passed(), "자리를 잡은 요청은 영향받지 않아야 한다");
         }
         assertEquals(0, runningContainers());
         // 자리가 반납됐으니 다시 실행된다

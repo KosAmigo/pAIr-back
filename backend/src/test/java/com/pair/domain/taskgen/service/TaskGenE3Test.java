@@ -57,7 +57,7 @@ class TaskGenE3Test {
         assertThat(TaskPromptService.WRITING_DEV).contains("Never add a record of a wrong output").contains("Never write generator information");
         assertThat(TaskPromptService.WRITING_BIZ_BRIEF).contains("Never write generator information");
         assertThat(TaskPromptService.writingBizDoc(20, true, 2, 0)).contains("Never write generator information");
-        assertThat(TaskPromptService.code("x", true, 20)).contains("public tests not counted");
+        assertThat(TaskPromptService.code("x", true, 20, TaskPromptService.ASSUMED_NOTES_CHARS)).contains("public tests not counted");
     }
 
     @Test

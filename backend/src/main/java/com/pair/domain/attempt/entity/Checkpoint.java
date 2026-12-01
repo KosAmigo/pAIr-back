@@ -34,7 +34,7 @@ public class Checkpoint {
 
     /** 항상 USER (복합 외래 키용) */
     @Column(name = "turn_role", nullable = false, length = 10)
-    private String turnRole = "USER";
+    private final String turnRole = "USER";
 
     @Column(length = 100)
     private String label;

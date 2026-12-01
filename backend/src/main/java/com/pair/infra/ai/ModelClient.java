@@ -3,6 +3,7 @@ package com.pair.infra.ai;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 import lombok.extern.slf4j.Slf4j;
@@ -26,6 +27,7 @@ import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.openai.api.OpenAiApi;
 import org.springframework.ai.openai.api.ResponseFormat;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.annotation.JsonSetter;
@@ -199,10 +201,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     }
 
     private Backend backend(String model) {
-        return switch (vendorOf(model)) {
-            case "anthropic" -> anthropic;
-            default -> openai;
-        };
+        return "anthropic".equals(vendorOf(model)) ? anthropic : openai;
     }
 
     /** 모델 이름으로 회사를 고른다: claude-* 는 anthropic, gpt-* 는 openai, 그 밖은 AiUnavailableException */
@@ -241,6 +240,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     // ── 공통 도구 ─────────────────────────────
 
     /** 입력·출력 토큰과 캐시에서 읽은 입력 토큰. 네이티브 사용량(캐시 포함)이 없으면 Spring AI 공통 값 */
+    @SuppressWarnings("DeconstructionCanBeUsed") // Usage 는 필드가 많아 레코드 패턴으로 풀면 오히려 읽기 어렵다
     static long[] usageOf(ChatResponse res) {
         var usage = res.getMetadata().getUsage();
         if (usage.getNativeUsage() instanceof OpenAiApi.Usage u) {
@@ -286,6 +286,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             this.chatModel = chatModel;
         }
 
+        @SuppressWarnings("DataFlowIssue") // keys 가 null 인 것은 모델을 직접 넘기는 테스트용 생성자뿐이고, 그때는 chatModel 이 이미 있다
         private ChatModel chatModel() {
             if (chatModel == null) {
                 synchronized (this) {
@@ -307,6 +308,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         }
 
         @Override
+        @SuppressWarnings("ConstantValue") // convert 결과의 null 검사는 외부 라이브러리 방어로 남긴다
         public <T> Result<T> json(String model, String system, String cachedPrefix, String user, Class<T> type, int maxTokens, String effort) {
             ChatModel chat = chatModel();
             BeanOutputConverter<T> converter = new BeanOutputConverter<>(type);
@@ -441,6 +443,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             }
         }
 
+        @SuppressWarnings("BusyWait") // 재시도 사이의 대기라 바쁜 대기가 아니다
         private String post(String apiKey, String body) {
             for (int attempt = 0; ; attempt++) {
                 String err;
@@ -571,9 +574,10 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
                     attempt--;
                 }
             }
-            throw new AiUnavailableException("Claude 결과를 읽지 못했습니다(2번 시도): " + last.getMessage());
+            throw new AiUnavailableException("Claude 결과를 읽지 못했습니다(2번 시도): " + Objects.requireNonNull(last).getMessage());
         }
 
+        @SuppressWarnings("ConstantValue") // convert 결과의 null 검사는 외부 라이브러리 방어로 남긴다
         private <T> Result<T> one(ChatModel chat, String model, String system, String cachedPrefix, String user, BeanOutputConverter<T> converter,
                 boolean strict, int maxTokens, long[] sum) {
             AnthropicChatOptions.Builder options = AnthropicChatOptions.builder().model(model).maxTokens(maxTokens);
@@ -685,12 +689,14 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     /** 도구 정의만 알려 주는 껍데기. Spring AI 가 요청에 도구 목록을 싣는 데만 쓰고, 실행은 하지 않는다(내부 도구 실행을 끈다) */
     private record SchemaOnlyTool(ToolDefinition definition) implements ToolCallback {
         @Override
+        @NonNull
         public ToolDefinition getToolDefinition() {
             return definition;
         }
 
         @Override
-        public String call(String toolInput) {
+        @NonNull
+        public String call(@NonNull String toolInput) {
             throw new IllegalStateException("도구는 ModelClient 가 실행하지 않습니다: " + definition.name());
         }
     }
@@ -723,6 +729,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     }
 
     /** 응답에서 글(생각 블록은 뺀다)과 도구 호출을 모은다. Claude 는 도구 호출을 별도 결과로 돌려주므로 모든 결과를 본다 */
+    @SuppressWarnings("ConstantValue") // Spring AI 응답의 null 검사는 외부 라이브러리 방어로 남긴다
     static StepResult stepResult(ChatResponse res, String provider, String model) {
         StringBuilder text = new StringBuilder();
         List<ToolCall> calls = new ArrayList<>();

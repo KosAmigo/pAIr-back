@@ -39,7 +39,7 @@ public final class ShortAnswerMatchService {
         return false;
     }
 
-    private static final Pattern MAN_UNIT = Pattern.compile("^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)(만|억)(원)?$");
+    private static final Pattern MAN_UNIT = Pattern.compile("^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)([만억])(원)?$");
 
     /** 숫자 바로 뒤가 만·억(뒤에 원만 허용)이면 그 단위를 곱한 값, 아니면 null */
     private static BigDecimal scaledByUnit(String normalized, BigDecimal got) {

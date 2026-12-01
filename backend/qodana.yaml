@@ -10,3 +10,5 @@ exclude:
       - build
       - .gradle
       - src/main/resources/db/migration
+      - qodana-baseline.sarif.json
+      - src/test/resources/task-fixtures

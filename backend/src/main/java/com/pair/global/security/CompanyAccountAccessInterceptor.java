@@ -1,6 +1,7 @@
 package com.pair.global.security;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
@@ -24,7 +25,7 @@ public class CompanyAccountAccessInterceptor implements HandlerInterceptor {
     private final CurrentUserResolver users;
 
     @Override
-    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+    public boolean preHandle(@NonNull HttpServletRequest request, @NonNull HttpServletResponse response, @NonNull Object handler) {
         if (isRead(request.getMethod())) return true;
         users.resolve(request).filter(CurrentUser::isCompanyMember).ifPresent(user -> {
             throw new ForbiddenException(DENIED_MESSAGE);

@@ -86,6 +86,7 @@ final class SoloLimitService {
     }
 
     /** AI 가 고른 경로 순서대로 붙인다. 없는 경로·겹친 경로는 버리고, 개수·글자 한도를 넘으면 거기서 자른다(넘는 파일은 남은 글자만큼만) */
+    @SuppressWarnings("ConstantValue") // 모델 JSON 배열에 null 원소가 올 수 있어 남긴다
     static Attached attachChosen(List<Material> files, List<String> chosen, AiLimitsDto limits) {
         java.util.Map<String, Material> byPath = new java.util.LinkedHashMap<>();
         for (Material m : files) if (m != null && m.path() != null && m.text() != null) byPath.put(m.path(), m);

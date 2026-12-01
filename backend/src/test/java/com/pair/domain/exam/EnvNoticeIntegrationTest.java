@@ -3,7 +3,9 @@ package com.pair.domain.exam;
 import org.junit.jupiter.api.Tag;
 
 import com.pair.domain.exam.dto.EnvCheckFailureResponse;
+import com.pair.domain.exam.dto.EnvCheckPhotoResponse;
 import com.pair.domain.exam.dto.EnvCheckResponse;
+import com.pair.domain.exam.dto.NoticeResponse;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
@@ -303,7 +305,7 @@ class EnvNoticeIntegrationTest {
 
         assertThat(sent.message()).isEqualTo("조명이 어둡습니다. 스탠드를 켜 주세요."); // 앞뒤 공백 정리
         assertThat(sent.readAt()).isNull();
-        assertThat(notices.forEntry(token)).extracting(n -> n.id()).containsExactly(sent.id());
+        assertThat(notices.forEntry(token)).extracting(NoticeResponse::id).containsExactly(sent.id());
         assertThat(notices.listOf(s.id(), pid)).singleElement().satisfies(n -> assertThat(n.readAt()).isNull());
 
         clock.advance(Duration.ofSeconds(20));
@@ -325,7 +327,7 @@ class EnvNoticeIntegrationTest {
 
         var second = notices.send(s.id(), pid, "둘째", 7L);
 
-        assertThat(notices.forEntry(token)).extracting(n -> n.id()).containsExactly(first.id(), second.id());
+        assertThat(notices.forEntry(token)).extracting(NoticeResponse::id).containsExactly(first.id(), second.id());
     }
 
     @Test
@@ -379,7 +381,7 @@ class EnvNoticeIntegrationTest {
         var left = envPhotos.upload(token, photoReq(com.pair.domain.exam.entity.EnvCheckPhoto.Stage.EAR_LEFT, JPEG));
         var wrist = envPhotos.upload(token, photoReq(com.pair.domain.exam.entity.EnvCheckPhoto.Stage.WRIST, JPEG));
 
-        assertThat(envPhotos.photosOf(s.id(), pid)).extracting(v -> v.id()).containsExactly(left.id(), wrist.id());
+        assertThat(envPhotos.photosOf(s.id(), pid)).extracting(EnvCheckPhotoResponse::id).containsExactly(left.id(), wrist.id());
         assertThat(envPhotos.image(s.id(), left.id())).isEqualTo(JPEG);
 
         var again = envPhotos.upload(token, photoReq(com.pair.domain.exam.entity.EnvCheckPhoto.Stage.EAR_LEFT, JPEG2));
@@ -429,7 +431,7 @@ class EnvNoticeIntegrationTest {
         clock.set(s.endsAt().plus(Duration.ofDays(7)).plusSeconds(1));
         assertThat(envPhotos.purgeExpired()).isGreaterThanOrEqualTo(1); // 같은 컨텍스트의 다른 테스트가 남긴 사진도 함께 지워질 수 있다
         assertThatThrownBy(() -> envPhotos.image(s.id(), photo.id())).hasMessageContaining("삭제된 사진");
-        assertThat(envPhotos.photosOf(s.id(), pid)).singleElement().extracting(v -> v.deleted()).isEqualTo(true);
+        assertThat(envPhotos.photosOf(s.id(), pid)).singleElement().extracting(EnvCheckPhotoResponse::deleted).isEqualTo(true);
     }
 
     private SessionSummaryResponse createSession(Long company, boolean proctoring) {

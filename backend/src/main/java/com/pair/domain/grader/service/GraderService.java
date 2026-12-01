@@ -353,10 +353,7 @@ public class GraderService {
                     null, req.batchWaitMinutes(), false);
             writeBatch(id, bs);
             String runId = id;
-            scoring.submit(() -> {
-                advanceBatch(runId); // 1단계 요청을 만들어 보낸다
-                return null;
-            });
+            scoring.submit(() -> advanceBatch(runId)); // 1단계 요청을 만들어 보낸다
             log.info("배치 실험 채점 시작: {} (응시 {}개 × {}번, 버전 {})", id, rows.size(), req.count(), version.id());
             return meta;
         }
@@ -364,10 +361,7 @@ public class GraderService {
             for (int k = 1; k <= req.count(); k++) {
                 int n = k;
                 String runId = id;
-                scoring.submit(() -> {
-                    runOne(runId, state, r, n, opt);
-                    return null;
-                });
+                scoring.submit(() -> runOne(runId, state, r, n, opt));
             }
         }
         log.info("실험 채점 시작: {} (응시 {}개 × {}번, 버전 {})", id, rows.size(), req.count(), version.id());
@@ -428,7 +422,7 @@ public class GraderService {
                     try {
                         BatchClient.cancelGroup(batch, e.getKey(), e.getValue());
                     } catch (RuntimeException ex) {
-                        log.warn("배치 취소 실패: {} {}", e.getValue(), ex.getMessage());
+                        log.warn("실험 중지 중 배치 취소 실패: {} {}", e.getValue(), ex.getMessage());
                     }
                 }
                 RunMeta m = s.meta.with("CANCELLED", s.meta.done(), s.meta.failed(), s.meta.actualUsd(), s.meta.errors(), Instant.now(), "중지");
@@ -507,7 +501,7 @@ public class GraderService {
                             try {
                                 BatchClient.cancelGroup(batch, e.getKey(), bid);
                             } catch (RuntimeException ex) {
-                                log.warn("배치 취소 실패: {} {}", bid, ex.getMessage());
+                                log.warn("실험 이어받기 중 배치 취소 실패: {} {}", bid, ex.getMessage());
                             }
                             continue;
                         }
@@ -619,7 +613,7 @@ public class GraderService {
             try {
                 out.add(meta(id));
             } catch (RuntimeException e) {
-                log.warn("실험 채점 기록을 읽지 못했습니다: {}", id);
+                log.warn("실험 목록을 만들다 기록을 읽지 못했습니다: {}", id);
             }
         }
         out.sort(Comparator.comparing(RunMeta::createdAt).reversed());
@@ -842,7 +836,7 @@ public class GraderService {
                 }
                 writeMeta(m.with("INTERRUPTED", m.done(), m.failed(), m.actualUsd(), m.errors(), Instant.now(), m.phase()));
             } catch (IOException | RuntimeException e) {
-                log.warn("실험 채점 기록을 읽지 못했습니다: {}", id);
+                log.warn("서버 시작 때 실험 기록을 읽지 못했습니다: {}", id);
             }
         }
     }

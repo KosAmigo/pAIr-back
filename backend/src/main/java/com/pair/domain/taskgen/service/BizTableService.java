@@ -13,6 +13,7 @@ public final class BizTableService implements CalcParserService.Tables {
 
     private final Map<String, List<List<String>>> tables = new LinkedHashMap<>();
 
+    @SuppressWarnings("ConstantValue") // 모델 JSON 배열에 null 원소가 올 수 있어 남긴다
     public BizTableService(List<DevDraftDto.FileDraft> csvFiles) {
         for (var f : csvFiles == null ? List.<DevDraftDto.FileDraft>of() : csvFiles) {
             if (f != null && f.path() != null && f.content() != null) tables.put(f.path(), parseCsv(f.content()));

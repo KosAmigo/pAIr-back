@@ -54,7 +54,7 @@ class GenFixRegressionTest {
         assertThat(DevBlueprintService.addedMethodCases(with(dev, List.of(api), List.of(), dev.flaws(), List.of(called, dev.cases().getFirst())))).isEmpty();
         var none = DevBlueprintService.addedMethodCases(with(dev, List.of(api), List.of(), dev.flaws(), List.of(dev.cases().getFirst())));
         assertThat(none).anyMatch(p -> p.contains("payable() 를 부르는 사례") && p.contains("예:") && p.contains("추가: 클래스.payable("));
-        assertThat(TaskPromptService.blueprint(false, 40, "깊이")).contains("No modifiers (public, static), no package").contains("추가: OrderDiscount.payable(): long");
+        assertThat(TaskPromptService.blueprint(false, 40, "깊이", false)).contains("No modifiers (public, static), no package").contains("추가: OrderDiscount.payable(): long");
     }
 
     // ── 2. 사실 한 문장, 비슷한 문장 비교 ─────────────────────────────
@@ -73,7 +73,7 @@ class GenFixRegressionTest {
                 b.trapKeywords(), b.conclusion(), b.tables(), b.figures(), b.docs(), b.questionPlan(), b.cases());
         assertThat(BlueprintService.multiSentenceFacts(bad)).hasSize(2);
         assertThat(BlueprintService.multiSentenceFacts(b)).isEmpty();
-        assertThat(TaskPromptService.blueprint(true, 40, "깊이")).contains("Each fact is ONE sentence");
+        assertThat(TaskPromptService.blueprint(true, 40, "깊이", false)).contains("Each fact is ONE sentence");
     }
 
     @Test
@@ -119,7 +119,7 @@ class GenFixRegressionTest {
         var none = DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(other, dev.cases().getFirst())));
         assertThat(none).hasSize(1);
         assertThat(none.getFirst()).contains("AUTO").contains("사례(cases)가 없습니다");
-        assertThat(TaskPromptService.blueprint(false, 40, "깊이")).contains("behaviour without a case is not checked by hidden tests");
+        assertThat(TaskPromptService.blueprint(false, 40, "깊이", false)).contains("behaviour without a case is not checked by hidden tests");
         assertThat(TaskPromptService.answerDev(40)).contains("missing from the visible description·requirements");
     }
 
@@ -299,7 +299,7 @@ class GenFixRegressionTest {
         assertThat(types).contains("R1 경계 포함 여부").contains("R4 적용 순서").contains("B9 실적 정의").contains("B8 적용 순서")
                 .doesNotContain("B6 단위 환산").doesNotContain("B4 부가세") // g8: 일반 상식 함정(부가세 1.1, 단위 환산)은 뺐다
                 .doesNotContain("D3 정수 넘침").doesNotContain("D4 부동소수점").doesNotContain("D7 오래된 캐시");
-        assertThat(TaskPromptService.blueprint(true, 40, "깊이")).contains("two documents or a document and a CSV are compared").contains("a unit column that announces the trap");
+        assertThat(TaskPromptService.blueprint(true, 40, "깊이", false)).contains("two documents or a document and a CSV are compared").contains("a unit column that announces the trap");
     }
 
     // ── g33 검수로 막은 반복 문제(2026-12-01) ─────────────────────────────
@@ -462,7 +462,7 @@ class GenFixRegressionTest {
         assertThat(warn.ok()).isFalse();
         assertThat(warn.level()).isEqualTo(GenCheckResultDto.WARN);
         // 프롬프트 규칙
-        assertThat(TaskPromptService.blueprint(false, 40, "깊이")).contains("Trap data through the added methods");
+        assertThat(TaskPromptService.blueprint(false, 40, "깊이", false)).contains("Trap data through the added methods");
         assertThat(TaskPromptService.answerDev(40)).contains("never swap it for defaults");
     }
 

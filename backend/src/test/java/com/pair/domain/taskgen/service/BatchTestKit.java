@@ -159,6 +159,7 @@ final class BatchTestKit {
     }
 
     /** 조건이 될 때까지 짧게 기다린다(가상 스레드가 창구에 맡기기를 기다릴 때) */
+    @SuppressWarnings("BusyWait") // 5ms 간격으로 조건을 확인하는 대기 도우미
     static void await(java.util.function.BooleanSupplier cond) {
         long end = System.nanoTime() + Duration.ofSeconds(5).toNanos();
         while (!cond.getAsBoolean()) {
