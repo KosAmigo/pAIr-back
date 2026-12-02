@@ -238,6 +238,9 @@ class EnvNoticeIntegrationTest {
             assertThat(f.participantId()).isEqualTo(failedId);
             assertThat(f.failed()).extracting(EnvCheckFailureResponse.Item::id).containsExactly("light", "desk"); // warn 은 제외
             assertThat(f.failed().getFirst().detail()).isEqualTo("너무 어둡습니다");
+            // 웹캠(pc)·휴대폰(phone) 실패를 채널로 구분한다
+            assertThat(f.failed()).extracting(EnvCheckFailureResponse.Item::channel)
+                    .containsExactly(EnvCheckFailureResponse.Channel.WEBCAM, EnvCheckFailureResponse.Channel.PHONE);
             assertThat(f.noticeSent()).isFalse();
         });
 
