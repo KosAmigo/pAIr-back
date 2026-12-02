@@ -4,6 +4,7 @@
 #   bluegreen.sh deploy     BACKEND_TAG 로 새 버전을 비어 있는 색에 띄우고, 확인한 뒤 라우터를 돌리고, 옛 색은 하던 일을 마친 뒤 끈다
 #   bluegreen.sh rollback   꺼 둔 옛 색(직전 버전)을 다시 켜서 라우터를 돌린다. 새 이미지를 받지 않아 빠르다
 #   bluegreen.sh status     지금 받는 색과 두 색의 상태를 보여 준다
+#   bluegreen.sh gate       진행 중이거나 곧 시작하는 실전 회차가 없을 때만 통과(종료 코드 0). 프런트 배포(pAIr-front release.yml)가 부른다
 #
 # 요청 흐름: Caddy → 프런트 nginx → backend-router(이름 backend, L4) → backend-blue 또는 backend-green.
 # 받는 색은 router-state/upstream.conf 에 적힌다. 라우터를 reload 하면 새 연결만 새 색으로 가고, 이미 이어진 AI 답변·WebSocket 은 옛 색에 남는다.
@@ -39,7 +40,7 @@ SMOKE_URL="${SMOKE_URL:-https://$DOMAIN/api/tasks}"
 SMOKE_CURL_ARGS="${SMOKE_CURL_ARGS---resolve $DOMAIN:443:127.0.0.1}"
 
 log() { echo "[bluegreen] $*"; }
-fail() { echo "::error::$*" >&2; exit "${2:-1}"; }
+fail() { echo "::error::$1" >&2; exit "${2:-1}"; }
 
 touch .env "$TAGS_FILE" vision.env  # vision.env: 추론 서버 설정(deploy.yml 이 써 둔다). 없으면 compose 가 시작하지 않아 빈 파일을 만든다
 compose() { docker compose --env-file .env --env-file .bluegreen.env "$@"; }  # PAIR_DIR 로 이동해 있어 상대 경로로 쓴다
@@ -139,6 +140,20 @@ refresh_monitoring() {
   compose up -d --force-recreate --no-deps prometheus grafana > /dev/null 2>&1 || log "모니터링을 다시 띄우지 못했습니다(배포에는 영향 없음)"
 }
 
+# 진행 중이거나 곧 시작하는 실전 회차가 없을 때만 통과한다. 백엔드·프런트 배포가 같이 쓴다(감독 WebSocket 은 옮길 수 없어 끊긴다)
+# 종료 코드: 3 회차가 끝나지 않음, 4 확인 못함(옛 버전 등), 5 받는 색이 비정상
+require_no_live_session() { # active color
+  local active=$1 rc
+  health_ok "$(port_of "$active")" || fail "지금 받는 $active 가 정상이 아닙니다. 확인한 뒤 다시 실행하세요" 5
+  set +e
+  gate_check "$(port_of "$active")"
+  rc=$?
+  set -e
+  [ "$rc" = 1 ] && fail "진행 중이거나 곧 시작하는 실전 회차가 ${GATE_WAIT}초 안에 끝나지 않아 실행하지 않았습니다. 감독 연결이 끊기지 않게 회차가 끝난 뒤 다시 실행하세요" 3
+  [ "$rc" = 2 ] && fail "진행 중인 회차를 확인하지 못했습니다(지금 받는 버전에 확인 기능이 없을 수 있습니다). 지켜보며 SKIP_GATE=1 로 다시 실행하세요" 4
+  return 0
+}
+
 smoke_check() { # 라우터까지 거친 실제 요청: 5xx·무응답이 아니면 통과
   local code
   # shellcheck disable=SC2086
@@ -197,13 +212,7 @@ cmd_deploy() {
       if [ "${SKIP_GATE:-0}" = 1 ]; then
         log "진행 중인 회차 확인을 건너뜁니다(SKIP_GATE=1)"
       else
-        health_ok "$(port_of "$active")" || fail "지금 받는 $active 가 정상이 아닙니다. 확인한 뒤 다시 배포하세요" 5
-        set +e
-        gate_check "$(port_of "$active")"
-        rc=$?
-        set -e
-        [ "$rc" = 1 ] && fail "진행 중이거나 곧 시작하는 실전 회차가 ${GATE_WAIT}초 안에 끝나지 않아 배포하지 않았습니다. 감독 연결이 끊기지 않게 회차가 끝난 뒤 다시 실행하세요" 3
-        [ "$rc" = 2 ] && fail "진행 중인 회차를 확인하지 못했습니다(지금 받는 버전에 확인 기능이 없을 수 있습니다). 지켜보며 SKIP_GATE=1 로 다시 실행하세요" 4
+        require_no_live_session "$active"
       fi
       ;;
   esac
@@ -268,6 +277,16 @@ cmd_rollback() {
   log "되돌리기 완료: 받는 색 = $new"
 }
 
+# 프런트 배포가 부른다: 프런트 컨테이너를 다시 만들면 그 컨테이너를 거치는 감독 WebSocket·AI 스트림이 끊기므로 회차가 없을 때만 통과한다
+cmd_gate() {
+  local active
+  active=$(active_color)
+  case "$active" in
+    blue | green) require_no_live_session "$active" ;;
+    *) fail "받는 백엔드가 없어 진행 중인 회차를 확인할 수 없습니다 (받는 쪽: $active)" 4 ;;
+  esac
+}
+
 cmd_status() {
   local active
   active=$(active_color)
@@ -289,5 +308,6 @@ case "${1:-}" in
   deploy) cmd_deploy ;;
   rollback) cmd_rollback ;;
   status) cmd_status ;;
-  *) echo "사용법: $0 deploy | rollback | status" >&2; exit 2 ;;
+  gate) cmd_gate ;;
+  *) echo "사용법: $0 deploy | rollback | status | gate" >&2; exit 2 ;;
 esac

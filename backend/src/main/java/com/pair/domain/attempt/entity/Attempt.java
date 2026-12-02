@@ -96,6 +96,10 @@ public class Attempt {
     @Column(name = "active_at")
     private Instant activeAt;
 
+    /** 풀이 중 고른 언어(java | python | cpp). null 이면 과제 기준 언어 */
+    @Column(length = 10)
+    private String language;
+
     private Attempt(Mode mode, Long userId, Long participantId, Long taskId, String assistantModel, Instant startedAt) {
         this.mode = mode;
         this.userId = userId;
@@ -140,6 +144,10 @@ public class Attempt {
         if (status != AttemptStateDto.Status.SOLVING && this.submittedAt == null) return;
         if (status != AttemptStateDto.Status.SOLVING && status != AttemptStateDto.Status.FOLLOWUP && this.followupsDoneAt == null) return;
         this.status = status;
+    }
+
+    public void changeLanguage(String language) {
+        this.language = language;
     }
 
     public boolean isDeleted() {

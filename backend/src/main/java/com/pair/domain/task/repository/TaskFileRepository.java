@@ -13,4 +13,6 @@ public interface TaskFileRepository extends JpaRepository<TaskFile, Long> {
     Optional<TaskFile> findByTaskIdAndPath(Long taskId, String path);
 
     List<TaskFile> findByPath(String path);
+
+    List<TaskFile> findByTaskId(Long taskId);
 }

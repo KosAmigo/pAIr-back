@@ -14,6 +14,8 @@ import com.pair.domain.taskgen.service.TaskGenContentService;
 import com.pair.domain.taskgen.service.TaskGenCostService;
 import com.pair.domain.taskgen.service.TaskGenJobService;
 import com.pair.domain.taskgen.service.TaskSuggestionService;
+import com.pair.domain.taskgen.service.VariantBackfillService;
+import com.pair.domain.taskgen.dto.VariantBackfillRequest;
 import java.util.List;
 
 import lombok.RequiredArgsConstructor;
@@ -41,6 +43,7 @@ public class TaskGenController {
     private final TaskAutoService auto;
     private final TaskGenContentService content;
     private final TaskGenCostService cost;
+    private final VariantBackfillService backfill;
 
     /** 폼(+ mode, batchDeadlineHours)을 받아 생성 작업을 대기열에 넣는다. 202 {jobId}. 입력이 잘못되면 400. 동시 상한을 넘어도 거절하지 않고 대기한다 */
     @PostMapping("/task-gen")
@@ -129,5 +132,20 @@ public class TaskGenController {
     public String genReport(CurrentUser user, @PathVariable String code) {
         user.requireAdmin();
         return writer.report(code);
+    }
+
+    /** 이미 저장된 Java 개발 과제에 Python·C++ 언어판을 붙인다(백그라운드, 차례로). 202. 진행 중이면 409, 실행 방식이 local 이면 400 */
+    @PostMapping("/task-gen/variants")
+    public ResponseEntity<VariantBackfillService.Progress> startVariants(CurrentUser user, @RequestBody VariantBackfillRequest req) {
+        user.requireAdmin();
+        backfill.start(req.codes(), user.userId());
+        return ResponseEntity.accepted().body(backfill.progress());
+    }
+
+    /** 언어판 붙이기 진행 상황: code 별 PENDING/RUNNING/SUCCEEDED/FAILED/SKIPPED + 이유 */
+    @GetMapping("/task-gen/variants")
+    public VariantBackfillService.Progress variants(CurrentUser user) {
+        user.requireAdmin();
+        return backfill.progress();
     }
 }

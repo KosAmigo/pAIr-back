@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 블루그린 배포 로컬 리허설. Docker 가 켜져 있어야 한다. 운영 docker-compose.prod.yml 과 deploy/bluegreen.sh 를 그대로 쓰고,
 # 백엔드만 가짜 이미지(fake-backend)로 바꿔 다음을 확인한다:
-#   1 예전 구성 → 블루그린 첫 전환(확인 없이는 거부)   2 진행 중인 AI 답변 스트림이 끊기지 않는 전환
+#   1 예전 구성 → 블루그린 첫 전환(확인 없이는 거부)   2 진행 중인 AI 답변 스트림이 끊기지 않는 전환   8 프런트 배포용 gate 명령   9 서버 재시작
 #   3 직전 버전으로 되돌리기   4 진행 중 회차가 있으면 배포 거부   5 새 색이 안 뜨면 그대로   6 전환 뒤 확인 실패하면 되돌림   7 정상 배포
 # 사용: bash deploy/rehearsal/run.sh           (끝나면 컨테이너를 정리한다. 남기려면 KEEP=1)
 set -uo pipefail
@@ -103,7 +103,15 @@ BACKEND_TAG=v3 bg deploy > "$WORK/out7.log" 2>&1; expect "$?" "0" "v3 배포가 
 expect "$(who)" "v3" "v3 가 받는다"
 expect "$(active_of)" "backend-blue" "받는 색은 blue"
 
-echo "== 8 서버가 다시 켜진 경우(라우터가 먼저 뜨고 백엔드가 늦게 뜬다)"
+echo "== 8 프런트 배포가 쓰는 gate 명령"
+bg gate > "$WORK/out9a.log" 2>&1; expect "$?" "0" "회차가 없으면 통과한다"
+docker exec "$P-backend-blue-1" touch /tmp/live
+GATE_WAIT_SECONDS=0 bg gate > "$WORK/out9b.log" 2>&1; expect "$?" "3" "진행 중인 회차가 있으면 막는다(종료 코드 3)"
+grep -q '::error::.*[a-z가-힣.]$' "$WORK/out9b.log" && ! grep -qE '::error::.* [0-9]$' "$WORK/out9b.log" && ok "실패 문구 끝에 종료 코드가 붙지 않는다" || bad "실패 문구 끝에 종료 코드가 붙었다"
+docker exec "$P-backend-blue-1" rm -f /tmp/live
+bg unknowncmd > /dev/null 2>&1; expect "$?" "2" "모르는 명령은 종료 코드 2(프런트 배포가 옛 스크립트로 판단하는 값)"
+
+echo "== 9 서버가 다시 켜진 경우(라우터가 먼저 뜨고 백엔드가 늦게 뜬다)"
 docker stop -t 30 "$P-backend-blue-1" > /dev/null
 docker restart "$P-backend-router-1" > /dev/null; sleep 3
 expect "$(status_of $P-backend-router-1)" "running" "받는 백엔드가 꺼져 있어도 라우터는 뜬다"
