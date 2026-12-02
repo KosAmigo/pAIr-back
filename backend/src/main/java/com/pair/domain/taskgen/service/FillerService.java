@@ -40,7 +40,7 @@ final class FillerService {
 
     /**
      * 문서 종류별 분량 상한(DocKindService.limitOf)을 넘는 파일의 글자 수를 상한으로 줄이고, 줄인 만큼을 상한에 여유가 있는 파일에 나눈다
-     * (자료 전체가 맥락 한도의 2배를 못 채우지 않게). 여유가 모자라면 그대로 둔다: 자료 전체 검사가 알린다
+     * (자료 전체가 맥락 한도의 1.5배를 못 채우지 않게). 여유가 모자라면 그대로 둔다: 자료 전체 검사가 알린다
      */
     static Map<String, Integer> capByKind(BlueprintDto bp, Map<String, Integer> chars) {
         Map<String, Integer> out = new LinkedHashMap<>(chars);
@@ -71,9 +71,15 @@ final class FillerService {
     private static final double FILLER_CAP_MARGIN = 0.9;
     /** 파일마다 분량이 다른 입력들(BIZ: MaterialGateService.bizFillerChars) */
     static List<String> inputs(BlueprintDto bp, Map<String, Integer> requested, String feedback) {
+        return inputs(bp, requested, feedback, null);
+    }
+
+    /** only: 이 경로의 파일만 입력을 만든다(null 이면 전부). 걸린 문서만 다시 쓸 때 쓴다 */
+    static List<String> inputs(BlueprintDto bp, Map<String, Integer> requested, String feedback, Set<String> only) {
         Map<String, Integer> charsByPath = capByKind(bp, requested);
         List<String> out = new ArrayList<>();
         for (var f : bp.fillers()) {
+            if (only != null && !only.contains(f.path())) continue;
             StringBuilder sb = new StringBuilder("[상황]\n").append(bp.scenario()).append("\n\n[만들 파일: 이 파일 하나만 만든다]\n");
             sb.append("- ").append(f.path()).append(": ").append(f.summary()).append('\n');
             if (f.confusingFlag()) {
@@ -111,6 +117,50 @@ final class FillerService {
             }
         }
         return new FillerDto(new ArrayList<>(out.values()));
+    }
+
+    private static final java.util.regex.Pattern TOTAL_ROW = java.util.regex.Pattern.compile("^[*]*(합계|총계|소계|총합|계)[*]*$");
+
+    /**
+     * 관련 적은 문서의 표 줄(머리줄 포함, 구분줄 제외)이 DocKindService.MAX_TABLE_ROWS 를 넘으면 코드로 맞춘다(다시 쓰지 않는다).
+     * 뒤쪽 표부터 데이터 줄을 끝에서 잘라 내고, 표마다 머리줄과 데이터 2줄은 남긴다. 합계·소계 줄이 든 표는 잘라 내면 합이 맞지 않으므로 그 줄도 함께 뺀다.
+     * 표가 아닌 글은 그대로 둔다
+     */
+    static String trimTables(String content) {
+        List<String> lines = new ArrayList<>(List.of(content.replace("\r\n", "\n").split("\n", -1)));
+        List<int[]> blocks = new ArrayList<>(); // [시작, 끝) 연속한 표 줄
+        int rows = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            if (!lines.get(i).strip().startsWith("|")) continue;
+            int start = i;
+            while (i < lines.size() && lines.get(i).strip().startsWith("|")) {
+                if (!lines.get(i).contains("---")) rows++;
+                i++;
+            }
+            blocks.add(new int[] {start, i});
+            i--;
+        }
+        int excess = rows - DocKindService.MAX_TABLE_ROWS;
+        if (excess <= 0) return content;
+        for (int b = blocks.size() - 1; b >= 0 && excess > 0; b--) {
+            int[] blk = blocks.get(b);
+            List<Integer> data = new ArrayList<>(); // 머리줄 뒤의 데이터 줄 번호
+            boolean header = true;
+            for (int i = blk[0]; i < blk[1]; i++) {
+                if (lines.get(i).contains("---")) continue;
+                if (header) { header = false; continue; }
+                data.add(i);
+            }
+            int room = data.size() - 2;
+            if (room <= 0) continue;
+            List<Integer> drop = new ArrayList<>();
+            for (int i : data) if (TOTAL_ROW.matcher(PdfMarkdownService.cells(lines.get(i)).getFirst()).matches()) drop.add(i);
+            for (int k = data.size() - 1; k >= 0 && drop.size() < Math.min(excess, room); k--) if (!drop.contains(data.get(k))) drop.add(data.get(k));
+            drop = drop.stream().limit(Math.max(room, 0)).sorted().toList();
+            for (int k = drop.size() - 1; k >= 0; k--) lines.remove((int) drop.get(k));
+            excess -= drop.size();
+        }
+        return String.join("\n", lines);
     }
 
     /** DEV: 관련 적은 자료 파일(경로 → 글) */
@@ -170,6 +220,40 @@ final class FillerService {
         List<DevDraftDto.FileDraft> csvs = d.csvFiles() == null ? null : d.csvFiles().stream().filter(x -> !skip.contains(x.path())).toList();
         return new BizDraftDto(d.title(), d.summary(), d.code(), d.category(), d.description(), d.requirements(), d.followUps(), docs, csvs, d.checklist(), d.trap(),
                 d.questions(), d.difficulty(), d.competencies(), d.trapKeywords(), d.judgmentPoints(), d.hiddenFlaws());
+    }
+
+    /** 설계도가 정한 파일 중 .pdf 는 표 줄을 코드로 맞춘다(trimTables). 나머지는 그대로 */
+    static FillerDto tablesTrimmed(FillerDto f) {
+        if (f == null || f.files() == null) return f;
+        return new FillerDto(f.files().stream().map(x -> x.path().endsWith(".pdf") ? new DevDraftDto.FileDraft(x.path(), trimTables(x.content())) : x).toList());
+    }
+
+    /**
+     * 실패한 검사가 가리키는 관련 적은 문서의 경로. 검사 설명에 문서 제목("제목: …")이 있거나, 설명에 인용된 문장이 그 문서 글에 있으면 그 문서다.
+     * 가리키는 문서를 하나도 못 찾으면 빈 집합(전부 다시 쓴다)
+     */
+    static Set<String> flaggedPaths(FillerDto filler, List<com.pair.domain.taskgen.dto.GenCheckResultDto> failed) {
+        Set<String> out = new LinkedHashSet<>();
+        for (var f : nz(filler == null ? null : filler.files())) {
+            String title = f.path().contains(".") ? BizCheckService.titleOf(f.path()) : f.path();
+            for (var c : failed) {
+                String detail = c.detail() == null ? "" : c.detail();
+                boolean named = detail.contains(title + ": ");
+                boolean quoted = !named && java.util.Arrays.stream(detail.replaceFirst("^.*?[)]: ", "").split(" / ")).map(String::strip).anyMatch(q -> q.length() >= 12 && f.content().contains(q));
+                if (named || quoted) out.add(f.path());
+            }
+        }
+        return out;
+    }
+
+    /** 다시 쓴 파일(fresh)로 바꾸고 나머지는 이전(before) 것을 그대로 둔다. 순서는 설계도 순서 */
+    static FillerDto replaced(FillerDto before, FillerDto fresh, BlueprintDto bp) {
+        Map<String, DevDraftDto.FileDraft> byPath = new LinkedHashMap<>();
+        nz(before == null ? null : before.files()).forEach(x -> byPath.put(x.path(), x));
+        nz(fresh == null ? null : fresh.files()).forEach(x -> byPath.put(x.path(), x));
+        List<DevDraftDto.FileDraft> out = new ArrayList<>();
+        bp.fillers().forEach(f -> { if (byPath.containsKey(f.path())) out.add(byPath.get(f.path())); });
+        return new FillerDto(out);
     }
 
     /** BIZ: .csv 는 그대로 */

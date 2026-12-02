@@ -11,7 +11,7 @@ import java.util.Map;
 /**
  * M6 결정적 검사(기준 문서 pAIr-docs 설계/좋은_과제_기준.md 3장 M6, 6장 과제별 AI 제한). 모델을 부르지 않는다.
  * - 필요한 묶음(설계도 neededFiles, 공개 테스트 뺌)의 글자 수 ≤ 첨부 맥락 한도의 70%: 필요한 묶음만 골라 붙이면 제한 안에서 풀린다. 어기면 설계도를 다시 만든다.
- * - 자료 전체 글자 수 ≥ 한도의 2배: 다 붙일 수 없어 골라야 한다(E6). 어기면 단계 4'(관련 적은 자료)를 다시 만든다.
+ * - 자료 전체 글자 수 ≥ 한도의 1.5배: 다 붙일 수 없어 골라야 한다(E6). 어기면 단계 4'(관련 적은 자료)를 다시 만든다.
  * materials 는 응시자가 첨부할 수 있는 파일(경로 → 글)이다. DEV 는 시작 코드·공개 테스트·NOTES.md·관련 적은 자료, BIZ 는 문서 글·CSV.
  */
 final class MaterialGateService {
@@ -23,13 +23,13 @@ final class MaterialGateService {
     static final double NEEDED_TARGET_RATIO = 0.55;
     /** 헷갈리는 자료는 관련 적은 자료의 1/3 이상 */
     static final double CONFUSING_MIN_SHARE = 1.0 / 3;
-    /** 자료 전체는 한도의 2배 이상 */
-    static final double TOTAL_MIN_RATIO = 2.0;
+    /** 자료 전체는 한도의 1.5배 이상(2배는 문서 종류별 분량 상한과 함께 채울 수 없었다) */
+    static final double TOTAL_MIN_RATIO = 1.5;
     /** 필러 파일 하나의 분량 배수(필요한 파일 평균 대비): 헷갈리는 자료 목표, 그 밖의 필러 상한(분량 범위가 겹치도록) */
     static final double LIKE_RATIO = 1.5;
     static final double PLAIN_MAX_RATIO = 2.0;
-    /** 단계 4' 가 노리는 자료 전체(한도의 2.3배): 2배 선에 아슬아슬하게 걸리지 않게 여유를 둔다 */
-    static final double TOTAL_TARGET_RATIO = 2.3;
+    /** 단계 4' 가 노리는 자료 전체(한도의 1.7배): 1.5배 선에 아슬아슬하게 걸리지 않게 여유를 둔다 */
+    static final double TOTAL_TARGET_RATIO = 1.7;
 
     private MaterialGateService() {}
 
@@ -163,25 +163,25 @@ final class MaterialGateService {
     /** DEV 접수 메모 파일 이름(사실 자리 notes 가 이 파일이 된다) */
     static final String NOTES_FILE = "NOTES.md";
 
-    /** 자료 전체 검사: 관련 적은 자료가 모두 있고 전체 합계가 맥락 한도의 2배 이상 */
+    /** 자료 전체 검사: 관련 적은 자료가 모두 있고 전체 합계가 맥락 한도의 1.5배 이상 */
     static GenCheckResultDto total(BlueprintDto bp, Map<String, String> materials, AiLimitsDto limits) {
         int min = (int) Math.ceil(limits.contextChars() * TOTAL_MIN_RATIO);
         List<String> fillerPaths = bp.fillers() == null ? List.of() : bp.fillers().stream().map(BlueprintDto.Filler::path).toList();
         List<String> missing = fillerPaths.stream().filter(p -> !materials.containsKey(p)).toList();
         int size = totalChars(materials);
         if (!missing.isEmpty() || size < min) {
-            StringBuilder sb = new StringBuilder("자료 전체 ").append(size).append("자가 맥락 한도 ").append(limits.contextChars()).append("자의 2배(").append(min).append("자)에 못 미칩니다");
+            StringBuilder sb = new StringBuilder("자료 전체 ").append(size).append("자가 맥락 한도 ").append(limits.contextChars()).append("자의 1.5배(").append(min).append("자)에 못 미칩니다");
             if (size >= min) sb = new StringBuilder("자료 전체는 충분하지만 관련 적은 자료 파일이 빠졌습니다");
             if (!missing.isEmpty()) sb.append(". 만들어지지 않은 파일: ").append(missing);
             sb.append(". 관련 적은 자료를 더 길게 써서 합계가 ").append(min).append("자 이상이 되게 하세요(부족 약 ").append(Math.max(0, min - size)).append("자). 파일 글자 수: ")
                     .append(sizes(materials, new ArrayList<>(materials.keySet())));
             return new GenCheckResultDto(TaskPipelineService.M6_TOTAL_CHECK, false, sb.toString());
         }
-        return new GenCheckResultDto(TaskPipelineService.M6_TOTAL_CHECK, true, "자료 전체 " + size + "자 ≥ " + min + "자(한도 " + limits.contextChars() + "자의 2배)");
+        return new GenCheckResultDto(TaskPipelineService.M6_TOTAL_CHECK, true, "자료 전체 " + size + "자 ≥ " + min + "자(한도 " + limits.contextChars() + "자의 1.5배)");
     }
 
     /**
-     * 관련 적은 자료 파일 하나가 쓸 글자 수(단계 4' 입력): 자료 전체가 한도의 2.3배가 되도록 필요한 묶음 분량을 뺀 만큼을 관련 적은 자료로 나눈다.
+     * 관련 적은 자료 파일 하나가 쓸 글자 수(단계 4' 입력): 자료 전체가 한도의 1.7배가 되도록 필요한 묶음 분량을 뺀 만큼을 관련 적은 자료로 나눈다.
      * neededChars 는 필요한 묶음의 예상 글자 수(처음엔 한도의 50%로 어림, 다시 만들 때는 실제 값)
      */
     static int perFillerChars(BlueprintDto bp, int neededChars, AiLimitsDto limits) {
@@ -193,7 +193,7 @@ final class MaterialGateService {
 
     /**
      * BIZ 관련 적은 자료 파일별 글자 수: 크기만 보고 필요한 파일을 고르지 못하게, 헷갈리는 자료는 필요한 파일 하나의 평균 분량으로 쓰고
-     * 나머지 관련 적은 자료가 자료 전체 목표(한도 2.3배)까지 남는 분량을 나눠 갖는다. 헷갈리는 자료만 있으면 모두 같은 분량(perFillerChars)
+     * 나머지 관련 적은 자료가 자료 전체 목표(한도 1.7배)까지 남는 분량을 나눠 갖는다. 헷갈리는 자료만 있으면 모두 같은 분량(perFillerChars)
      */
     static Map<String, Integer> bizFillerChars(BlueprintDto bp, int neededChars, AiLimitsDto limits) {
         Map<String, Integer> out = new java.util.LinkedHashMap<>();

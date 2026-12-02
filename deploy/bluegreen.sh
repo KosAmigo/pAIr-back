@@ -12,9 +12,11 @@
 #
 # 환경 변수(모두 선택, 로컬 리허설이 바꿔 쓴다)
 #   BACKEND_TAG            deploy 에 필요. 새 이미지 태그
-#   SKIP_GATE=1            진행 중인 실전 회차 확인을 건너뛴다(옛 색이 확인 기능이 없는 옛 버전일 때만, 지켜보며)
+#   GATE_MODE=warn|block   warn(기본): 진행 중인 실전 회차가 있어도 경고만 하고 배포한다(감독 연결이 잠깐 끊겼다 자동으로 다시 붙는다). block: 회차가 끝나기를 기다리고 그래도 있으면 실패한다
+#                          deploy.yml 은 저장소 변수 PAIR_DEPLOY_GATE 로 정한다(block 으로 바꾸면 다시 막는다)
+#   SKIP_GATE=1            진행 중인 실전 회차 확인을 건너뛴다(block 일 때 옛 색이 확인 기능이 없는 옛 버전이면, 지켜보며)
 #   LEGACY_CUTOVER=1       블루그린 이전 구성(컨테이너 pair-backend-1)에서 처음 넘어갈 때 필요. 그 순간 몇 초 동안 일부 요청이 실패할 수 있다
-#   GATE_WAIT_SECONDS=600  진행 중인 회차가 있으면 이 시간까지 기다렸다가 실패한다
+#   GATE_WAIT_SECONDS=600  block 일 때 진행 중인 회차가 있으면 이 시간까지 기다렸다가 실패한다
 #   STOP_TIMEOUT_SECONDS=420  옛 색에 종료 신호를 보낸 뒤 기다리는 최대 시간(compose 의 stop_grace_period 와 맞춘다)
 #   LEGACY_FRONT_FIX=0     프런트가 포트를 열어 둔 옛 구성을 고치는 단계를 끈다(리허설의 프런트는 시험용 포트를 열어 둔다)
 #   REFRESH_MONITORING=1   성공하면 prometheus·grafana 를 새로 만들어 설정 파일을 다시 읽게 한다(deploy.yml)
@@ -31,6 +33,8 @@ TAGS_FILE="$PAIR_DIR/.bluegreen.env"
 LEGACY="${LEGACY_CONTAINER:-${PROJECT}-backend-1}"
 ROUTER="${PROJECT}-backend-router-1"
 GATE_WAIT="${GATE_WAIT_SECONDS:-600}"
+# warn(기본): 진행 중인 실전 회차가 있어도 경고만 하고 배포한다. block: 회차가 끝나기를 기다리고, 그래도 있으면 실패한다
+GATE_MODE="${GATE_MODE:-warn}"
 STOP_TIMEOUT="${STOP_TIMEOUT_SECONDS:-420}"
 HEALTH_TRIES="${HEALTH_TRIES:-36}"
 SETTLE="${ROUTER_SETTLE_SECONDS:-3}"
@@ -118,11 +122,16 @@ ensure_base_services() {
   compose up -d --no-deps --no-recreate $BASE_SERVICES
 }
 
+# 회차 확인 응답(본문과 마지막 줄에 응답 코드)
+gate_fetch() { # port
+  curl -sS -m 10 -w '\n%{http_code}' "http://127.0.0.1:$1/actuator/livesessions?within=10" 2> /dev/null
+}
+
 # 진행 중이거나 곧 시작하는 실전 회차가 없을 때만 통과(0). 기다리다 시간이 지나면 1, 확인하지 못하면 2
 gate_check() { # port
   local port=$1 waited=0 body code json
   while true; do
-    body=$(curl -sS -m 10 -w '\n%{http_code}' "http://127.0.0.1:$port/actuator/livesessions?within=10" 2> /dev/null) || { log "회차 확인 요청이 실패했습니다"; return 2; }
+    body=$(gate_fetch "$port") || { log "회차 확인 요청이 실패했습니다"; return 2; }
     code=$(printf '%s' "$body" | tail -n 1)
     json=$(printf '%s' "$body" | sed '$d')
     [ "$code" = 200 ] || { log "회차 확인 응답 코드가 $code 입니다"; return 2; }
@@ -140,10 +149,25 @@ refresh_monitoring() {
   compose up -d --force-recreate --no-deps prometheus grafana > /dev/null 2>&1 || log "모니터링을 다시 띄우지 못했습니다(배포에는 영향 없음)"
 }
 
-# 진행 중이거나 곧 시작하는 실전 회차가 없을 때만 통과한다. 백엔드·프런트 배포가 같이 쓴다(감독 WebSocket 은 옮길 수 없어 끊긴다)
-# 종료 코드: 3 회차가 끝나지 않음, 4 확인 못함(옛 버전 등), 5 받는 색이 비정상
+# GATE_MODE=warn: 회차를 확인해 알리기만 한다(막지 않는다). 감독 연결은 자동 재연결로 이어지지만 그 사이 감독 공백이 생긴다
+warn_live_sessions() { # active color
+  local body json
+  body=$(gate_fetch "$(port_of "$1")") || body=""
+  json=$(printf '%s' "$body" | sed '$d')
+  if printf '%s' "$json" | grep -q '"blocked":true'; then
+    echo "::warning::진행 중이거나 곧 시작하는 실전 회차가 있지만 배포를 이어 갑니다(GATE_MODE=warn): $json. 감독 연결이 잠깐 끊겼다 자동으로 다시 붙고, 서버 추론 회차는 상시 저장 버퍼의 최대 10초 분 사진을 잃을 수 있습니다. 다시 막으려면 저장소 변수 PAIR_DEPLOY_GATE=block"
+  elif [ -n "$json" ]; then
+    log "진행 중인 실전 회차가 없습니다 ($json)"
+  else
+    log "진행 중인 회차를 확인하지 못했지만(받는 버전에 확인 기능이 없을 수 있습니다) 배포를 이어 갑니다"
+  fi
+}
+
+# GATE_MODE=block 일 때: 진행 중이거나 곧 시작하는 실전 회차가 없을 때만 통과한다. 백엔드·프런트 배포가 같이 쓴다(감독 WebSocket 은 옮길 수 없어 끊긴다)
+# 종료 코드: 3 회차가 끝나지 않음, 4 확인 못함(옛 버전 등), 5 받는 색이 비정상. GATE_MODE=warn(기본)이면 알리기만 하고 항상 통과한다
 require_no_live_session() { # active color
   local active=$1 rc
+  if [ "$GATE_MODE" != block ]; then warn_live_sessions "$active"; return 0; fi
   health_ok "$(port_of "$active")" || fail "지금 받는 $active 가 정상이 아닙니다. 확인한 뒤 다시 실행하세요" 5
   set +e
   gate_check "$(port_of "$active")"
@@ -283,7 +307,10 @@ cmd_gate() {
   active=$(active_color)
   case "$active" in
     blue | green) require_no_live_session "$active" ;;
-    *) fail "받는 백엔드가 없어 진행 중인 회차를 확인할 수 없습니다 (받는 쪽: $active)" 4 ;;
+    *)
+      [ "$GATE_MODE" != block ] && { log "받는 백엔드가 없어 진행 중인 회차를 확인하지 않습니다 (받는 쪽: $active)"; return 0; }
+      fail "받는 백엔드가 없어 진행 중인 회차를 확인할 수 없습니다 (받는 쪽: $active)" 4
+      ;;
   esac
 }
 

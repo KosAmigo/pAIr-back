@@ -338,8 +338,10 @@ pair:
     cost-cap: 0.6
     # 직군·제한시간별 상한(2026-11-26 사용자 결정, 파이프라인 문서 5장). BIZ 40·60분은 첫 시도만 $0.5~0.65라 0.6 이면 다시 만들 수 없었다(g9). 키가 없으면 cost-cap
     cost-caps: {dev: 0.6, biz-20: 0.6, biz-40: 0.8, biz-60: 1.0}
+    # 위 상한은 배치 기준이다. 즉시(NOW) 모드는 단가가 배치의 2배라 같은 상한이면 다시 만들 기회가 절반이므로 즉시 모드 작업의 상한에 이 배수를 곱한다(report cost.capBasis)
+    now-cost-multiplier: 2.0
     # E6·M6: 필요한 묶음만 첨부하면 과제별 AI 제한 안에서 풀리고 자료 전체는 맥락 한도를 넘게 한다. 설계도가 묶음·관련 적은 자료 목록을 내고,
-    # 단계 4'가 관련 적은 자료를 만들고, 관문이 분량(묶음 ≤ 한도의 70%, 전체 ≥ 한도의 2배)과 답 노출을 본다(기준 문서 좋은_과제_기준.md 6장)
+    # 단계 4'가 관련 적은 자료를 만들고, 관문이 분량(묶음 ≤ 한도의 70%, 전체 ≥ 한도의 1.5배)과 답 노출을 본다(기준 문서 좋은_과제_기준.md 6장)
     material-gate: true
     # 주제·함정 추천: 싼 모델, 짧은 출력. 추론 모델이라 생각 토큰도 상한에 들어간다
     suggest-model: gpt-6-luna   # 주제 추천만 예외로 luna(terra 는 low·8000 에서도 가끔 생각만 하다 잘림, g5). 다른 생성 단계는 terra 이상
@@ -399,10 +401,10 @@ pair:
 
   # 응시자 코드 테스트 실행
   run:
-    # local(기본) = 이 서버의 JVM 에서 바로 실행. 격리가 없어 개발용으로만 쓴다
-    # docker = 실행마다 격리 컨테이너(sh docker/sandbox/build.sh 로 pair-sandbox 이미지 필요). 앱과 샌드박스를 한 서버에 둘 때의 배포값
-    # remote = 별도 샌드박스 서버에 맡김(아래 remote-url, remote-token). 앱 서버에는 DB·API 키가 있고 샌드박스 서버에는 없다
-    mode: ${PAIR_RUN_MODE:local}
+    # docker(기본) = 실행마다 격리 컨테이너. 이 서버에 Docker 와 pair-sandbox 이미지가 필요하다(sh docker/sandbox/build.sh). Python·C++ 도 이 방식으로 돈다
+    # local = 이 서버의 JVM 에서 바로 실행. 격리가 없고 Java 만 되므로 Docker 없는 개발·테스트용(PAIR_RUN_MODE=local)
+    # remote = 운영값. 별도 샌드박스 서버에 맡김(아래 remote-url, remote-token). 앱 서버에는 DB·API 키가 있고 샌드박스 서버에는 없다
+    mode: ${PAIR_RUN_MODE:docker}
     timeout-seconds: 30
     docker-bin: docker
     docker-image: pair-sandbox

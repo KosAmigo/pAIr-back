@@ -18,7 +18,7 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** E6·M6: 과제별 AI 제한 기본값, 단독 풀이의 앞에서부터 첨부, 분량 검사(필요한 묶음 ≤ 70%, 전체 ≥ 2배), 단계 4' 입력·다듬기, 설계도 묶음 검사, 파이프라인 연결 */
+/** E6·M6: 과제별 AI 제한 기본값, 단독 풀이의 앞에서부터 첨부, 분량 검사(필요한 묶음 ≤ 70%, 전체 ≥ 1.5배), 단계 4' 입력·다듬기, 설계도 묶음 검사, 파이프라인 연결 */
 class MaterialLimitTest {
 
     private static final TaskGenProperties E6 = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null,
@@ -216,15 +216,15 @@ class MaterialLimitTest {
     }
 
     @Test
-    @DisplayName("M6 자료 전체: 한도의 2배 이상이면 통과, 모자라면 실패해 단계 4' 만 다시 만든다")
-    void totalAtLeastTwiceTheLimit() {
+    @DisplayName("M6 자료 전체: 한도의 1.5배 이상이면 통과, 모자라면 실패해 단계 4' 만 다시 만든다")
+    void totalAtLeastOnePointFiveTimesTheLimit() {
         BlueprintDto b = bp(List.of("src/a.java"), List.of(conf("src/f1.java", "로그 형식")));
         AiLimitsDto limit = new AiLimitsDto(10, 2, 1000);
 
-        assertThat(MaterialGateService.total(b, Map.of("src/a.java", "x".repeat(500), "src/f1.java", "x".repeat(1500)), limit).ok()).isTrue();
-        GenCheckResultDto fail = MaterialGateService.total(b, Map.of("src/a.java", "x".repeat(500), "src/f1.java", "x".repeat(1499)), limit);
+        assertThat(MaterialGateService.total(b, Map.of("src/a.java", "x".repeat(500), "src/f1.java", "x".repeat(1000)), limit).ok()).isTrue();
+        GenCheckResultDto fail = MaterialGateService.total(b, Map.of("src/a.java", "x".repeat(500), "src/f1.java", "x".repeat(999)), limit);
         assertThat(fail.ok()).isFalse();
-        assertThat(fail.detail()).contains("2000").contains("부족 약 1자");
+        assertThat(fail.detail()).contains("1500").contains("1.5배").contains("부족 약 1자");
         assertThat(DevPipelineService.owners(fail, List.of())).containsExactly(Stage.FILLER);
         assertThat(BizPipelineService.owners(fail)).containsExactly(Stage.FILLER);
         GenCheckResultDto missing = MaterialGateService.total(b, Map.of("src/a.java", "x".repeat(3000)), limit);
@@ -233,11 +233,11 @@ class MaterialLimitTest {
     }
 
     @Test
-    @DisplayName("관련 적은 자료 분량: 자료 전체가 한도의 2.3배가 되도록 파일마다 나눠 정한다")
+    @DisplayName("관련 적은 자료 분량: 자료 전체가 한도의 1.7배가 되도록 파일마다 나눠 정한다")
     void perFillerChars() {
         BlueprintDto b = bp(List.of("src/a.java"), List.of(conf("src/f1.java", "a"), conf("src/f2.java", "b")));
-        // 8000 × 2.3 = 18400, 필요한 묶음 4000 → 14400 / 2 = 7200
-        assertThat(MaterialGateService.perFillerChars(b, 4000, new AiLimitsDto(10, 2, 8000))).isEqualTo(7200);
+        // 8000 × 1.7 = 13600, 필요한 묶음 4000 → 9600 / 2 = 4800
+        assertThat(MaterialGateService.perFillerChars(b, 4000, new AiLimitsDto(10, 2, 8000))).isEqualTo(4800);
     }
 
     @Test

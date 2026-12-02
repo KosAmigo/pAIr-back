@@ -19,6 +19,7 @@ final class DevBlueprintService {
     /** DEV 형식 검사: 공통 + 공개 API·예·추가 메서드 사례·오답 가르기·판단 지점 못 박힘 */
     static List<String> problems(BlueprintDto b) {
         List<String> bad = new ArrayList<>(BlueprintService.commonProblems(b));
+        bad.addAll(LanguageRuleService.languageNameProblems(b));
         List<String> caseNames = b.cases().stream().map(BlueprintDto.Case::name).toList();
         if (b.flaws().stream().anyMatch(f -> !blank(f.caughtBy()) && caseNames.stream().noneMatch(n -> n != null && f.caughtBy().contains(n)))) {
             bad.add("결함의 caughtBy 는 사례(cases)의 name 중 하나여야 합니다");

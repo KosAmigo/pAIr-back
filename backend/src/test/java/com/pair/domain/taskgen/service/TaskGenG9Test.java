@@ -54,6 +54,20 @@ class TaskGenG9Test {
     }
 
     @Test
+    @DisplayName("즉시 모드 상한은 기준(배치) 상한에 배수를 곱하고 report 에 기준을 남긴다. 배치는 그대로, 값이 없으면 2배")
+    void nowModeCapMultiplier() {
+        var p = new com.pair.global.config.TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.5, null, null, null, 2.5);
+        assertThat(p.capMultiplier(true)).isEqualTo(2.5);
+        assertThat(p.capMultiplier(false)).isEqualTo(1.0);
+        var def = new com.pair.global.config.TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.5, null, null);
+        assertThat(def.capMultiplier(true)).isEqualTo(2.0);
+        var now = new RegenBudgetService(p, 0.8 * p.capMultiplier(true), 0.8, "NOW").capBasis();
+        assertThat(now).containsEntry("mode", "NOW").containsEntry("baseCapUsd", 0.8).containsEntry("multiplier", 2.5);
+        var batch = new RegenBudgetService(p, 0.8, 0.8, "BATCH").capBasis();
+        assertThat(batch).containsEntry("mode", "BATCH").containsEntry("multiplier", 1.0);
+    }
+
+    @Test
     @DisplayName("g10 결함 지목 ④: 기존 동작을 기록과 대조·검토하라는 설명 문장은 실패(작성 다시). '~하는 기능'으로 새 기능을 말하는 문장은 걸지 않는다. ③ 만 있으면 경고")
     void existingBehaviourComparisonFails() {
         BlueprintDto b = TaskPipelineServiceTest.devBlueprint();

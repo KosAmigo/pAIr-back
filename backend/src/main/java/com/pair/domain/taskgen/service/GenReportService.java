@@ -30,7 +30,7 @@ final class GenReportService {
             long[] runTally, List<GenCheckResultDto> results, int attempts, double cap, boolean capStopped,
             List<Map<String, Object>> costEstimates, List<Map<String, Object>> gateRounds, List<Map<String, Object>> regenerations,
             Map<String, Object> budget, Map<String, Object> warnLog, List<Map<String, Object>> outputLimitLog,
-            List<List<String>> runBlueprintRetries, List<String> runRedone) {}
+            List<List<String>> runBlueprintRetries, List<String> runRedone, Map<String, Object> capBasis) {}
 
     static Map<String, Object> details(Input in) {
         TaskGenProperties props = in.props();
@@ -59,6 +59,7 @@ final class GenReportService {
             if (soloCost > 0) byStageCost.put("SOLO", round4(soloCost));
             cost.put("totalUsd", round4(StageCallService.cost(props, usage) + soloCost));
             cost.put("capUsd", in.cap());
+            cost.put("capBasis", in.capBasis());
             cost.put("attempts", in.attempts());
             cost.put("stoppedByCap", in.capStopped());
             JobCallService saved = JobCallService.current();

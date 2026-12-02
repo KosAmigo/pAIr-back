@@ -39,6 +39,21 @@ class OutputCasesTest {
     }
 
     @Test
+    void 시간_초과와_실행_오류를_구분해_알려_준다() {
+        Map<String, String> task = Map.of(
+                "cases/sample_1.in", "1", "cases/sample_1.out", "a",
+                "cases/sample_2.in", "2", "cases/sample_2.out", "b",
+                "cases/sample_3.in", "3", "cases/sample_3.out", "c");
+        var r = OutputCases.judge(raw(
+                new CodeRunner.TestCase("sample_1", false, "", 124),
+                new CodeRunner.TestCase("sample_2", false, "", 1),
+                output("sample_3", false, "")), task, task, true);
+        assertThat(r.tests()).extracting(CodeRunner.TestCase::message).containsExactly(
+                "시간 초과", "실행 오류, 종료 코드 1", "실행이 끝나지 않았습니다(오류 또는 시간 초과)");
+        assertThat(r.lines()).contains("── sample_1: 불일치 (시간 초과)", "── sample_2: 불일치 (실행 오류, 종료 코드 1)");
+    }
+
+    @Test
     void 응시자가_더한_입력은_출력만_보여_주고_세지_않는다() {
         Map<String, String> task = Map.of("cases/sample_1.in", "1", "cases/sample_1.out", "one");
         Map<String, String> sent = Map.of("cases/sample_1.in", "1", "cases/my_1.in", "99");

@@ -37,7 +37,7 @@ final class LanguageRuleService {
             | 테스트 | test/<pkg>/XTest.java | test/<pkg>/test_x.py | test/<pkg>/x_test.cpp |
             | 금액 | long (원 단위 정수) | int | long long |
             | 소수 | 쓰지 않음 (금액은 원 정수, 비율은 정수 퍼밀) | 쓰지 않음 | 쓰지 않음 |
-            | 날짜 | LocalDate | datetime.date | std::chrono::year_month_day |
+            | 날짜 | LocalDate | datetime.date | 직접 만든 struct (y,m,d) + 일수 변환 함수 (chrono 달력 연산 금지) |
             | 시각 | LocalDateTime (시간대 없음) | datetime.datetime (naive) | 직접 만든 struct (y,m,d,h,min) |
             | 목록·맵 | List, Map | list, dict | std::vector, std::map |
             | 레코드 | record | @dataclass(frozen=True) | struct + operator== |
@@ -46,13 +46,36 @@ final class LanguageRuleService {
 
     private static final String BLUEPRINT_LINE = "[세 언어 출제] 이 과제는 같은 문제를 Java·Python·C++ 세 언어로 냅니다. 결함(flaws)은 업무 규칙(경계 포함, 적용 순서, 포함·제외, 파일 형식)에서만 나오게 하고 언어 차이에서 나오게 하지 않습니다. "
             + "시간 결함(R2)은 시간대·서머타임 계산 없이 시간대 없는 날짜·시각(예: 17시 이후 = 다음 영업일)으로만, 반올림·절사 결함(R3)은 정수 연산(원 단위 정수, 비율은 정수 퍼밀)으로만 만듭니다"
-            + "(round()·Math.round 금지: 언어마다 결과가 다릅니다). 소수, 음수의 나눗셈·나머지, 정수 넘침, 문자열 ==, null 이 결과를 가르는 결함은 만들지 않습니다.";
+            + "(round()·Math.round 금지: 언어마다 결과가 다릅니다). 소수, 음수의 나눗셈·나머지, 정수 넘침, 문자열 ==, null 이 결과를 가르는 결함은 만들지 않습니다. "
+            + "제목(title)·요약(summary)·상황(scenario)에는 프로그래밍 언어 이름(Java·Python·C++)을 쓰지 않습니다(예: '…배정하는 기능을 구현한다').";
     private static final String CODE_LINE = "[세 언어 출제] 코드는 Java 로 쓰되 Python·C++ 로 그대로 옮길 수 있게 씁니다: long·int·String·boolean·LocalDate·LocalDateTime(시간대 없음)·List·Map·record 만 쓰고, "
-            + "소수(float·double), null, 예외, Optional, 리플렉션, 외부 라이브러리는 쓰지 않습니다.";
-    private static final String WRITING_LINE = "[세 언어 출제] 설명·요구사항·NOTES.md 에 파일 확장자(.java 등)와 특정 언어의 말(LocalDate, long, record, JUnit 등)을 쓰지 않습니다. "
+            + "소수(float·double), null, 예외, Optional, 리플렉션, 외부 라이브러리는 쓰지 않습니다. "
+            + "날짜는 시간대 없는 날짜를 정수 일수(예: 1970-01-01부터 며칠)나 연·월·일 정수로 다루고, 날짜 계산(더하기·빼기·요일·월말·영업일)은 이 정수로 직접 만든 작은 함수로 합니다. "
+            + "C++ 로 옮길 때 std::chrono 달력 연산(year_month, operator/, sys_days 산술)을 쓰지 않아도 되도록 java.time 의 복잡한 API(Period, TemporalAdjusters, YearMonth 등)도 쓰지 않습니다.";
+    private static final String WRITING_LINE = "[세 언어 출제] 제목·요약에 프로그래밍 언어 이름(Java·Python·C++)을 쓰지 않습니다(같은 과제를 세 언어로 냅니다). 설명·요구사항·NOTES.md 에 파일 확장자(.java 등)와 특정 언어의 말(LocalDate, long, record, JUnit 등)을 쓰지 않습니다. "
             + "파일·클래스는 확장자 없이 이름만 말하고, 날짜 표시는 2026-03-01 처럼 언어 중립으로 씁니다.";
 
+    private static final Pattern LANGUAGE_NAME = Pattern.compile("(?<![A-Za-z])(?:java|python|c\\+\\+)(?![A-Za-z+])(?:으로|로)?\\s*|(?:자바(?!스크립트)|파이썬)(?:으로|로)?\\s*",
+            Pattern.CASE_INSENSITIVE);
+
     private LanguageRuleService() {}
+
+    /** 주제 문장에서 프로그래밍 언어 이름을 뺀다("배정하는 Java 기능을 구현한다" → "배정하는 기능을 구현한다"). 세 언어로 내므로 주제는 언어 중립이어야 한다 */
+    static String withoutLanguageName(String s) {
+        if (s == null || s.isEmpty()) return s;
+        return LANGUAGE_NAME.matcher(s).replaceAll("").replaceAll(" {2,}", " ").strip();
+    }
+
+    /** 설계도의 제목·요약·상황에 언어 이름이 있으면 문제로 돌려준다(설계도를 다시 쓰게 하는 피드백이 된다) */
+    static List<String> languageNameProblems(com.pair.domain.taskgen.dto.BlueprintDto b) {
+        List<String> bad = new ArrayList<>();
+        for (String[] field : new String[][] {{"제목(title)", b.title()}, {"요약(summary)", b.summary()}, {"상황(scenario)", b.scenario()}}) {
+            if (field[1] != null && LANGUAGE_NAME.matcher(field[1]).find()) {
+                bad.add(field[0] + " 에 프로그래밍 언어 이름이 있습니다. 같은 과제를 Java·Python·C++ 세 언어로 내므로 언어 이름을 빼고 다시 쓰세요: " + field[1]);
+            }
+        }
+        return bad;
+    }
 
     /** 개발 과제는 항상 세 언어로 만들므로, 설계도 호출 입력 끝에 결함 제약(설계 5절)을 붙인다 */
     static String blueprintLine() {

@@ -73,6 +73,11 @@
     "cost" : {
       "totalUsd" : 1.0E-4,
       "capUsd" : 0.6,
+      "capBasis" : {
+        "mode" : "BATCH",
+        "baseCapUsd" : 0.6,
+        "multiplier" : 1.0
+      },
       "attempts" : 2,
       "stoppedByCap" : false,
       "reusedCalls" : 0,

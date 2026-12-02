@@ -159,7 +159,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
             return draft;
         }
 
-        /** E6·M6 단계 4': 결함을 모르는 싼 모델이 관련 적은 자료를 쓴다. 자료 전체가 맥락 한도의 2.3배가 되도록 파일당 분량을 알려 준다 */
+        /** E6·M6 단계 4': 결함을 모르는 싼 모델이 관련 적은 자료를 쓴다. 자료 전체가 맥락 한도의 1.7배가 되도록 파일당 분량을 알려 준다 */
         private FillerDto fill(String feedback) {
             if (bp.fillers().isEmpty()) return new FillerDto(List.of());
             int neededChars = MaterialGateService.bundleChars(materials(TaskAssemblyService.dev(form, bp, writing, code, answer, null)), bp.neededFiles());
@@ -237,6 +237,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
             out.add(TaskWritingService.mentionedFilesCheck(String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()), visible));
             out.add(TaskWritingService.genMetaCheck(String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()) + "\n" + writing.notes()));
             out.add(TaskWritingService.flawPointerCheck(bp, writing.description(), writing.requirements()));
+            out.add(TaskWritingService.descriptionStyleCheck(writing.description()));
             out.add(TaskWritingService.featureLinesCheck(bp, writing.requirements()));
             out.add(ExampleLineService.shapeCheck(bp));
             out.add(CaseCheckService.stubs(bp, code.files())); // 틀이 없으면 숨은 테스트가 컴파일되지 않으니 이 검사가 먼저 시작 코드 단계를 가리킨다

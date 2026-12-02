@@ -27,7 +27,7 @@ import com.pair.global.config.PairProperties;
 /**
  * 응시자 코드를 javac 로 컴파일하고 별도 JVM 에서 JUnit 콘솔 런처로 테스트를 돌린다.
  * 파일럿(혼자 검증) 전용: 격리 없이 이 컴퓨터에서 바로 실행한다.
- * 설정 {@code pair.run.mode=local}(기본)일 때 쓴다. 격리 컨테이너로 실행하려면 {@code docker} ({@link SandboxRunner}).
+ * 설정 {@code pair.run.mode=local}일 때 쓴다. 격리 컨테이너로 실행하려면 {@code docker} ({@link SandboxRunner}).
  */
 @Component
 @ConditionalOnProperty(prefix = "pair.run", name = "mode", havingValue = "local", matchIfMissing = true)
