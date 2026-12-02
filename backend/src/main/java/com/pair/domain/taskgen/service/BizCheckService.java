@@ -91,7 +91,7 @@ public final class BizCheckService {
                 }),
                 check(CSV_SIZE, d -> {
                     if (ctx.problem != null) return skipped();
-                    return csvSize(d, minutes);
+                    return csvSize(d);
                 }),
                 check(CALC, d -> {
                     if (ctx.problem != null) return skipped();
@@ -236,10 +236,11 @@ public final class BizCheckService {
     static final double CSV_SHARE_MAX = 0.2;
 
     /**
-     * CSV 는 숫자와 짧은 이름만 있는 값 표여야 한다: 글 칸이 30자를 넘거나(메모·확인 기록 문장) CSV 전체가 맥락 한도의 20% 를 넘으면 실패(설계도부터)
+     * CSV 는 숫자와 짧은 이름만 있는 값 표여야 한다: 글 칸이 30자를 넘으면(메모·확인 기록 문장) 실패(설계도부터).
+     * 필요한 CSV 의 전체 크기(맥락 한도의 20%)는 설계도에서 이미 정해지므로 설계도 검사(BizBlueprintService.csvBudgetProblems)가 본다.
+     * 관련 적은 CSV 의 크기는 관련 적은 자료 분량 계획과 코드 자르기(FillerService.csvTrimmed)가 맞춘다
      */
-    static GenCheckResultDto csvSize(BizDraftDto d, int minutes) {
-        int limit = com.pair.domain.task.dto.AiLimitsDto.forMinutes(minutes).contextChars();
+    static GenCheckResultDto csvSize(BizDraftDto d) {
         int total = 0;
         List<String> bad = new ArrayList<>();
         for (var f : d.csvFiles()) {
@@ -256,8 +257,6 @@ public final class BizCheckService {
                 if (bad.size() >= 3) break;
             }
         }
-        int max = (int) (limit * CSV_SHARE_MAX);
-        if (total > max) bad.addFirst("CSV 전체 " + total + "자 > 맥락 한도 " + limit + "자의 20%(" + max + "자)");
         return bad.isEmpty() ? ok("CSV 가 짧은 값 표입니다(전체 " + total + "자).")
                 : new GenCheckResultDto("", false, String.join(" / ", bad) + ". CSV 는 숫자와 짧은 이름 칸만 두고(메모·확인 기록 같은 문장 칸 금지), 문항에 필요한 행만 남기세요.",
                         GenCheckResultDto.FAIL, List.of("BLUEPRINT"));

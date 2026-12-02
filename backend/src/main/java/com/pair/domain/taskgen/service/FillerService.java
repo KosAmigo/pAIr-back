@@ -91,6 +91,13 @@ final class FillerService {
             for (String n : bp.neededFiles()) sb.append("- ").append(n).append('\n');
             for (var o : bp.fillers()) if (!o.path().equals(f.path())) sb.append("- ").append(o.path()).append('\n');
             int want = charsByPath.getOrDefault(f.path(), 800);
+            if (f.path().endsWith(".csv")) {
+                sb.append("\n[파일 하나의 분량] CSV 전체(머리글·쉼표·줄바꿈 포함)가 ").append(want).append("자 이하. 짧은 이름 하나와 숫자 3~4칸인 행이 약 35~40자이니 데이터 행은 ")
+                        .append(Math.max(2, want / 40)).append("개 안팎. 글 칸은 30자 이하이고 메모·확인 기록 칸은 없다. 넘는 행은 코드가 잘라 낸다.\n");
+                if (feedback != null && !feedback.isBlank()) sb.append('\n').append(feedback);
+                out.add(sb.toString());
+                continue;
+            }
             DocKindService.Limit limit = f.path().endsWith(".pdf") ? DocKindService.limitOf(kindOf(bp, f.path())) : null;
             int target = limit == null ? want + want / 10 : Math.min((int) (limit.chars() * 0.95), want + want / 5);
             sb.append("\n[파일 하나의 분량] 한글·코드 합쳐 ").append(want).append("자 이상(모델은 보통 20% 짧게 쓴다: ").append(target).append("자를 목표로 쓰고, 이보다 짧으면 다시 쓴다)\n");
@@ -234,6 +241,30 @@ final class FillerService {
     static FillerDto tablesTrimmed(FillerDto f) {
         if (f == null || f.files() == null) return f;
         return new FillerDto(f.files().stream().map(x -> x.path().endsWith(".pdf") ? new DevDraftDto.FileDraft(x.path(), trimTables(x.content())) : x).toList());
+    }
+
+    /**
+     * 관련 적은 CSV 를 코드로 맞춘다: 글 칸이 30자를 넘는 행을 빼고, 전체가 상한(chars 의 경로별 값)을 넘으면 데이터 행을 끝에서 잘라 낸다(머리글과 데이터 2행은 남긴다).
+     * 이렇게 하면 관련 적은 CSV 크기 때문에 설계도부터 다시 만들 일이 없다
+     */
+    static FillerDto csvTrimmed(FillerDto f, Map<String, Integer> chars) {
+        if (f == null || f.files() == null) return f;
+        return new FillerDto(f.files().stream().map(x -> x.path().endsWith(".csv") && chars.containsKey(x.path())
+                ? new DevDraftDto.FileDraft(x.path(), trimCsv(x.content(), chars.get(x.path()))) : x).toList());
+    }
+
+    static String trimCsv(String content, int maxChars) {
+        List<String> lines = new ArrayList<>(List.of(content.replace("\r\n", "\n").split("\n", -1)));
+        while (!lines.isEmpty() && lines.getLast().isBlank()) lines.removeLast();
+        if (lines.size() < 2) return content;
+        List<String> kept = new ArrayList<>();
+        kept.add(lines.getFirst());
+        for (String row : lines.subList(1, lines.size())) {
+            boolean longCell = java.util.Arrays.stream(row.split(",", -1)).map(String::strip).anyMatch(c -> c.length() > BizCheckService.CSV_CELL_MAX && !c.matches("[\\d.\\-]+"));
+            if (!longCell) kept.add(row);
+        }
+        while (kept.size() > 3 && String.join("\n", kept).length() + 1 > maxChars) kept.removeLast();
+        return String.join("\n", kept) + "\n";
     }
 
     /**

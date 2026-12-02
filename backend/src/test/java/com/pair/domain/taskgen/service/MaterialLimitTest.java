@@ -302,13 +302,21 @@ class MaterialLimitTest {
         BlueprintDto b = TaskPipelineServiceTest.bizBlueprint();
         var fillers = List.of(conf("자료/지난 회의록.pdf", "a"), conf("자료/타 캠페인 집행.csv", "b"));
         BlueprintDto ok = b.withMaterials(List.of("자료/검토 안내.pdf", "자료/운영 메모.pdf"), fillers);
-        assertThat(BlueprintService.materialProblems(ok, true, 20)).noneMatch(m -> m.contains("20%"));
+        assertThat(BizBlueprintService.csvBudgetProblems(ok, 20)).isEmpty();
         List<List<String>> rows = new java.util.ArrayList<>();
         for (int i = 0; i < 200; i++) rows.add(List.of("새봄", i + "월", "10000", "400"));
         BlueprintDto big = new BlueprintDto(ok.title(), ok.summary(), ok.code(), ok.category(), ok.competencies(), ok.scenario(), ok.api(), ok.facts(), ok.examples(), ok.flaws(),
                 ok.judgments(), ok.trapKeywords(), ok.conclusion(), List.of(new BlueprintDto.Table("자료/캠페인 실적.csv", List.of("캠페인", "월", "방문자 수", "전환 건수"), rows)),
                 ok.figures(), ok.docs(), ok.questionPlan(), ok.cases(), ok.neededFiles(), ok.fillers(), ok.exampleSetups(), ok.exampleNote());
-        assertThat(BlueprintService.materialProblems(big, true, 20)).anyMatch(m -> m.contains("1600자"));
+        assertThat(BizBlueprintService.csvBudgetProblems(big, 20)).singleElement().asString().contains("1600자");
+        // 관련 적은 CSV 는 글 칸 30자 초과 행을 빼고 상한을 넘는 행을 끝에서 잘라 낸다(머리글과 데이터 2행은 남김)
+        StringBuilder csv = new StringBuilder("월,품목,수량\n");
+        for (int i = 0; i < 100; i++) csv.append("2026-").append(i).append(",품목").append(i).append(",10\n");
+        csv.append("2026-12,담당자가 원장 대조 자료와 회신 시각을 확인하고 마감했으며 누락은 재요청함,5\n");
+        String trimmed = FillerService.trimCsv(csv.toString(), 300);
+        assertThat(trimmed.length()).isLessThanOrEqualTo(300);
+        assertThat(trimmed).startsWith("월,품목,수량\n").doesNotContain("담당자가");
+        assertThat(FillerService.trimCsv("월,품목\n2026-1,가\n2026-2,나\n", 5).split("\n")).hasSize(3);
         assertThat(TaskPromptService.bizBlueprint(20, "", true)).contains("CSV budget: all tables together").contains("at most 1600 characters");
     }
 

@@ -189,7 +189,8 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
 
         private FillerDto writeFillers(Map<String, Integer> chars, String feedback, Set<String> only) {
             FillerDto raw = FillerService.merge(calls.callParallel(Stage.FILLER, TaskPromptService.filler(true), FillerService.inputs(bp, chars, feedback, only.isEmpty() ? null : only), FillerDto.class));
-            FillerDto fresh = FillerService.tablesTrimmed(FillerService.sanitized(raw, bp)); // 표 줄이 많으면 다시 쓰지 않고 코드로 줄인다
+            // 표 줄이 많거나 CSV 가 크면 다시 쓰지 않고 코드로 줄인다
+            FillerDto fresh = FillerService.csvTrimmed(FillerService.tablesTrimmed(FillerService.sanitized(raw, bp)), FillerService.capByKind(bp, chars));
             return only.isEmpty() || filler == null ? fresh : FillerService.replaced(filler, fresh, bp);
         }
 
@@ -287,6 +288,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 problems.addAll(BlueprintService.materialProblems(b, true, form.minutes()));
                 if (problems.isEmpty()) problems.addAll(BizLengthService.plan(b, form.minutes()).problems()); // 목록이 맞을 때만 분량을 계산한다
             }
+            problems.addAll(BizBlueprintService.csvBudgetProblems(b, form.minutes()));
             problems.addAll(BizBlueprintService.qualityProblems(b, form.minutes(), form.trap()));
             return problems;
         }
