@@ -546,7 +546,7 @@ class TaskGenFlowTest {
     void jobEndToEnd() throws Exception {
         ai.script.add(good("flow-api"));
         var done = json.readTree(waitDone(startJob()));
-        assertThat(done.get("status").asText()).isEqualTo("DONE");
+        assertThat(done.get("status").asText()).as("작업 응답: %s", done).isEqualTo("DONE");
         assertThat(done.get("taskCode").asText()).isEqualTo("flow-api");
         assertThat(done.get("passed").asBoolean()).isTrue();
         assertThat(done.get("checks")).hasSize(14);
