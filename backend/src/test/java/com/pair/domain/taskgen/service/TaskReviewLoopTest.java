@@ -45,12 +45,12 @@ class TaskReviewLoopTest {
         }
 
         @Override
-        public DevDraftDto create(Consumer<String> onStep) {
+        public DevDraftDto create(Consumer<com.pair.domain.taskgen.dto.GenStepDto> onStep) {
             return drafts.getFirst();
         }
 
         @Override
-        public DevDraftDto redo(List<GenCheckResultDto> failed, Consumer<String> onStep) {
+        public DevDraftDto redo(List<GenCheckResultDto> failed, Consumer<com.pair.domain.taskgen.dto.GenStepDto> onStep) {
             redos.add(failed);
             return drafts.get(Math.min(next++, drafts.size() - 1));
         }

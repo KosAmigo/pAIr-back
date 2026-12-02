@@ -8,6 +8,8 @@ import com.pair.domain.taskgen.dto.BizWritingDto;
 import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.FillerDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
+import com.pair.domain.taskgen.dto.GenStepDto;
+import com.pair.domain.taskgen.entity.GenStep;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import com.pair.global.config.TaskGenProperties;
 import java.util.Objects;
@@ -105,25 +107,25 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         }
 
         @Override
-        BizDraftDto execute(StageRouteService.Plan plan, Consumer<String> onStep) {
+        BizDraftDto execute(StageRouteService.Plan plan, Consumer<GenStepDto> onStep) {
             Set<Stage> st = stagesOf(plan);
             boolean restart = restarts(plan);
             if (st.contains(Stage.BLUEPRINT)) {
-                onStep.accept(STEP_BLUEPRINT);
+                onStep.accept(GenStepDto.of(GenStep.BLUEPRINT, STEP_BLUEPRINT));
                 bp = blueprint(plan == null ? "" : StageRouteService.feedback(plan.all()));
             }
             // 관련 적은 자료는 설계도만 있으면 쓸 수 있다: 작성·문항·정답 쪽과 동시에 돌려 가장 느린 단계를 겹친다.
             // 필요한 묶음 글자 수는 아직 모르므로 한도의 55%(관문 40~70% 한가운데)로 어림해 파일 분량을 정한다. 어림이 맞으면 자료 전체는 한도의 약 1.55~1.85배라 관문(1.5배)을 넘는다
             java.util.concurrent.CompletableFuture<FillerDto> fillerJob = null;
             if (e6 && st.contains(Stage.FILLER)) {
-                onStep.accept(STEP_FILLER);
+                onStep.accept(GenStepDto.of(GenStep.FILLER, STEP_FILLER));
                 List<GenCheckResultDto> fillerFailed = restart || st.contains(Stage.BLUEPRINT) ? List.of() : nz(plan.byStage().get(Stage.FILLER));
                 String fillerFeedback = restart ? "" : StageRouteService.feedback(plan.byStage().get(Stage.FILLER));
                 int guess = (int) Math.round(limits.contextChars() * MaterialGateService.NEEDED_TARGET_RATIO);
                 fillerJob = java.util.concurrent.CompletableFuture.supplyAsync(() -> fill(fillerFeedback, guess, fillerFailed), r -> Thread.ofVirtual().start(r));
             }
             if (st.contains(Stage.WRITING)) {
-                onStep.accept(STEP_WRITING);
+                onStep.accept(GenStepDto.of(GenStep.WRITING, STEP_WRITING));
                 writing = write(restart ? "" : TaskWritingService.writerFeedback(plan.byStage().get(Stage.WRITING), visibleText()));
                 List<String> filler = fillerNarration();
                 if (!fillerSent && !filler.isEmpty()) {
@@ -132,13 +134,13 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 }
             }
             if (st.contains(Stage.QUESTIONS)) {
-                onStep.accept(STEP_QUESTIONS);
+                onStep.accept(GenStepDto.of(GenStep.QUESTIONS, STEP_QUESTIONS));
                 String qFeedback = restart ? "" : TaskWritingService.writerFeedback(plan.byStage().get(Stage.QUESTIONS), questionsText());
                 if (!qFeedback.isEmpty() && !questionsText().isEmpty()) qFeedback += "\n직전 문항 원문(같은 문구를 되풀이하지 말고 표현을 바꿔 다시 쓴다):\n" + questionsText();
                 questions = questions(qFeedback);
             }
             if (st.contains(Stage.ANSWER)) {
-                onStep.accept(STEP_ANSWER);
+                onStep.accept(GenStepDto.of(GenStep.ANSWER, STEP_ANSWER));
                 answer = answer(restart ? "" : StageRouteService.feedback(plan.byStage().get(Stage.ANSWER)));
             }
             if (fillerJob != null) {

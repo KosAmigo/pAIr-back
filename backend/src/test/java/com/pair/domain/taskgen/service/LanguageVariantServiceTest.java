@@ -35,7 +35,7 @@ class LanguageVariantServiceTest {
     @Test
     void translatesBothLanguagesAndKeepsTextUnchanged() {
         FakeTranslator ai = new FakeTranslator().reply("Python", LanguageVariantFixtures.python()).reply("C++", LanguageVariantFixtures.cpp());
-        var o = service(ai, true, 2, false).generate(LanguageVariantFixtures.form(), LanguageVariantFixtures.java(), steps::add);
+        var o = service(ai, true, 2, false).generate(LanguageVariantFixtures.form(), LanguageVariantFixtures.java(), s -> steps.add(s.text()));
 
         assertNull(o.skipped());
         assertEquals(2, o.variants().size());
@@ -54,13 +54,23 @@ class LanguageVariantServiceTest {
     }
 
     @Test
+    void translationStepsCarryKeyAndDetail() {
+        FakeTranslator ai = new FakeTranslator().reply("Python", LanguageVariantFixtures.python()).reply("C++", LanguageVariantFixtures.cpp());
+        List<com.pair.domain.taskgen.dto.GenStepDto> got = new ArrayList<>();
+        service(ai, true, 2, false).generate(LanguageVariantFixtures.form(), LanguageVariantFixtures.java(), got::add);
+
+        assertEquals(List.of("Python 1/3", "C++ 1/3"), got.stream().map(com.pair.domain.taskgen.dto.GenStepDto::detail).toList());
+        assertTrue(got.stream().allMatch(g -> g.key() == com.pair.domain.taskgen.entity.GenStep.TRANSLATE));
+    }
+
+    @Test
     void failingLanguageIsRetranslatedAloneWithFeedback() {
         TranslationDto missingTest = new TranslationDto(LanguageVariantFixtures.python().files(),
                 List.of(new FileDraft("test/shop/test_hidden_price.py", LanguageVariantFixtures.PY_HIDDEN.replace("def test_bulk_discount", "def helper_only"))),
                 LanguageVariantFixtures.python().solution(), LanguageVariantFixtures.python().altSolutions(), LanguageVariantFixtures.python().wrongFixes());
         FakeTranslator ai = new FakeTranslator().reply("Python", missingTest, LanguageVariantFixtures.python()).reply("C++", LanguageVariantFixtures.cpp());
 
-        var o = service(ai, true, 2, false).generate(LanguageVariantFixtures.form(), LanguageVariantFixtures.java(), steps::add);
+        var o = service(ai, true, 2, false).generate(LanguageVariantFixtures.form(), LanguageVariantFixtures.java(), s -> steps.add(s.text()));
 
         assertTrue(of(o, "PYTHON").passed());
         assertEquals(2, of(o, "PYTHON").attempts());
@@ -78,7 +88,7 @@ class LanguageVariantServiceTest {
                 LanguageVariantFixtures.cpp().solution(), LanguageVariantFixtures.cpp().altSolutions(), LanguageVariantFixtures.cpp().wrongFixes());
         FakeTranslator ai = new FakeTranslator().reply("Python", LanguageVariantFixtures.python()).reply("C++", wrongInput);
 
-        var o = service(ai, true, 2, false).generate(LanguageVariantFixtures.form(), LanguageVariantFixtures.java(), steps::add);
+        var o = service(ai, true, 2, false).generate(LanguageVariantFixtures.form(), LanguageVariantFixtures.java(), s -> steps.add(s.text()));
 
         assertTrue(of(o, "PYTHON").passed());
         LanguageVariantDto cpp = of(o, "CPP");
@@ -121,7 +131,7 @@ class LanguageVariantServiceTest {
         FakeTranslator ai = new FakeTranslator().reply("Python", LanguageVariantFixtures.python()).reply("C++", LanguageVariantFixtures.cpp());
         var svc = service(ai, false, 2, false);
 
-        var o = svc.generate(LanguageVariantFixtures.form(), LanguageVariantFixtures.java(), steps::add);
+        var o = svc.generate(LanguageVariantFixtures.form(), LanguageVariantFixtures.java(), s -> steps.add(s.text()));
 
         assertNotNull(o.skipped());
         assertTrue(o.skipped().contains("local"));
@@ -149,7 +159,7 @@ class LanguageVariantServiceTest {
             }
         }.reply("C++", LanguageVariantFixtures.cpp());
 
-        var o = service(ai, true, 1, false).generate(LanguageVariantFixtures.form(), LanguageVariantFixtures.java(), steps::add);
+        var o = service(ai, true, 1, false).generate(LanguageVariantFixtures.form(), LanguageVariantFixtures.java(), s -> steps.add(s.text()));
 
         assertFalse(of(o, "PYTHON").passed());
         assertEquals(2, of(o, "PYTHON").attempts());
