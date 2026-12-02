@@ -4,6 +4,7 @@ import static com.pair.domain.taskgen.service.GenTextService.nz;
 
 import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
+import com.pair.domain.taskgen.dto.OutputCaseDto;
 import com.pair.infra.sandbox.CodeRunner.RunResult;
 import com.pair.infra.sandbox.CodeRunner.TestCase;
 import com.pair.infra.sandbox.SourceLanguage;
@@ -12,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
@@ -34,6 +36,14 @@ final class EquivalenceCheckService {
     static final String MENTIONS = "M8 설명이 말하는 자료가 그 언어 파일에 있음";
 
     private static final int SHOWN = 4;
+
+    // 출력 비교형 M8(같은 입력 → 같은 출력). 테스트 이름·입력값·API 모양 비교는 쓰지 않는다(Main 을 코드로 만들어 API 는 컴파일로 확인)
+    static final String OUT_SOLVED = "M8 정답 출력이 Java 와 같음";
+    static final String OUT_REPRO = "M8 정답 출력이 실행마다 같음";
+    static final String OUT_START = "M8 시작 코드의 불일치 사례가 Java 와 같음";
+    static final String OUT_WRONG = "M8 오답마다 불일치 사례가 Java 와 같음";
+    static final String OUT_ALT = "M8 다른 풀이가 모든 사례에서 Java 와 같음";
+    static final String OUT_TIME = "M8 각 사례가 시간 안에 끝남";
 
     /** 한 언어판의 실행 결과 3종: 시작 코드+숨은 테스트, 정답+숨은 테스트, 오답마다(시작 코드+오답+숨은 테스트) */
     record Runs(RunResult startHidden, RunResult solved, List<RunResult> wrong) {}
@@ -71,6 +81,91 @@ final class EquivalenceCheckService {
         out.add(api(java, target));
         out.add(mentions(java, target));
         return out;
+    }
+
+    /**
+     * 출력 비교형 M8: 번역본이 Java 와 같은 입력에서 같은 출력을 내는지. 정답은 Java 기대 출력과 전 사례 같고 두 번 돌려도 같아야 하며,
+     * 시작 코드의 불일치 사례 집합, 오답마다의 불일치 사례 집합이 Java 와 같고, 다른 풀이는 전 사례 같아야 한다.
+     * 다르면 사례마다 입력, Java 출력, 번역 출력을 적어 다시 번역할 때 넘긴다
+     */
+    static List<GenCheckResultDto> output(OutputRunService java, OutputRunService target) {
+        List<GenCheckResultDto> out = new ArrayList<>();
+        OutputCaseService.Outputs solved = target.solved();
+        Map<String, String> differ = target.mismatches(solved);
+        out.add(!solved.compiled() ? new GenCheckResultDto(OUT_SOLVED, false, "번역한 정답이 Main 과 함께 컴파일되지 않습니다: " + solved.compileProblem())
+                : differ.isEmpty() ? new GenCheckResultDto(OUT_SOLVED, true, "번역한 정답이 사례 " + target.cases().size() + "개 모두 Java 기대 출력과 같습니다.")
+                : new GenCheckResultDto(OUT_SOLVED, false, "번역한 정답이 Java 와 다른 사례 " + differ.size() + "개: "
+                        + String.join(" / ", differ.keySet().stream().limit(SHOWN).map(n -> target.describe(n, solved, "번역 출력")).toList())));
+        if (solved.compiled() && differ.isEmpty()) {
+            OutputCaseService.Outputs again = target.solvedAgain();
+            List<String> unstable = target.cases().stream().map(OutputCaseDto::name)
+                    .filter(n -> !Objects.equals(solved.outputs().get(n), again.outputs().get(n))).toList();
+            out.add(unstable.isEmpty() ? new GenCheckResultDto(OUT_REPRO, true, "번역한 정답을 두 번 돌린 출력이 같습니다.")
+                    : new GenCheckResultDto(OUT_REPRO, false, "번역한 정답을 두 번 돌린 출력이 다른 사례: " + unstable
+                            + ". 순서 없는 모음(Python set, C++ unordered_map)의 순서를 출력에 쓰지 말고 Java 와 같은 순서로 만드세요."));
+        }
+        out.add(sameMismatches(OUT_START, "시작 코드", java, java.start(), target, target.start()));
+        out.add(wrongSame(java, target));
+        out.add(altSame(target));
+        out.add(time(target));
+        return out;
+    }
+
+    /** 두 실행의 불일치 사례 집합이 같은가. 다르면 사례마다 Java 출력과 번역 출력을 보인다 */
+    private static GenCheckResultDto sameMismatches(String name, String label, OutputRunService java, OutputCaseService.Outputs javaRun,
+            OutputRunService target, OutputCaseService.Outputs targetRun) {
+        if (!targetRun.compiled()) return new GenCheckResultDto(name, false, "번역한 " + label + "가 Main 과 함께 컴파일되지 않습니다: " + targetRun.compileProblem());
+        Set<String> want = java.mismatches(javaRun).keySet(), have = target.mismatches(targetRun).keySet();
+        if (want.equals(have)) return new GenCheckResultDto(name, true, label + "의 불일치 사례가 Java 와 같습니다(" + want.size() + "개).");
+        List<String> parts = new ArrayList<>();
+        for (var c : target.cases()) {
+            boolean w = want.contains(c.name()), h = have.contains(c.name());
+            if (w == h) continue;
+            parts.add(c.name() + " 입력 " + OutputRunService.lines(c.input()) + ": Java " + label + " 출력 " + shownOutput(javaRun, c.name()) + "(" + (w ? "기대와 다름" : "기대와 같음")
+                    + "), 번역 " + label + " 출력 " + shownOutput(targetRun, c.name()) + "(" + (h ? "기대와 다름" : "기대와 같음") + ")");
+        }
+        return new GenCheckResultDto(name, false, label + "의 불일치 사례가 Java 와 다릅니다: " + String.join(" / ", parts.stream().limit(SHOWN).toList())
+                + (parts.size() > SHOWN ? " 외 " + (parts.size() - SHOWN) + "개" : "") + ". 같은 입력에서 Java " + label + "와 같은 출력이 나오게 옮기세요.");
+    }
+
+    private static String shownOutput(OutputCaseService.Outputs o, String name) {
+        if (!o.compiled()) return "(컴파일 안 됨)";
+        if (o.failed().containsKey(name)) return "(" + o.failed().get(name) + ")";
+        return OutputRunService.lines(o.outputs().get(name));
+    }
+
+    private static GenCheckResultDto wrongSame(OutputRunService java, OutputRunService target) {
+        List<OutputRunService.Variant> jw = java.wrong(), tw = target.wrong();
+        if (jw.size() != tw.size()) return new GenCheckResultDto(OUT_WRONG, false, "오답 수가 Java(" + jw.size() + ")와 다릅니다(" + tw.size() + "). 오답을 같은 순서로 모두 옮기세요.");
+        List<String> bad = new ArrayList<>();
+        for (int i = 0; i < jw.size(); i++) {
+            GenCheckResultDto r = sameMismatches(OUT_WRONG, "오답 " + (i + 1), java, jw.get(i).outputs(), target, tw.get(i).outputs());
+            if (!r.ok()) bad.add(r.detail());
+        }
+        return bad.isEmpty() ? new GenCheckResultDto(OUT_WRONG, true, "오답 " + jw.size() + "개 모두 불일치 사례가 Java 와 같습니다.") : new GenCheckResultDto(OUT_WRONG, false, String.join(" / ", bad));
+    }
+
+    private static GenCheckResultDto altSame(OutputRunService target) {
+        List<String> bad = new ArrayList<>();
+        for (var a : target.alt()) {
+            if (!a.outputs().compiled()) {
+                bad.add("번역한 " + a.label() + " 이 Main 과 함께 컴파일되지 않습니다: " + a.outputs().compileProblem());
+                continue;
+            }
+            Map<String, String> differ = target.mismatches(a.outputs());
+            if (!differ.isEmpty()) bad.add("번역한 " + a.label() + " 이 Java 와 다른 사례: " + String.join(" / ", differ.keySet().stream().limit(SHOWN).map(n -> target.describe(n, a.outputs(), "번역 출력")).toList()));
+        }
+        return bad.isEmpty() ? new GenCheckResultDto(OUT_ALT, true, "번역한 다른 풀이 " + target.alt().size() + "개 모두 모든 사례에서 Java 기대 출력과 같습니다.")
+                : new GenCheckResultDto(OUT_ALT, false, String.join(" / ", bad));
+    }
+
+    private static GenCheckResultDto time(OutputRunService target) {
+        List<String> bad = new ArrayList<>();
+        if (!OutputRunService.timeouts(target.start()).isEmpty()) bad.add("시작 코드 " + OutputRunService.timeouts(target.start()));
+        if (!OutputRunService.timeouts(target.solved()).isEmpty()) bad.add("정답 " + OutputRunService.timeouts(target.solved()));
+        for (var w : target.wrong()) if (!OutputRunService.timeouts(w.outputs()).isEmpty()) bad.add(w.label() + " " + OutputRunService.timeouts(w.outputs()));
+        for (var a : target.alt()) if (!OutputRunService.timeouts(a.outputs()).isEmpty()) bad.add(a.label() + " " + OutputRunService.timeouts(a.outputs()));
+        return bad.isEmpty() ? new GenCheckResultDto(OUT_TIME, true, "모든 실행이 사례마다 시간 안에 끝났습니다.") : new GenCheckResultDto(OUT_TIME, false, "시간 초과: " + String.join(" / ", bad));
     }
 
     private static GenCheckResultDto names(DevDraftDto java, DevDraftDto target) {
