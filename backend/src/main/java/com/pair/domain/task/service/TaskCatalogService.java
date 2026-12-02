@@ -49,6 +49,15 @@ public class TaskCatalogService {
         return require(t.getParentTaskId()).getCode();
     }
 
+    /** language 가 있으면 그 언어판의 내용 code(묶음에 없으면 IllegalArgumentException). null 이면 definitionCode 와 같다 */
+    @Transactional(readOnly = true)
+    public String definitionCode(Task t, String language) {
+        String code = definitionCode(t);
+        if (language == null) return code;
+        return allVariants(code).stream().filter(v -> v.language().equals(language)).map(Variant::id).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("이 과제에는 " + language + " 판이 없습니다."));
+    }
+
     @Transactional(readOnly = true)
     public TaskDefDto definition(String code) {
         return definitions.get(definitionCode(require(code)));

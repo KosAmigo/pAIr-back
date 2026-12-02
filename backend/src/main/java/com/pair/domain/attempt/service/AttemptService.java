@@ -91,6 +91,40 @@ public class AttemptService {
         return a;
     }
 
+    /** 응시에서 고를 수 있는 언어(기준 판 먼저). 언어판이 없으면 하나 */
+    public List<String> languages(AttemptStateDto a) {
+        return catalog.allVariants(a.taskId()).stream().map(TaskCatalogService.Variant::language).toList();
+    }
+
+    /** 지금 쓰는 언어(java | python | cpp) */
+    public String language(AttemptStateDto a) {
+        return SourceLanguage.of(tasks.visibleFiles(a.taskId()).keySet()).name().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /**
+     * 풀이 중인 개발 과제의 언어를 바꾼다. 작업 파일은 그 언어판의 시작 파일로 초기화한다(쓰던 코드는 버린다).
+     * 같은 언어를 다시 고르면 아무것도 하지 않는다.
+     */
+    public AttemptStateDto changeLanguage(String id, String language) {
+        synchronized (lock(id)) {
+            AttemptStateDto a = store.load(id);
+            if (a.status() != AttemptStateDto.Status.SOLVING) {
+                throw new com.pair.global.error.ConflictException("이미 제출한 응시는 언어를 바꿀 수 없습니다.");
+            }
+            if (!tasks.get(a.taskId()).isDev()) throw new IllegalArgumentException("개발 과제만 언어를 바꿀 수 있습니다.");
+            String target = language == null ? "" : language.toLowerCase(java.util.Locale.ROOT);
+            if (target.equals(language(a))) return a;
+            if (!languages(a).contains(target)) throw new IllegalArgumentException("이 과제에서 고를 수 없는 언어입니다: " + language);
+            Attempt r = registry.find(id).orElseThrow(() -> new java.util.NoSuchElementException("없는 응시입니다: " + id));
+            String code = catalog.definitionCode(catalog.require(r.getTaskId()), target);
+            transactions.executeWithoutResult(s -> {
+                store.replaceWorkspace(id, target, tasks.visibleFiles(code));
+                store.appendEvent(id, "language", Map.of("language", target, "taskId", code));
+            });
+            return store.load(id);
+        }
+    }
+
     public String assistantModel() {
         return props.assistant().model();
     }

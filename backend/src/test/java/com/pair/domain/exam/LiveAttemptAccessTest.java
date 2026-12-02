@@ -102,7 +102,7 @@ class LiveAttemptAccessTest extends BearerIntegrationTest {
             "GET|", "GET|/file", "PUT|/file", "POST|/build", "POST|/run", "POST|/diagnostics", "POST|/complete", "POST|/definition",
             "POST|/chat", "POST|/chat/stream", "GET|/attachments/1", "POST|/edits", "GET|/questions", "PUT|/questions/1/answer",
             "GET|/materials", "GET|/materials/file", "GET|/materials/pages", "POST|/submit", "POST|/followups",
-            "POST|/rescore", "GET|/report", "GET|/checkpoints", "GET|/tree", "GET|/compare", "GET|/compare/files" }, delimiter = '|')
+            "POST|/rescore", "POST|/language", "GET|/report", "GET|/checkpoints", "GET|/tree", "GET|/compare", "GET|/compare/files" }, delimiter = '|')
     void 번호만_알거나_다른_응시자의_토큰이면_모두_막는다(String method, String path) throws Exception {
         String p = path == null ? "" : path;
         mvc.perform(call(method, p)).andExpect(status().isUnauthorized());

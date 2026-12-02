@@ -46,17 +46,17 @@ public class TaskMaterialService {
 
     @Transactional(readOnly = true)
     public List<Material> listForAttempt(long attemptId) {
-        return list(contentTaskId(attemptTask(attemptId)));
+        return list(attemptContentTaskId(attemptId));
     }
 
     @Transactional(readOnly = true)
     public PdfFile fileForAttempt(long attemptId, String path) {
-        return file(contentTaskId(attemptTask(attemptId)), path);
+        return file(attemptContentTaskId(attemptId), path);
     }
 
     @Transactional(readOnly = true)
     public List<PageText> pagesForAttempt(long attemptId, String path, String pagesParam) {
-        return pageTexts(contentTaskId(attemptTask(attemptId)), path, pagesParam);
+        return pageTexts(attemptContentTaskId(attemptId), path, pagesParam);
     }
 
     /** 채팅에 붙일 PDF 쪽 글. pages 는 쪽 번호를 "1-3,5" 처럼 꼭 지정해야 한다(문서 전체를 몰래 보내지 않기 위해) */
@@ -65,7 +65,7 @@ public class TaskMaterialService {
     @Transactional(readOnly = true)
     public AttachText attachForAttempt(long attemptId, String path, String pagesParam) {
         if (pagesParam == null || pagesParam.isBlank()) throw new IllegalArgumentException("PDF 는 첨부할 쪽을 지정해 주세요. 예: 1-2");
-        long taskId = contentTaskId(attemptTask(attemptId));
+        long taskId = attemptContentTaskId(attemptId);
         TaskFile f = require(taskId, path);
         List<PageText> texts = pageTexts(taskId, path, pagesParam);
         StringBuilder text = new StringBuilder();
@@ -106,12 +106,13 @@ public class TaskMaterialService {
     /** 응시의 작업 파일이 과제에서 읽기 전용(task_files.read_only)으로 정해졌는지. 과제에 없는 경로(새로 만든 파일)는 아니다 */
     @Transactional(readOnly = true)
     public boolean readOnlyForAttempt(long attemptId, String path) {
-        return files.findByTaskIdAndPath(contentTaskId(attemptTask(attemptId)), path).map(TaskFile::isReadOnly).orElse(false);
+        return files.findByTaskIdAndPath(attemptContentTaskId(attemptId), path).map(TaskFile::isReadOnly).orElse(false);
     }
 
-    private Task attemptTask(long attemptId) {
+    /** 응시가 지금 쓰는 내용 과제(실전 복사본은 원본, 언어를 바꿨으면 그 언어판)의 번호 */
+    private long attemptContentTaskId(long attemptId) {
         var a = attempts.findById(attemptId).orElseThrow(() -> new NoSuchElementException("없는 응시입니다: " + attemptId));
-        return catalog.require(a.getTaskId());
+        return catalog.require(catalog.definitionCode(catalog.require(a.getTaskId()), a.getLanguage())).getId();
     }
 
     /** 실전 복사본이면 원본 과제의 번호 */
