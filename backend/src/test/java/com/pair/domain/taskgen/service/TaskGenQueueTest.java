@@ -100,6 +100,50 @@ class TaskGenQueueTest extends ExamIntegrationTest {
     }
 
     @Test
+    @DisplayName("진행 알림이 단계 키, 시도, 세부, 다시 도는 단계로 저장되고 응답에 직군별 단계 계획이 같이 나간다. 배치 결과를 기다리면 세부가 결과 기다리는 중")
+    @SuppressWarnings("ResultOfMethodCallIgnored")
+    void structuredStepInStatus() throws Exception {
+        CountDownLatch gate = new CountDownLatch(1);
+        DevTaskGeneratorService dev = mock(DevTaskGeneratorService.class);
+        when(dev.generate(any(), anyLong(), any())).thenAnswer(inv -> {
+            java.util.function.Consumer<com.pair.domain.taskgen.dto.GenStepDto> onStep = inv.getArgument(2);
+            onStep.accept(new com.pair.domain.taskgen.dto.GenStepDto(com.pair.domain.taskgen.entity.GenStep.TRANSLATE, "언어판 번역 중: C++ 2/3", 2, "C++ 2/3",
+                    List.of(com.pair.domain.taskgen.entity.GenStep.WRITING, com.pair.domain.taskgen.entity.GenStep.ANSWER)));
+            gate.await(10, TimeUnit.SECONDS);
+            return outcome("s-" + UUID.randomUUID().toString().substring(0, 8));
+        });
+        TaskGenJobService s = service(dev, uniqueEnv(), 5, true);
+        String id = s.start(form("steps"), 1L, "BATCH", 3, null);
+        s.tick();
+        await(() -> "TRANSLATE".equals(s.status(id).stepKey()));
+        var st = s.status(id);
+        assertThat(st.step()).isEqualTo("언어판 번역 중: C++ 2/3");
+        assertThat(st.attempt()).isEqualTo(2);
+        assertThat(st.stepDetail()).isEqualTo("C++ 2/3");
+        assertThat(st.redoKeys()).containsExactly("WRITING", "ANSWER");
+        assertThat(st.steps()).extracting(com.pair.domain.taskgen.dto.StepPlanDto::key)
+                .containsExactly("BLUEPRINT", "WRITING", "CODE", "ANSWER", "FILLER", "CODE_CHECK", "GATE", "SOLO", "TRANSLATE", "SAVE");
+        assertThat(st.steps()).extracting(com.pair.domain.taskgen.dto.StepPlanDto::group)
+                .containsExactly("BUILD", "BUILD", "BUILD", "BUILD", "BUILD", "CHECK", "CHECK", "CHECK", "CHECK", "SAVE");
+        callRepo.save(com.pair.domain.taskgen.entity.TaskGenCall.pendingBatch(UUID.randomUUID().toString(), id, "h", 0, "REVIEW", null, "openai", "batch_9",
+                java.time.Instant.now()));
+        assertThat(s.status(id).stepDetail()).isEqualTo("결과 기다리는 중");
+        gate.countDown();
+        await(() -> s.status(id).status() == State.DONE);
+    }
+
+    @Test
+    @DisplayName("비개발 작업의 단계 계획은 9단계(문항 있음, 시작 코드와 번역 없음), 이름에 가운데점이 없다")
+    void bizStepPlan() {
+        var biz = new TaskGenRequest("BIZ", "캠페인", "지표", "SELF", 60, List.of("usage"));
+        TaskGenJobService s = service(mock(DevTaskGeneratorService.class), uniqueEnv(), 5, false);
+        var steps = s.status(s.start(biz, 1L)).steps();
+        assertThat(steps).extracting(com.pair.domain.taskgen.dto.StepPlanDto::key)
+                .containsExactly("BLUEPRINT", "FILLER", "WRITING", "QUESTIONS", "ANSWER", "CODE_CHECK", "GATE", "SOLO", "SAVE");
+        assertThat(steps).extracting(com.pair.domain.taskgen.dto.StepPlanDto::name).noneMatch(n -> n.contains("\u00b7"));
+    }
+
+    @Test
     @DisplayName("상한 2에 3개를 넣으면 2개 RUNNING, 1개 QUEUED(순번 1). 하나가 끝나면 세 번째가 시작한다")
     @SuppressWarnings("ResultOfMethodCallIgnored") // 풀어 줄 때까지만 기다리고 시간 초과 결과는 쓰지 않는다
     void queueRespectsLimit() throws Exception {

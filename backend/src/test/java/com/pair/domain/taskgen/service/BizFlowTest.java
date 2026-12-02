@@ -155,7 +155,7 @@ class BizFlowTest {
     }
 
     private TaskGeneratorService.Outcome generate() {
-        return generator.generate(BizFixtures.form(), 1L, steps::add);
+        return generator.generate(BizFixtures.form(), 1L, s -> steps.add(s.text()));
     }
 
     private static BizDraftDto wrongAnswers(String code) {
@@ -182,7 +182,7 @@ class BizFlowTest {
         assertThat(o.passed()).isTrue();
         assertThat(o.attempts()).isEqualTo(1);
         assertThat(o.checks()).hasSize(20);
-        assertThat(steps).containsExactly("생성 중", "확인 중", "저장 중");
+        assertThat(steps).containsExactly("생성 중", "확인 중", "AI 단독 풀이 중", "저장 중");
         assertThat(solver.lastModel).isEqualTo("claude-sonnet-5-5");
 
         Task t = records.findByCode("biz-pass").orElseThrow();
@@ -286,7 +286,7 @@ class BizFlowTest {
         assertThat(o.attempts()).isEqualTo(2);
         assertThat(o.taskCode()).isEqualTo("biz-retry-2");
         assertThat(ai.users.get(1)).contains(BizCheckService.CALC).contains("11111");
-        assertThat(steps).containsExactly("생성 중", "확인 중", "다시 생성 중", "확인 중", "저장 중");
+        assertThat(steps).containsExactly("생성 중", "확인 중", "다시 생성 중", "확인 중", "AI 단독 풀이 중", "저장 중");
         assertThat(records.findByCode("biz-retry-1")).isEmpty();
     }
 
@@ -328,14 +328,14 @@ class BizFlowTest {
         ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000"));
         ai.soloScript.add(BizFixtures.solo("1", "2", "21080", "2000"));
         var live = new com.pair.domain.taskgen.dto.TaskGenRequest("BIZ", "저가 요금제 출시 여부", "설문 의향을 실제 전환율로 보정하지 않음", "LIVE", 60);
-        var o = generator.generate(live, 1L, steps::add);
+        var o = generator.generate(live, 1L, s -> steps.add(s.text()));
 
         assertThat(o.passed()).isTrue();
         assertThat(o.attempts()).isEqualTo(1);
         assertThat(o.taskCode()).isEqualTo("biz-live-1");
         assertThat(ai.users).hasSize(1);
         assertThat(ai.soloUsers).hasSize(2);
-        assertThat(steps).containsExactly("생성 중", "확인 중", "저장 중");
+        assertThat(steps).containsExactly("생성 중", "확인 중", "AI 단독 풀이 중", "저장 중");
         assertThat(o.checks()).filteredOn(c -> c.name().equals(BizSoloSolveService.NAME)).singleElement().satisfies(c -> {
             assertThat(c.ok()).isTrue();
             assertThat(c.level()).isEqualTo(GenCheckResultDto.WARN);

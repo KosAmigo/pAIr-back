@@ -8,6 +8,8 @@ import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.dto.DevWritingDto;
 import com.pair.domain.taskgen.dto.FillerDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
+import com.pair.domain.taskgen.dto.GenStepDto;
+import com.pair.domain.taskgen.entity.GenStep;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import com.pair.global.config.TaskGenProperties;
 import java.util.Objects;
@@ -130,28 +132,28 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
         }
 
         @Override
-        DevDraftDto execute(StageRouteService.Plan plan, Consumer<String> onStep) {
+        DevDraftDto execute(StageRouteService.Plan plan, Consumer<GenStepDto> onStep) {
             Set<Stage> st = stagesOf(plan);
             boolean restart = restarts(plan);
             if (st.contains(Stage.BLUEPRINT)) {
-                onStep.accept(STEP_BLUEPRINT);
+                onStep.accept(GenStepDto.of(GenStep.BLUEPRINT, STEP_BLUEPRINT));
                 bp = blueprint(plan == null ? "" : StageRouteService.feedback(plan.all()));
             }
             if (st.contains(Stage.WRITING)) {
-                onStep.accept(STEP_WRITING);
+                onStep.accept(GenStepDto.of(GenStep.WRITING, STEP_WRITING));
                 String fb = restart ? "" : TaskWritingService.writerFeedback(plan.byStage().get(Stage.WRITING), visibleText());
                 writing = write(fb);
             }
             if (st.contains(Stage.CODE)) {
-                onStep.accept(STEP_CODE);
+                onStep.accept(GenStepDto.of(GenStep.CODE, STEP_CODE));
                 code = writeCode(restart ? "" : StageRouteService.feedback(plan.byStage().get(Stage.CODE)));
             }
             if (st.contains(Stage.ANSWER)) {
-                onStep.accept(STEP_ANSWER);
+                onStep.accept(GenStepDto.of(GenStep.ANSWER, STEP_ANSWER));
                 answer = answer(restart ? "" : StageRouteService.feedback(plan.byStage().get(Stage.ANSWER)));
             }
             if (e6 && st.contains(Stage.FILLER)) {
-                onStep.accept(STEP_FILLER);
+                onStep.accept(GenStepDto.of(GenStep.FILLER, STEP_FILLER));
                 filler = fill(restart ? "" : StageRouteService.feedback(plan.byStage().get(Stage.FILLER)));
             }
             DevDraftDto draft = TaskAssemblyService.dev(form, bp, writing, code, answer, filler);

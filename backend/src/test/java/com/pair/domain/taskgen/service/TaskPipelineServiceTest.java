@@ -12,6 +12,8 @@ import com.pair.domain.taskgen.dto.DevCodeDto;
 import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.dto.DevWritingDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
+import com.pair.domain.taskgen.dto.GenStepDto;
+import com.pair.domain.taskgen.entity.GenStep;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import com.pair.global.config.TaskGenProperties;
 import java.util.ArrayDeque;
@@ -144,6 +146,21 @@ class TaskPipelineServiceTest {
             assertThat(u.outputTokens()).isEqualTo(200);
         });
         assertThat(ai.users.get(3)).contains("[응시자에게 보이는 글]").contains("PaymentDiscountTest").contains("totalsExactly");
+    }
+
+    @Test
+    @DisplayName("진행 알림: DEV 는 설계도, 글, 시작 코드, 정답 키 순서이고 BIZ 는 설계도, 글, 문항, 정답 키 순서")
+    void stepKeysFollowPlan() {
+        List<GenStepDto> dev = new ArrayList<>();
+        devRun(devAi()).create(dev::add);
+        assertThat(dev).extracting(GenStepDto::key).containsExactly(GenStep.BLUEPRINT, GenStep.WRITING, GenStep.CODE, GenStep.ANSWER);
+        assertThat(dev).extracting(GenStepDto::text).containsExactly(TaskPipelineService.STEP_BLUEPRINT, TaskPipelineService.STEP_WRITING,
+                TaskPipelineService.STEP_CODE, TaskPipelineService.STEP_ANSWER);
+
+        List<GenStepDto> biz = new ArrayList<>();
+        StageAi ai = new StageAi().add(BlueprintDto.class, bizBlueprint()).add(BizWritingDto.class, bizWriting("")).add(BizQuestionsDto.class, bizQuestions()).add(BizAnswerDto.class, bizAnswer());
+        bizRun(ai).create(biz::add);
+        assertThat(biz).extracting(GenStepDto::key).containsExactly(GenStep.BLUEPRINT, GenStep.WRITING, GenStep.QUESTIONS, GenStep.ANSWER);
     }
 
     @Test

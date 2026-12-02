@@ -100,7 +100,7 @@ public class VariantBackfillService {
             return;
         }
         DevDraftRestoreService.Restored r = restore.restore(t);
-        LanguageVariantService.Outcome o = variants.generate(r.form(), r.draft(), step -> set(code, State.RUNNING, null, step, List.of()));
+        LanguageVariantService.Outcome o = variants.generate(r.form(), r.draft(), step -> set(code, State.RUNNING, null, step.text(), List.of()));
         if (o.skipped() != null) {
             set(code, State.FAILED, o.skipped(), null, List.of());
             return;

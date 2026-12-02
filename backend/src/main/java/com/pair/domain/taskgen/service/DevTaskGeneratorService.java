@@ -4,6 +4,8 @@ import com.pair.domain.task.dto.AiLimitsDto;
 import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
+import com.pair.domain.taskgen.dto.GenStepDto;
+import com.pair.domain.taskgen.entity.GenStep;
 import com.pair.domain.taskgen.dto.LanguageVariantDto;
 import com.pair.domain.taskgen.repository.GeneratedTaskRepository;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
@@ -138,7 +140,8 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
      * 한 언어라도 재번역까지 해서 끝내 통과하지 못하면 이 생성을 실패로 처리하고 언어판은 하나도 저장하지 않는다(부분 저장 금지)
      */
     @Override
-    protected Extra afterChecks(TaskGenRequest form, DevDraftDto draft, List<GenCheckResultDto> results, java.util.function.Consumer<String> onStep) {
+    protected Extra afterChecks(TaskGenRequest form, DevDraftDto draft, List<GenCheckResultDto> results, java.util.function.Consumer<GenStepDto> onStep) {
+        if (solo != null && solo.enabled() && results.stream().noneMatch(GenCheckResultDto::needsRegeneration)) onStep.accept(GenStepDto.of(GenStep.SOLO, STEP_SOLO));
         Extra base = afterChecks(form, draft, results);
         VARIANTS.set(List.of());
         if (variants == null || variants.skipsAllLanguages()) return base;
