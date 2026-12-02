@@ -53,6 +53,10 @@ public class RollbackService {
 
         Attempt fork = registry.save(Attempt.forkedSelf(userId, source.getTaskId(),
                 source.getAssistantModel(), cp.getId(), Instant.now()));
+        if (source.getLanguage() != null) {
+            fork.changeLanguage(source.getLanguage());
+            registry.save(fork);
+        }
         String forkId = String.valueOf(fork.getId());
         store.create(new AttemptStateDto(forkId, original.taskId(), source.getProvider(), source.getAssistantModel(),
                         fork.getStartedAt(), null, null, null, AttemptStateDto.Status.SOLVING, List.of(), null, null),

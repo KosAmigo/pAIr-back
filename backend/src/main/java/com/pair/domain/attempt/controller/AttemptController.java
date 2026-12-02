@@ -27,6 +27,7 @@ import com.pair.domain.attempt.dto.EditDecisionRequest;
 import com.pair.domain.attempt.dto.DiagnosticsRequest;
 import com.pair.domain.attempt.dto.CursorRequest;
 import com.pair.domain.attempt.dto.AttemptStateDto;
+import com.pair.domain.attempt.dto.ChangeLanguageRequest;
 import com.pair.domain.attempt.entity.Attempt;
 import com.pair.domain.attempt.repository.AttemptRepository;
 import com.pair.domain.attempt.service.AttemptService;
@@ -155,6 +156,8 @@ public class AttemptController {
         m.put("attempt", a);
         var def = tasks.get(a.taskId());
         m.put("task", def);
+        m.put("language", attempts.language(a));
+        m.put("languages", attempts.languages(a));
         // 응시 화면이 남은 턴·첨부 한도를 보여 준다. 과제에 제한이 없으면 전역 설정
         var lim = def.aiLimits();
         Map<String, Object> ai = new LinkedHashMap<>();
@@ -189,6 +192,13 @@ public class AttemptController {
     public Map<String, Object> save(@PathVariable String id, @RequestParam String path, @RequestBody SaveFileRequest req) {
         attempts.saveFile(id, path, req.content() == null ? "" : req.content());
         return Map.of("saved", true);
+    }
+
+    /** 풀이 중 언어 바꾸기: 작업 파일은 그 언어판의 시작 파일로 초기화된다 */
+    @PostMapping("/attempts/{id}/language")
+    public Map<String, Object> changeLanguage(@PathVariable String id, @RequestBody ChangeLanguageRequest req) {
+        AttemptStateDto a = attempts.changeLanguage(id, req.language());
+        return Map.of("taskId", a.taskId(), "language", attempts.language(a), "languages", attempts.languages(a));
     }
 
     @PostMapping("/attempts/{id}/build")
