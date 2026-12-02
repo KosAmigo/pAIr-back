@@ -13,6 +13,15 @@ public interface AttemptRepository extends JpaRepository<Attempt, Long> {
 
     List<Attempt> findByUserIdAndModeOrderByStartedAtDesc(Long userId, Attempt.Mode mode);
 
+    /** 이 회원의 응시를 모두 지운 것으로 표시한다(이미 지운 것은 그대로). 탈퇴 기록 파기가 쓴다. 바뀐 행 수 */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update Attempt a set a.deletedAt = :at where a.userId = :userId and a.deletedAt is null")
+    int hideAllOfUser(@Param("userId") Long userId, @Param("at") java.time.Instant at);
+
+    /** 이 회원의 응시 ID */
+    @Query("select a.id from Attempt a where a.userId = :userId")
+    List<Long> findIdsByUserId(@Param("userId") Long userId);
+
     /** 제출하지 않은 응시만 지운 것으로 표시한다. 바뀐 행 수(0이면 이미 지웠거나 제출을 마친 응시) */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
