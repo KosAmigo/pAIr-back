@@ -342,23 +342,16 @@ final class TaskPromptService {
             - taskFollowUp: one follow-up question built from "the thing to decide" and a generic frame (why you chose it, what if conditions change, would you ship it as is), phrased for this task. No fact values or material fields/columns, and no hint where to look.
             """ + KOREAN_STYLE;
 
-    /** 2단계(BIZ) 작성 ② 문서 하나: 그 문서 자리의 사실만 받아 그 문서의 쪽들만 쓴다(문서마다 동시에). docCount 는 문서 계획의 문서 수 */
-    public static String writingBizDoc(int minutes, boolean e6, int docCount, int csvChars) {
-        int n = Math.max(1, docCount);
-        String size;
-        if (e6) {
-            int ctx = AiLimitsDto.forMinutes(minutes).contextChars();
-            // 필요한 묶음(문서+CSV)이 한도의 45~55% 가 되도록, CSV 가 이미 차지한 만큼을 뺀 나머지를 문서가 나눈다
-            int lo = Math.max(1200, (int) (ctx * 0.45) - csvChars);
-            int hi = Math.max(lo + 600, (int) (ctx * 0.55) - csvChars);
-            size = "This document is " + lo / n + "–" + hi / n + " characters (the candidate must attach it; too short fails), 1–3 pages.";
-        } else {
-            size = "This document is about " + (minutes == 20 ? 2750 / n : 6500 / n) + " characters.";
-        }
+    /** 2단계(BIZ) 작성 ② 문서 하나: 그 문서 자리의 사실만 받아 그 문서의 쪽들만 쓴다(문서마다 동시에). 분량은 입력의 [이 문서의 분량] 줄(BizLengthService)이 정한다 */
+    static final String WRITING_BIZ_DOC = writingBizDoc();
+
+    private static String writingBizDoc() {
+        String size = "The input's [이 문서의 분량] line gives this document's body length (code computed it so the needed files fit the attachment limit and the kind cap); stay inside that range. Too short fails the size check, over the kind cap fails too.";
         return """
                 You write ONE business document a candidate reads, in Korean. You receive the situation, this document's path and role, the names of the other materials, the CSV tables and the facts placed in this document. Write documents with exactly one entry for this path; leave description and requirements as [] and taskFollowUp as "".
                 Rules:
                 - Insert every given fact sentence verbatim, values and wording unchanged. Each fact appears exactly once. Never leave a fact as a lone line; mix it into a paragraph with other content.
+                  Count the facts in the input and check each one is in your text before you answer (2026-12-02: a short mail dropped and reworded two long judgment facts, so the judgment point had no basis in the materials). A long fact stays whole: never shorten, split, reword or change its ending, even in a 메일 or 공문 with few lines; put two facts into one paragraph instead of dropping one. A fact sentence never goes inside a table cell.
                 - Outside the facts write only background: situation, people, workflow. No new rules, conditions, definitions or calculation methods. No new facts, causes or reasons, and no numeric values other than the given fact sentences (dates are fine; no amounts, counts or rates). To reach the length, add record content instead of narration: dated log lines (date, who, which item or system, what was done to it), lists of the named items, systems, columns and periods the situation and the CSV header/item names mention, agenda or checklist items, and who handled which step. Each such line names an item, a system, a column or a date. Also never copy CSV rows or list per-row CSV values (g26: documents re-listed the table, so one PDF alone held every number and the CSV was not needed); do not point at which fact matters or which option is right. Do not invent the content of the other materials.
                 - No "~해야 한다", no remark that two things differ, no explanation of causes.
                 - No requests addressed to the reader ("~해 주세요", "~해 달라", "회신 바랍니다"), no sentences that only close gaps ("그 밖의 조건은 없다", "~는 기록되어 있지 않다"), and never name other materials or files ("함께 참조하는 자료는 …").
@@ -372,6 +365,7 @@ final class TaskPromptService {
                 - Length by kind (the check rejects a longer document and the document is rewritten): 공문 ≤ 4000 characters of body with ≤ 12 numbered/가나 lines (about 8 numbered paragraphs, 1–2 pages); 메일 ≤ 3500 characters, ≤ 10 lines; 정산·대조서 ≤ 5500; 보고서 ≤ 6000 with ≤ 14 list lines (about 3 pages); 회의록 ≤ 6000 with ≤ 16 list lines; 정산·대조서 ≤ 12 list lines. A table has at most 8 rows, and all table lines of the document together (header rows included) at most 20. Cut repeated or filler lines instead of listing everything. These caps also apply when the size target above is larger: stop at the cap.
                 - 회의록 speech: one bullet is 2–3 sentences and at most 200 characters; when the same speaker covers another topic, start a new bullet with the speaker in **bold** again. Never write one bullet of ten lines.
                 - Sentence openings: never start sentences with a person ("윤하늘 주임이 …을 확인함", "박도현 대리가 …"); use the fact, figure or item as the subject ("집행률 96%, 목표 대비 4%p 미달", "6월 정산액 104,000원 확정"), and put the person in a table column or after the fact. The check counts the first word: at most 3 sentences in a document may start with the same word, including this document's own topic noun ("야간 …", "차량 …", "심사회 …", "예약 …") and a person's name; vary the subject (the item, the figure, the date, the system) or move such items into a table. In a table, the 기한 (deadline) column differs by row, never one date repeated.
+                  Openers already taken (2026-12-02: 5 of 5 tasks failed here; "콘텐츠파트 …" opened 4–5 sentences of one minute, "기업 …" 8 of one report): the input's [사실 문장 시작어] line lists the words the given facts already open with. Never open your own sentences with those words; give each of your sentences a different first word. Rotate the subject: the item ("보호구 교체분은 …"), the figure ("42건 가운데 …"), the period ("분기 말 기준으로 …"), the system or form ("장비대장에는 …"), the next step ("후속 조치로 …"). 나쁜 예: "콘텐츠파트는 9월 과정을 …" "콘텐츠파트 담당자는 …" "콘텐츠파트 회의에서 …" "콘텐츠파트 일정은 …" (four sentences, one opener). 좋은 예: "9월 과정은 …" "담당자 배정은 …" "회의에서 …" "일정 조정안으로 …". A date at the start does not count as a new opener: "2026-09-03에 …" "2026-09-10에 …" still opens with the next word.
                 - Pages: each page is a section; the layout joins pages continuously (no page break between them), and the code renumbers pages to the real PDF pages. Each ≤ 900 characters of body (the first page ≤ 700, because the head information takes room) and ≤ 30 lines. Background lines carry no numeric values (dates and names only). {{size}}
                 - Write it as a real company record (meeting notes, settlement record, execution confirmation, report). Never mention the task, candidate, AI assistant, plan template, or what a page covers (e.g. "이 페이지는 ~를 정리한다", "~결론을 덧붙이지 않는다"). Write what people did and the values they saw, like a record.
                   Every sentence carries a fact, number, judgment or request. Do not write sentences that only narrate actions (서류를 펼쳤다, 정돈했다, 묶어 두었다, 메모에 옮겼다) or only state a status (검토 중이다, 의견을 요청한다, 기록되어 있지 않다); three or more of these force a rewrite.
