@@ -406,6 +406,18 @@ class BizCheckServiceTest {
     }
 
     @Test
+    @DisplayName("회의록 굵은 발언자 이름표는 문장 시작어로 세지 않지만 발언 뒤 문장의 반복은 센다")
+    void speakerLabelNotCounted() {
+        String[] topics = {"노선 3개 증편안을", "배차 간격 12분 조정을", "정산표 양식 개정을", "고객 문의 7건 분류를", "차량 점검 일정을"};
+        StringBuilder minutes = new StringBuilder("## 2. 논의 내용\n");
+        for (String t : topics) minutes.append("- **고객지원팀 박도현**: ").append(t).append(" 검토함\n");
+        assertThat(BizCheckService.shapeProblem(List.of(minutes.toString()))).isNull();
+        StringBuilder same = new StringBuilder("## 2. 논의 내용\n");
+        for (String t : topics) same.append("- **고객지원팀 박도현**: 고객지원팀 ").append(t).append(" 검토함\n");
+        assertThat(BizCheckService.shapeProblem(List.of(same.toString()))).contains("되풀이");
+    }
+
+    @Test
     @DisplayName("관련 적은 문서 분량은 종류 상한으로 줄이고 줄인 만큼 여유 있는 파일에 나눈다")
     void fillerCapByKind() {
         var bp = new com.pair.domain.taskgen.dto.BlueprintDto("t", "s", "c", "BIZ", List.of(), "상황", List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, List.of(), List.of(), List.of(),

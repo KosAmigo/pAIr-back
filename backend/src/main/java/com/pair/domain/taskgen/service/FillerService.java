@@ -90,7 +90,8 @@ final class FillerService {
             sb.append("\n[함께 있는 다른 파일의 이름(내용은 모름, 이 파일들을 부르거나 인용하지 않는다)]\n");
             for (String n : bp.neededFiles()) sb.append("- ").append(n).append('\n');
             for (var o : bp.fillers()) if (!o.path().equals(f.path())) sb.append("- ").append(o.path()).append('\n');
-            sb.append("\n[파일 하나의 분량] 한글·코드 합쳐 약 ").append(charsByPath.getOrDefault(f.path(), 800)).append("자(이보다 짧으면 안 된다)\n");
+            int want = charsByPath.getOrDefault(f.path(), 800);
+            sb.append("\n[파일 하나의 분량] 한글·코드 합쳐 ").append(want).append("자 이상(모델은 보통 20% 짧게 쓴다: ").append(want + want / 10).append("자를 목표로 쓰고, 이보다 짧으면 다시 쓴다)\n");
             if (feedback != null && !feedback.isBlank()) sb.append('\n').append(feedback);
             out.add(sb.toString());
         }

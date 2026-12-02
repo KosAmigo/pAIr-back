@@ -789,7 +789,8 @@ public final class BizCheckService {
         List<Opening> out = new ArrayList<>();
         for (String page : pages) {
             for (String raw : page.split("\\R")) {
-                String t = raw.strip().replaceFirst("^-\\s+", "").replace("**", "");
+                // 회의록 발언 줄의 굵은 발언자("**고객지원팀 박도현**: ")는 문장 시작이 아니라 이름표다. 구성 검사(kindProblem)가 모든 발언 줄을 발언자로 시작하게 요구하므로 세지 않는다
+                String t = raw.strip().replaceFirst("^-\\s+", "").replaceFirst("^\\*\\*[^*]{1,40}\\*\\*\\s*[:：]?\\s*", "").replace("**", "");
                 if (t.isEmpty() || t.startsWith("#") || t.startsWith("|")) continue;
                 for (String sentence : t.split("(?<=[.!?])\\s+")) {
                     String body = leadingDateStripped(sentence.strip());
