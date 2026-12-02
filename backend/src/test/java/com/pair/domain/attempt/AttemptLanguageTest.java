@@ -1,6 +1,7 @@
 package com.pair.domain.attempt;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -22,6 +23,7 @@ import com.pair.domain.task.repository.TaskQuestionRepository;
 import com.pair.domain.task.repository.TaskRepository;
 import com.pair.domain.task.service.TaskCatalogService;
 import com.pair.global.config.BearerIntegrationTest;
+import com.pair.global.error.ConflictException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -34,7 +36,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-/** 풀이 중 언어 전환: 파일 초기화, 응시가 쓰는 내용 과제 교체, 실전 복사본, 거절 */
+/** 풀이 중 언어 전환(실전만): 파일 초기화, 응시가 쓰는 내용 과제 교체, 실전 복사본, 거절. 자가진단은 시작할 때 고른 언어로 간다 */
 class AttemptLanguageTest extends BearerIntegrationTest {
 
     private static final String PY = TestTasks.SELF_DEV + "-py";
@@ -82,78 +84,84 @@ class AttemptLanguageTest extends BearerIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"language\":\"" + language + "\"}"));
     }
 
-    @Test
-    void 조회_응답에_현재_언어와_고를_수_있는_언어가_있다() throws Exception {
-        mvc.perform(get("/api/attempts/{id}", id).header("Authorization", bearer())).andExpect(status().isOk())
-                .andExpect(jsonPath("$.language").value("java"))
-                .andExpect(jsonPath("$.languages[0]").value("java"))
-                .andExpect(jsonPath("$.languages[1]").value("python"));
-    }
-
-    @Test
-    void 언어를_바꾸면_쓰던_코드가_사라지고_그_언어판의_시작_파일로_바뀐다() throws Exception {
-        String first = store.readFiles(id).keySet().iterator().next();
-        attempts.saveFile(id, first, "// 내가 쓴 코드");
-
-        change(id, "python").andExpect(status().isOk()).andExpect(jsonPath("$.taskId").value(PY))
-                .andExpect(jsonPath("$.language").value("python"));
-
-        assertThat(store.readFiles(id)).containsOnlyKeys("src/order.py", "test/test_order.py");
-        assertThat(store.readFiles(id).get("src/order.py")).doesNotContain("내가 쓴");
-        assertThat(store.load(id).taskId()).isEqualTo(PY);
-        assertThat(registry.find(id).orElseThrow().getLanguage()).isEqualTo("python");
-        assertThat(store.events(id)).anyMatch(e -> "language".equals(e.path("type").asText()) && "python".equals(e.path("language").asText()));
-        mvc.perform(get("/api/attempts/{id}", id).header("Authorization", bearer()))
-                .andExpect(jsonPath("$.language").value("python")).andExpect(jsonPath("$.task.id").value(PY));
-    }
-
-    @Test
-    void 같은_언어를_다시_고르면_코드를_그대로_둔다() throws Exception {
-        String first = store.readFiles(id).keySet().iterator().next();
-        attempts.saveFile(id, first, "// 내가 쓴 코드");
-        change(id, "java").andExpect(status().isOk());
-        assertThat(store.readFiles(id).get(first)).isEqualTo("// 내가 쓴 코드");
-    }
-
-    @Test
-    void 다시_기준_언어로_돌아올_수_있다() throws Exception {
-        change(id, "python").andExpect(status().isOk());
-        change(id, "java").andExpect(status().isOk()).andExpect(jsonPath("$.taskId").value(TestTasks.SELF_DEV));
-        assertThat(store.load(id).taskId()).isEqualTo(TestTasks.SELF_DEV);
-    }
-
-    @Test
-    void 없는_언어는_400() throws Exception {
-        change(id, "cpp").andExpect(status().isBadRequest());
-        change(id, "ruby").andExpect(status().isBadRequest());
-    }
-
-    @Test
-    void 제출한_뒤에는_409() throws Exception {
-        attempts.submit(id);
-        change(id, "python").andExpect(status().isConflict());
-    }
-
-    @Test
-    void 비개발_과제는_400() throws Exception {
-        String biz = attempts.startSelf(TestTasks.SELF_BIZ, owner.user().id()).id();
-        change(biz, "python").andExpect(status().isBadRequest());
-    }
-
-    @Test
-    void 실전_복사본은_원본의_언어판을_찾는다() {
-        // 실전 복사본(3)은 원본(1)을 가리킨다
+    /** 실전 응시: 복사본(3)이 원본(1)을 가리킨다. 기준 언어(Java) 시작 파일 하나 */
+    private String live() {
         Attempt live = registry.save(Attempt.live(null, 3L, "test", Instant.now()));
         String liveId = String.valueOf(live.getId());
         store.create(new AttemptStateDto(liveId, TestTasks.SELF_DEV, "openai", "test", Instant.now(), null, null, null,
                 AttemptStateDto.Status.SOLVING, List.of(), null, null), Map.of("src/Order.java", "class Order {}"));
+        return liveId;
+    }
 
-        assertThat(attempts.languages(store.load(liveId))).containsExactly("java", "python");
+    @Test
+    void 자가진단_조회는_현재_언어_하나만_주고_전환은_거절한다() throws Exception {
+        mvc.perform(get("/api/attempts/{id}", id).header("Authorization", bearer())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.language").value("java"))
+                .andExpect(jsonPath("$.languages.length()").value(1));
+        change(id, "python").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("자가진단은 시작할 때 고른 언어로 풉니다."));
+        assertThat(store.load(id).taskId()).isEqualTo(TestTasks.SELF_DEV);
+    }
+
+    @Test
+    void 실전은_언어판_전체를_고를_수_있다() {
+        assertThat(attempts.languages(store.load(live()))).containsExactly("java", "python");
+    }
+
+    @Test
+    void 언어를_바꾸면_쓰던_코드가_사라지고_그_언어판의_시작_파일로_바뀐다() {
+        String liveId = live();
+        attempts.saveFile(liveId, "src/Order.java", "// 내가 쓴 코드");
+
         attempts.changeLanguage(liveId, "python");
 
-        assertThat(store.load(liveId).taskId()).isEqualTo(PY);
         assertThat(store.readFiles(liveId)).containsOnlyKeys("src/order.py", "test/test_order.py");
+        assertThat(store.readFiles(liveId).get("src/order.py")).doesNotContain("내가 쓴");
+        assertThat(store.load(liveId).taskId()).isEqualTo(PY);
+        assertThat(attempts.language(store.load(liveId))).isEqualTo("python");
+        assertThat(registry.find(liveId).orElseThrow().getLanguage()).isEqualTo("python");
+        // 응시의 과제 행은 그대로(회차 순서·제출 상태가 이것으로 정해진다)
         assertThat(registry.find(liveId).orElseThrow().getTaskId()).isEqualTo(3L);
         assertThat(catalog.definitionCode(catalog.require(3L), "python")).isEqualTo(PY);
+        assertThat(store.events(liveId)).anyMatch(e -> "language".equals(e.path("type").asText()) && "python".equals(e.path("language").asText()));
+    }
+
+    @Test
+    void 같은_언어를_다시_고르면_코드를_그대로_둔다() {
+        String liveId = live();
+        attempts.saveFile(liveId, "src/Order.java", "// 내가 쓴 코드");
+        attempts.changeLanguage(liveId, "java");
+        assertThat(store.readFiles(liveId).get("src/Order.java")).isEqualTo("// 내가 쓴 코드");
+    }
+
+    @Test
+    void 다시_기준_언어로_돌아올_수_있다() {
+        String liveId = live();
+        attempts.changeLanguage(liveId, "python");
+        attempts.changeLanguage(liveId, "java");
+        assertThat(store.load(liveId).taskId()).isEqualTo(TestTasks.SELF_DEV);
+    }
+
+    @Test
+    void 없는_언어는_400() {
+        String liveId = live();
+        assertThatThrownBy(() -> attempts.changeLanguage(liveId, "cpp")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> attempts.changeLanguage(liveId, "ruby")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void 제출한_뒤에는_409() {
+        String liveId = live();
+        attempts.submit(liveId);
+        assertThatThrownBy(() -> attempts.changeLanguage(liveId, "python")).isInstanceOf(ConflictException.class);
+    }
+
+    @Test
+    void 비개발_과제는_400() {
+        Attempt biz = registry.save(Attempt.live(null, 4L, "test", Instant.now()));
+        String bizId = String.valueOf(biz.getId());
+        store.create(new AttemptStateDto(bizId, TestTasks.SELF_BIZ, "openai", "test", Instant.now(), null, null, null,
+                AttemptStateDto.Status.SOLVING, List.of(), null, null), Map.of("작업.md", "# 기획"));
+        assertThatThrownBy(() -> attempts.changeLanguage(bizId, "python")).isInstanceOf(IllegalArgumentException.class);
     }
 }
