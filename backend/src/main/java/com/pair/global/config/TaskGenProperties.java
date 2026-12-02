@@ -117,12 +117,24 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
         };
     }
 
-    /** 호출 1번의 비용($). 가격을 모르는 모델은 0. cachedInputTokens 는 inputTokens 에 포함된 값(캐시 가격) */
-    public double cost(String model, long inputTokens, long outputTokens, long cachedInputTokens) {
+    /** Anthropic 캐시 쓰기(5분 TTL)는 입력 가격의 1.25배. 우리 캐시는 모두 5분 TTL 이다 */
+    public static final double CACHE_WRITE_FACTOR = 1.25;
+
+    /**
+     * 호출 1번의 비용($). 가격을 모르는 모델은 0. cachedInputTokens(읽기, 캐시 가격)와 cacheWriteTokens(쓰기, 입력 가격의 1.25배)는
+     * inputTokens 에 포함된 값
+     */
+    public double cost(String model, long inputTokens, long outputTokens, long cachedInputTokens, long cacheWriteTokens) {
         Price p = pricing.get(model);
         if (p == null) return 0;
         long cached = Math.clamp(cachedInputTokens, 0, inputTokens);
-        return ((inputTokens - cached) * p.input() + cached * p.cachedInputPrice() + outputTokens * p.output()) / 1_000_000.0;
+        long written = Math.clamp(cacheWriteTokens, 0, inputTokens - cached);
+        return ((inputTokens - cached - written) * p.input() + cached * p.cachedInputPrice() + written * p.input() * CACHE_WRITE_FACTOR
+                + outputTokens * p.output()) / 1_000_000.0;
+    }
+
+    public double cost(String model, long inputTokens, long outputTokens, long cachedInputTokens) {
+        return cost(model, inputTokens, outputTokens, cachedInputTokens, 0);
     }
 
     public double cost(String model, long inputTokens, long outputTokens) {

@@ -7,8 +7,13 @@ package com.pair.infra.ai;
  */
 public interface Judge {
 
-    /** cachedInputTokens: 입력 중 캐시에서 읽은 토큰(inputTokens 에 포함, 할인 가격). */
-    record Result<T>(T value, long inputTokens, long outputTokens, long cachedInputTokens) {}
+    /** cachedInputTokens: 입력 중 캐시에서 읽은 토큰(할인 가격), cacheWriteTokens: 캐시에 쓴 토큰(할증 가격). 둘 다 inputTokens 에 포함. */
+    record Result<T>(T value, long inputTokens, long outputTokens, long cachedInputTokens, long cacheWriteTokens) {
+
+        public Result(T value, long inputTokens, long outputTokens, long cachedInputTokens) {
+            this(value, inputTokens, outputTokens, cachedInputTokens, 0);
+        }
+    }
 
     /** "claude" 또는 "openai" */
     String name();

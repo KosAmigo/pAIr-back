@@ -93,9 +93,18 @@ class ModelClientTest {
     @DisplayName("토큰 세기: 네이티브 사용량이 없으면 Spring AI 공통 값(프롬프트·완성 토큰), 비어 있으면 0")
     void usageFallback() {
         var res = new ChatResponse(List.of(new Generation(new AssistantMessage("x"))), ChatResponseMetadata.builder().usage(new DefaultUsage(120, 45, 165)).build());
-        assertThat(ModelClient.usageOf(res)).containsExactly(120, 45, 0);
+        assertThat(ModelClient.usageOf(res)).containsExactly(120, 45, 0, 0);
         var empty = new ChatResponse(List.of(new Generation(new AssistantMessage("x"))), ChatResponseMetadata.builder().build());
-        assertThat(ModelClient.usageOf(empty)).containsExactly(0, 0, 0);
+        assertThat(ModelClient.usageOf(empty)).containsExactly(0, 0, 0, 0);
+    }
+
+    @Test
+    @DisplayName("토큰 세기: Anthropic 은 입력 = 일반 + 캐시 읽기 + 캐시 쓰기, 쓰기는 네 번째 값으로 따로 돌려준다")
+    void usageOfAnthropicCacheWrite() {
+        var native_ = new org.springframework.ai.anthropic.api.AnthropicApi.Usage(1000, 50, 3000, 2000);
+        var res = new ChatResponse(List.of(new Generation(new AssistantMessage("x"))),
+                ChatResponseMetadata.builder().usage(new DefaultUsage(1000, 50, 1050, native_)).build());
+        assertThat(ModelClient.usageOf(res)).containsExactly(6000, 50, 2000, 3000);
     }
 
     @Test

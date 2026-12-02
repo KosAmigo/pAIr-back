@@ -5,12 +5,16 @@ public interface TaskGenAiService {
 
     /**
      * effortLowered: 출력 한도에서 빈 답이 와 추론 강도를 한 단계 낮춰 다시 부른 호출(토큰은 두 호출의 합).
-     * cachedInputTokens: 입력 중 캐시에서 읽은 토큰(inputTokens 에 포함)
+     * cachedInputTokens: 입력 중 캐시에서 읽은 토큰, cacheWriteTokens: 캐시에 쓴 토큰(둘 다 inputTokens 에 포함)
      */
-    record Output<T>(T value, long inputTokens, long outputTokens, long cachedInputTokens, boolean effortLowered) {
+    record Output<T>(T value, long inputTokens, long outputTokens, long cachedInputTokens, long cacheWriteTokens, boolean effortLowered) {
+
+        public Output(T value, long inputTokens, long outputTokens, long cachedInputTokens, boolean effortLowered) {
+            this(value, inputTokens, outputTokens, cachedInputTokens, 0, effortLowered);
+        }
 
         public Output(T value, long inputTokens, long outputTokens) {
-            this(value, inputTokens, outputTokens, 0, false);
+            this(value, inputTokens, outputTokens, 0, 0, false);
         }
     }
 

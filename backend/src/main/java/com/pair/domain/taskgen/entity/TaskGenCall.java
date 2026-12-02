@@ -65,6 +65,9 @@ public class TaskGenCall {
     @Column(name = "cached_input_tokens", nullable = false)
     private long cachedInputTokens;
 
+    @Column(name = "cache_write_input_tokens", nullable = false)
+    private long cacheWriteInputTokens;
+
     @Column(name = "waited_ms", nullable = false)
     private long waitedMs;
 
@@ -100,7 +103,7 @@ public class TaskGenCall {
     }
 
     /** 결과를 받아 DONE 으로 바꾼다(배치로 받았거나, 배치에서 빼고 바로 불러 받았을 때) */
-    public void done(String via, String vendor, String result, long inputTokens, long outputTokens, long cachedInputTokens, long waitedMs) {
+    public void done(String via, String vendor, String result, long inputTokens, long outputTokens, long cachedInputTokens, long cacheWriteInputTokens, long waitedMs) {
         this.via = via;
         if (vendor != null) this.vendor = vendor;
         this.status = DONE;
@@ -108,6 +111,7 @@ public class TaskGenCall {
         this.inputTokens = inputTokens;
         this.outputTokens = outputTokens;
         this.cachedInputTokens = cachedInputTokens;
+        this.cacheWriteInputTokens = cacheWriteInputTokens;
         this.waitedMs = waitedMs;
     }
 }

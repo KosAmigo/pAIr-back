@@ -49,15 +49,20 @@ import com.pair.global.config.TaskGenProperties;
 @Slf4j
 public class ModelClient implements TaskGenAiService, TaskGenSolverService {
 
-    /** cachedInputTokens: 입력 중 캐시에서 읽은 토큰(inputTokens 에 포함) */
-    public record Result<T>(T value, long inputTokens, long outputTokens, long cachedInputTokens, boolean effortLowered) {
+    /** cachedInputTokens: 입력 중 캐시에서 읽은 토큰, cacheWriteTokens: 입력 중 캐시에 쓴 토큰(둘 다 inputTokens 에 포함) */
+    public record Result<T>(T value, long inputTokens, long outputTokens, long cachedInputTokens, long cacheWriteTokens, boolean effortLowered) {
 
         public Result(T value, long inputTokens, long outputTokens, long cachedInputTokens) {
-            this(value, inputTokens, outputTokens, cachedInputTokens, false);
+            this(value, inputTokens, outputTokens, cachedInputTokens, 0, false);
         }
     }
 
-    public record TextResult(String text, long inputTokens, long outputTokens, long cachedInputTokens) {}
+    public record TextResult(String text, long inputTokens, long outputTokens, long cachedInputTokens, long cacheWriteTokens) {
+
+        public TextResult(String text, long inputTokens, long outputTokens, long cachedInputTokens) {
+            this(text, inputTokens, outputTokens, cachedInputTokens, 0);
+        }
+    }
 
     public record ToolSpec(String name, String description, String inputSchema) {}
 
@@ -90,10 +95,11 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         }
     }
 
-    public record StepResult(String text, List<ToolCall> toolCalls, long inputTokens, long outputTokens, long cachedInputTokens, String finishReason, String raw) {
+    public record StepResult(String text, List<ToolCall> toolCalls, long inputTokens, long outputTokens, long cachedInputTokens, long cacheWriteTokens,
+            String finishReason, String raw) {
 
         public StepResult(String text, List<ToolCall> toolCalls, long inputTokens, long outputTokens, long cachedInputTokens, String finishReason) {
-            this(text, toolCalls, inputTokens, outputTokens, cachedInputTokens, finishReason, null);
+            this(text, toolCalls, inputTokens, outputTokens, cachedInputTokens, 0, finishReason, null);
         }
     }
 
@@ -155,7 +161,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             if (lower == null) throw first;
             try {
                 Result<T> r = b.json(model, system, cachedPrefix, user, type, maxTokens, lower);
-                return new Result<>(r.value(), r.inputTokens() + first.inputTokens(), r.outputTokens() + first.outputTokens(), r.cachedInputTokens(), true);
+                return new Result<>(r.value(), r.inputTokens() + first.inputTokens(), r.outputTokens() + first.outputTokens(), r.cachedInputTokens(), r.cacheWriteTokens(), true);
             } catch (OutputLimitException second) {
                 throw new OutputLimitException(second.getMessage() + " (추론 강도 " + effort + "→" + lower + " 로 다시 불러도 끊김)",
                         first.inputTokens() + second.inputTokens(), first.outputTokens() + second.outputTokens(), true);
@@ -201,7 +207,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     @Override
     public <T> Output<T> generate(String model, String system, String user, Class<T> type, int maxTokens, String effort) {
         Result<T> r = json(model, system, user, type, maxTokens, effort);
-        return new Output<>(r.value(), r.inputTokens(), r.outputTokens(), r.cachedInputTokens(), r.effortLowered());
+        return new Output<>(r.value(), r.inputTokens(), r.outputTokens(), r.cachedInputTokens(), r.cacheWriteTokens(), r.effortLowered());
     }
 
     /** 풀이 검사: 추론 강도는 pair.taskgen.solver-effort */
@@ -216,20 +222,21 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         return new Solved(r.text(), r.inputTokens(), r.outputTokens());
     }
 
-    /** 입력·출력 토큰과 캐시에서 읽은 입력 토큰. 네이티브 사용량(캐시 포함)이 없으면 Spring AI 공통 값 */
+    /** 입력·출력 토큰, 캐시에서 읽은 입력 토큰, 캐시에 쓴 입력 토큰(Anthropic 만, 나머지 0). 네이티브 사용량(캐시 포함)이 없으면 Spring AI 공통 값 */
     @SuppressWarnings("DeconstructionCanBeUsed")
     static long[] usageOf(ChatResponse res) {
         var usage = res.getMetadata().getUsage();
         if (usage.getNativeUsage() instanceof OpenAiApi.Usage u) {
             long cached = u.promptTokensDetails() != null ? SpringAi.n(u.promptTokensDetails().cachedTokens()) : 0;
-            return new long[] {SpringAi.n(u.promptTokens()), SpringAi.n(u.completionTokens()), cached};
+            return new long[] {SpringAi.n(u.promptTokens()), SpringAi.n(u.completionTokens()), cached, 0};
         }
         if (usage.getNativeUsage() instanceof AnthropicApi.Usage u) {
             // Anthropic 의 input_tokens 는 캐시 부분을 뺀 나머지라서 합쳐서 전체 입력으로 센다
             long read = SpringAi.n(u.cacheReadInputTokens());
-            return new long[] {SpringAi.n(u.inputTokens()) + read + SpringAi.n(u.cacheCreationInputTokens()), SpringAi.n(u.outputTokens()), read};
+            long write = SpringAi.n(u.cacheCreationInputTokens());
+            return new long[] {SpringAi.n(u.inputTokens()) + read + write, SpringAi.n(u.outputTokens()), read, write};
         }
-        return new long[] {SpringAi.n(usage.getPromptTokens()), SpringAi.n(usage.getCompletionTokens()), 0};
+        return new long[] {SpringAi.n(usage.getPromptTokens()), SpringAi.n(usage.getCompletionTokens()), 0, 0};
     }
 
     /** 실패 메시지용: 입력·출력 토큰과 그중 생각(reasoning) 토큰. 출력 토큰에는 생각 토큰이 들어 있다 */
@@ -307,7 +314,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             }
             if (value == null) throw new AiUnavailableException("OpenAI 결과가 비어 있습니다.");
             long[] u = usageOf(res);
-            return new Result<>(value, u[0], u[1], u[2]);
+            return new Result<>(value, u[0], u[1], u[2], u[3], false);
         }
 
         @Override
@@ -318,7 +325,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             String text = SpringAi.text(res);
             if (text.isBlank()) throw new AiUnavailableException("OpenAI 응답이 비어 있습니다 (finish=" + SpringAi.finishReason(res) + ", model=" + model + ", 한도=" + maxTokens + ", 토큰 " + usageText(res) + ").");
             long[] u = usageOf(res);
-            return new TextResult(text, u[0], u[1], u[2]);
+            return new TextResult(text, u[0], u[1], u[2], u[3]);
         }
 
         @Override
@@ -477,7 +484,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
                     throw new AiUnavailableException(msg);
                 }
                 String finish = calls.isEmpty() ? ("incomplete".equals(status) ? "length" : "stop") : "tool_calls";
-                return new StepResult(text.toString(), calls, in, out, cached, finish, JSON.writeValueAsString(raw));
+                return new StepResult(text.toString(), calls, in, out, cached, 0, finish, JSON.writeValueAsString(raw));
             } catch (java.io.IOException e) {
                 throw new AiUnavailableException("OpenAI 응답을 읽지 못했습니다: " + e.getMessage());
             }
@@ -526,7 +533,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             ChatModel chat = chatModel(effort);
             BeanOutputConverter<T> converter = new BeanOutputConverter<>(type);
             boolean strict = converter.getJsonSchema().length() <= STRICT_MAX_SCHEMA_CHARS;
-            long[] sum = new long[3];
+            long[] sum = new long[4];
             ParseFailure last = null;
             for (int attempt = 1; attempt <= 2; attempt++) {
                 try {
@@ -553,7 +560,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             Prompt prompt = new Prompt(messages(sys, cachedPrefix, user), options.build());
             ChatResponse res = SpringAi.call("Claude " + model, () -> chat.call(prompt));
             long[] u = usageOf(res);
-            for (int i = 0; i < 3; i++) sum[i] += u[i];
+            for (int i = 0; i < sum.length; i++) sum[i] += u[i];
             String finish = SpringAi.finishReason(res);
             if (finish.contains("refusal")) throw new AiUnavailableException("Claude 가 요청을 거절했습니다(refusal).");
             String text = SpringAi.text(res);
@@ -569,7 +576,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
                 throw new ParseFailure(e.getMessage());
             }
             if (value == null) throw new ParseFailure("결과가 비어 있습니다.");
-            return new Result<>(value, sum[0], sum[1], sum[2]);
+            return new Result<>(value, sum[0], sum[1], sum[2], sum[3], false);
         }
 
         @Override
@@ -580,7 +587,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             String text = SpringAi.text(res);
             if (text.isBlank()) throw new AiUnavailableException("Claude 응답이 비어 있습니다 (finish=" + SpringAi.finishReason(res) + ").");
             long[] u = usageOf(res);
-            return new TextResult(text, u[0], u[1], u[2]);
+            return new TextResult(text, u[0], u[1], u[2], u[3]);
         }
 
         @Override
@@ -714,7 +721,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             throw new AiUnavailableException(msg);
         }
         long[] u = usageOf(res);
-        return new StepResult(text.toString(), calls, u[0], u[1], u[2], finish);
+        return new StepResult(text.toString(), calls, u[0], u[1], u[2], u[3], finish, null);
     }
 
     private static List<Message> messages(String system, String cachedPrefix, String user) {
