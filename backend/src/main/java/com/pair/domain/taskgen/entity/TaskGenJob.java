@@ -41,6 +41,21 @@ public class TaskGenJob {
     @Column(length = 100)
     private String step;
 
+    /** 지금 단계 키(GenStep 이름). 옛 작업은 null */
+    @Column(name = "step_key", length = 20)
+    private String stepKey;
+
+    /** 몇 번째 시도인가(1부터). 다시 만들면 늘어난다 */
+    private Integer attempt;
+
+    /** 단계 안의 세부 진행(예: C++ 2/3) */
+    @Column(name = "step_detail", length = 100)
+    private String stepDetail;
+
+    /** 다시 도는 만들기 단계 키들(쉼표 구분). 처음 시도면 비어 있음 */
+    @Column(name = "redo_keys", length = 200)
+    private String redoKeys;
+
     @Column(nullable = false, length = 10)
     private String mode;
 

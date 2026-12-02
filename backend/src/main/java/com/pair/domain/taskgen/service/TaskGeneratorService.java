@@ -3,6 +3,8 @@ package com.pair.domain.taskgen.service;
 import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
+import com.pair.domain.taskgen.dto.GenStepDto;
+import com.pair.domain.taskgen.entity.GenStep;
 import com.pair.domain.taskgen.dto.ReviewResultDto.Violation;
 import com.pair.domain.taskgen.dto.StageUsageDto;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
@@ -115,14 +117,14 @@ public abstract class TaskGeneratorService<D> {
         }
 
         @Override
-        public D create(Consumer<String> onStep) {
-            onStep.accept(STEP_GENERATING);
+        public D create(Consumer<GenStepDto> onStep) {
+            onStep.accept(new GenStepDto(null, STEP_GENERATING, 1, null, List.of()));
             return call(List.of());
         }
 
         @Override
-        public D redo(List<GenCheckResultDto> failed, Consumer<String> onStep) {
-            onStep.accept(STEP_REGENERATING);
+        public D redo(List<GenCheckResultDto> failed, Consumer<GenStepDto> onStep) {
+            onStep.accept(new GenStepDto(null, STEP_REGENERATING, 1, null, List.of()));
             return call(failed);
         }
 
@@ -182,7 +184,7 @@ public abstract class TaskGeneratorService<D> {
     }
 
     /** 진행 단계를 알릴 수 있는 afterChecks. 기본은 단계 알림 없이 위 메서드를 부른다 */
-    protected Extra afterChecks(TaskGenRequest form, D draft, List<GenCheckResultDto> results, Consumer<String> onStep) {
+    protected Extra afterChecks(TaskGenRequest form, D draft, List<GenCheckResultDto> results, Consumer<GenStepDto> onStep) {
         return afterChecks(form, draft, results);
     }
 
@@ -226,6 +228,7 @@ public abstract class TaskGeneratorService<D> {
     /** 다시 만들기 예산(글·테스트·설계도부터 횟수와 상한)과 비용 어림은 {@link RegenBudgetService} */
     static final String COST_CAP_CHECK = "비용 상한";
     static final String STEP_REVIEW = "관문 검사 중";
+    public static final String STEP_SOLO = "AI 단독 풀이 중";
     static final String GATE_SKIPPED = "관문 검사 호출 실패";
     static final String RESTART_CHECK = "설계도부터 다시 만듦";
     static final String WARN_CHECK = "일관성·품질 경고";
@@ -262,7 +265,7 @@ public abstract class TaskGeneratorService<D> {
         return out;
     }
 
-    public final Outcome generate(TaskGenRequest form, long adminId, Consumer<String> onStep) {
+    public final Outcome generate(TaskGenRequest form, long adminId, Consumer<GenStepDto> onStep) {
         EXTRA_USAGE.set(new ArrayList<>());
         RUN_TALLY.set(new long[3]);
         try {
@@ -297,8 +300,11 @@ public abstract class TaskGeneratorService<D> {
      * AI 가 글을 고치지 않는다(설계 2장): 고치는 단계가 없고, 기계적 수정은 조립 코드가 한다.
      * 예산·비용 어림은 RegenBudgetService, report details 조립은 GenReportService 가 맡는다
      */
-    private Outcome generateInner(TaskGenRequest form, long adminId, Consumer<String> onStep) {
+    private Outcome generateInner(TaskGenRequest form, long adminId, Consumer<GenStepDto> notify) {
         long started = System.nanoTime();
+        var attemptNo = new java.util.concurrent.atomic.AtomicInteger(1); // 알림에 붙일 시도 번호와, 다시 도는 만들기 단계(처음엔 없음)
+        var redoKeys = new java.util.concurrent.atomic.AtomicReference<List<GenStep>>(List.of());
+        Consumer<GenStepDto> onStep = s -> notify.accept(s.with(attemptNo.get(), redoKeys.get()));
         boolean staged = staged();
         TaskPipelineService.Run<D> run = staged ? pipeline.start(form) : new OneShotRun(form);
         StageCallService reviewCalls = new StageCallService(ai, props, devTrack());
@@ -324,14 +330,14 @@ public abstract class TaskGeneratorService<D> {
         List<GateRun> gates;
         while (true) {
             double checkStart = spent(run, reviewCalls);
-            onStep.accept(STEP_CHECKING);
+            onStep.accept(GenStepDto.of(GenStep.CODE_CHECK, STEP_CHECKING));
             results = runChecks(form, draft, run);
             gates = List.of();
             Map<String, Object> round = new LinkedHashMap<>();
             round.put("attempt", attempts);
             round.put("codeChecksFailed", results.stream().filter(GenCheckResultDto::needsRegeneration).map(GenCheckResultDto::name).toList());
             if (gated && allPassed(results)) { // 코드 검사를 통과한 뒤에만 AI 관문을 돈다(비용)
-                onStep.accept(STEP_REVIEW);
+                onStep.accept(GenStepDto.of(GenStep.GATE, STEP_REVIEW));
                 try {
                     gates = runGates(reviewer, form, run.blueprint(), draft);
                     round.put("gates", GenReportService.gateRecords(gates));
@@ -344,6 +350,7 @@ public abstract class TaskGeneratorService<D> {
                 round.put("gates", "코드 검사가 실패해 돌리지 않음");
             }
             if (allPassed(results) && !gateSkipped && gates.stream().allMatch(g -> g.result().ok())) {
+                if (soloInChecks()) onStep.accept(GenStepDto.of(GenStep.SOLO, STEP_SOLO));
                 List<GenCheckResultDto> last = lastChecks(form, draft, run.blueprint());
                 if (!last.isEmpty()) {
                     results = new ArrayList<>(results);
@@ -372,6 +379,8 @@ public abstract class TaskGeneratorService<D> {
             if (budget.overCap(attempts, planned, run.usage(), createCost, checkCost, spent(run, reviewCalls), failed)) break;
             budget.use(how, kinds);
             attemptStarted = System.nanoTime();
+            attemptNo.set(attempts + 1);
+            redoKeys.set(planned.stream().map(GenStep::find).filter(java.util.Objects::nonNull).toList());
             try {
                 List<GenCheckResultDto> redoFinal = redoArg;
                 draft = withResume(run, () -> run.redo(redoFinal, onStep), onStep, budget, outputLimitLog);
@@ -411,7 +420,7 @@ public abstract class TaskGeneratorService<D> {
         long out = usage.stream().mapToLong(StageUsageDto::outputTokens).sum();
 
         boolean passed = results.stream().noneMatch(GenCheckResultDto::needsRegeneration);
-        onStep.accept(STEP_SAVING);
+        onStep.accept(GenStepDto.of(GenStep.SAVE, STEP_SAVING));
         long seconds = Math.round((System.nanoTime() - started) / 1e9);
         // 요청에 역량이 있으면 그대로, 비어 있으면 모델이 정한 값(검증해서 잘못된 key 는 버림)을 쓴다. 보고서 form 에도 이 값이 남는다
         TaskGenRequest saved = form.competencies() != null && !form.competencies().isEmpty() ? form
@@ -448,7 +457,7 @@ public abstract class TaskGeneratorService<D> {
      * action 을 돌리다 생성 단계가 출력 한도에서 끊기면(StageOutputLimitException) 그 단계부터 이어 만든다. 예산은 단계 다시 만들기와 같다(RegenBudgetService).
      * 예산이 없으면 그대로 던진다
      */
-    private D withResume(TaskPipelineService.Run<D> run, java.util.function.Supplier<D> action, Consumer<String> onStep, RegenBudgetService budget, List<Map<String, Object>> log) {
+    private D withResume(TaskPipelineService.Run<D> run, java.util.function.Supplier<D> action, Consumer<GenStepDto> onStep, RegenBudgetService budget, List<Map<String, Object>> log) {
         while (true) {
             try {
                 return action.get();
@@ -469,6 +478,11 @@ public abstract class TaskGeneratorService<D> {
 
     static String clip(String s) {
         return s == null ? "" : s.length() > 80 ? s.substring(0, 80) + "…" : s;
+    }
+
+    /** lastChecks 안에서 AI 단독 풀이를 하면 true(진행 알림에 SOLO 를 먼저 알린다) */
+    protected boolean soloInChecks() {
+        return false;
     }
 
     /** 코드 검사와 AI 관문을 모두 통과한 시도에서만 도는 비싼 검사(BIZ: 다른 회사 모델이 풀기). 기본은 없음 */

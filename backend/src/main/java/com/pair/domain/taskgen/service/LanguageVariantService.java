@@ -2,6 +2,8 @@ package com.pair.domain.taskgen.service;
 
 import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
+import com.pair.domain.taskgen.dto.GenStepDto;
+import com.pair.domain.taskgen.entity.GenStep;
 import com.pair.domain.taskgen.dto.LanguageVariantDto;
 import com.pair.domain.taskgen.dto.StageUsageDto;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
@@ -66,7 +68,7 @@ public class LanguageVariantService {
     }
 
     /** Java 원본 draft(모든 검사 통과)를 Python·C++ 로 번역하고 검사한다. onStep 으로 진행 상황을 알린다 */
-    public Outcome generate(TaskGenRequest form, DevDraftDto java, Consumer<String> onStep) {
+    public Outcome generate(TaskGenRequest form, DevDraftDto java, Consumer<GenStepDto> onStep) {
         String why = unavailable();
         if (why != null) return new Outcome(List.of(), List.of(), why);
         CodeRunner runner = run.runner();
@@ -78,7 +80,7 @@ public class LanguageVariantService {
     }
 
     private LanguageVariantDto one(TaskGenRequest form, DevDraftDto java, EquivalenceCheckService.Runs javaRuns, SourceLanguage target,
-            CodeRunner runner, Consumer<String> onStep, List<StageUsageDto> usage) {
+            CodeRunner runner, Consumer<GenStepDto> onStep, List<StageUsageDto> usage) {
         String label = LanguageRuleService.label(target);
         List<Map<String, Object>> attemptLog = new ArrayList<>();
         String feedback = "";
@@ -87,7 +89,8 @@ public class LanguageVariantService {
         int maxAttempts = 1 + cfg.maxRetries();
         String previous = null;
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
-            onStep.accept(STEP_TRANSLATING + ": " + label + " " + attempt + "/" + maxAttempts + (attempt == 1 ? "" : " (다시 번역)"));
+            String progress = label + " " + attempt + "/" + maxAttempts;
+            onStep.accept(GenStepDto.of(GenStep.TRANSLATE, STEP_TRANSLATING + ": " + progress + (attempt == 1 ? "" : " (다시 번역)"), progress));
             Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("attempt", attempt);
             boolean translated = false;
