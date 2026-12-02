@@ -84,18 +84,43 @@ final class BizBlueprintService {
         List<String> bad = new ArrayList<>();
         for (var ci : nz(b.cases())) {
             if (ci.judgment() || blank(ci.expected())) continue;
-            String want = GenTextService.norm(ci.expected());
             Pattern token = Pattern.compile("(?<![0-9.])" + Pattern.quote(ci.expected().strip()) + "(?![0-9.])");
             for (var cj : nz(b.cases())) {
                 if (cj == ci || cj.name() == null || cj.name().equals(ci.name())) continue;
-                if (nz(cj.choices()).stream().anyMatch(ch -> GenTextService.norm(ch).equals(want) || (ValueService.same(ch, ci.expected())))) {
+                if (nz(cj.choices()).stream().anyMatch(ch -> sameAnswer(ch, ci.expected()))) {
                     bad.add("사례 " + ci.name() + " 의 정답 값(" + ci.expected() + ")이 사례 " + cj.name() + " 의 보기에 있습니다. 다른 문항의 보기에는 이 값을 쓰지 마세요");
-                } else if (ci.expected().strip().length() >= 3 && !blank(cj.ask()) && token.matcher(cj.ask()).find()) {
+                } else if (ci.expected().strip().length() >= 3 && !blank(cj.ask()) && token.matcher(cj.ask()).find() && !namesOtherChoice(cj.ask(), ci)) {
                     bad.add("사례 " + ci.name() + " 의 정답 값(" + ci.expected() + ")이 사례 " + cj.name() + " 의 구할 값 문구에 있습니다");
                 }
             }
         }
         return bad.stream().distinct().toList();
+    }
+
+    private static final Pattern NUMBER_TOKEN = Pattern.compile("-?\\d[\\d,]*(?:\\.\\d+)?");
+
+    /**
+     * 보기 글이 정답과 같은 값을 말하는가. 단위가 둘 다 적혔는데 다르면("2곳"과 "2회") 다른 값이다.
+     * 한쪽만 단위가 있으면 0~9 같은 작은 정수는 우연히 겹치기 쉬워 같은 값으로 보지 않는다
+     */
+    static boolean sameAnswer(String choice, String expected) {
+        if (blank(choice) || blank(expected)) return false;
+        if (GenTextService.norm(choice).equals(GenTextService.norm(expected))) return true;
+        if (!ValueService.same(choice, expected)) return false;
+        String u1 = unitOf(choice), u2 = unitOf(expected);
+        if (!u1.isEmpty() && !u2.isEmpty()) return u1.equals(u2);
+        if (u1.equals(u2)) return true;
+        return ValueService.values(expected).stream().noneMatch(ValueService::trivial);
+    }
+
+    /** 숫자를 뺀 나머지 글(단위·말). "2곳" → "곳", "총 600,000원 배정" → "총원배정" */
+    private static String unitOf(String text) {
+        return NUMBER_TOKEN.matcher(text).replaceAll("").replaceAll("[\\s.,]", "");
+    }
+
+    /** 문구가 이 정답과 함께 정답이 아닌 다른 보기(후보)도 부르면, 이름이 나온 것만으로는 답이 드러나지 않는다("가람뜰과 물결마당의 합계") */
+    private static boolean namesOtherChoice(String ask, BlueprintDto.Case ci) {
+        return nz(ci.choices()).stream().filter(ch -> !blank(ch) && !sameAnswer(ch, ci.expected())).anyMatch(ch -> ask.contains(ch.strip()));
     }
 
     private static final Pattern VALUE_NUM = Pattern.compile("(?<![\\d.,])\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|(?<![\\d.,])\\d+(?:\\.\\d+)?");
@@ -170,7 +195,8 @@ final class BizBlueprintService {
             nz(j.options()).forEach(o -> used.add(GenTextService.norm(o.fact())));
         }
         List<BlueprintDto.Fact> background = nz(b.facts()).stream().filter(f -> !"description".equals(f.place()) && !used.contains(GenTextService.norm(f.text()))).toList();
-        long noNumber = background.stream().filter(f -> BizNumbersService.numbers(f.text()).isEmpty()).count();
+        Set<String> items = itemNames(b);
+        long noNumber = background.stream().filter(f -> BizNumbersService.numbers(f.text()).isEmpty() && items.stream().noneMatch(f.text()::contains)).count();
         if (background.size() > maxBackgroundFacts(minutes)) {
             bad.add("근거·판단·사례로 쓰이지 않는 배경 사실이 " + background.size() + "개입니다(" + minutes + "분은 " + maxBackgroundFacts(minutes) + "개까지). 사람이 무엇을 했다는 문장으로 분량을 채우지 말고 줄이세요");
         } else if (noNumber > MAX_BACKGROUND_WITHOUT_NUMBER) {
@@ -189,13 +215,43 @@ final class BizBlueprintService {
         }
         long questions = nz(b.cases()).stream().filter(c -> !c.judgment()).count();
         if (questions >= 4 && caught.size() >= questions) bad.add("모든 문항이 함정에 걸립니다. 함정과 상관없이 자료 두 곳을 읽어야 하는 문항을 하나 이상 두세요");
+        bad.addAll(csvOnlyProblems(b));
         bad.addAll(trapFactProblems(b));
         bad.addAll(repeatedTrapProblems(b));
         bad.addAll(evidenceNamesRuleProblems(b));
         return bad;
     }
 
-    private static final Pattern EXCLUDE_VERB = Pattern.compile("제외|뺀|빼고|차감|제하|미포함|포함하지");
+    /** CSV 의 글 칸(항목 이름: 사업·주방·모임 이름). 이 이름이 든 배경 사실은 기록 대상이 있는 사실로 본다(기준 문서 5장 "숫자나 항목 이름이 없는 배경 문장") */
+    static Set<String> itemNames(BlueprintDto b) {
+        Set<String> out = new LinkedHashSet<>();
+        for (var t : nz(b.tables())) for (var row : nz(t.rows())) for (String c : row) {
+            if (c != null && c.strip().length() >= 2 && !c.matches(".*\\d.*")) out.add(c.strip());
+        }
+        return out;
+    }
+
+    /**
+     * 함정과 상관없는 문항의 근거 문장에 문서에만 있는 값(기준값·한도·단가·지난 합계)이 없으면 CSV 칸만 읽거나 더해서 풀린다.
+     * 그런 문항은 AI가 CSV 하나로 바로 맞히고 문서를 읽을 이유를 만들지 못한다(기준 문서 5장 "한 문서로 풀리지 않는다", 2026-12-02 백업 6개 중 5개)
+     */
+    static List<String> csvOnlyProblems(BlueprintDto b) {
+        Set<String> trap = new LinkedHashSet<>();
+        nz(b.flaws()).forEach(f -> trap.addAll(trapQuestionNames(b, f)));
+        Set<String> cells = BizNumbersService.tableNumbers(b);
+        List<String> bad = new ArrayList<>();
+        for (var c : nz(b.cases())) {
+            if (c.judgment() || c.name() == null || trap.contains(c.name())) continue;
+            Set<String> docValues = new LinkedHashSet<>(valueNumbers(c.basis()));
+            docValues.removeAll(cells);
+            if (docValues.isEmpty()) {
+                bad.add("사례 " + c.name() + " 의 근거 문장에 문서에만 있는 값(기준값·한도·단가·지난 합계)이 없습니다. CSV 칸만 읽거나 더하는 문항은 CSV 하나로 풀리니, 문서의 기준값과 CSV 값을 함께 써야 답이 나오게 바꾸세요: " + shorten(c.basis()));
+            }
+        }
+        return bad;
+    }
+
+    private static final Pattern EXCLUDE_VERB =Pattern.compile("제외|뺀|빼고|차감|제하|미포함|포함하지");
     /** 열 이름에서 항목을 가리키지 않는 낱말 */
     private static final Set<String> GENERIC_HEADER_WORDS = Set.of("건수", "금액", "합계", "수량", "비율", "평균", "전체", "합산", "누계", "총액");
     /** 근거 문장이 제외하는 항목을 CSV 열 이름으로 직접 말하는 낱말 수(이 수 이상이면 규칙 문장) */
