@@ -227,6 +227,8 @@ public abstract class TaskGeneratorService<D> {
 
     /** 다시 만들기 예산(글·테스트·설계도부터 횟수와 상한)과 비용 어림은 {@link RegenBudgetService} */
     static final String COST_CAP_CHECK = "비용 상한";
+    /** 다시 만들어도 같은 이유로 실패해 남은 시도를 쓰지 않고 멈춤(RegenBudgetService.sameFailureAgain) */
+    static final String SAME_FAIL_CHECK = "같은 실패 반복";
     static final String STEP_REVIEW = "관문 검사 중";
     public static final String STEP_SOLO = "AI 단독 풀이 중";
     static final String GATE_SKIPPED = "관문 검사 호출 실패";
@@ -371,6 +373,7 @@ public abstract class TaskGeneratorService<D> {
             java.util.Set<String> kinds = staged ? run.kinds(failed) : java.util.Set.of("test");
             RegenBudgetService.Redo how = budget.decide(staged, natural, kinds);
             if (how == RegenBudgetService.Redo.STOP) break;
+            if (budget.sameFailureAgain(failed)) break; // 남은 시도가 있을 때만 본다(남은 시도가 없으면 원래대로 끝난다)
             List<GenCheckResultDto> redoArg = failed;
             if (how == RegenBudgetService.Redo.RESTART && staged && !natural) {
                 redoArg = List.of(new GenCheckResultDto(RESTART_CHECK, false, failed.stream().map(c -> c.name() + ": " + c.detail()).collect(Collectors.joining(" / "))));
@@ -403,6 +406,7 @@ public abstract class TaskGeneratorService<D> {
         List<GenCheckResultDto> finalChecks = new ArrayList<>(results);
         gates.forEach(g -> finalChecks.add(g.result()));
         if (budget.capStopped()) finalChecks.add(new GenCheckResultDto(COST_CAP_CHECK, false, budget.capDetail()));
+        if (budget.sameFailDetail() != null) finalChecks.add(new GenCheckResultDto(SAME_FAIL_CHECK, false, budget.sameFailDetail()));
         if (gateSkipped) finalChecks.add(new GenCheckResultDto(GATE_SKIPPED, false, "관문 검사를 하지 못했어요(" + retryError + ")", GenCheckResultDto.WARN));
         Map<String, Object> warnLog = new LinkedHashMap<>();
         if (gated && !gateSkipped && allPassed(finalChecks)) warnLog = addWarnings(reviewer, form, run, draft, gates, finalChecks);

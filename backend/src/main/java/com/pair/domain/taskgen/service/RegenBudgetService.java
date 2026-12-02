@@ -40,6 +40,10 @@ final class RegenBudgetService {
     private final List<Map<String, Object>> costEstimates = new ArrayList<>();
     private boolean capStopped;
     private String capDetail = "";
+    /** 직전 시도의 실패 서명(검사 이름 + 설명)과, 같은 실패가 연달아 나온 시도 수(첫 실패 포함) */
+    private Set<String> lastFailures = Set.of();
+    private int sameStreak;
+    private String sameFailDetail;
 
     /**
      * cap: 이 작업에 적용하는 비용 상한($, report cost.capUsd 에 남는다). baseCap: 직군·제한시간별 기준 상한(배치 기준).
@@ -155,6 +159,33 @@ final class RegenBudgetService {
         return 0;
     }
 
+    /**
+     * 이번 시도의 실패를 기록하고, 같은 실패 반복으로 멈춰야 하면 true(sameFailDetail 에 이유를 남긴다).
+     * 같은 실패: 직전 시도의 실패가 모두 같은 이름과 같은 설명으로 다시 나옴(= 고쳐진 것이 없고 실패 집합이 줄지 않음).
+     * 설명은 공백만 정리하고 그대로 비교한다(숫자나 사례 이름이 달라지면 다른 실패로 본다: 통과 가능성이 남은 시도를 멈추지 않도록 보수적으로).
+     * 이런 시도가 props.sameFailStop() 번 연달아 나오면 멈춘다. 0 이면 끔
+     */
+    boolean sameFailureAgain(List<GenCheckResultDto> failed) {
+        Set<String> now = failed.stream().map(RegenBudgetService::signature).collect(Collectors.toCollection(java.util.LinkedHashSet::new));
+        boolean same = !lastFailures.isEmpty() && now.containsAll(lastFailures);
+        sameStreak = same ? sameStreak + 1 : 1;
+        lastFailures = now;
+        int limit = props.sameFailStop();
+        if (limit == 0 || sameStreak < limit) return false;
+        sameFailDetail = "시도 " + sameStreak + "번 연달아 같은 이유로 실패해 남은 시도를 쓰지 않음: "
+                + failed.stream().map(c -> c.name() + ": " + TaskGeneratorService.clip(c.detail())).collect(Collectors.joining(" / "));
+        return true;
+    }
+
+    /** 같은 실패 반복으로 멈췄으면 그 이유, 아니면 null */
+    String sameFailDetail() {
+        return sameFailDetail;
+    }
+
+    private static String signature(GenCheckResultDto c) {
+        return c.name() + "|" + (c.detail() == null ? "" : c.detail().strip().replaceAll("\\s+", " "));
+    }
+
     /** report gates.budget: 종류별로 쓴 다시 만들기(글 문제 text, 테스트·정답 문제 test, 설계도부터 restarts) */
     Map<String, Object> budgetRecord() {
         Map<String, Object> budget = new LinkedHashMap<>();
@@ -165,6 +196,7 @@ final class RegenBudgetService {
         budget.put("stageRegens", stageRegens);
         budget.put("restarts", restarts);
         budget.put("maxRestarts", MAX_RESTARTS);
+        if (sameFailDetail != null) budget.put("sameFailStopped", sameFailDetail);
         return budget;
     }
 }

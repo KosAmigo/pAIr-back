@@ -31,7 +31,7 @@ import org.junit.jupiter.api.Test;
  */
 class TaskGenReportGoldenTest {
 
-    private static final TaskGenProperties PROPS = new TaskGenProperties(null, null, null, null, null);
+    private static final TaskGenProperties PROPS = TaskGenFixtures.budgetProps(null);
     private static final TaskGenRequest FORM = TaskGenFixtures.form();
     private static final String BAD = "원인을 찾아 고치세요.";
     private static final String OK = "금액을 확인하세요.";
@@ -77,7 +77,7 @@ class TaskGenReportGoldenTest {
     }
 
     private static TaskGenProperties cap(double usd) {
-        return new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, usd, null);
+        return TaskGenFixtures.budgetProps(usd);
     }
 
     /** 시간이 섞이는 값을 지운다. 'because' 안의 Map.of 는 순서가 JVM 마다 달라 키를 정렬한다 */

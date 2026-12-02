@@ -15,6 +15,15 @@ final class TaskGenFixtures {
 
     private TaskGenFixtures() {}
 
+    /**
+     * 다시 만들기 예산을 끝까지 쓰는지 보는 테스트용 설정: 가짜 모델이 같은 실패를 되풀이하므로 같은 실패 반복 멈춤(sameFailStop)을 끈다.
+     * costCap 이 null 이면 기본 상한
+     */
+    static com.pair.global.config.TaskGenProperties budgetProps(Double costCap) {
+        return new com.pair.global.config.TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, costCap, null,
+                null, null, null, 0);
+    }
+
     static TaskGenRequest form() {
         return new TaskGenRequest("DEV", "쿠폰 할인 계산", "쿠폰 두 장을 겹치면 할인이 중복 적용", "SELF", 60);
     }

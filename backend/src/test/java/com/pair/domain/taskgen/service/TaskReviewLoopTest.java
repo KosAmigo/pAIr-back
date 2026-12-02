@@ -29,7 +29,7 @@ import org.junit.jupiter.api.Test;
  */
 class TaskReviewLoopTest {
 
-    private static final TaskGenProperties PROPS = new TaskGenProperties(null, null, null, null, null);
+    private static final TaskGenProperties PROPS = TaskGenFixtures.budgetProps(null);
     private static final TaskGenRequest FORM = TaskGenFixtures.form();
     private static final String BAD = "원인을 찾아 고치세요.";
     private static final String OK = "금액을 확인하세요.";
@@ -308,6 +308,34 @@ class TaskReviewLoopTest {
     }
 
     @Test
+    @DisplayName("같은 실패 반복: 다시 만든 뒤에도 같은 검사가 같은 이유로 실패하면 남은 예산을 쓰지 않고 이유와 함께 실패로 저장한다(기본 2번)")
+    void sameFailureStopsEarly() {
+        var run = new FakeRun(List.of(draft("EXEC"), draft("EXEC"), draft(OK)));
+        var h = new Harness(ai(CLEAN), run, "EXEC", new TaskGenProperties(null, null, null, null, null));
+        var o = h.generate(FORM, 1, s -> {});
+
+        assertThat(run.redos).hasSize(1);
+        assertThat(o.passed()).isFalse();
+        assertThat(o.attempts()).isEqualTo(2);
+        assertThat(h.report.checks()).anyMatch(c -> c.name().equals(TaskGeneratorService.SAME_FAIL_CHECK) && !c.ok() && c.detail().contains("시험 실행 검사"));
+        @SuppressWarnings("unchecked")
+        var budget = (Map<String, Object>) gatesReport(h).get("budget");
+        assertThat(budget).containsKey("sameFailStopped");
+    }
+
+    @Test
+    @DisplayName("같은 실패 반복이 아니면(실행 검사는 고쳐지고 답 노출이 새로 걸림) 예산 안에서 계속 다시 만든다")
+    void changedFailureKeepsGoing() {
+        var run = new FakeRun(List.of(draft("EXEC"), draft(BAD), draft(OK)));
+        var h = new Harness(ai(found(m5()), CLEAN), run, "EXEC", new TaskGenProperties(null, null, null, null, null));
+        var o = h.generate(FORM, 1, s -> {});
+
+        assertThat(run.redos).hasSize(2);
+        assertThat(o.passed()).isTrue();
+        assertThat(h.report.checks()).noneMatch(c -> c.name().equals(TaskGeneratorService.SAME_FAIL_CHECK));
+    }
+
+    @Test
     @DisplayName("다시 만들기 예산은 문제 종류별: 글 문제(답 노출) 2번을 다 써도 테스트·정답 문제(실행 검사)는 따로 2번 더 다시 만든다. report 에 종류별 사용량이 남는다")
     void budgetsPerKind() {
         var ai = ai(found(m5()), found(m5()), CLEAN);
@@ -344,7 +372,7 @@ class TaskReviewLoopTest {
     void stopsAtCostCap() {
         var ai = leakyAi(false);
         var run = new FakeRun(List.of(draft(BAD)));
-        var tiny = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.00001, null);
+        var tiny = TaskGenFixtures.budgetProps(0.00001);
         var h = new Harness(ai, run, null, tiny);
         var o = h.generate(FORM, 1, s -> {});
 
@@ -391,7 +419,7 @@ class TaskReviewLoopTest {
                 return List.of("ANSWER");
             }
         };
-        var cap = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.6, null);
+        var cap = TaskGenFixtures.budgetProps(0.6);
         var h = new Harness(ai, run, null, cap);
         var o = h.generate(FORM, 1, s -> {});
 
