@@ -167,7 +167,7 @@ public class GeneratedTaskRepository {
         files.saveAll(rows);
         saveDevFollowUps(id, d);
         for (LanguageVariantDto v : variants) {
-            if (v.passed() && v.draft() != null) saveVariant(id, code, form, v, adminId, now, attempt);
+            if (v.passed() && v.draft() != null) saveVariant(id, code, form, v, adminId, now, attempt, Task.Status.HIDDEN, Map.of());
         }
         return code;
     }
@@ -214,20 +214,51 @@ public class GeneratedTaskRepository {
     }
 
     /** 언어판 한 행: 기준 과제와 글·설정이 같고(번역하지 않음), 코드·숨은 테스트·정답은 그 언어 것이다. 기준 과제를 base_task_id 로 가리킨다 */
-    private void saveVariant(long baseId, String baseCode, TaskGenRequest form, LanguageVariantDto v, long adminId, Instant now, int attempt) {
+    private String saveVariant(long baseId, String baseCode, TaskGenRequest form, LanguageVariantDto v, long adminId, Instant now, int attempt,
+            Task.Status status, Map<String, Object> reportExtra) {
         DevDraftDto d = v.draft();
         String code = uniqueCode(baseCode + "-" + variantSuffix(v.language()), d.title(), "dev-task", attempt);
         long id = nextTaskId();
-        Task t = new Task(id, code, cut(d.title(), 200), "DEV", form.minutes(), form.usageValue(), Task.Status.HIDDEN, null, adminId, now);
+        Task t = new Task(id, code, cut(d.title(), 200), "DEV", form.minutes(), form.usageValue(), status, null, adminId, now);
         t.setCard(cut(orElse(d.summary(), d.title()), 200), cut(orElse(d.category(), "기능 구현"), 30), TaskGenRequest.difficultyOf(form.minutes()));
         t.setContent(String.join("\n", d.description()), String.join("\n", d.requirements()), settings(d, form));
         t.setBaseTaskId(baseId);
         records.save(t);
         List<TaskFile> rows = devRows(id, d);
-        rows.add(file(id, REPORT_PATH, toJson(v.summary()), TaskFile.HIDDEN, true));
+        Map<String, Object> report = new LinkedHashMap<>(v.summary());
+        report.putAll(reportExtra);
+        rows.add(file(id, REPORT_PATH, toJson(report), TaskFile.HIDDEN, true));
         addAlternativeRows(rows, id, d);
         files.saveAll(rows);
         saveDevFollowUps(id, d);
+        return code;
+    }
+
+    /**
+     * 이미 저장된 기준 과제에 언어판을 나중에 붙인다. 통과한 언어판만 한 트랜잭션으로 저장하고(하나라도 실패하면 전부 저장 안 함 — 호출하는 쪽이 확인),
+     * 언어판 상태는 기준 과제 상태를 따른다. reportExtra 는 언어판 report.json 에 덧붙일 값(토큰 등). 저장한 언어판 code 목록을 돌려준다
+     */
+    public List<String> saveVariantsFor(String baseCode, TaskGenRequest form, List<LanguageVariantDto> variants, long adminId, Map<String, Object> reportExtra) {
+        return withCodeRetryList(attempt -> tx.execute(status -> {
+            Task base = records.findByCode(baseCode).orElseThrow(() -> new NoSuchElementException("없는 과제입니다: " + baseCode));
+            Instant now = clock.instant();
+            List<String> saved = new ArrayList<>();
+            for (LanguageVariantDto v : variants) {
+                if (!v.passed() || v.draft() == null) continue;
+                saved.add(saveVariant(base.getId(), baseCode, form, v, adminId, now, attempt, base.getStatus(), reportExtra));
+            }
+            return saved;
+        }));
+    }
+
+    private List<String> withCodeRetryList(IntFunction<List<String>> attemptSave) {
+        List<String> out = new ArrayList<>();
+        withCodeRetry(attempt -> {
+            out.clear();
+            out.addAll(attemptSave.apply(attempt));
+            return "";
+        });
+        return out;
     }
 
     /** 언어판 code 뒤에 붙는 짧은 이름: PYTHON → py, CPP → cpp */

@@ -49,7 +49,7 @@ public class DbAttemptStateRepository implements AttemptStateRepository {
     private final ScoringReportRepository scoringReports;
 
     /** DB task_id → 과제 내용 code. code 는 바뀌지 않아 한 번 읽으면 둔다 */
-    private final Map<Long, String> taskCodes = new ConcurrentHashMap<>();
+    private final Map<String, String> taskCodes = new ConcurrentHashMap<>();
 
     @Override
     @Transactional
@@ -75,7 +75,7 @@ public class DbAttemptStateRepository implements AttemptStateRepository {
     public AttemptStateDto load(String id) {
         Attempt r = record(id);
         List<String> answers = readStrings(r.getFollowupAnswers());
-        return new AttemptStateDto(id, taskCode(r.getTaskId()), r.getProvider(), r.getAssistantModel(), r.getStartedAt(),
+        return new AttemptStateDto(id, taskCode(r.getTaskId(), r.getLanguage()), r.getProvider(), r.getAssistantModel(), r.getStartedAt(),
                 r.getSubmittedAt(), r.getFollowupsDoneAt(), r.getFirstValidAt(), r.getStatus(),
                 answers == null ? List.of() : answers, r.getError(), readStrings(r.getFollowupQuestions()));
     }
@@ -230,8 +230,21 @@ public class DbAttemptStateRepository implements AttemptStateRepository {
         return k;
     }
 
-    private String taskCode(Long taskId) {
-        return taskCodes.computeIfAbsent(taskId, k -> catalog.definitionCode(catalog.require(k)));
+    private String taskCode(Long taskId, String language) {
+        return taskCodes.computeIfAbsent(taskId + ":" + language, k -> catalog.definitionCode(catalog.require(taskId), language));
+    }
+
+    @Override
+    @Transactional
+    public void replaceWorkspace(String id, String language, Map<String, String> initial) {
+        Long attemptId = key(id);
+        files.deleteAll(files.findByAttemptIdOrderByPathAsc(attemptId));
+        files.flush();
+        Instant now = Instant.now();
+        for (var e : new TreeMap<>(initial).entrySet()) files.save(new AttemptFile(attemptId, e.getKey(), e.getValue(), now));
+        Attempt r = record(id);
+        r.changeLanguage(language);
+        records.save(r);
     }
 
     private String toJson(Object v) {
