@@ -138,7 +138,7 @@ class GenFixRegressionTest {
                 d.checklist(), d.trap(), qs2, d.difficulty(), d.competencies(), d.trapKeywords(), d.judgmentPoints(), d.hiddenFlaws());
         assertThat(BizCheckService.trapQuestions(other, "", new BizTableService(d.csvFiles())).ok()).isTrue();
         assertThat(TaskPromptService.e6Blueprint(true, 40)).contains("Document-type words never separate needed from filler");
-        assertThat(TaskPromptService.writingBizDoc(40, true, 2, 0)).contains("never copy CSV rows");
+        assertThat(TaskPromptService.WRITING_BIZ_DOC).contains("never copy CSV rows");
 
         String leak = TaskPromptService.check("blueprint-leak");
         assertThat(leak).contains("회사 정의 기록은 위반이 아닙니다").contains("함정의 정답 해석").contains("계산 절차");
@@ -202,7 +202,7 @@ class GenFixRegressionTest {
         var r = TaskWritingService.fillerCheck(FILLER);
         assertThat(r.ok()).isFalse();
         assertThat(r.needsRegeneration()).isFalse();
-        assertThat(TaskPromptService.writingBizDoc(40, false, 2, 0)).contains("나쁜 예:").contains("좋은 예:").contains("담당자는 자료를 검토 중이다");
+        assertThat(TaskPromptService.WRITING_BIZ_DOC).contains("나쁜 예:").contains("좋은 예:").contains("담당자는 자료를 검토 중이다");
     }
 
     @Test
@@ -462,7 +462,7 @@ class GenFixRegressionTest {
         assertThat(TaskPromptService.WRITING_DEV).contains("Vary the sentence frames").contains("등록되어 있다");
         assertThat(TaskPromptService.filler(false)).contains("Operator*, Printer*").contains("this task's own domain");
         assertThat(TaskPromptService.code("깊이")).contains("Math.addExact").contains("nothing calls");
-        String doc = TaskPromptService.writingBizDoc(40, true, 2, 1000);
+        String doc = TaskPromptService.WRITING_BIZ_DOC;
         assertThat(doc).contains("안건으로 다뤘다").contains("Real-record texture").contains("filler");
         String bp = TaskPromptService.blueprint(true, 40, "깊이", true);
         assertThat(bp).contains("filler options such as").contains("세 권역 공동").contains("At most 2 questions in total (short answer and multiple choice together")
@@ -572,7 +572,7 @@ class GenFixRegressionTest {
         assertThat(TaskWritingService.fillerCheck("박지민은 확인한 항목을 업무 표기로 남겼다. 김서윤은 접수 번호를 회신 메일에 함께 적었다.").ok()).isFalse();
         assertThat(TaskWritingService.fillerCheck("9월 3일 김서윤 대리가 접수 묶음 12건을 정산표에 올렸다. 9월 4일 박지민이 반려 3건의 사유를 회신했다.").ok()).isTrue();
         assertThat(TaskPromptService.bizBlueprint(40, "깊이", true)).contains("Vary the sentence frame across facts").contains("never append a denial");
-        assertThat(TaskPromptService.writingBizDoc(40, true, 2, 1000)).contains("Do not vary one fact into a frame sentence").contains("업무 표기로 남겼다");
+        assertThat(TaskPromptService.WRITING_BIZ_DOC).contains("Do not vary one fact into a frame sentence").contains("업무 표기로 남겼다");
     }
 
     @Test
@@ -610,7 +610,7 @@ class GenFixRegressionTest {
         assertThat(r.needsRegeneration()).isFalse();
         assertThat(TaskPromptService.bizBlueprint(40, "깊이", true)).contains("Document kind and voice").contains("decided BEFORE you write the sentence")
                 .contains("docs.role to exactly one of 회의록, 보고서, 정산·대조서, 공문, 메일");
-        assertThat(TaskPromptService.writingBizDoc(40, true, 2, 1000)).contains("Voice: the input's kind guide has a \"말투\" line");
+        assertThat(TaskPromptService.WRITING_BIZ_DOC).contains("Voice: the input's kind guide has a \"말투\" line");
         assertThat(TaskPromptService.filler(true)).contains("Voice: the kind guide has a \"말투\" line");
     }
 

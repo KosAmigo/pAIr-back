@@ -1,0 +1,118 @@
+package com.pair.domain.taskgen.service;
+
+import com.pair.domain.taskgen.dto.BizSentenceFixDto;
+import com.pair.domain.taskgen.dto.BlueprintDto;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * BIZ 문서의 문장 시작 반복(기준 문서 4장 Q2, BizCheckService.shapeProblem)을 걸린 문장만 고쳐 쓴다.
+ * 2026-12-02 비개발 5개: 문서 전체를 다시 써도 같은 버릇("콘텐츠파트 …" 4~5번)이 되풀이돼 재시도를 다 썼다.
+ * 코드가 반복된 시작어의 문장을 찾고(사실 문장은 원문 그대로 두므로 빼고) 그 문장들만 모델에게 시작을 바꿔 달라고 한다.
+ * 숫자가 바뀌거나 피할 시작어로 다시 시작한 문장은 적용하지 않는다. 고친 뒤에도 걸리면 부른 쪽이 그 문서만 다시 쓴다.
+ */
+final class BizSentenceFixService {
+
+    private BizSentenceFixService() {}
+
+    static final String SYSTEM = """
+            You fix sentence openings in one Korean business document. You receive the document kind with its voice and a numbered list of sentences, each with the opening words it must not use.
+            Rules:
+            - Rewrite each listed sentence so its first word differs from the words it must avoid and from the other rewritten sentences. Use another subject: the item, the figure, the period, the system or form, the next step, or move a clause to the front ("보호구 교체분은 …", "42건 가운데 …", "분기 말 기준으로 …", "장비대장에는 …", "후속 조치로 …").
+            - A date at the very front does not change the opener; never just add or move a date to the front.
+            - Keep every number, name, item, date and the meaning exactly. Keep the sentence ending and the document's voice. One sentence in, one sentence out. Add no facts and drop nothing.
+            - Return fixes: one entry per listed sentence, before = the listed sentence exactly as given, after = the rewritten sentence.
+            """ + TaskPromptService.KOREAN_STYLE;
+
+    /** 이 자리(문서 경로)의 사실들이 이미 2번 이상 쓰는 시작어. 작성 입력에 넣어 모델이 자기 문장을 그 말로 시작하지 않게 한다 */
+    static String factOpeningsLine(BlueprintDto b, String place) {
+        List<String> facts = b.facts() == null ? List.of() : b.facts().stream().filter(f -> place.equals(f.place())).map(BlueprintDto.Fact::text).toList();
+        Map<String, Integer> count = new LinkedHashMap<>();
+        for (var o : BizCheckService.openings(facts)) count.merge(o.subject(), 1, Integer::sum);
+        List<String> taken = count.entrySet().stream().filter(e -> e.getValue() >= 2).map(e -> "\"" + e.getKey() + "\" " + e.getValue() + "번").toList();
+        return taken.isEmpty() ? "" : "[사실 문장 시작어] 사실 문장이 이미 " + String.join(", ", taken)
+                + " 시작한다. 네가 쓰는 문장은 이 말로 시작하지 않는다(한 문서에서 같은 말로 시작하는 문장은 3개까지).\n";
+    }
+
+    /**
+     * 고칠 문장 → 피할 시작어. 반복이 없으면 빈 맵, 사실 문장(원문 그대로 둬야 함)이 많아 고칠 수 없으면 null.
+     * 같은 시작어 문장이 n개면 n-2개를 고쳐 2개만 남긴다(검사 기준 3개까지에 여유 하나)
+     */
+    static Map<String, Set<String>> targets(List<String> pages, List<String> facts) {
+        List<BizCheckService.Opening> openings = BizCheckService.openings(pages);
+        Map<String, Set<String>> out = new LinkedHashMap<>();
+        Map<String, Integer> repeated = BizCheckService.repeatedStarts(openings);
+        Set<String> banned = new LinkedHashSet<>();
+        repeated.keySet().forEach(k -> banned.add(k.split(" ")[0].replaceFirst("(은|는|이|가|을|를|의|도)$", "")));
+        for (String key : repeated.keySet()) {
+            List<BizCheckService.Opening> members = openings.stream().filter(o -> o.start().equals(key) || o.subject().equals(key)).toList();
+            if (!pick(members, facts, out, banned)) return null;
+        }
+        List<BizCheckService.Opening> person = openings.stream().filter(BizCheckService.Opening::person).toList();
+        if (person.size() >= BizCheckService.MAX_PERSON_START && !pick(person, facts, out, Set.of("사람 이름과 직급"))) return null;
+        return out;
+    }
+
+    /** members 중 사실이 아닌 문장을 뒤에서부터 n-2개 고를 대상에 넣는다. n-3개도 못 고르면 false */
+    private static boolean pick(List<BizCheckService.Opening> members, List<String> facts, Map<String, Set<String>> out, Set<String> banned) {
+        int keep = BizCheckService.MAX_SAME_START - 2;
+        List<String> free = new ArrayList<>();
+        for (int i = members.size() - 1; i >= 0; i--) {
+            String s = members.get(i).sentence();
+            if (!isFact(s, facts)) free.add(s);
+        }
+        int want = members.size() - keep;
+        if (free.size() < members.size() - (BizCheckService.MAX_SAME_START - 1)) return false;
+        free.stream().limit(want).forEach(s -> out.computeIfAbsent(s, k -> new LinkedHashSet<>()).addAll(banned));
+        return true;
+    }
+
+    private static boolean isFact(String sentence, List<String> facts) {
+        String n = GenTextService.norm(sentence);
+        return facts.stream().map(GenTextService::norm).anyMatch(f -> !f.isEmpty() && (f.contains(n) || n.contains(f)));
+    }
+
+    /** 모델 입력: 문서 종류(말투)와 번호 붙인 문장, 문장마다 피할 시작어 */
+    static String input(String kindGuide, Map<String, Set<String>> targets) {
+        StringBuilder sb = new StringBuilder("문서 종류와 말투: ").append(kindGuide == null || kindGuide.isBlank() ? "(일반 업무 문서)" : kindGuide).append("\n고칠 문장:\n");
+        int i = 1;
+        for (var e : targets.entrySet()) sb.append(i++).append(". [피할 시작어: ").append(String.join(", ", e.getValue())).append("] ").append(e.getKey()).append('\n');
+        return sb.toString();
+    }
+
+    /**
+     * 고친 문장을 쪽 글에 넣는다. before 가 고칠 대상이고, after 의 숫자가 before 와 같고, after 가 피할 시작어로 시작하지 않을 때만.
+     * 쪽 글에 문장이 그대로 없으면(굵게 표시 등) 넣지 않는다
+     */
+    static List<String> apply(List<String> pages, BizSentenceFixDto result, Map<String, Set<String>> targets) {
+        List<String> out = new ArrayList<>(pages);
+        if (result == null || result.fixes() == null) return out;
+        for (var fix : result.fixes()) {
+            if (fix == null || fix.before() == null || fix.after() == null || fix.after().isBlank()) continue;
+            String before = fix.before().strip(), after = fix.after().strip();
+            Set<String> avoid = targets.get(before);
+            if (avoid == null || !BizNumbersService.numbers(before).equals(BizNumbersService.numbers(after))) continue;
+            String first = BizCheckService.leadingDateStripped(after).split("\\s+")[0].replaceFirst("(은|는|이|가|을|를|의|도)$", "");
+            if (avoid.contains(first)) continue;
+            for (int i = 0; i < out.size(); i++) {
+                if (out.get(i).contains(before)) {
+                    out.set(i, out.get(i).replace(before, after));
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+    /** 걸린 문장만 고친 쪽 글. 고칠 것이 없거나 고칠 수 없으면 null(부른 쪽이 문서를 다시 쓴다) */
+    static List<String> fix(StageCallService calls, TaskPipelineService.Stage stage, String kindGuide, List<String> pages, List<String> facts) {
+        Map<String, Set<String>> t = targets(pages, facts);
+        if (t == null || t.isEmpty()) return null;
+        BizSentenceFixDto r = calls.call(stage, SYSTEM, input(kindGuide, t), BizSentenceFixDto.class);
+        return apply(pages, r, t);
+    }
+}
