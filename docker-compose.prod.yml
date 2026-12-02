@@ -3,6 +3,10 @@
 # 같은 폴더에 application-secret.yml 을 만든 뒤 이 파일로 pull 과 up 을 한다. 손으로 쓸 때는 서버의 ~/pair 에서:
 #   BACKEND_TAG=latest FRONTEND_TAG=latest docker compose pull && docker compose up -d
 #
+# - 백엔드는 블루/그린 두 서비스(backend-blue, backend-green) 중 하나만 요청을 받는다(블루그린 배포, deploy/bluegreen.sh).
+#   요청은 항상 backend-router(별칭 backend)를 거치고, 받는 색은 ~/pair/router-state/upstream.conf 에 적힌다. 새 버전은 비어 있는 색에 띄워
+#   확인한 뒤 라우터만 돌리고, 옛 색은 하던 일을 마친 뒤 끈다. 그래서 compose 명령은 서비스 이름을 붙여서 쓴다.
+#   이름 없이 `docker compose up -d` 를 하면 꺼 둔 색까지 latest 로 띄워 버린다. 손으로 배포하지 말고 Actions > Deploy 나 bluegreen.sh 를 쓴다.
 # - 외부에는 80·443 만 연다. 맨 앞의 Caddy 가 HTTPS 를 처리해 frontend 로 넘기고, 프론트 nginx 가 /api, /ws 를 같은 네트워크의 backend:8180 으로 넘긴다.
 #   인증서(Let's Encrypt)는 Caddy 가 자동으로 받고 갱신하며, 80 요청은 https 로 보낸다. 도메인은 PAIR_DOMAIN (기본 kosamigo.duckdns.org).
 #   조건: 도메인이 이 서버의 공인 IP(탄력적 IP)를 가리키고, 보안 그룹에서 80·443 이 전체(0.0.0.0/0)에 열려 있어야 인증서가 발급·갱신된다.
@@ -15,38 +19,71 @@
 # - Redis(채점 큐)도 항상 같이 뜬다. 백엔드가 쓰려면 application-secret.yml 에 PAIR_SCORING_QUEUE_ENABLED: true, PAIR_REDIS_HOST: redis 가 있어야 한다.
 #   손으로 Redis 만 다시 띄울 때: docker compose up -d redis (서비스 이름을 붙여야 백엔드·프런트가 latest 태그로 다시 만들어지지 않는다)
 name: pair
+# 블루·그린이 같이 쓰는 백엔드 정의
+x-backend: &backend
+  restart: unless-stopped
+  # 안전한 종료: 새 요청은 받지 않고, 하던 요청 마무리(최대 300초: AI 답변 스트림이 가장 길다) + 하던 채점 마무리(최대 90초)를 기다린다.
+  # 기본 10초면 채점 중에 강제 종료된다. 이 값이 PAIR_SHUTDOWN_TIMEOUT + pair.scoring.shutdown-wait 보다 길어야 한다
+  stop_grace_period: 420s
+  # 두 색이 같이 떠 있어도(드레인 중) 서버(8GB) 메모리를 다 쓰지 않게 상한을 둔다. 힙은 상한의 60%(약 1.9GB, 예전 기본값과 같다)
+  mem_limit: 3200m
+  environment:
+    # 앞단 프록시 수(Caddy → frontend nginx). 로그인·가입의 IP별 제한이 실제 접속자 IP 를 찾는 데 쓴다. 프록시를 더하거나 빼면 같이 바꾼다
+    # (backend-router 는 TCP 그대로 넘기는 L4 라서 세지 않는다)
+    PAIR_TRUSTED_PROXY_HOPS: "2"
+    # AI 과제 생성 작업의 환경 이름. 두 색이 같은 값을 써야 서로의 작업을 이어 간다(공용 RDS 에서 로컬 서버 작업과 나눔). ShedLock 잠금 이름에도 붙는다
+    PAIR_ENV_NAME: prod
+    # 코드보다 새 마이그레이션이 DB 에 있어도 뜬다: 옛 색(드레인 중)과 되돌리기 때 옛 이미지가 새 스키마에서 뜨게.
+    # application.yml 에도 있지만, 그 설정이 들어가기 전에 만든 이전 이미지에도 적용되도록 여기 둔다
+    SPRING_FLYWAY_IGNOREMIGRATIONPATTERNS: "*:missing,*:future"
+    # 종료 때 진행 중인 요청을 기다리는 시간(application.yml 의 기본값은 30초)
+    PAIR_SHUTDOWN_TIMEOUT: 300s
+    JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60"
+  volumes:
+    - ./application-secret.yml:/app/application-secret.yml:ro
+    # 감독 사진·과제 파일을 로컬 저장소로 쓸 때(PAIR_SNAPSHOT_STORAGE=local, 기본)의 보관 폴더. S3 를 쓰면 비어 있다
+    - ./data/pilot-data:/app/pilot-data
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
 services:
-  backend:
-    image: ghcr.io/kosamigo/pair-back:${BACKEND_TAG:-latest}
+  # 백엔드 라우터: 프런트 nginx 가 부르는 이름 backend 의 주인. 받는 색은 router-state/upstream.conf (deploy/bluegreen.sh 가 바꾼다)
+  backend-router:
+    image: nginx:1.27-alpine
     restart: unless-stopped
-    # 안전한 종료: 요청 마무리(30초) + 하던 채점 마무리(최대 90초)를 기다린다. 기본 10초면 채점 중에 강제 종료된다.
-    # application.yml 의 timeout-per-shutdown-phase, pair.scoring.shutdown-wait 를 늘리면 이 값도 같이 늘린다
-    stop_grace_period: 150s
-    ports:
-      - "127.0.0.1:8181:8181"
-    environment:
-      # 앞단 프록시 수(Caddy → frontend nginx). 로그인·가입의 IP별 제한이 실제 접속자 IP 를 찾는 데 쓴다. 프록시를 더하거나 빼면 같이 바꾼다
-      PAIR_TRUSTED_PROXY_HOPS: "2"
-      # AI 과제 생성 작업의 환경 이름. 고정해야 컨테이너를 다시 만들어도 진행 중 작업을 이어 간다(공용 RDS 에서 로컬 서버 작업과 나눔)
-      PAIR_ENV_NAME: prod
-      # 코드보다 새 마이그레이션이 DB 에 있어도 뜬다: 배포 실패 때 이전 이미지로 되돌릴 수 있게.
-      # application.yml 에도 있지만, 그 설정이 들어가기 전에 만든 이전 이미지에도 적용되도록 여기 둔다
-      SPRING_FLYWAY_IGNOREMIGRATIONPATTERNS: "*:missing,*:future"
+    networks:
+      default:
+        aliases:
+          - backend
     volumes:
-      - ./application-secret.yml:/app/application-secret.yml:ro
-      # 감독 사진·과제 파일을 로컬 저장소로 쓸 때(PAIR_SNAPSHOT_STORAGE=local, 기본)의 보관 폴더. S3 를 쓰면 비어 있다
-      - ./data/pilot-data:/app/pilot-data
+      - ./router/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./router-state:/etc/nginx/state:ro
     logging:
       driver: json-file
       options:
         max-size: "10m"
-        max-file: "5"
+        max-file: "3"
+
+  backend-blue:
+    <<: *backend
+    image: ghcr.io/kosamigo/pair-back:${BLUE_TAG:-latest}
+    ports:
+      - "127.0.0.1:8181:8181"
+
+  backend-green:
+    <<: *backend
+    image: ghcr.io/kosamigo/pair-back:${GREEN_TAG:-latest}
+    ports:
+      - "127.0.0.1:8182:8181"
 
   frontend:
     image: ghcr.io/kosamigo/pair-front:${FRONTEND_TAG:-latest}
     restart: unless-stopped
     depends_on:
-      - backend
+      - backend-router
     logging:
       driver: json-file
       options:
@@ -85,8 +122,6 @@ services:
       - ./monitoring/prometheus.prod.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
-    depends_on:
-      - backend
     logging:
       driver: json-file
       options:

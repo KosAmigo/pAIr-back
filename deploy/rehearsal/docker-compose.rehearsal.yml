@@ -1,0 +1,17 @@
+# 리허설용 덮어쓰기: 운영 docker-compose.prod.yml 의 구조(블루/그린, 라우터, 별칭 backend)는 그대로 쓰고 이미지·볼륨만 가짜로 바꾼다
+name: pairrehearsal
+services:
+  backend-blue:
+    image: pair-fake-back:${BLUE_TAG:-v1}
+    volumes: !reset []
+    mem_limit: 128m
+  backend-green:
+    image: pair-fake-back:${GREEN_TAG:-v1}
+    volumes: !reset []
+    mem_limit: 128m
+  frontend:
+    image: nginx:1.27-alpine
+    ports:
+      - "127.0.0.1:18080:80"
+    volumes:
+      - ./rehearsal/front.conf:/etc/nginx/conf.d/default.conf:ro
