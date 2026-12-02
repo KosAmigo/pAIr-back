@@ -61,7 +61,7 @@ class SandboxCleanupTest {
     }
 
     @Test
-    @SuppressWarnings("BusyWait") // 컨테이너가 뜨고 사라질 때까지 짧게 폴링한다
+    @SuppressWarnings("BusyWait")
     void 서버가_죽어도_컨테이너는_정해진_시간_뒤_스스로_끝난다(@TempDir Path work) throws Exception {
         // 제한 1초 → 컨테이너 안 제한은 1 + 시작 여유 15 + 5 = 21초
         SandboxRunner runner = runner(1);

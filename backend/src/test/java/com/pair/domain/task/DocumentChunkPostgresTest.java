@@ -24,9 +24,7 @@ import com.pair.domain.task.repository.DocumentChunkRepository;
 import com.pair.domain.task.repository.PgDocumentChunkRepository;
 
 /**
- * 자료 조각 저장소(V42 document_chunks)를 운영과 같은 PostgreSQL + pgvector 에서 확인한다:
- * 마이그레이션 V1~V42 적용, 저장·읽기, 과제 파일로 거른 상위 k 검색(다른 파일 조각이 섞이지 않음), 덮어쓰기, 삭제.
- * 팀 공용 RDS 를 건드리지 않도록 PAIR_PG_TEST_URL 이 있을 때만 돌고, 빈 로컬 DB 에 마이그레이션을 새로 적용한다.
+  * 팀 공용 RDS 를 건드리지 않도록 PAIR_PG_TEST_URL 이 있을 때만 돌고, 빈 로컬 DB 에 마이그레이션을 새로 적용한다.
  *   docker run -d -p 55432:5432 -e POSTGRES_PASSWORD=verify -e POSTGRES_DB=pair pgvector/pgvector:pg16
  *   PAIR_PG_TEST_URL=jdbc:postgresql://localhost:55432/pair PAIR_PG_TEST_PASSWORD=verify sh gradlew test --tests '*DocumentChunkPostgresTest'
  */
@@ -45,7 +43,7 @@ class DocumentChunkPostgresTest {
         r.add("spring.datasource.username", () -> System.getenv().getOrDefault("PAIR_PG_TEST_USER", "postgres"));
         r.add("spring.datasource.password", () -> System.getenv("PAIR_PG_TEST_PASSWORD"));
         r.add("pair.exam.scheduler-enabled", () -> "false");
-        r.add("pair.auth.jwt.secret", () -> "dGVzdC1vbmx5LXNpZ25pbmcta2V5LTMyaXRlbXMtbG9uZw=="); // 테스트용 임의 키
+        r.add("pair.auth.jwt.secret", () -> "dGVzdC1vbmx5LXNpZ25pbmcta2V5LTMyaXRlbXMtbG9uZw==");
         r.add("pair.auth.withdrawn-email.secret", () -> "dGVzdC1vbmx5LXNpZ25pbmcta2V5LTMyaXRlbXMtbG9uZw==");
         r.add("spring.ai.openai.api-key", () -> "");
         r.add("spring.ai.anthropic.api-key", () -> "");
@@ -88,7 +86,6 @@ class DocumentChunkPostgresTest {
     void 조각을_저장하고_과제_파일로_거른_상위_k를_찾는다() {
         pickFiles();
         assertThat(chunks).isInstanceOf(PgDocumentChunkRepository.class);
-        // HNSW 인덱스는 만들지 않는다(기술검증 14번). 파일로 거르는 UNIQUE 인덱스만 있다
         assertThat(jdbc.queryForList("select indexname from pg_indexes where tablename = 'document_chunks'", String.class))
                 .noneMatch(n -> n.contains("embedding"));
 
@@ -102,7 +99,6 @@ class DocumentChunkPostgresTest {
         assertThat(stored.get(fileA).get(2).pageNo()).isEqualTo(3);
         assertThat(chunks.find(List.of(fileA), false).get(fileA).getFirst().content()).isNull();
 
-        // A 만 거르면 B 조각은 절대 안 나온다. 검색 문장마다 상위 3개
         var near = chunks.nearest(List.of(fileA), List.of(axis(1), axis(3)), 3);
         assertThat(near).hasSize(2);
         assertThat(near.get(0)).hasSize(3);
@@ -110,7 +106,6 @@ class DocumentChunkPostgresTest {
         assertThat(near.get(1).getFirst().chunkNo()).isEqualTo(3);
         assertThat(near.stream().flatMap(List::stream)).allMatch(c -> c.fileId() == fileA);
 
-        // B 만 거르면 B 에서만 나온다(조각이 2개뿐이라 2개)
         var onlyB = chunks.nearest(List.of(fileB), List.of(axis(0)), 3);
         assertThat(onlyB.getFirst()).extracting(DocumentChunkDto::fileId).containsOnly(fileB);
         assertThat(onlyB.getFirst()).hasSize(2);

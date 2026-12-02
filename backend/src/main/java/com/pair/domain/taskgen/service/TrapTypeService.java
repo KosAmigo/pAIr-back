@@ -23,9 +23,6 @@ import org.springframework.stereotype.Component;
 /**
  * 자동 생성에서 과제마다 다른 함정 유형(DEV R1~R6, BIZ B1~B11 중 8개)을 배정한다(설계 7장).
  * 유형 목록은 resources/taskgen/flaw-types-dev.md·-biz.md 의 "R1 이름 — 설명" 줄에서 읽는다.
- * 배정 규칙: 최근 과제의 _gen/report.json 에서 AI 단독 풀이가 놓친 비율이 높은 유형을 먼저 쓰고(기록 MIN_RECORDS 개 이상인 유형),
- * 기록이 그보다 적은 유형은 기록이 적은 것부터 고르게 그 뒤에 쓴다. count 가 유형 수보다 많으면 처음부터 다시 돈다.
- * 기록은 자동 생성이 trap 맨 앞에 붙이는 "[R4 적용 순서]" 표시로 찾는다.
  */
 @Component
 @Slf4j

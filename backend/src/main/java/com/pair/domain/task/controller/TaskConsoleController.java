@@ -42,7 +42,7 @@ public class TaskConsoleController {
     private final TaskReviewService review;
     private final TaskDeleteService deleter;
 
-    /** 관리자: 모든 과제. 매니저: 공개한 실전(LIVE) 과제만 (회차 만들 때 고르는 목록) */
+    /** 관리자: 모든 과제. 매니저: 공개한 실전(LIVE) 과제만 */
     @GetMapping
     public List<TaskSummary> list(CurrentUser user) {
         if (user.isAdmin()) return console.list();
@@ -57,6 +57,13 @@ public class TaskConsoleController {
         return new TaskDetail(console.get(taskId), tasks.definition(taskId));
     }
 
+    /** 검수 대기(HIDDEN) 과제도 묶음의 모든 언어판(java | python | cpp)을 준다 */
+    @GetMapping("/{taskId}/variants")
+    public List<TaskCatalogService.Variant> variants(CurrentUser user, @PathVariable String taskId) {
+        user.requireAdmin();
+        return tasks.allVariants(taskId);
+    }
+
     @PostMapping("/{taskId}/publish")
     public TaskSummary publish(CurrentUser user, @PathVariable String taskId) {
         user.requireAdmin();
@@ -69,7 +76,7 @@ public class TaskConsoleController {
         return console.changeStatus(taskId, Task.Status.HIDDEN);
     }
 
-    /** 숨김(HIDDEN) 과제 삭제. 공개 중·응시 기록·회차·복사본이 있으면 409, 없는 과제는 404 */
+    /** 공개 중·응시 기록·회차·복사본이 있으면 409, 없는 과제는 404 */
     @DeleteMapping("/{taskId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(CurrentUser user, @PathVariable String taskId) {
@@ -79,7 +86,7 @@ public class TaskConsoleController {
 
     public record UsageRequest(Task.Usage usage) {}
 
-    /** 검수 전(HIDDEN) 원본 과제의 용도(SELF/LIVE) 바꾸기. 공개한 과제·실전 복사본은 409 */
+    /** 공개한 과제·실전 복사본은 409 */
     @PatchMapping("/{taskId}/usage")
     public TaskSummary changeUsage(CurrentUser user, @PathVariable String taskId, @RequestBody UsageRequest req) {
         user.requireAdmin();
@@ -87,21 +94,20 @@ public class TaskConsoleController {
         return console.changeUsage(taskId, req.usage());
     }
 
-    /** 검수용: 과제의 모든 파일(숨은 파일 포함). PDF 는 content 가 null (기존 /materials 로 본다) */
+    /** PDF 는 content 가 null (/materials 로 본다) */
     @GetMapping("/{taskId}/files")
     public List<TaskReviewService.FileView> files(CurrentUser user, @PathVariable String taskId) {
         user.requireAdmin();
         return review.files(taskId);
     }
 
-    /** 검수용: 과제 문항과 정답·근거 (후속 질문 제외) */
+    /** 후속 질문 제외 */
     @GetMapping("/{taskId}/questions")
     public List<TaskReviewService.QuestionView> questions(CurrentUser user, @PathVariable String taskId) {
         user.requireAdmin();
         return review.questions(taskId);
     }
 
-    /** 검수용 PDF 자료 목록 (공개 전 과제 포함, 숨은 파일 제외) */
     @GetMapping("/{taskId}/materials")
     public List<TaskMaterialService.Material> materials(CurrentUser user, @PathVariable String taskId) {
         user.requireAdmin();

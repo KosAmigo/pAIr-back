@@ -56,7 +56,8 @@
       "outputTokens" : 60000,
       "outputLimit" : "",
       "via" : "DIRECT",
-      "directReason" : ""
+      "directReason" : "",
+      "cachedInputTokens" : 0
     }, {
       "stage" : "ANSWER",
       "model" : "gpt-6.1-terra",
@@ -65,7 +66,8 @@
       "outputTokens" : 2000,
       "outputLimit" : "",
       "via" : "DIRECT",
-      "directReason" : ""
+      "directReason" : "",
+      "cachedInputTokens" : 0
     }, {
       "stage" : "REVIEW:LEAK",
       "model" : "gpt-6.1-sol",
@@ -74,7 +76,8 @@
       "outputTokens" : 200,
       "outputLimit" : "",
       "via" : "DIRECT",
-      "directReason" : ""
+      "directReason" : "",
+      "cachedInputTokens" : 0
     }, {
       "stage" : "REVIEW:LEAK",
       "model" : "gpt-6.1-sol",
@@ -83,7 +86,8 @@
       "outputTokens" : 200,
       "outputLimit" : "",
       "via" : "DIRECT",
-      "directReason" : ""
+      "directReason" : "",
+      "cachedInputTokens" : 0
     }, {
       "stage" : "REVIEW2:LEAK",
       "model" : "claude-sonnet-5-5",
@@ -92,7 +96,8 @@
       "outputTokens" : 200,
       "outputLimit" : "",
       "via" : "DIRECT",
-      "directReason" : ""
+      "directReason" : "",
+      "cachedInputTokens" : 0
     }, {
       "stage" : "REVIEW:BACKING",
       "model" : "gpt-6.1-sol",
@@ -101,7 +106,8 @@
       "outputTokens" : 200,
       "outputLimit" : "",
       "via" : "DIRECT",
-      "directReason" : ""
+      "directReason" : "",
+      "cachedInputTokens" : 0
     }, {
       "stage" : "REVIEW:ALT",
       "model" : "gpt-6.1-sol",
@@ -110,7 +116,8 @@
       "outputTokens" : 200,
       "outputLimit" : "",
       "via" : "DIRECT",
-      "directReason" : ""
+      "directReason" : "",
+      "cachedInputTokens" : 0
     }, {
       "stage" : "REVIEW:CONSISTENCY",
       "model" : "gpt-6.1-sol",
@@ -119,7 +126,8 @@
       "outputTokens" : 200,
       "outputLimit" : "",
       "via" : "DIRECT",
-      "directReason" : ""
+      "directReason" : "",
+      "cachedInputTokens" : 0
     } ],
     "outputLimit" : {
       "effortLowered" : 0,

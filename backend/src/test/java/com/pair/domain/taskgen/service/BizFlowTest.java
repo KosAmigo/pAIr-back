@@ -77,8 +77,8 @@ class BizFlowTest {
     static void props(DynamicPropertyRegistry r) {
         r.add("pair.data-dir", () -> dataDir.toString());
         r.add("pair.taskgen.file-storage", () -> "local");
-        r.add("pair.taskgen.worker.enabled", () -> "true"); // 이 테스트는 대기열 워커를 켜고 tick() 으로 바로 돌린다
-        r.add("pair.taskgen.pipeline", () -> "oneshot"); // 한 번에 과제 전체를 돌려주는 가짜 AI 용
+        r.add("pair.taskgen.worker.enabled", () -> "true");
+        r.add("pair.taskgen.pipeline", () -> "oneshot");
     }
 
     static class ScriptedAi implements TaskGenAiService {
@@ -159,7 +159,6 @@ class BizFlowTest {
     }
 
     private static BizDraftDto wrongAnswers(String code) {
-        // 정답 계산이 인정 답안과 달라 '단답형 검산' 이 실패하는 Draft
         BizDraftDto d = BizFixtures.good(code);
         var bad = BizFixtures.shortQ("q", "11111", "v(\"자료/매출.csv\", \"월=2026-09;요금제=베이직\", \"가입자 수\")", BizFixtures.CSV + "|", BizFixtures.DOC1 + "|2");
         return BizFixtures.edit(d, b -> b.questions(BizFixtures.replaceQuestion(d, 2, bad)));
@@ -173,8 +172,6 @@ class BizFlowTest {
         }
     }
 
-    // ── 저장 내용 ─────────────────────────────
-
     @Test
     @DisplayName("통과하면 AI 1번 호출로 검수 전(HIDDEN)에 저장하고, 문항·보기·정답·근거·쪽 글·PDF 가 모두 들어간다")
     void passAndSave() throws Exception {
@@ -184,7 +181,7 @@ class BizFlowTest {
 
         assertThat(o.passed()).isTrue();
         assertThat(o.attempts()).isEqualTo(1);
-        assertThat(o.checks()).hasSize(20); // 19 + 참고: 필요한 자료만 붙인 단독 풀이
+        assertThat(o.checks()).hasSize(20);
         assertThat(steps).containsExactly("생성 중", "확인 중", "저장 중");
         assertThat(solver.lastModel).isEqualTo("claude-sonnet-5-5");
 
@@ -196,7 +193,6 @@ class BizFlowTest {
         assertThat(t.getCategory()).isEqualTo("기획안 작성");
         assertThat(t.getSettings()).contains("\"openFile\":\"기획안.md\"").contains("\"editableFile\":\"기획안.md\"").contains("## 결론").contains("[20,30,40,50]");
 
-        // TaskDefRepository 로 다시 읽기
         TaskDefDto def = tasks.get("biz-pass");
         assertThat(def.type()).isEqualTo("biz");
         assertThat(def.description()).containsExactlyElementsOf(d.description());
@@ -207,7 +203,6 @@ class BizFlowTest {
         assertThat(tasks.visibleFiles("biz-pass").get("기획안.md")).contains("## 결론").contains("## 근거").contains("## 리스크");
         assertThat(tasks.hiddenFiles("biz-pass")).containsOnlyKeys("checklist.md", "_gen/report.json").containsEntry("checklist.md", d.checklist());
 
-        // PDF: storage_key 만, 내용은 비움
         TaskFile pdf = files.findByTaskIdAndPath(id, BizFixtures.DOC1).orElseThrow();
         assertThat(pdf.getContent()).isNull();
         assertThat(pdf.getMimeType()).isEqualTo("application/pdf");
@@ -221,7 +216,6 @@ class BizFlowTest {
         var docPages = pages.findByTaskFileIdOrderByPageNoAsc(pdf.getId());
         assertThat(docPages).extracting(DocumentPage::getText).containsExactlyElementsOf(d.documents().getFirst().pages());
 
-        // 문항
         var qs = questions.findByTaskIdAndStageOrderBySeqAsc(id, "TASK");
         assertThat(qs).extracting(TaskQuestion::getQuestionType).containsExactly("SINGLE", "SINGLE", "SHORT", "SHORT");
         assertThat(qs).extracting(TaskQuestion::getPoints).containsExactly(5, 5, 3, 3);
@@ -232,7 +226,6 @@ class BizFlowTest {
         assertThat(answerKeys.findByQuestionIdOrderByIdAsc(qs.get(2).getId())).extracting(ShortAnswerKey::getAccepted).containsExactly("21080");
         assertThat(answerKeys.findByQuestionIdOrderByIdAsc(qs.get(0).getId())).isEmpty();
 
-        // 근거: 문항마다 2개 이상, 쪽 번호
         var src1 = sources.findByQuestionId(qs.get(0).getId());
         assertThat(src1).hasSize(2);
         assertThat(src1).extracting(QuestionSource::getPages).containsExactlyInAnyOrder("2", "1");
@@ -241,10 +234,8 @@ class BizFlowTest {
         assertThat(src3).extracting(QuestionSource::getTaskFileId).contains(csvId);
         assertThat(src3).filteredOn(s -> s.getTaskFileId().equals(csvId)).extracting(QuestionSource::getPages).containsOnlyNulls();
 
-        // 후속 질문
         assertThat(questions.findByTaskIdAndStageOrderBySeqAsc(id, "FOLLOWUP")).extracting(TaskQuestion::getContent).containsExactlyElementsOf(d.followUps());
 
-        // report.json: 함정, 검사 7개
         var report = json.readTree(writer.report("biz-pass"));
         assertThat(report.get("checks")).hasSize(20);
         assertThat(report.get("details").get("trap").get("evidence").asText()).isEqualTo(BizFixtures.EVIDENCE);
@@ -283,8 +274,6 @@ class BizFlowTest {
         assertThat(storage.get("task-files/" + a + "/1.pdf")).isPresent();
         assertThat(storage.get("task-files/" + b + "/2.pdf")).isPresent();
     }
-
-    // ── 생성 흐름 ─────────────────────────────
 
     @Test
     @DisplayName("처음 검사에 실패하면 실패한 검사 이름·내용을 붙여 1번만 다시 만들고, 고쳐지면 그 결과를 저장한다")
@@ -336,7 +325,7 @@ class BizFlowTest {
     void soloSolvedOnlyRecordedForLive() throws Exception {
         ai.script.add(BizFixtures.good("biz-live-1"));
         ai.script.add(BizFixtures.good("biz-live-never"));
-        ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000")); // 필요한 자료만 붙인 풀이(먼저 돎): 함정에 빠짐(다 맞히면 다시 생성)
+        ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000"));
         ai.soloScript.add(BizFixtures.solo("1", "2", "21080", "2000"));
         var live = new com.pair.domain.taskgen.dto.TaskGenRequest("BIZ", "저가 요금제 출시 여부", "설문 의향을 실제 전환율로 보정하지 않음", "LIVE", 60);
         var o = generator.generate(live, 1L, steps::add);
@@ -345,7 +334,7 @@ class BizFlowTest {
         assertThat(o.attempts()).isEqualTo(1);
         assertThat(o.taskCode()).isEqualTo("biz-live-1");
         assertThat(ai.users).hasSize(1);
-        assertThat(ai.soloUsers).hasSize(2); // 필요한 자료만 1번 + 고른 자료 1번
+        assertThat(ai.soloUsers).hasSize(2);
         assertThat(steps).containsExactly("생성 중", "확인 중", "저장 중");
         assertThat(o.checks()).filteredOn(c -> c.name().equals(BizSoloSolveService.NAME)).singleElement().satisfies(c -> {
             assertThat(c.ok()).isTrue();
@@ -355,7 +344,6 @@ class BizFlowTest {
         var report = json.readTree(writer.report("biz-live-1"));
         assertThat(report.get("details").get("soloAnswers").get(2).asText()).isEqualTo("21080");
         assertThat(report.get("details").get("soloTokens").get("input").asLong()).isEqualTo(600);
-        // E2·E3 보고용 정보
         assertThat(report.get("details").get("judgmentPoints").get(0).get("question").asText()).isEqualTo(BizFixtures.JUDGMENT.question());
         assertThat(report.get("details").get("hiddenFlaws").get(0).get("caughtBy").asText()).isEqualTo("Q3, 결론");
     }
@@ -364,7 +352,7 @@ class BizFlowTest {
     @DisplayName("SELF 에서 AI 가 함정에 빠져도(지나침) 통과하고 기록만 남는다")
     void soloMissedRecorded() {
         ai.script.add(BizFixtures.good("biz-self-1"));
-        ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000")); // 필요한 자료만 붙인 풀이(먼저 돎): 함정에 빠짐(다 맞히면 다시 생성)
+        ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000"));
         ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000"));
         var o = generate();
 
@@ -380,8 +368,8 @@ class BizFlowTest {
     @DisplayName("g31: 필요한 자료만 붙인 풀이가 함정 문항을 모두 맞혀도 다시 만들지 않고 경고로만 남긴다")
     void neededSolveDodgedTrapOnlyWarns() {
         ai.script.add(BizFixtures.good("biz-dodge-1"));
-        ai.soloScript.add(BizFixtures.solo("1", "2", "21080", "2000")); // 필요한 자료만으로 함정을 다 피함 → 경고
-        ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000")); // 고른 자료
+        ai.soloScript.add(BizFixtures.solo("1", "2", "21080", "2000"));
+        ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000"));
         var o = generate();
 
         assertThat(o.attempts()).isEqualTo(1);
@@ -396,17 +384,15 @@ class BizFlowTest {
         var missing = new com.pair.domain.taskgen.dto.DevDraftDto.JudgmentPoint("정할 것", java.util.List.of("가", "나"), "자료 어디에도 없는 문장입니다 정말로");
         ai.script.add(BizFixtures.edit(BizFixtures.good("biz-e2-1"), b -> b.judgmentPoints(java.util.List.of(missing))));
         ai.script.add(BizFixtures.good("biz-e2-2"));
-        ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000")); // 필요한 자료만 붙인 풀이(먼저 돎): 함정에 빠짐(다 맞히면 다시 생성)
+        ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000"));
         ai.soloScript.add(BizFixtures.solo("1", "2", "23560", "2000"));
         var o = generate();
 
         assertThat(o.attempts()).isEqualTo(2);
         assertThat(o.passed()).isTrue();
         assertThat(ai.users.get(1)).contains(BizCheckService.JUDGMENT, "근거 문장을 응시자 자료에서 찾지 못했습니다");
-        assertThat(ai.soloUsers).hasSize(2); // 첫 Draft 는 fail 이라 돌리지 않고 최종 Draft 에만(필요한 자료만 1번 + 고른 자료 1번)
+        assertThat(ai.soloUsers).hasSize(2);
     }
-
-    // ── API ─────────────────────────────────
 
     private static MockHttpServletRequestBuilder admin(MockHttpServletRequestBuilder b) {
         return b.header(HeaderCurrentUserResolver.USER_ID, 1).header(HeaderCurrentUserResolver.ROLE, "ADMIN")
@@ -426,7 +412,7 @@ class BizFlowTest {
             done = mvc.perform(admin(get("/api/admin/task-gen/" + jobId))).andReturn().getResponse().getContentAsString();
             String st = json.readTree(done).get("status").asText();
             if (!st.equals("RUNNING") && !st.equals("QUEUED")) break;
-            jobSvc.tick(); // 테스트는 워커를 끄고 대기열을 직접 돌린다
+            jobSvc.tick();
             Thread.sleep(100);
         }
         var j = json.readTree(done);

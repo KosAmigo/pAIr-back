@@ -31,7 +31,7 @@ import com.pair.global.config.PairProperties;
 import com.pair.infra.ai.Judge;
 
 /**
- * 채점 에이전트(grade-judge) 그림자 실행. 대조·재계산이 필요한 판정 항목(기본 C1, C2, J3, P3)을 에이전트가 도구로 응시 기록을 찾아 보며 판정한다.
+ * 채점 에이전트(grade-judge) 그림자 실행. 대조·재계산이 필요한 판정 항목(기본 C1, C2, J3, P3)을 도구로 응시 기록을 찾아 판정한다.
  * 결과는 점수에 쓰지 않고 리포트(agentShadow)에 남겨 기존 판정과 비교한다. 에이전트가 어떻게 실패해도 예외를 던지지 않는다(채점은 계속된다).
  * 근거(evidence)는 코드가 실제로 있는 것인지 확인하고, 없는 근거만 대고 걸렸다고 한 판정은 기존 규칙대로 NO_EVIDENCE 가 된다.
  */
@@ -74,7 +74,6 @@ public class GradeAgentService {
         return props.shadow().checksOrDefault();
     }
 
-    /** 실제 채점에서 그림자로 돌릴지(pair.agent.grade-shadow.enabled) */
     public boolean enabledByConfig() {
         return props.shadow().enabled();
     }
@@ -113,12 +112,10 @@ public class GradeAgentService {
         }
     }
 
-    /** 실행 밖(대기 시간 초과 등)에서 난 실패를 결과로 만든다 */
     public AgentShadowDto failed(String model, String effort, Throwable e) {
         return new AgentShadowDto(AGENT, model, effort, null, false, e.getClass().getSimpleName() + ": " + e.getMessage(), 0, 0, 0, 0, 0, 0, 0, List.of(), List.of());
     }
 
-    /** 기존 판정 결과(합친 CheckOutcome)를 곁들여 항목마다 감점 여부가 같은지 채운다 */
     public AgentShadowDto compare(AgentShadowDto s, Map<String, CheckOutcome> judged) {
         List<CheckView> out = new ArrayList<>();
         for (CheckView v : s.checks()) {
@@ -133,8 +130,6 @@ public class GradeAgentService {
         return new AgentShadowDto(s.agent(), s.model(), s.effort(), s.runId(), s.decided(), s.reason(), s.steps(), s.toolCalls(), s.inputTokens(),
                 s.outputTokens(), s.cachedInputTokens(), s.costUsd(), s.millis(), out, s.notes());
     }
-
-    // ── 판정 읽기 ─────────────────────────
 
     List<CheckView> views(List<Check> checks, JsonNode verdict, EvidenceContext ctx) {
         Map<String, JsonNode> byCode = new LinkedHashMap<>();
@@ -171,8 +166,6 @@ public class GradeAgentService {
         return copy;
     }
 
-    // ── 근거 확인 ─────────────────────────
-
     private static final Pattern TURN = Pattern.compile("(?<![A-Za-z0-9])#?T(\\d{1,3})(?![A-Za-z0-9])");
     private static final Pattern EVENT = Pattern.compile("(?i)(?<![A-Za-z])event\\s*#?\\[?(\\d+)]?|(?<![A-Za-z0-9])\\[(\\d+)]");
     private static final Pattern QUESTION = Pattern.compile("(?<![A-Za-z0-9])Q(\\d{1,2})(?![A-Za-z0-9])");
@@ -207,12 +200,9 @@ public class GradeAgentService {
         return any;
     }
 
-    /** 응시 기록에서 근거 확인에 필요한 것을 모은다 */
     public static EvidenceContext context(List<Integer> turnNumbers, int eventCount, Set<String> files, int questionCount) {
         return new EvidenceContext(new LinkedHashSet<>(turnNumbers), eventCount, files, questionCount);
     }
-
-    // ── 도우미 ─────────────────────────
 
     private double cost(String model, long in, long out) {
         PairProperties.Price p = pair.pricing() == null ? null : pair.pricing().get(model);

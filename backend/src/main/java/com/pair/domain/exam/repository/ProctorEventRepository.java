@@ -71,7 +71,7 @@ public interface ProctorEventRepository extends JpaRepository<ProctorEvent, Long
     }
 
     /** 대상자·유형별 건수 (회차 결과 화면용, 대상자 전원을 한 번에) */
-    @SuppressWarnings("unused") // 스프링 데이터가 구현하는 조회 결과 인터페이스
+    @SuppressWarnings("unused")
     interface TypeCount {
         Long getParticipantId();
         ProctorEvent.Type getType();

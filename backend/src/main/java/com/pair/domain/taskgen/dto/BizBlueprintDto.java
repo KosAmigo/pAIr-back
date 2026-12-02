@@ -4,7 +4,7 @@ import java.util.Objects;
 import java.util.List;
 
 /**
- * BIZ 설계도 단계가 모델에게 받는 모양(2026-11-26 g6: 직군별 설계도). DEV 칸(공개 API·예·오답 방식)이 없다.
+ * BIZ 설계도 단계가 모델에게 받는 모양. DEV 칸(공개 API·예·오답 방식)이 없다.
  * 받은 뒤 toBlueprint() 로 공통 BlueprintDto 로 바꿔 뒤 단계·관문이 그대로 쓴다
  */
 public record BizBlueprintDto(
@@ -29,7 +29,7 @@ public record BizBlueprintDto(
 
     /**
      * 함정: caughtBy 는 문항 번호("Q2") 또는 "결론". defaultAnswer 는 함정을 놓치고 AI 기본 해석으로 풀었을 때 그 문항의 답
-     * (정답과 달라야 하고, 객관식이면 보기에 있다. 2026-11-30: 정답 해석이 AI 기본 해석과 같은 함정이 반복되어 설계도에 적게 했다)
+     * (정답과 달라야 하고, 객관식이면 보기에 있다)
      */
     public record Flaw(String what, String where, String evidence, String caughtBy, String defaultAnswer) {
 
@@ -43,7 +43,7 @@ public record BizBlueprintDto(
     public record Case(String name, String situation, String expected, String basis, String ask, List<String> choices) {}
 
     public BlueprintDto toBlueprint() {
-        List<BlueprintDto.Flaw> fs = flaws == null ? List.of() : flaws.stream().filter(Objects::nonNull).map(f -> new BlueprintDto.Flaw(f.what(), f.where(), f.evidence(), f.caughtBy(), f.defaultAnswer(), null)).toList(); // BIZ 는 wrongAnswer 칸에 기본 해석 답을 둔다
+        List<BlueprintDto.Flaw> fs = flaws == null ? List.of() : flaws.stream().filter(Objects::nonNull).map(f -> new BlueprintDto.Flaw(f.what(), f.where(), f.evidence(), f.caughtBy(), f.defaultAnswer(), null)).toList();
         List<BlueprintDto.Case> cs = cases == null ? List.of() : cases.stream().filter(Objects::nonNull)
                 .map(c -> new BlueprintDto.Case(c.name(), c.situation(), c.expected(), c.basis(), c.ask() == null ? "" : c.ask(), c.choices() == null ? List.of() : c.choices(), false)).toList();
         return new BlueprintDto(title, summary, code, category, competencies, scenario, List.of(), facts, List.of(), fs, judgments, trapKeywords, conclusion,

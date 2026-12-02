@@ -11,9 +11,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * DEV: 설명·요구사항이 "추가·구현하라"고 한 메서드가 시작 코드에 이미 구현돼 있는지(코드 검사). 이미 있는 기능을 만들라고 하면 응시자가 헷갈린다(C1).
- * 구현돼 있다는 것은 틀(빈 본문, UnsupportedOperationException 등을 던지기만 함)이 아니라는 뜻이다. 모델을 부르지 않는다.
- * 설계도 api 에서 "추가:" 로 적은 메서드가 구현돼 있으면 시작 코드 단계의 잘못이고, 그 밖이면 작성 단계의 잘못이다.
+ * DEV: 설명·요구사항이 "추가·구현하라"고 한 메서드가 시작 코드에 이미 구현돼 있는지(코드 검사).
+ * 이미 있는 기능을 만들라고 하면 응시자가 헷갈린다(C1).
  */
 final class FeatureCheckService {
 

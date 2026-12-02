@@ -23,7 +23,6 @@ public record ProctorEventRequest(
         /* 브라우저가 이벤트마다 만든 고유값(UUID). 재전송해도 이벤트가 두 건이 되지 않게 한다. 없어도 받는다 */
         @Pattern(regexp = "[A-Za-z0-9-]{8,36}") String clientId) {
 
-    /** clientId 없이 만드는 편의 생성자 (옛 클라이언트·테스트) */
     public ProctorEventRequest(ProctorEvent.Type type, ProctorEvent.Source source, Instant startedAt, int durationMs,
             BigDecimal confidence, JsonNode detail, String snapshot) {
         this(type, source, startedAt, durationMs, confidence, detail, snapshot, null);

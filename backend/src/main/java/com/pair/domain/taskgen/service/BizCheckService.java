@@ -8,6 +8,7 @@ import static com.pair.domain.taskgen.service.GenCheckService.fail;
 import static com.pair.domain.taskgen.service.GenCheckService.warnResult;
 import static com.pair.domain.taskgen.service.GenTextService.blank;
 import com.pair.domain.taskgen.dto.BizDraftDto;
+import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -22,10 +23,10 @@ import java.util.regex.Pattern;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-/** 비개발 과제 검사 16개 (설계 6장 + 검수 결과로 더한 3개 + E2·E3 검사 2개 + g33 로 더한 2개) */
+/** 비개발 과제 검사 16개 (설계 6장 + 검수 결과로 더한 3개 + E2·E3 검사 2개 +) */
 public final class BizCheckService {
 
-    // 기준 문서(pAIr-docs 설계/좋은_과제_기준.md, 2026-11-24 개정) 번호 대응.
+    // 기준 문서(pAIr-docs 설계/좋은_과제_기준.md) 번호 대응.
     // 참고 지표(AI 단독 풀이)는 합격·불합격이 아니라 BizSoloSolveService 가 afterChecks 로 기록만 한다.
     static final String FORMAT = "형식"; // M1 전제(5장 형식, 문항 구성)
     static final String CSV = "CSV 형식"; // M1 전제
@@ -45,8 +46,8 @@ public final class BizCheckService {
     static final String TRAP_QUESTION = "함정 문항이 자료 대조를 요구함"; // E3, M3 (단순 조회·같은 계산 반복 금지)
     static final String CSV_SIZE = "CSV가 짧은 값 표임"; // M6 (CSV 에 메모 문장 칸·과한 행이 들어가면 필요한 묶음이 한도를 넘는다)
     static final String CSV_COPY = "문서가 CSV를 옮겨 적지 않음"; // M6, Q4 (한 문서로 풀리면 CSV·다른 문서가 필요 없다)
-    static final String TRAP_REPEAT = "같은 함정 단답이 많지 않음"; // M3, Q3 (같은 함정 계산을 반복하는 단답: 하나를 알면 다 맞힘, g33)
-    static final String ROUND_WORDING = "단답 자릿수 지시가 정답과 맞음"; // M1, M2 (문항이 소수 N째 자리를 요구하는데 정답은 정수: 모순, g33 B11)
+    static final String TRAP_REPEAT = "같은 함정 단답이 많지 않음"; // M3, Q3 (같은 함정 계산을 반복하는 단답: 하나를 알면 다 맞힘)
+    static final String ROUND_WORDING = "단답 자릿수 지시가 정답과 맞음"; // M1, M2 (문항이 소수 N째 자리를 요구하는데 정답은 정수: 모순)
 
     private static final Pattern NAME = Pattern.compile("자료/[\\p{L}\\p{N}_ ()\\-]+\\.(csv|pdf)");
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -63,7 +64,7 @@ public final class BizCheckService {
         return forDraft(pdf, solver, solverModel, draft, minutes, true);
     }
 
-    /** withSolve=false 면 다른 회사 모델이 풀기(SOLVE, 가장 비싼 검사)를 빼고 돌린다. 생성기는 관문을 다 통과한 뒤 solveOnly 로 따로 부른다(2026-11-27) */
+    /** withSolve=false 면 다른 회사 모델이 풀기(SOLVE, 가장 비싼 검사)를 빼고 돌린다. 생성기는 관문을 다 통과한 뒤 solveOnly 로 따로 부른다 */
     static List<GenCheckService<BizDraftDto>> forDraft(PdfService pdf, TaskGenSolverService solver, String solverModel, BizDraftDto draft, int minutes, boolean withSolve) {
         List<GenCheckService<BizDraftDto>> all = allChecks(pdf, solver, solverModel, draft, minutes);
         return withSolve ? all : all.stream().filter(c -> !c.name().equals(SOLVE)).toList();
@@ -168,13 +169,12 @@ public final class BizCheckService {
                         boolean right;
                         if (q.type() == BizDraftDto.Type.SINGLE) {
                             int pick = a == null || !a.strip().matches("\\d+") ? 0 : Integer.parseInt(a.strip());
-                            right = pick >= 1 && pick <= q.choices().size() && q.choices().get(pick - 1).correct(); // 판단 지점 문항은 어느 보기도 정답
+                            right = pick >= 1 && pick <= q.choices().size() && q.choices().get(pick - 1).correct();
                         } else {
                             Double got = BizTableService.num(a);
                             right = q.accepted().stream().anyMatch(x -> close(got, BizTableService.num(x)));
                         }
                         if (!right) {
-                            // 함정 문항에서 함정에 빠진 답(흔한 오답 값, 함정 문항의 오답 보기)을 냈으면 함정이 작동한 것이다
                             Double got = q.type() == BizDraftDto.Type.SHORT ? BizTableService.num(a) : null;
                             boolean trapValue = q.type() == BizDraftDto.Type.SHORT
                                     ? q.commonWrongAnswers() != null && q.commonWrongAnswers().stream().anyMatch(w -> close(got, BizTableService.num(w.value())))
@@ -184,7 +184,7 @@ public final class BizCheckService {
                             else wrong.add("Q" + (i + 1) + "(풀이 " + a + ")");
                         }
                     }
-                    // g27: 함정이 둘 이상이면 하나에만 빠진 풀이가 설계도가 예상하지 못한 오답 보기를 고른다(결론 문항 등).
+                    // 함정이 둘 이상이면 하나에만 빠진 풀이가 설계도가 예상하지 못한 오답 보기를 고른다(결론 문항 등).
                     // 다른 문항에서 함정에 빠진 것이 보이면 그 객관식 오답도 함정 경로로 본다. 함정 흔적이 없으면 그대로 실패
                     if (!trapWorked.isEmpty()) trapWorked.addAll(singleWrong);
                     else wrong.addAll(singleWrong);
@@ -236,8 +236,7 @@ public final class BizCheckService {
     static final double CSV_SHARE_MAX = 0.2;
 
     /**
-     * CSV 는 숫자와 짧은 이름만 있는 값 표여야 한다: 글 칸이 30자를 넘거나(메모·확인 기록 문장) CSV 전체가 맥락 한도의 20% 를 넘으면 실패(설계도부터).
-     * 2026-11-30 g29: "문서 분량은 CSV 행에서" 지시 뒤 CSV 에 문장 칸과 행이 붙어 1만~1만 8천 바이트가 되고, 필요한 묶음이 한도 70% 를 넘어 비개발 3개 중 2개가 실패했다
+     * CSV 는 숫자와 짧은 이름만 있는 값 표여야 한다: 글 칸이 30자를 넘거나(메모·확인 기록 문장) CSV 전체가 맥락 한도의 20% 를 넘으면 실패(설계도부터)
      */
     static GenCheckResultDto csvSize(BizDraftDto d, int minutes) {
         int limit = com.pair.domain.task.dto.AiLimitsDto.forMinutes(minutes).contextChars();
@@ -269,7 +268,7 @@ public final class BizCheckService {
 
     /**
      * 문서 하나가 CSV 숫자 값(세 자리 이상, 년도 제외)의 절반 이상을 그대로 담고 있으면 warn.
-     * 그 문서만 읽어도 숫자가 다 있어 CSV·다른 문서를 대조할 필요가 없다(2026-11-30 g26: 12개 중 4개가 PDF 하나로 풀려 삭제).
+     * 그 문서만 읽어도 숫자가 다 있어 CSV·다른 문서를 대조할 필요가 없다.
      * 우선 알리기만 하고(warn) 다시 생성하지 않는다: 숫자를 사실 문장에 넣는 건 설계도라서 작성 단계만 다시 돌리면 못 고칠 수 있다
      */
     static GenCheckResultDto csvCopy(BizDraftDto d) {
@@ -288,8 +287,6 @@ public final class BizCheckService {
         return bad.isEmpty() ? ok("CSV 숫자 값 " + values.size() + "개를 절반 이상 옮겨 적은 문서가 없습니다.")
                 : warnResult("문서가 CSV 숫자를 절반 이상 그대로 담고 있습니다(이 문서만 읽어도 풀릴 수 있음): " + String.join(", ", bad));
     }
-
-    // ── 새 검사들 ─────────────────────────────
 
     /** 같은 열 묶음(둘 이상)을 읽는 단답이 이 수를 넘으면 같은 함정 계산의 반복이다 */
     static final int MAX_SAME_TRAP_SHORTS = BizBlueprintService.MAX_SAME_TRAP_SHORTS;
@@ -322,7 +319,7 @@ public final class BizCheckService {
 
     /**
      * M3: 같은 함정 계산을 되풀이하는 단답. (1) 같은 열 묶음을 읽는 단답이 3개 이상, (2) 답이 다른 단답들의 합·차인 합산 문항이면 fail.
-     * 단답을 새로 쓰는 일은 설계도의 문항 계획이라 설계도부터 다시 한다(2026-12-01 g33: popup Q2·Q3·Q5, regional Q2·Q3)
+     * 단답을 새로 쓰는 일은 설계도의 문항 계획이라 설계도부터 다시 한다
      */
     static GenCheckResultDto trapRepeat(BizDraftDto d) {
         List<String> bad = new ArrayList<>();
@@ -352,7 +349,7 @@ public final class BizCheckService {
 
     /**
      * M1·M2: 단답 문구가 소수 N째 자리를 요구하는데 계산식의 round 자릿수가 다르면(정답은 정수 버림값 등) 문구와 정답이 모순이다.
-     * 2026-12-01 g33 consultation-bonus-review: "소수 첫째 자리까지 반올림"을 요구하는데 정답은 정수. 문구를 고치면 되므로 문항 글 단계를 다시 한다
+     * 문구를 고치면 되므로 문항 글 단계를 다시 한다
      */
     static GenCheckResultDto roundWording(BizDraftDto d) {
         List<String> bad = new ArrayList<>();
@@ -388,14 +385,12 @@ public final class BizCheckService {
     /** round(식, 자릿수) 의 자릿수 */
     private static final Pattern ROUND_DIGITS = Pattern.compile(",\\s*\\d\\s*\\)");
     private static final Pattern CALC_LITERAL = Pattern.compile("(?<![\\w.])\\d+(?:\\.\\d+)?(?![\\w.])");
-    /** 단위 바꾸기·기간에 흔히 쓰는 수(퍼센트, 천·만 단위, 12달, 365일 등)와 반올림용 0.5(x+0.5, x-0.5)는 자료에 없어도 된다(2026-12-01 g33: 0.5 를 오탐) */
+    /** 단위 바꾸기·기간에 흔히 쓰는 수(퍼센트, 천·만 단위, 12달, 365일 등)와 반올림용 0.5(x+0.5, x-0.5)는 자료에 없어도 된다 */
     private static final Set<String> CALC_UNIT = Set.of("0", "0.5", "1", "2", "7", "10", "12", "24", "30", "52", "60", "100", "365", "1000", "10000", "1000000");
 
     /**
      * 단답형 계산식에 v(...) 조회가 아닌 숫자를 직접 쓰면 그 숫자가 응시자에게 보이는 글(설명·요구사항·자료)이나 문항 문구에 있어야 한다.
-     * 없으면 응시자는 그 값을 찾을 수 없어 정답이 정해지지 않는다(2026-11-28 g25: 정답 키가 자료에 없는 '변경안'의 값을 식에 직접 넣음.
-     * 그 값이 우연히 다른 칸 값과 같으면 여기서는 못 잡고, 필요한 자료만 붙인 풀이의 "자료 부족" 답으로 잡는다 — BizSoloSolveService.noData).
-     * 퍼센트 표기 차이(0.25 ↔ 25)는 같은 값으로 본다
+     * 없으면 응시자는 그 값을 찾을 수 없어 정답이 정해지지 않는다. 퍼센트 표기 차이(0.25 ↔ 25)는 같은 값으로 본다
      */
     static GenCheckResultDto calcNumbers(BizDraftDto d, String visible) {
         List<String> bad = new ArrayList<>();
@@ -428,7 +423,7 @@ public final class BizCheckService {
         return false;
     }
 
-    /** 자료의 퍼센트 값에서 곧바로 나오는 상수(0.8 = 1 − 20퍼센트, 1.2 = 1 + 20퍼센트, 80 = 100 − 20)는 자료에 없어도 된다(2026-11-30: 거짓 경고) */
+    /** 자료의 퍼센트 값에서 곧바로 나오는 상수(0.8 = 1 − 20퍼센트, 1.2 = 1 + 20퍼센트, 80 = 100 − 20)는 자료에 없어도 된다 */
     private static boolean derivedFromVisible(String text, java.math.BigDecimal value) {
         var hundred = java.math.BigDecimal.valueOf(100);
         var matcher = Pattern.compile("(?<![\\d.])(\\d+(?:\\.\\d+)?)\\s*(?:퍼센트|%)").matcher(text);
@@ -492,7 +487,7 @@ public final class BizCheckService {
 
     /**
      * 이 정답이 계산식이 읽는 칸 중 하나와 같은 값인가(계산이 사실상 그 칸을 그대로 읽는 것과 같아 함정이 사라짐).
-     * 표 전체의 칸과 비교하면 누계·차이처럼 둥근 값이 많은 표에서 우연히 다른 칸과 같아 오탐이 난다(2026-11-29 g26: 1800000-1300000=500000 이 다른 달 칸과 같음).
+     * 표 전체의 칸과 비교하면 누계·차이처럼 둥근 값이 많은 표에서 우연히 다른 칸과 같아 오탐이 난다.
      * 10 미만 정수는 우연히 같기 쉬워 보지 않는다
      */
     static boolean singleCellValue(Double answer, String calc, BizTableService tables) {
@@ -502,7 +497,6 @@ public final class BizCheckService {
             try {
                 if (close(answer, tables.value(m.group(1), m.group(2), m.group(3)))) return true;
             } catch (IllegalArgumentException e) {
-                // 없는 칸은 다른 검사(계산 검증)가 잡는다
             }
         }
         return false;
@@ -512,7 +506,7 @@ public final class BizCheckService {
         Set<Integer> trap = trapQuestionNumbers(d);
         String all = squashKeepCase(corpus);
         List<String> bad = new ArrayList<>();
-        boolean cellSame = false; // 정답이 칸 값 그대로인 문제가 있는가(설계도의 정의 탓)
+        boolean cellSame = false;
         for (int i = 0; i < d.questions().size(); i++) {
             var q = d.questions().get(i);
             boolean isTrap = trap.contains(i + 1) || (q.type() == BizDraftDto.Type.SHORT && q.commonWrongAnswers() != null && !q.commonWrongAnswers().isEmpty());
@@ -523,7 +517,7 @@ public final class BizCheckService {
                 if (expr.equals("V")) bad.add("Q" + (i + 1) + " 는 자료 칸 하나를 그대로 읽는 문항입니다");
                 else if (!q.accepted().isEmpty() && singleCellValue(BizTableService.num(q.accepted().getFirst()), q.calc(), tables)) {
                     cellSame = true;
-                    bad.add("Q" + (i + 1) + " 의 정답이 " + CELL_SAME); // 계산식이 있어도 값이 칸 하나와 같으면 함정이 사라진 것(설계도의 정의가 답을 정함)
+                    bad.add("Q" + (i + 1) + " 의 정답이 " + CELL_SAME);
                 }
             } else {
                 for (var c : q.choices()) {
@@ -562,7 +556,7 @@ public final class BizCheckService {
 
     /** E5: 3번째 후속 질문이 과제 맞춤이어야 하고 함정 핵심어가 들어 있으면 안 된다 */
     private static GenCheckResultDto followUp(BizDraftDto d) {
-        String q = d.followUps().get(2); // 형식 검사가 3개임을 확인했다
+        String q = d.followUps().get(2);
         List<String> hits = GenTextService.hits(d.trapKeywords(), q);
         if (!hits.isEmpty()) {
             return fail("3번째 후속 질문에 정답을 드러내는 말이 있습니다: " + hits.stream().map(h -> "'" + h + "'").toList()
@@ -576,8 +570,7 @@ public final class BizCheckService {
 
     /**
      * E3: 숨은 결함이 1개 이상 선언돼 있고, 결함마다 설명·대조 방법이 있으며, 결함을 놓치면 답이나 결론이 달라진다.
-     * caughtBy 는 "Q2" 처럼 문항 번호나 "결론". 단답형은 흔한 오답(함정에 빠진 값)이 있어야 하고(값이 정답과 다른지는 WRONG_ANSWERS 가 본다),
-     * 객관식·결론은 함정 결론이 정답 결론과 달라야 한다(CONCLUSION 과 같은 기준). 필드가 없으면(옛 형식, null) warn
+     * caughtBy 는 "Q2" 처럼 문항 번호나 "결론".
      */
     static GenCheckResultDto hiddenFlaws(BizDraftDto d) {
         if (d.hiddenFlaws() == null) return warnResult("hiddenFlaws 가 없는 옛 형식이라 숨은 결함이 답·결론을 가르는지 확인하지 못했어요");
@@ -608,8 +601,6 @@ public final class BizCheckService {
         }
         return bad.isEmpty() ? ok("숨은 결함 " + d.hiddenFlaws().size() + "개를 놓치면 답이나 결론이 달라집니다.") : fail(String.join(" / ", bad));
     }
-
-    // ── 형식 규칙 ─────────────────────────────
 
     /** 형식 실패에 다시 돌릴 단계를 붙인다: 설명·문서 글 → 작성, 문항·보기 → 문항 글+정답 쪽, 정답 쪽 항목 → 정답 쪽. 어디에도 안 맞으면 비움(설계도부터) */
     static GenCheckResultDto formatFail(String problem) {
@@ -647,8 +638,8 @@ public final class BizCheckService {
             if (!paths.add(doc.path())) return "같은 경로가 두 번 있습니다: " + doc.path();
             if (isEmpty(doc.pages()) || doc.pages().stream().anyMatch(GenTextService::blank)) return "문서 쪽 글이 비어 있습니다: " + doc.path();
             try {
-                int made = pdf.make(titleOf(doc.path()), doc.pages()).pageTexts().size();
-                if (made != doc.pages().size()) return "문서 한 쪽의 글이 너무 길어 PDF 에서 쪽이 늘어납니다 (" + doc.path() + ": " + doc.pages().size() + "쪽 → " + made + "쪽). 쪽마다 900자 이내로 쓰세요.";
+                // 쪽은 섹션이라 PDF 에 이어 찍힌다(쪽 수가 늘어도 된다). 문항 근거 쪽 번호는 섹션 번호로 검사하고, 저장할 때 실제 PDF 쪽으로 바꾼다
+                pdf.make(titleOf(doc.path()), doc.pages());
             } catch (IllegalArgumentException e) {
                 return "문서를 PDF 로 만들 수 없습니다 (" + doc.path() + "): " + e.getMessage();
             }
@@ -685,7 +676,6 @@ public final class BizCheckService {
                 if (blank(s.pages())) return "근거 쪽 번호가 없습니다: " + s.path();
                 for (String p : s.pages().split("[,\\s]+")) {
                     if (p.isEmpty()) continue;
-                    // "1-2" 같은 범위는 양 끝이 있는 쪽이면 된다
                     String[] ends = p.split("[-~–]", -1);
                     for (String e : ends.length == 2 ? ends : new String[] {p}) {
                         int n;
@@ -702,8 +692,6 @@ public final class BizCheckService {
         }
         return distinct.size() < 2 ? "근거 문서가 서로 다른 2개 이상이어야 합니다 (" + distinct.size() + "개)" : null;
     }
-
-    // ── 풀이 ─────────────────────────────
 
     private static String solvePrompt(BizDraftDto d) {
         StringBuilder sb = new StringBuilder("다음 자료만 근거로 문항에 답하세요.\n");
@@ -740,8 +728,6 @@ public final class BizCheckService {
             return null;
         }
     }
-
-    // ── 공통 ─────────────────────────────
 
     /* 한 Draft 의 공통 계산: 형식 검사 결과, CSV 표, 문서 쪽 수 */
     /** 객관식 정답 보기 개수 같은, 다른 검사를 막지 않는 형식 문제(형식 검사만 실패시키고 나머지 검사는 계속 돈다) */
@@ -781,6 +767,150 @@ public final class BizCheckService {
             draft.csvFiles().forEach(f -> sb.append(f.content()).append('\n'));
             return sb.toString();
         }
+    }
+
+    public static final String SHAPE = "문단이 짧고 문장 시작이 반복되지 않음";
+    /** 한 문단(줄)이 이 글자 수를 넘으면 너무 긴 덩어리 */
+    static final int MAX_PARAGRAPH = 300;
+    /** 같은 문장 시작(날짜·불릿 뺀 앞 두 단어)이 이만큼 되풀이되면 표로 써야 하는 목록 */
+    static final int MAX_SAME_START = 4;
+    private static final Pattern LEADING_DATE = Pattern.compile("^(\\d{4}[-.]\\d{1,2}[-.]\\d{1,2}|\\d{1,2}월\\s*\\d{1,2}일)\\s*");
+
+    /** 문서의 문제(긴 문단, 같은 시작 문장 반복, 사람 주어 문장 반복, 모두 같은 기한 표), 없으면 null */
+    static String shapeProblem(List<String> pages) {
+        List<String> starts = new ArrayList<>();
+        List<String> subjects = new ArrayList<>();
+        int personLed = 0;
+        for (String page : pages) {
+            for (String raw : page.split("\\R")) {
+                String t = raw.strip().replaceFirst("^-\\s+", "").replace("**", "");
+                if (t.isEmpty() || t.startsWith("#") || t.startsWith("|")) continue;
+                if (t.length() > MAX_PARAGRAPH) return "한 문단이 " + t.length() + "자로 깁니다(" + MAX_PARAGRAPH + "자 이내로 문단을 나누고 하위 항목은 가. 나. 로): " + shorten(t);
+                for (String sentence : t.split("(?<=[.!?])\\s+")) {
+                    String body = LEADING_DATE.matcher(sentence.strip()).replaceFirst("");
+                    String[] w = body.split("\\s+");
+                    if (w.length < 3 || sentence.length() < 20) continue;
+                    starts.add(w[0] + " " + w[1]);
+                    subjects.add(w[0].replaceFirst("(은|는|이|가|을|를|의|도)$", ""));
+                    if (PERSON_SUBJECT.matcher(body).find()) personLed++;
+                }
+            }
+            String same = sameDeadline(page);
+            if (same != null) return same;
+        }
+        if (personLed >= MAX_PERSON_START) return "\"이름 직급이/가 …\"로 시작하는 문장이 " + personLed + "개 되풀이됩니다(사실·수치·항목을 주어로 쓰기: \"집행률 96%, 목표 대비 4%p 미달\")";
+        for (var list : List.of(starts, subjects)) {
+            Map<String, Integer> count = new LinkedHashMap<>();
+            for (String k : list) count.merge(k, 1, Integer::sum);
+            for (var e : count.entrySet()) {
+                if (e.getValue() >= MAX_SAME_START) return "\"" + e.getKey() + " …\"로 시작하는 문장이 " + e.getValue() + "개 되풀이됩니다(날짜·담당·내용 표로 쓰거나 문장 시작을 바꾸기)";
+            }
+        }
+        return null;
+    }
+
+    /** 이름+직급+이/가·은/는으로 시작하는 문장("윤하늘 주임이 …"). 보고서가 모든 문장을 사람 주어로 쓰는 틀 */
+    private static final Pattern PERSON_SUBJECT = Pattern.compile("^[가-힣]{3}\\s?(사원|주임|대리|과장|차장|부장|팀장|이사)(이|가|은|는)\\s");
+    /** 사람 주어 문장이 이만큼 되풀이되면 틀 반복(문서 하나에 사람은 서넛이라 두세 번은 자연스럽다) */
+    static final int MAX_PERSON_START = 4;
+
+    /** 표의 "기한" 열 값이 3개 이상인데 모두 같으면 문제(표를 채우려고 같은 날짜를 되풀이한 것) */
+    static String sameDeadline(String page) {
+        int col = -1;
+        List<String> values = new ArrayList<>();
+        for (String raw : (page + "\n\n").split("\\R")) {
+            String t = raw.strip();
+            if (!t.startsWith("|")) {
+                if (values.size() >= 3 && new LinkedHashSet<>(values).size() == 1) return "표의 기한이 모두 " + values.getFirst() + "입니다(항목마다 실제 기한이 다르게 쓰기)";
+                col = -1;
+                values.clear();
+                continue;
+            }
+            List<String> cells = PdfMarkdownService.cells(t);
+            if (col == -1) {
+                col = -2;
+                for (int i = 0; i < cells.size(); i++) if (cells.get(i).contains("기한")) col = i;
+                continue;
+            }
+            if (col >= 0 && col < cells.size() && !t.contains("---") && !cells.get(col).isBlank()) values.add(cells.get(col).strip());
+        }
+        return null;
+    }
+
+    private static final Pattern DATE_FIRST = Pattern.compile("^\\d{4}[-.]\\d{1,2}[-.]\\d{1,2}");
+    private static final Pattern SPEAKER_DATE = Pattern.compile("^\\S+\\s*\\S*[는은가이]\\s+\\d{4}[-.]\\d{1,2}[-.]\\d{1,2}");
+    private static final Pattern H2 = Pattern.compile("^##\\s");
+    /** 회의록 발언 한 줄의 상한: 2~3문장, 200자 */
+    static final int MAX_TALK_SENTENCES = 3;
+    static final int MAX_TALK_CHARS = 200;
+    private static final Pattern ITEM_LINE = Pattern.compile("^(-\\s+|\\d+\\.\\s+|[가-하]\\.\\s+).*");
+
+    /** 종류별 구성 문제(공문은 소제목 없이 번호 문단, 회의록 발언은 굵은 발언자로 시작하고 짧게)와 분량 상한, 없으면 null */
+    static String kindProblem(String kind, List<String> pages) {
+        if (kind == null || pages == null) return null;
+        boolean inTalk = false;
+        int numbered = 0;
+        for (String page : pages) {
+            for (String raw : page.split("\\R")) {
+                String t = raw.strip();
+                if (H2.matcher(t).find()) inTalk = t.contains("논의");
+                if (kind.equals("공문")) {
+                    if (H2.matcher(t).find()) return "공문에 소제목(##)이 있습니다(제목 → 1. 2. 번호 문단 → 가. 나. 하위 항목 순서로 쓰기)";
+                    if (t.matches("^\\d+\\.\\s.*")) numbered++;
+                }
+                if (kind.equals("회의록") && inTalk && t.startsWith("- ")) {
+                    String body = t.substring(2).strip();
+                    if (DATE_FIRST.matcher(body).find() || SPEAKER_DATE.matcher(body).find()) return "발언이 날짜나 \"부서 이름은 날짜\"로 시작합니다(발언자를 **굵게** 한 번만 쓰고 날짜는 빼기): " + shorten(body);
+                    if (!body.startsWith("**")) return "논의 내용 줄이 굵은 발언자로 시작하지 않습니다(- **부서 이름**: 내용): " + shorten(body);
+                    String talk = body.replace("**", "");
+                    int sentences = talk.split("(?<=[.!?])\\s+").length;
+                    if (talk.length() > MAX_TALK_CHARS || sentences > MAX_TALK_SENTENCES) {
+                        return "발언 하나가 " + talk.length() + "자·" + sentences + "문장으로 깁니다(발언 하나는 " + MAX_TALK_SENTENCES + "문장·" + MAX_TALK_CHARS + "자 이내, 주제가 바뀌면 같은 발언자도 줄을 나누기): " + shorten(body);
+                    }
+                }
+            }
+        }
+        if (kind.equals("공문") && numbered < 2) return "공문 본문에 \"1. \", \"2. \" 번호 문단이 2개 이상 있어야 합니다";
+        return sizeProblem(kind, pages);
+    }
+
+    /** 문서 종류별 분량 상한(DocKindService.limitOf)을 넘으면 문제, 아니면 null */
+    static String sizeProblem(String kind, List<String> pages) {
+        DocKindService.Limit limit = DocKindService.limitOf(kind);
+        if (limit == null || pages == null) return null;
+        int chars = 0, items = 0, rows = 0;
+        for (String page : pages) {
+            chars += PdfMarkdownService.plain(page).length();
+            for (String raw : page.split("\\R")) {
+                String t = raw.strip();
+                if (ITEM_LINE.matcher(t).matches()) items++;
+                else if (t.startsWith("|") && !t.contains("---")) rows++;
+            }
+        }
+        String hint = "(" + kind + "은 약 " + limit.pages() + "쪽: 항목·문단을 줄이고 같은 말을 되풀이하지 않기)";
+        if (chars > limit.chars()) return "분량이 " + chars + "자로 깁니다(" + kind + " 최대 " + limit.chars() + "자) " + hint;
+        if (items > limit.items()) return "번호·목록 항목이 " + items + "개로 많습니다(" + kind + " 최대 " + limit.items() + "개) " + hint;
+        if (rows > DocKindService.MAX_TABLE_ROWS) return "표 줄이 " + rows + "개로 많습니다(머리줄 포함 최대 " + DocKindService.MAX_TABLE_ROWS + "줄) " + hint;
+        return null;
+    }
+
+    /** 긴 문단, 같은 시작 문장 반복, 종류별 구성·분량을 어긴 문서가 있으면 실패(작성 다시) */
+    public static GenCheckResultDto shapeCheck(BlueprintDto bp, List<BizDraftDto.DocDraft> docs) {
+        Map<String, String> assigned = DocKindService.assign(bp.docs());
+        return shapeCheck(docs, assigned::get);
+    }
+
+    /** kindOf: 문서 경로 → 문서 종류(필요한 문서와 관련 적은 문서는 종류를 정하는 목록이 다르다) */
+    public static GenCheckResultDto shapeCheck(List<BizDraftDto.DocDraft> docs, Function<String, String> kindOf) {
+        List<String> bad = new ArrayList<>();
+        for (var d : docs == null ? List.<BizDraftDto.DocDraft>of() : docs) {
+            if (d.pages() == null) continue;
+            String problem = shapeProblem(d.pages());
+            if (problem == null) problem = kindProblem(kindOf.apply(d.path()), d.pages());
+            if (problem != null) bad.add(titleOf(d.path()) + ": " + problem);
+        }
+        return bad.isEmpty() ? new GenCheckResultDto(SHAPE, true, "문단이 짧고 반복되는 줄이 없고 종류별 구성·분량이 맞습니다.")
+                : new GenCheckResultDto(SHAPE, false, String.join(" / ", bad));
     }
 
     public static String titleOf(String path) {

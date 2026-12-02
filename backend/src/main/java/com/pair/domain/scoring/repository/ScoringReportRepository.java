@@ -25,11 +25,7 @@ import com.pair.domain.scoring.entity.RubricCheck;
 import com.pair.domain.scoring.entity.RubricItem;
 import com.pair.domain.scoring.entity.Scoring;
 
-/**
- * 채점 결과를 채점 테이블에서 읽어 리포트 JSON 의 점수 부분(items, total, max, promptVersion, judgeCalls)을 채운다.
- * 점수와 판정은 DB 가 기준이다. 표에 없는 부분(대화 기록, 안내 문구, 숨은 테스트 결과 등)은 attempt_reports 의 JSON 에서 가져온다.
- * 아직 채점 표에 기록이 없는 옛 응시는 JSON 을 그대로 쓴다.
- */
+/** 점수와 판정은 채점 테이블이 기준이고, 표에 없는 부분(대화 기록, 안내 문구, 숨은 테스트 결과 등)은 attempt_reports 의 JSON 에서 가져온다. 채점 기록이 없는 옛 응시는 JSON 그대로. */
 @Component
 @RequiredArgsConstructor
 public class ScoringReportRepository {
@@ -43,7 +39,6 @@ public class ScoringReportRepository {
     private final PromptVersionRepository versions;
     private final ObjectMapper json;
 
-    /** @param stored attempt_reports 의 JSON (없으면 null) */
     @Transactional(readOnly = true)
     public JsonNode overlay(long attemptId, JsonNode stored) {
         Scoring scoring = scorings.findFirstByAttemptIdAndStatusOrderByIdDesc(attemptId, "DONE").orElse(null);
@@ -194,7 +189,7 @@ public class ScoringReportRepository {
         return n;
     }
 
-    /** 호출 id → 화면에 쓰는 채점 모델 이름. 같은 모델을 여러 번 불렀으면 model#1, model#2 처럼 구분한다. */
+    /** 같은 모델을 여러 번 불렀으면 model#1, model#2 로 구분한다 */
     private static Map<Long, String> judgeNames(List<JudgeCall> sortedCalls) {
         Map<String, Long> perModel = sortedCalls.stream().collect(Collectors.groupingBy(JudgeCall::getModel, Collectors.counting()));
         Map<String, Integer> seen = new HashMap<>();

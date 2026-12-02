@@ -71,8 +71,6 @@ final class GateEvalSupport {
         List<Violation> run(TaskReviewService.Check check, Stage stage, String input);
     }
 
-    // ── 정답 세트 ─────────────────────────────
-
     record GoldItem(String gate, String quote, String location) {}
 
     record GoldTask(String kind, Path path, String track, int minutes, List<GoldItem> violations, List<GoldItem> uncertain) {}
@@ -107,8 +105,6 @@ final class GateEvalSupport {
         }
         return p;
     }
-
-    // ── 과제 폴더 읽기 ─────────────────────────────
 
     record Loaded(String track, int minutes, BlueprintDto bp, DevDraftDto dev, BizDraftDto biz) {}
 
@@ -217,8 +213,6 @@ final class GateEvalSupport {
         return pages;
     }
 
-    // ── 관문 실행 ─────────────────────────────
-
     /** 과제 하나에 평가 관문을 돌려, 관문별로 건 위반(Q 제외)을 모은다. 이 직군에 안 맞는 관문은 넣지 않는다 */
     static Map<EvalGate, List<Violation>> runGates(Loaded t, Reviewer reviewer) {
         return runGates(t, reviewer, x -> List.of());
@@ -242,8 +236,6 @@ final class GateEvalSupport {
         }
         return out;
     }
-
-    // ── 채점 ─────────────────────────────
 
     /** 인용이 같은 곳을 가리키는가: 공백을 뺀 글이 서로 들어 있거나 글자 3개 묶음이 많이 겹친다 */
     static boolean sameQuote(String a, String b) {
@@ -285,7 +277,7 @@ final class GateEvalSupport {
         List<GoldItem> uncertain = t.uncertain().stream().filter(v -> v.gate().isBlank() || v.gate().equals(g.goldGate)).toList();
         List<GoldItem> misses = new ArrayList<>();
         int hits = 0;
-        if (g.taskLevel()) { // 인용이 없는 검사: 걸렸으면 이 관문의 정답 위반을 모두 잡은 것으로, 정답이 없는데 걸렸으면 오탐 1건으로 센다
+        if (g.taskLevel()) {
             if (!flags.isEmpty() && !gold.isEmpty()) return new TaskScore(t.path().toString(), t.kind(), g, gold.size(), List.of(), gold.size(), List.of(), 0);
             if (flags.isEmpty()) return new TaskScore(t.path().toString(), t.kind(), g, gold.size(), gold, 0, List.of(), 0);
             return new TaskScore(t.path().toString(), t.kind(), g, 0, List.of(), 0, flags.subList(0, 1), 0);
@@ -299,7 +291,7 @@ final class GateEvalSupport {
         for (Violation f : flags) {
             if (gold.stream().anyMatch(item -> matches(g, f, item))) continue;
             if (uncertain.stream().anyMatch(item -> matches(g, f, item))) {
-                uncertainFlags++; // 오탐도 적중도 아니다
+                uncertainFlags++;
                 continue;
             }
             fps.add(f);

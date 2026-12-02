@@ -13,7 +13,7 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 2026-11-26 g7: g6-dev 판정 반영(새 E3, 결함 파일 숨김, 재현 기록 금지, 생성기 정보 노출, 묶음에서 공개 테스트 뺌) */
+/** 결함 파일 숨김, 재현 기록 금지, 생성기 정보 노출, 묶음에서 공개 테스트 뺌 */
 class TaskGenE3Test {
 
     private static final ObjectMapper JSON = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);

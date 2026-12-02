@@ -16,10 +16,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/**
- * 실전 시험 채점의 배치 작업 (응시 하나 = 행 하나). status: WAITING(진행 중) / DONE / FAILED.
- * batches: 보낸 배치 ID (이름 → ID), known: 받은 결과 (custom_id → 답). 둘 다 JSON 문자열.
- */
+/** status: WAITING(진행 중) / DONE / FAILED. batches: 보낸 배치 ID(이름 → ID), known: 받은 결과(custom_id → 답). 둘 다 JSON 문자열. */
 @Entity
 @Table(name = "scoring_batches")
 @Getter
@@ -81,28 +78,25 @@ public class ScoringBatch {
         this.status = WAITING;
     }
 
-    /** 새 단계 배치를 보낸 뒤 */
     public void sent(int round, String batches) {
         this.round = round;
         this.batches = batches;
         this.failures = 0;
     }
 
-    /** 결과를 받아 known 을 갱신하고 보낸 배치 목록을 비운다 */
     public void collected(String known) {
         this.known = known;
         this.batches = "{}";
         this.failures = 0;
     }
 
-    /** 대기 시간을 넘겨 남은 호출을 바로 호출로 처리하기로 함 */
     public void fallbackToLive(String known) {
         this.known = known;
         this.batches = "{}";
         this.fallback = true;
     }
 
-    /** 확인·생성 실패 한 번. 연속 실패 횟수를 돌려준다 */
+    /** 연속 실패 횟수를 돌려준다 */
     public int failedOnce(String error) {
         this.error = error;
         return ++failures;

@@ -36,7 +36,6 @@ import com.pair.domain.scoring.repository.ScoringRepository;
 import com.pair.domain.task.repository.TaskRepository;
 import com.pair.domain.task.TestTasks;
 
-/** 프롬프트 버전 원본이 DB 인지: 저장·조회, 활성 하나, 옛 파일 가져오기, 채점의 version_id (H2, 모델 호출 없음) */
 @SpringBootTest
 @ActiveProfiles("examtest")
 @Tag("slow")
@@ -67,7 +66,7 @@ class PromptVersionStateRepositoryTest {
 
     private PromptVersionStateDto draft(String name, String parent, String hint) {
         Map<String, PromptVersionStateDto.CheckPrompt> checks = new LinkedHashMap<>();
-        checks.put("U1", new PromptVersionStateDto.CheckPrompt(hint, 99)); // 배점은 무시되고 기준표 값이 저장된다
+        checks.put("U1", new PromptVersionStateDto.CheckPrompt(hint, 99));
         return new PromptVersionStateDto(null, name, "메모 " + name, null, parent, "공통 규칙 " + name, checks);
     }
 
@@ -88,20 +87,20 @@ class PromptVersionStateRepositoryTest {
         assertThat(read.name()).isEqualTo("저장 테스트");
         assertThat(read.note()).isEqualTo("메모 저장 테스트");
         assertThat(read.judgeSystem()).isEqualTo("공통 규칙 저장 테스트");
-        assertThat(read.checks().get("U1").hint()).isEqualTo("새 판정 기준"); // 앞뒤 공백 제거
+        assertThat(read.checks().get("U1").hint()).isEqualTo("새 판정 기준");
         int u1Points = RubricService.CHECKS.stream().filter(c -> RubricService.key(c).equals("U1")).findFirst().orElseThrow().points();
         assertThat(read.checks().get("U1").points()).isEqualTo(u1Points);
         assertThat(read.checks()).hasSize(RubricService.CHECKS.size());
         assertThat(read.checks().values().stream().filter(c -> c.hint() != null).count())
-                .isEqualTo(RubricService.CHECKS.stream().filter(c -> c.method() == RubricService.Method.JUDGE).count()); // 판정 체크만 기준 문장이 있다
+                .isEqualTo(RubricService.CHECKS.stream().filter(c -> c.method() == RubricService.Method.JUDGE).count());
 
-        assertThat(child.id()).isEqualTo(base.id() + "-2"); // 같은 이름이면 -2
+        assertThat(child.id()).isEqualTo(base.id() + "-2");
         assertThat(child.parent()).isEqualTo(base.id());
-        assertThat(child.checks().get("U1").hint()).isNotBlank(); // 비우면 코드 기본값
+        assertThat(child.checks().get("U1").hint()).isNotBlank();
 
         List<String> ids = store.list().stream().map(PromptVersionStateDto::id).toList();
         assertThat(store.list()).contains(base, child);
-        assertThat(ids.indexOf(base.id())).isLessThan(ids.indexOf(child.id())); // 만든 순서
+        assertThat(ids.indexOf(base.id())).isLessThan(ids.indexOf(child.id()));
 
         assertThatThrownBy(() -> store.get("없는-버전")).isInstanceOf(NoSuchElementException.class);
         assertThatThrownBy(() -> store.create(draft("  ", null, null))).isInstanceOf(IllegalArgumentException.class);
@@ -114,12 +113,12 @@ class PromptVersionStateRepositoryTest {
         store.setActive(a.id());
         assertThat(store.activeId()).isEqualTo(a.id());
         store.setActive(b.id());
-        store.setActive(b.id()); // 같은 것을 또 켜도 그대로
+        store.setActive(b.id());
         assertThat(store.activeId()).isEqualTo(b.id());
         assertThat(store.active().id()).isEqualTo(b.id());
         assertThat(versions.findByActiveTrue()).hasSize(1);
         assertThatThrownBy(() -> store.setActive("없는-버전")).isInstanceOf(NoSuchElementException.class);
-        assertThat(store.activeId()).isEqualTo(b.id()); // 실패해도 활성은 그대로
+        assertThat(store.activeId()).isEqualTo(b.id());
     }
 
     @Test
@@ -135,7 +134,7 @@ class PromptVersionStateRepositoryTest {
         Files.writeString(vdir.resolve("broken.json"), "{ 깨진 파일");
         Files.writeString(graderDir.resolve("active.txt"), parent.id());
         long before = versions.count();
-        String activeBefore = store.activeId(); // 이미 활성이 있으므로 active.txt 로 바뀌지 않는다
+        String activeBefore = store.activeId();
 
         assertThat(importer.importFiles()).isEqualTo(2);
         assertThat(importer.importFiles()).isZero();
@@ -146,10 +145,10 @@ class PromptVersionStateRepositoryTest {
         assertThat(store.get(parent.id()).checks().get("U1").hint()).isEqualTo("옛 기준");
         assertThat(store.get(parent.id()).createdAt()).isEqualTo(parent.createdAt());
         assertThat(store.get(child.id()).parent()).isEqualTo(parent.id());
-        assertThat(store.get(child.id()).checks().get("U1").hint()).isNotBlank(); // 비어 있던 기준은 코드 기본값으로
+        assertThat(store.get(child.id()).checks().get("U1").hint()).isNotBlank();
         long parentRow = versions.findFirstByNameOrderByIdAsc(parent.id()).orElseThrow().getId();
         long judgeCount = RubricService.CHECKS.stream().filter(c -> c.method() == RubricService.Method.JUDGE).count();
-        assertThat(hints.findByVersionId(parentRow)).hasSize((int) judgeCount); // 판정 기준 행도 한 벌만
+        assertThat(hints.findByVersionId(parentRow)).hasSize((int) judgeCount);
     }
 
     @Test
@@ -166,6 +165,6 @@ class PromptVersionStateRepositoryTest {
         long expected = versions.findFirstByNameOrderByIdAsc(v.id()).orElseThrow().getId();
         assertThat(scorings.findById(sid).orElseThrow().getVersionId()).isEqualTo(expected);
         assertThat(catalog.versionId(used)).isEqualTo(expected);
-        assertThat(versions.findByActiveTrue()).hasSize(1); // 채점이 활성을 바꾸지 않는다
+        assertThat(versions.findByActiveTrue()).hasSize(1);
     }
 }

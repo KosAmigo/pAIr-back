@@ -11,7 +11,6 @@ final class RateWindowService {
 
     private RateWindowService() {}
 
-    /** 창(1분)보다 오래된 기록을 앞에서부터 버린다 */
     static void prune(Deque<Instant> q, Instant now) {
         while (!q.isEmpty() && Duration.between(q.peekFirst(), now).compareTo(WINDOW) >= 0) q.pollFirst();
     }

@@ -15,8 +15,6 @@ public interface GenCheckService<D> {
         return GenCheckResultDto.FAIL;
     }
 
-    // 검사 본문에서 쓰는 결과 만들기(이름은 check() 가 채운다)
-
     static GenCheckResultDto ok(String detail) {
         return new GenCheckResultDto("", true, detail);
     }

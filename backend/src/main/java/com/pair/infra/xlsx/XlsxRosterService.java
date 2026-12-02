@@ -25,9 +25,6 @@ import org.apache.poi.xssf.usermodel.XSSFCellStyle;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
-/**
- * 명단 엑셀(대상자·기업 회원)이 함께 쓰는 읽기·인쇄·저장 코드. 다른 부분(열 이름, 한 행을 DTO로 바꾸기)은 호출하는 쪽이 넘긴다.
- */
 public final class XlsxRosterService {
 
     private XlsxRosterService() {}

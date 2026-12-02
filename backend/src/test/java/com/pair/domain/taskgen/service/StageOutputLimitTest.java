@@ -16,7 +16,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 생성 단계가 추론 강도를 낮춰도 출력 한도에서 끊기면 과제 전체 오류가 아니라 단계 실패: 그 단계부터 이어 만든다(g5 08 WRITING) */
+/** 생성 단계가 추론 강도를 낮춰도 출력 한도에서 끊기면 과제 전체 오류가 아니라 단계 실패: 그 단계부터 이어 만든다 */
 class StageOutputLimitTest {
 
     private static final TaskGenProperties PROPS = new TaskGenProperties(null, null, null, null, null);

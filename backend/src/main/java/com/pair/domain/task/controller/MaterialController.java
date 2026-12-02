@@ -15,10 +15,7 @@ import com.pair.domain.task.service.TaskMaterialService;
 import com.pair.domain.task.service.TaskMaterialService.Material;
 import com.pair.domain.task.service.TaskMaterialService.PageText;
 
-/**
- * 응시자용 PDF 자료 API. 응시 주인 검사는 AttemptOwnerInterceptor(/api/attempts/{id}/**)가 한다.
- * 응시 상태와 상관없이 읽을 수 있다(제출 후 복기·리포트에서도).
- */
+/** 응시 주인 검사는 AttemptOwnerInterceptor(/api/attempts/{id}/**)가 하고, 응시 상태와 무관하게 읽을 수 있다(제출 후 복기·리포트). */
 @RestController
 @RequestMapping("/api/attempts/{id}/materials")
 @RequiredArgsConstructor

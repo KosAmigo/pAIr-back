@@ -148,7 +148,6 @@ public class LocalJvmRunner implements CodeRunner {
         }
     }
 
-    /** .java 소스만 src 아래에 쓰고 경로 목록을 돌려준다. */
     private static List<Path> writeJavaSources(Map<String, String> sources, Path src) throws IOException {
         List<Path> files = new ArrayList<>();
         for (Map.Entry<String, String> e : sources.entrySet()) {

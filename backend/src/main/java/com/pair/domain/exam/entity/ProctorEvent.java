@@ -98,7 +98,6 @@ public class ProctorEvent {
     @Column(precision = 4, scale = 3)
     private BigDecimal confidence;
 
-    /** 감지 세부 정보 JSON */
     @JdbcTypeCode(SqlTypes.JSON)
     @Column
     private String detail;
@@ -131,7 +130,6 @@ public class ProctorEvent {
     @Column(name = "review_note", columnDefinition = "text")
     private String reviewNote;
 
-    /** 판정한 회원 ID (users 외래 키) */
     @Column(name = "reviewed_by")
     private Long reviewedBy;
 

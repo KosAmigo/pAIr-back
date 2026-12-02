@@ -22,18 +22,13 @@ import org.springframework.transaction.annotation.Transactional;
 import com.pair.domain.attempt.repository.AttemptRepository;
 import com.pair.infra.storage.TaskFileStorage;
 
-/**
- * 응시자·관리자가 보는 과제 PDF 자료. 응시 파일로 복사되지 않는 PDF(storage_key)만 다룬다.
- * 과제 내용은 원본 과제에 있으므로 실전 복사본은 원본 과제의 자료를 쓴다.
- * 숨은 파일(HIDDEN)과 목록에 없는 경로는 "없는 자료"(404)다.
- */
+/** 응시 파일로 복사되지 않는 PDF(storage_key)만 다룬다. 실전 복사본은 원본 과제의 자료를 쓴다. 숨은 파일(HIDDEN)과 목록에 없는 경로는 "없는 자료"(404)다. */
 @Service
 @Slf4j
 @RequiredArgsConstructor
 public class TaskMaterialService {
 
     static final String PDF = "application/pdf";
-    /** 쪽 글을 한 번에 줄 수 있는 최대 쪽수 */
     public static final int MAX_PAGES = 20;
     private static final Pattern PART = Pattern.compile("(\\d{1,6})(?:-(\\d{1,6}))?");
 
@@ -49,7 +44,6 @@ public class TaskMaterialService {
     private final DocumentPageRepository pages;
     private final TaskFileStorage storage;
 
-    /** 이 응시 과제의 PDF 자료 목록 (경로 순) */
     @Transactional(readOnly = true)
     public List<Material> listForAttempt(long attemptId) {
         return list(contentTaskId(attemptTask(attemptId)));
@@ -94,7 +88,6 @@ public class TaskMaterialService {
         return sb.toString();
     }
 
-    /** 관리자 검수용: 과제 code (공개 전 과제도 된다) */
     @Transactional(readOnly = true)
     public List<Material> listForTask(String code) {
         return list(contentTaskId(catalog.require(code)));
@@ -121,7 +114,7 @@ public class TaskMaterialService {
         return catalog.require(a.getTaskId());
     }
 
-    /** 자료가 들어 있는 과제(실전 복사본이면 원본)의 번호 */
+    /** 실전 복사본이면 원본 과제의 번호 */
     private long contentTaskId(Task t) {
         return catalog.require(catalog.definitionCode(t)).getId();
     }
@@ -183,7 +176,7 @@ public class TaskMaterialService {
         return List.copyOf(set);
     }
 
-    /** 목록에 나오는 파일(보이는 PDF)만 허용. 경로 조작·숨은 파일·다른 과제 파일은 모두 여기서 404 */
+    /** 경로 조작·숨은 파일·다른 과제 파일은 모두 여기서 404 */
     private TaskFile require(long taskId, String path) {
         if (path == null || path.isBlank()) throw new IllegalArgumentException("path 가 필요합니다.");
         return files.findByTaskIdAndPath(taskId, path).filter(f -> TaskFile.VISIBLE.equals(f.getVisibility()))

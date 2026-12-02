@@ -18,9 +18,6 @@ import java.util.function.Consumer;
 /**
  * 과제 생성 순서(Template Method): 프롬프트 → AI 호출 → 검사 → (실패하면 실패 내용을 붙여 1번만 다시 생성) → 저장.
  * 하위 클래스는 프롬프트, 출력 형식, 검사 목록, 저장 방법만 정한다.
- * AI 호출이 실패하면(첫 호출) 예외를 그대로 던지고 저장하지 않는다.
- * 검사가 끝내 실패해도 저장한다(검수 전 상태라 어디에도 보이지 않는다).
- * 검사 등급: fail 만 다시 생성을 일으키고, warn 은 저장한 뒤 검수자에게 알리기만 한다. 참고 지표(AI 단독 풀이)는 항상 ok(warn 등급)라 다시 생성을 일으키지 않는다.
  */
 public abstract class TaskGeneratorService<D> {
 
@@ -184,6 +181,11 @@ public abstract class TaskGeneratorService<D> {
         return Extra.NONE;
     }
 
+    /** 진행 단계를 알릴 수 있는 afterChecks. 기본은 단계 알림 없이 위 메서드를 부른다 */
+    protected Extra afterChecks(TaskGenRequest form, D draft, List<GenCheckResultDto> results, Consumer<String> onStep) {
+        return afterChecks(form, draft, results);
+    }
+
     /** extraFiles 가 있는 하위 클래스만 덮어쓴다 */
     protected String save(TaskGenRequest form, D draft, GenReport report, long adminId, java.util.Map<String, String> extraFiles) {
         return save(form, draft, report, adminId);
@@ -194,8 +196,6 @@ public abstract class TaskGeneratorService<D> {
 
     /** 한 트랜잭션으로 저장하고 과제 code 를 돌려준다 */
     protected abstract String save(TaskGenRequest form, D draft, GenReport report, long adminId);
-
-    // ── 관문 검사(AI) 연결(단계별 생성 전용). 하위 클래스가 Draft 모양에 맞게 채운다 ─────────────────────────────
 
     /** 관문 검사 점검 하나의 입력. 이 직군에 안 맞으면 null */
     String checkInput(TaskReviewService.Check check, TaskGenRequest form, BlueprintDto bp, D draft) {
@@ -240,7 +240,7 @@ public abstract class TaskGeneratorService<D> {
     private List<GateRun> runGates(TaskReviewService reviewer, TaskGenRequest form, BlueprintDto bp, D draft) {
         List<GateRun> out = new ArrayList<>();
         for (TaskReviewService.Gate g : TaskReviewService.gates(devTrack())) {
-            if (g.check() == TaskReviewService.Check.FILLER && !props.materialGate()) continue; // E6·M6 가 꺼져 있으면 점검하지 않는다
+            if (g.check() == TaskReviewService.Check.FILLER && !props.materialGate()) continue;
             String input = g.check() == TaskReviewService.Check.FILLER ? TaskReviewService.fillerInput(bp, fillerTexts(draft, bp)) : checkInput(g.check(), form, bp, draft);
             if (input == null) continue;
             List<Violation> violations;
@@ -304,19 +304,19 @@ public abstract class TaskGeneratorService<D> {
         StageCallService reviewCalls = new StageCallService(ai, props, devTrack());
         TaskReviewService reviewer = new TaskReviewService(reviewCalls);
         boolean gated = staged && reviewable();
-        RegenBudgetService budget = new RegenBudgetService(props, props.costCap(devTrack(), form.minutes())); // 직군·제한시간별 상한(report cost.capUsd 에 남는다)
+        RegenBudgetService budget = new RegenBudgetService(props, props.costCap(devTrack(), form.minutes()));
 
         List<AttemptLog> attemptLog = new ArrayList<>();
-        List<Map<String, Object>> gateRounds = new ArrayList<>(); // 시도마다 코드 검사 실패와 관문 결과
-        List<Map<String, Object>> regenerations = new ArrayList<>(); // 다시 만든 이력: 어느 단계를 왜
-        List<Map<String, Object>> outputLimitLog = new ArrayList<>(); // 출력 한도 끊김으로 단계부터 이어 만든 기록
+        List<Map<String, Object>> gateRounds = new ArrayList<>();
+        List<Map<String, Object>> regenerations = new ArrayList<>();
+        List<Map<String, Object>> outputLimitLog = new ArrayList<>();
         String retryError = null;
         boolean gateSkipped = false;
         int attempts = 1;
         long attemptStarted = System.nanoTime();
         // 첫 생성이 실패하면 예외를 그대로 던지고 저장하지 않는다. 단, 출력 한도 끊김은 예산 안에서 그 단계부터 이어 만든다
         D draft = withResume(run, () -> run.create(onStep), onStep, budget, outputLimitLog);
-        double createCost = StageCallService.cost(props, run.usage()); // 처음부터 다시 만들 때 드는 비용의 어림값
+        double createCost = StageCallService.cost(props, run.usage());
         List<GenCheckResultDto> results;
         List<GateRun> gates;
         while (true) {
@@ -340,7 +340,7 @@ public abstract class TaskGeneratorService<D> {
             } else if (gated) {
                 round.put("gates", "코드 검사가 실패해 돌리지 않음");
             }
-            if (allPassed(results) && !gateSkipped && gates.stream().allMatch(g -> g.result().ok())) { // 비싼 마지막 검사는 앞 검사·관문을 모두 통과한 시도에서만
+            if (allPassed(results) && !gateSkipped && gates.stream().allMatch(g -> g.result().ok())) {
                 List<GenCheckResultDto> last = lastChecks(form, draft, run.blueprint());
                 if (!last.isEmpty()) {
                     results = new ArrayList<>(results);
@@ -349,7 +349,7 @@ public abstract class TaskGeneratorService<D> {
                 }
             }
             gateRounds.add(round);
-            double checkCost = spent(run, reviewCalls) - checkStart; // 이번 시도의 검사(관문·풀이) 비용: 다시 만들면 한 번 더 든다
+            double checkCost = spent(run, reviewCalls) - checkStart;
             List<GenCheckResultDto> all = new ArrayList<>(results);
             gates.forEach(g -> all.add(g.result()));
             attemptLog.add(GenReportService.attemptLog(attempts, attemptStarted, all));
@@ -388,27 +388,25 @@ public abstract class TaskGeneratorService<D> {
             regenerations.add(regen);
         }
 
-        // 마지막 Draft 의 결과 정리: 코드 검사 + 관문 + 경고(일관성, Q) + 참고 지표(AI 단독 풀이, 관문을 통과한 뒤 항상 돌린다)
         List<GenCheckResultDto> finalChecks = new ArrayList<>(results);
         gates.forEach(g -> finalChecks.add(g.result()));
         if (budget.capStopped()) finalChecks.add(new GenCheckResultDto(COST_CAP_CHECK, false, budget.capDetail()));
         if (gateSkipped) finalChecks.add(new GenCheckResultDto(GATE_SKIPPED, false, "관문 검사를 하지 못했어요(" + retryError + ")", GenCheckResultDto.WARN));
         Map<String, Object> warnLog = new LinkedHashMap<>();
         if (gated && !gateSkipped && allPassed(finalChecks)) warnLog = addWarnings(reviewer, form, run, draft, gates, finalChecks);
-        Extra extra = afterChecks(form, draft, finalChecks);
+        Extra extra = afterChecks(form, draft, finalChecks, onStep);
         finalChecks.addAll(extra.checks());
         results = finalChecks;
 
         List<StageUsageDto> usage = new ArrayList<>(run.usage());
         usage.addAll(reviewCalls.usage());
-        usage.addAll(EXTRA_USAGE.get()); // 검사 안에서 부른 모델(BIZ 풀이 검사 등)
+        usage.addAll(EXTRA_USAGE.get());
         Map<String, Object> detail = GenReportService.details(new GenReportService.Input(props, staged, details(draft), extra, usage, RUN_TALLY.get(), results,
                 attempts, budget.cap(), budget.capStopped(), budget.costEstimates(), gateRounds, regenerations, budget.budgetRecord(), warnLog, outputLimitLog,
                 run.blueprintRetries(), run.redone()));
         long in = usage.stream().mapToLong(StageUsageDto::inputTokens).sum();
         long out = usage.stream().mapToLong(StageUsageDto::outputTokens).sum();
 
-        // warn 검사는 통과 여부에 영향을 주지 않는다(검수자에게 알리기만 한다)
         boolean passed = results.stream().noneMatch(GenCheckResultDto::needsRegeneration);
         onStep.accept(STEP_SAVING);
         long seconds = Math.round((System.nanoTime() - started) / 1e9);

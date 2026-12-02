@@ -30,7 +30,6 @@ import com.pair.domain.auth.service.AuthService;
 import com.pair.domain.auth.AuthTestSupport;
 
 /** 두 풀이의 감점 근거 비교: 어느 체크가 감점에서 통과로 바뀌었는지 항목·체크별로 맞춘다 */
-// 테스트 속도: 컨텍스트를 같이 쓰려고 공통 설정(BearerIntegrationTest)을 상속하도록 바꿈. 설정만 옮겼고 테스트 내용은 그대로
 class ReplayCompareTest extends BearerIntegrationTest {
 
     @Autowired MockMvc mvc;

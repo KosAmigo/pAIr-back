@@ -17,10 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * 응시 행(DB attempts)을 만들고 찾는다. 응시 ID 는 DB 가 만든 attempt_id 를 문자열로 쓴다.
- * 응시 상태·작업 파일·대화 등 나머지는 DbAttemptStateRepository 가 같은 행과 하위 테이블에 저장한다.
- */
+/** 응시 ID 는 DB 가 만든 attempt_id 를 문자열로 쓴다. */
 @Component
 @Slf4j
 @RequiredArgsConstructor
@@ -57,7 +54,7 @@ public class AttemptRegistryService {
         return id == null ? Optional.empty() : records.findById(id);
     }
 
-    /** 회차 제출: 응시 화면 제출이 실패해도 제출 시각은 남긴다 (두 번 불러도 안전) */
+    /** 응시 화면 제출이 실패해도 제출 시각은 남긴다 (두 번 불러도 안전) */
     public void markSubmitted(String attemptId, Instant at) {
         find(attemptId).ifPresentOrElse(r -> {
             r.sync(AttemptStateDto.Status.FOLLOWUP, at, null);

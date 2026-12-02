@@ -16,7 +16,6 @@ import org.springframework.ai.retry.TransientAiException;
 import org.springframework.web.client.RestClient;
 
 /**
- * Spring AI 모델 생성과 공통 처리.
  * Spring AI 자동 설정은 기본 temperature(OpenAI 0.7, Anthropic 0.8)를 넣는데, 최신 추론 모델은 temperature 를 받지 않는다.
  * 그래서 모델은 빌더로 직접 만들고 temperature 는 비워 둔다(모델 기본값 사용). 모델 이름과 옵션은 호출마다 넘긴다.
  */
@@ -42,7 +41,7 @@ final class SpringAi {
     }
 
     /** 호출 시간·성공 여부·토큰을 지표로 남긴다. 어떤 예외든 시간은 error 로 기록하고 그대로 다시 던진다. */
-    @SuppressWarnings("ConstantValue") // Spring AI 응답의 null 검사는 외부 라이브러리 방어로 남긴다
+    @SuppressWarnings("ConstantValue")
     private static ChatResponse measured(String provider, Supplier<ChatResponse> call, long started) {
         boolean ok = false;
         String model = "unknown";
@@ -61,7 +60,6 @@ final class SpringAi {
         }
     }
 
-    /** 스트리밍 중 난 예외를 화면에 보여 줄 수 있는 예외로 바꾼다. */
     static AiUnavailableException unavailable(String provider, RuntimeException e) {
         String m = String.valueOf(e.getMessage());
         if (creditExhausted(m)) return new AiUnavailableException(creditMessage(provider));
@@ -74,12 +72,11 @@ final class SpringAi {
     static final int MAX_RETRIES = 3;
     static final long BACKOFF_MILLIS = 2000;
 
-    /** 호출하고, Spring AI 예외를 화면에 보여 줄 수 있는 AiUnavailableException 으로 바꾼다. 429·과부하·일시 오류는 최대 3번 다시 부른다. */
+    /** 429·과부하·일시 오류는 다시 부르고, 그래도 안 되면 AiUnavailableException 으로 바꾼다. */
     static ChatResponse call(String provider, Supplier<ChatResponse> call) {
         return call(provider, call, SpringAi::sleep);
     }
 
-    /** 테스트용: 기다리는 방법(밀리초)을 넘긴다 */
     static ChatResponse call(String provider, Supplier<ChatResponse> call, java.util.function.LongConsumer sleeper) {
         for (int attempt = 0; ; attempt++) {
             try {
@@ -92,10 +89,7 @@ final class SpringAi {
         }
     }
 
-    /**
-     * 계정 크레딧·결제 한도가 바닥남(OpenAI 429 insufficient_quota, Anthropic 400 credit balance too low).
-     * 기다려도 풀리지 않으니 다시 부르지 않고 바로 알린다(2026-11-27 g21: 429 요청 한도로 보여 3번씩 다시 부름)
-     */
+    /** 계정 크레딧·결제 한도 소진(OpenAI 429 insufficient_quota, Anthropic 400 credit balance too low). 기다려도 풀리지 않아 다시 부르지 않는다 */
     public static boolean creditExhausted(String message) {
         if (message == null) return false;
         String m = message.toLowerCase();
@@ -103,7 +97,6 @@ final class SpringAi {
                 || m.contains("credit balance is too low");
     }
 
-    /** 크레딧 부족 안내(관리자 화면·작업 오류에 그대로 보인다) */
     public static String creditMessage(String provider) {
         return provider + " AI 크레딧이 부족합니다. 관리자가 " + provider + " 결제 설정에서 크레딧을 충전한 뒤 다시 시도하세요.";
     }
@@ -153,14 +146,14 @@ final class SpringAi {
      * 답변 본문. Claude 최신 모델은 생각(thinking) 블록을 먼저 보내는데, Spring AI 1.1 은 블록마다 결과(Generation)를 하나씩 만든다.
      * 생각 블록은 글이 비어 있으므로(표시 생략이 기본) 글이 있는 마지막 결과를 쓴다.
      */
-    @SuppressWarnings("ConstantValue") // Spring AI 응답의 null 검사는 외부 라이브러리 방어로 남긴다
+    @SuppressWarnings("ConstantValue")
     static String text(ChatResponse res) {
         Generation g = answer(res);
         if (g == null || g.getOutput() == null || g.getOutput().getText() == null) return "";
         return g.getOutput().getText();
     }
 
-    @SuppressWarnings("ConstantValue") // Spring AI 응답의 null 검사는 외부 라이브러리 방어로 남긴다
+    @SuppressWarnings("ConstantValue")
     static String finishReason(ChatResponse res) {
         Generation g = answer(res);
         if (g == null || g.getMetadata() == null) return "none";
@@ -168,7 +161,7 @@ final class SpringAi {
         return f == null ? "none" : f.toLowerCase();
     }
 
-    @SuppressWarnings("ConstantValue") // Spring AI 응답의 null 검사는 외부 라이브러리 방어로 남긴다
+    @SuppressWarnings("ConstantValue")
     private static Generation answer(ChatResponse res) {
         List<Generation> all = res.getResults();
         if (all == null || all.isEmpty()) return null;

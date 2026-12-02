@@ -25,8 +25,7 @@ import com.pair.domain.task.repository.TaskRepository;
 
 /**
  * 실제 OpenAI 와 실제 LocalJvmRunner 로 과제 1개를 만든다 (H2 테스트 DB, 비용 발생).
- * 환경 변수 PAIR_TASKGEN_LIVE=1 일 때만 돈다. 키는 application-secret.yml 이나 환경 변수 OPENAI_API_KEY 에서 읽는다.
- * 팀 공용 RDS 에는 쓰지 않는다 (examtest 프로필이 H2 로 바꿔 둔다). 결과는 build/taskgen-live.json 에 남는다.
+ * 환경 변수 PAIR_TASKGEN_LIVE=1 일 때만 돈다.
  */
 @SpringBootTest
 @ActiveProfiles("examtest")
@@ -64,7 +63,6 @@ class TaskGenLiveTest {
         System.out.println("[live] 통과=" + o.passed() + " 시도=" + o.attempts() + " 걸린 시간=" + sec + "초 code=" + o.taskCode());
         o.checks().forEach(c -> System.out.println("[live]   " + (c.ok() ? "OK  " : "FAIL") + " " + c.name() + " - " + c.detail()));
 
-        // 통과 여부와 상관없이 검수 전으로 저장되어야 한다
         assertThat(records.findByCode(o.taskCode())).isPresent();
     }
 

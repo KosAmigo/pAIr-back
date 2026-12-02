@@ -563,7 +563,6 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
         }
     }
 
-    /** 시험이 끝나 방의 두 연결을 닫는다 */
     private void closeRoomEnded(Room room) {
         WebSocketSession webcam = room.webcam;
         WebSocketSession phone = room.phone;

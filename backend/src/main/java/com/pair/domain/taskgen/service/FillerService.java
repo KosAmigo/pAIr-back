@@ -18,10 +18,6 @@ import java.util.Set;
  */
 final class FillerService {
 
-    /** BIZ 문서 한 쪽의 글자 수 상한(PDF 한 쪽에 들어가는 900자·30줄보다 넉넉히 작게) */
-    static final int PAGE_CHARS = 650;
-    static final int PAGE_LINES = 22;
-
     private FillerService() {}
 
     /** 단계 입력(파일 하나 약 3000자 기준) */
@@ -41,8 +37,41 @@ final class FillerService {
         return inputs(bp, chars, feedback);
     }
 
+
+    /**
+     * 문서 종류별 분량 상한(DocKindService.limitOf)을 넘는 파일의 글자 수를 상한으로 줄이고, 줄인 만큼을 상한에 여유가 있는 파일에 나눈다
+     * (자료 전체가 맥락 한도의 2배를 못 채우지 않게). 여유가 모자라면 그대로 둔다: 자료 전체 검사가 알린다
+     */
+    static Map<String, Integer> capByKind(BlueprintDto bp, Map<String, Integer> chars) {
+        Map<String, Integer> out = new LinkedHashMap<>(chars);
+        Map<String, Integer> cap = new LinkedHashMap<>();
+        for (String path : chars.keySet()) {
+            DocKindService.Limit l = path.endsWith(".pdf") ? DocKindService.limitOf(kindOf(bp, path)) : null;
+            cap.put(path, l == null ? Integer.MAX_VALUE : (int) (l.chars() * FILLER_CAP_MARGIN));
+        }
+        int excess = 0;
+        for (var e : out.entrySet()) {
+            int over = e.getValue() - cap.get(e.getKey());
+            if (over > 0) { excess += over; e.setValue(cap.get(e.getKey())); }
+        }
+        for (int round = 0; excess > 0 && round < 5; round++) {
+            List<String> room = out.entrySet().stream().filter(e -> cap.get(e.getKey()) - e.getValue() >= 100).map(Map.Entry::getKey).toList();
+            if (room.isEmpty()) break;
+            int share = (int) Math.ceil(excess / (double) room.size() / 100.0) * 100;
+            for (String p : room) {
+                int add = Math.min(share, Math.min(excess, cap.get(p) - out.get(p)));
+                out.put(p, out.get(p) + add);
+                excess -= add;
+            }
+        }
+        return out;
+    }
+
+    /** 파일 분량을 상한의 이 비율까지만 잡는다(모델이 목표보다 길게 쓰는 만큼의 여유) */
+    private static final double FILLER_CAP_MARGIN = 0.9;
     /** 파일마다 분량이 다른 입력들(BIZ: MaterialGateService.bizFillerChars) */
-    static List<String> inputs(BlueprintDto bp, Map<String, Integer> charsByPath, String feedback) {
+    static List<String> inputs(BlueprintDto bp, Map<String, Integer> requested, String feedback) {
+        Map<String, Integer> charsByPath = capByKind(bp, requested);
         List<String> out = new ArrayList<>();
         for (var f : bp.fillers()) {
             StringBuilder sb = new StringBuilder("[상황]\n").append(bp.scenario()).append("\n\n[만들 파일: 이 파일 하나만 만든다]\n");
@@ -51,6 +80,7 @@ final class FillerService {
                 sb.append("\n[헷갈리는 자료] 이 파일은 과제와 같은 영역의 이름·내용으로 실제처럼 그럴듯하게 쓴다(예: 옛 정책, 지난 버전, 비슷한 기능의 다른 클래스). ")
                         .append("다만 어떤 규칙이 맞는지 결론짓지 않고, 필요한 파일의 로직을 대신 설명하거나 정답·판단 근거로 읽힐 문장·값은 쓰지 않는다.\n");
             }
+            if (f.path().endsWith(".pdf")) sb.append('\n').append(DocKindService.promptFor(kindOf(bp, f.path()), DocKindService.cast(bp), f.path()));
             sb.append("\n[함께 있는 다른 파일의 이름(내용은 모름, 이 파일들을 부르거나 인용하지 않는다)]\n");
             for (String n : bp.neededFiles()) sb.append("- ").append(n).append('\n');
             for (var o : bp.fillers()) if (!o.path().equals(f.path())) sb.append("- ").append(o.path()).append('\n');
@@ -88,16 +118,49 @@ final class FillerService {
         return f == null ? List.of() : nz(f.files());
     }
 
-    /** BIZ: .pdf 는 쪽으로 나눠 문서로 */
-    static List<BizDraftDto.DocDraft> bizDocs(FillerDto f) {
+    /**
+     * 필요한 문서와 관련 적은 문서에 종류를 함께 정한다(같은 계획 안에서 종류가 한쪽으로 쏠리지 않고, 겉모양으로 필요한 문서와 가려지지 않게).
+     * 필요한 문서 목록 뒤에 관련 적은 문서를 붙여 정하고 관련 적은 문서의 것만 돌려준다
+     */
+    static String kindOf(BlueprintDto bp, String path) {
+        List<BlueprintDto.Doc> all = new ArrayList<>(nz(bp.docs()));
+        for (var f : nz(bp.fillers())) if (f.path().endsWith(".pdf")) all.add(new BlueprintDto.Doc(f.path(), f.summary()));
+        return DocKindService.assign(all).get(path);
+    }
+
+    /** BIZ: .pdf 는 문서 종류 틀(머리 정보·소제목·표)로 찍는다. "## " 소제목마다 섹션으로 나눈다(PDF 에는 이어 찍힌다). 머리 정보는 코드가 채우고 바로잡는다 */
+    static List<BizDraftDto.DocDraft> bizDocs(FillerDto f, BlueprintDto bp) {
         List<BizDraftDto.DocDraft> docs = new ArrayList<>();
-        for (var x : devFiles(f)) if (x.path().endsWith(".pdf")) docs.add(new BizDraftDto.DocDraft(x.path(), paginate(x.content())));
+        for (var x : devFiles(f)) {
+            if (!x.path().endsWith(".pdf")) continue;
+            docs.add(new BizDraftDto.DocDraft(x.path(), DocKindService.withHead(kindOf(bp, x.path()), x.path(), sections(x.content()), DocKindService.cast(bp))));
+        }
         return docs;
+    }
+
+    /** 글을 "## " 소제목 앞에서 섹션으로 나눈다(소제목이 없으면 한 섹션). 마크다운 틀 밖의 기호(`)는 뺀다 */
+    static List<String> sections(String text) {
+        String clean = text.replace("\r", "").replace("`", "").strip();
+        List<String> out = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        boolean inSection = false; // 머리 정보는 첫 소제목 섹션에 붙인다
+        for (String line : clean.split("\n", -1)) {
+            if (line.startsWith("## ")) {
+                if (inSection) {
+                    out.add(cur.toString().strip());
+                    cur.setLength(0);
+                }
+                inSection = true;
+            }
+            cur.append(line).append('\n');
+        }
+        if (!cur.toString().isBlank()) out.add(cur.toString().strip());
+        return out;
     }
 
     /**
      * BIZ: 관련 적은 문서·CSV 를 뺀 과제(필요한 자료만). 관련 적은 자료는 따로 점검(FILLER 관문)하므로 답 노출·정답 키·일관성·풀이 점검은 이것만 읽는다.
-     * 자료 글자의 약 3/4 이 관련 적은 자료라 점검 입력이 크게 준다(2026-11-27 g16: 이 점검들이 비용의 절반)
+     * 자료 글자의 약 3/4 이 관련 적은 자료라 점검 입력이 크게 준다
      */
     static BizDraftDto withoutFillers(BizDraftDto d, BlueprintDto bp) {
         if (d == null || bp == null || bp.fillers() == null || bp.fillers().isEmpty()) return d;
@@ -112,60 +175,5 @@ final class FillerService {
     /** BIZ: .csv 는 그대로 */
     static List<DevDraftDto.FileDraft> bizCsvs(FillerDto f) {
         return devFiles(f).stream().filter(x -> x.path().endsWith(".csv")).toList();
-    }
-
-    /** 글을 문단 단위로 PAGE_CHARS 자·PAGE_LINES 줄 안의 쪽으로 나눈다(문단이 길면 줄 단위로 자른다). 마크다운 기호는 PDF 에 안 맞으니 뺀다 */
-    static List<String> paginate(String text) {
-        String clean = text.replace("\r", "").replaceAll("(?m)^\\s*#+\\s*", "").replace("**", "").replace("`", "").strip();
-        List<String> pages = new ArrayList<>();
-        StringBuilder cur = new StringBuilder();
-        int lines = 0;
-        for (String para : clean.split("\n\\s*\n")) {
-            for (String piece : pieces(para.strip())) {
-                int pieceLines = (int) piece.chars().filter(ch -> ch == '\n').count() + 1;
-                if (!cur.isEmpty() && (cur.length() + piece.length() + 2 > PAGE_CHARS || lines + pieceLines + 1 > PAGE_LINES)) {
-                    pages.add(cur.toString().strip());
-                    cur.setLength(0);
-                    lines = 0;
-                }
-                if (!cur.isEmpty()) {
-                    cur.append("\n\n");
-                    lines++;
-                }
-                cur.append(piece);
-                lines += pieceLines;
-            }
-        }
-        if (!cur.isEmpty()) pages.add(cur.toString().strip());
-        return pages;
-    }
-
-    /** 문단이 PAGE_CHARS 보다 길면 줄 단위(줄도 길면 글자 수)로 쪼갠다 */
-    private static List<String> pieces(String para) {
-        List<String> out = new ArrayList<>();
-        if (para.isEmpty()) return out;
-        if (para.length() <= PAGE_CHARS - 50) {
-            out.add(para);
-            return out;
-        }
-        StringBuilder cur = new StringBuilder();
-        for (String line : para.split("\n")) {
-            while (line.length() > PAGE_CHARS - 50) {
-                if (!cur.isEmpty()) {
-                    out.add(cur.toString());
-                    cur.setLength(0);
-                }
-                out.add(line.substring(0, PAGE_CHARS - 50));
-                line = line.substring(PAGE_CHARS - 50);
-            }
-            if (!cur.isEmpty() && cur.length() + line.length() + 1 > PAGE_CHARS - 50) {
-                out.add(cur.toString());
-                cur.setLength(0);
-            }
-            if (!cur.isEmpty()) cur.append('\n');
-            cur.append(line);
-        }
-        if (!cur.isEmpty()) out.add(cur.toString());
-        return out;
     }
 }

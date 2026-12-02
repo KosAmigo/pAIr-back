@@ -21,11 +21,7 @@ import com.pair.domain.task.repository.TaskFileRepository;
 import com.pair.domain.task.entity.TaskQuestion;
 import com.pair.domain.task.repository.TaskQuestionRepository;
 
-/**
- * 관리자 검수용: 과제의 모든 파일(숨은 파일 포함)과 문항(정답 포함).
- * 응시자 API 와 달리 정답·숨은 파일을 그대로 주므로 컨트롤러에서 ADMIN 만 부른다.
- * 실전 복사본은 원본 과제의 내용을 쓴다.
- */
+/** 정답·숨은 파일을 그대로 주므로 컨트롤러에서 ADMIN 만 부른다. 실전 복사본은 원본 과제의 내용을 쓴다. */
 @Service
 @RequiredArgsConstructor
 public class TaskReviewService {
@@ -63,7 +59,7 @@ public class TaskReviewService {
         return out;
     }
 
-    /** 과제 문항(TASK 단계, 사용 중인 것만) seq 순. 후속 질문은 넣지 않는다 */
+    /** TASK 단계, 사용 중인 것만 seq 순. 후속 질문은 넣지 않는다 */
     @Transactional(readOnly = true)
     public List<QuestionView> questions(String code) {
         long taskId = contentTaskId(code);

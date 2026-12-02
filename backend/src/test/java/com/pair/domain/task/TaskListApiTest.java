@@ -27,7 +27,6 @@ import com.pair.domain.task.entity.Task;
 import com.pair.domain.task.repository.TaskRepository;
 
 /** 응시자용 과제 목록과 상세: 자가진단(SELF)이고 숨김(HIDDEN)이 아닌 과제만 보인다 */
-// 테스트 속도: 컨텍스트를 같이 쓰려고 공통 설정(ExamIntegrationTest)을 상속하도록 바꿈. 설정만 옮겼고 테스트 내용은 그대로
 class TaskListApiTest extends ExamIntegrationTest {
 
     @Autowired MockMvc mvc;

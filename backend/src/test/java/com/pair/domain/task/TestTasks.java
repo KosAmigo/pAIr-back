@@ -23,12 +23,7 @@ import java.util.stream.Stream;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-/**
- * 테스트 DB(H2)는 Flyway 를 돌리지 않으므로 V3(과제 행)·V6(과제 내용)과 같은 행을 넣는다.
- * 내용의 원본은 옛 classpath 폴더를 그대로 옮겨 둔 src/test/resources/task-fixtures/{code}/ 이다
- * (task.json, files/, hidden/). 이 폴더는 "DB 로 옮긴 결과가 옛 내용과 같은지" 비교하는 기준이기도 하다.
- * 테스트끼리 DB 를 같이 쓰므로 매번 공개(OPEN) 상태로 되돌리고 내용 행도 다시 넣는다.
- */
+/** H2 는 Flyway 를 안 돌리므로 V3(과제 행)·V6(과제 내용)과 같은 행을 넣는다. src/test/resources/task-fixtures/{code}/ (task.json, files/, hidden/)가 옛 폴더 그대로의 내용 원본이다. 테스트끼리 DB 를 같이 쓰므로 매번 공개(OPEN) 상태로 되돌리고 내용 행도 다시 넣는다. */
 public final class TestTasks {
 
     public static final String SELF_DEV = "order-deadlock";
@@ -40,7 +35,6 @@ public final class TestTasks {
 
     private TestTasks() {}
 
-    /** 과제 행만 (설명·settings 포함). 파일·후속 질문이 필요 없는 테스트용 */
     public static void seed(TaskRepository repo) {
         Instant at = Instant.parse("2026-11-19T00:00:00Z");
         Task devSelf = new Task(1L, SELF_DEV, "주문 처리 장애 원인 분석", "DEV", 60, Task.Usage.SELF, Task.Status.OPEN, null, 1L, at);
@@ -53,14 +47,12 @@ public final class TestTasks {
         repo.save(new Task(4L, LIVE_BIZ, "신규 저가 요금제 출시 기획안", "BIZ", 60, Task.Usage.LIVE, Task.Status.OPEN, 2L, 1L, at));
     }
 
-    /** 과제 행 + 파일 + 후속 질문 */
     public static void seed(TaskRepository repo, TaskFileRepository files, TaskQuestionRepository questions) {
         seed(repo);
         seedContent(files, questions, 1L, SELF_DEV);
         seedContent(files, questions, 2L, SELF_BIZ);
     }
 
-    /** 이 task_id 의 파일·후속 질문을 픽스처 폴더 내용으로 다시 넣는다 */
     public static void seedContent(TaskFileRepository files, TaskQuestionRepository questions, long taskId, String code) {
         files.deleteAll(files.findAll().stream().filter(f -> f.getTaskId() == taskId).toList());
         questions.deleteAll(questions.findAll().stream().filter(q -> q.getTaskId() == taskId).toList());
@@ -76,7 +68,6 @@ public final class TestTasks {
         }
     }
 
-    /** 옛 task.json 그대로 읽은 과제 정의 (비교 기준) */
     public static TaskDefDto fixture(String code) {
         try {
             return JSON.readValue(dir(code).resolve("task.json").toFile(), TaskDefDto.class);
@@ -85,7 +76,7 @@ public final class TestTasks {
         }
     }
 
-    /** 옛 폴더(files 또는 hidden)의 파일들: 상대 경로 → 내용. 줄바꿈은 LF 로 맞춘다(checkout 설정에 따라 CRLF 일 수 있음) */
+    /** 줄바꿈은 LF 로 맞춘다(checkout 설정에 따라 CRLF 일 수 있음) */
     public static Map<String, String> fixtureFiles(String code, String folder) {
         Path base = dir(code).resolve(folder);
         Map<String, String> out = new TreeMap<>();

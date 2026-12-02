@@ -37,7 +37,6 @@ import com.pair.domain.exam.repository.ExamSessionRepository;
 import com.pair.global.security.AttemptOwnerInterceptor;
 import com.pair.global.security.InviteTokenService;
 
-/** 응시자 PDF 자료 API (목록·파일·쪽 글). 로컬 저장소(임시 폴더)를 쓰고 AI 호출은 없다 */
 class TaskMaterialApiTest extends BearerIntegrationTest {
 
     @Autowired MockMvc mvc;

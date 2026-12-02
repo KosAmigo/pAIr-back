@@ -32,7 +32,6 @@ public record AgentProperties(GradeShadow gradeShadow, Flag soloSolver) {
         }
     }
 
-    /** 채점 그림자 설정만 있는 값(테스트·기본) */
     public static AgentProperties ofShadow(GradeShadow shadow) {
         return new AgentProperties(shadow, null);
     }

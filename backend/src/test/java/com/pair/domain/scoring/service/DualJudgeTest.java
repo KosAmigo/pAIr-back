@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Test;
 import com.pair.infra.ai.Judge;
 import com.pair.domain.scoring.service.ScoringService.CheckVerdict;
 
-/** 이중 채점: 두 모델 판정을 합치는 규칙. */
 class DualJudgeTest {
 
     record Stub(String name) implements Judge {
@@ -95,15 +94,12 @@ class DualJudgeTest {
 
     @Test
     void threeCalls_majorityDecides() {
-        // 셋 중 둘이 걸림 → 전부 감점
         var r = ScoringService.combine(C4, three(v("C4", true, 0, "#T03"), v("C4", false, 0), v("C4", true, 0, "#T03")));
         assertEquals("SPLIT", r.status());
         assertEquals(2, r.deducted());
-        // 셋 중 하나만 걸림 → 감점 없음
         r = ScoringService.combine(C4, three(v("C4", false, 0), v("C4", true, 0, "#T03"), v("C4", false, 0)));
         assertEquals("SPLIT", r.status());
         assertEquals(0, r.deducted());
-        // 셋 다 걸림
         r = ScoringService.combine(C4, three(v("C4", true, 0, "#T01"), v("C4", true, 0, "#T01"), v("C4", true, 0, "#T02")));
         assertEquals("DEDUCTED", r.status());
         assertEquals(2, r.deducted());

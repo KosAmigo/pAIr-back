@@ -362,7 +362,7 @@ public class SandboxRunner implements CodeRunner {
         return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
     }
 
-    @SuppressWarnings("ResultOfMethodCallIgnored") // 임시 폴더 정리라 지우기 실패는 무시한다
+    @SuppressWarnings("ResultOfMethodCallIgnored")
     static void deleteQuietly(Path dir) {
         if (dir == null) return;
         try (Stream<Path> s = Files.walk(dir)) {

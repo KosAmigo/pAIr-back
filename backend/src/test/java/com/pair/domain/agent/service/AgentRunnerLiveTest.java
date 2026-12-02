@@ -23,7 +23,7 @@ import com.pair.global.config.TaskGenProperties;
 import com.pair.infra.ai.ModelClient;
 
 /**
- * 실제 모델이 도구를 골라 부르고 submit_verdict 로 끝내는지 확인한다(저장소는 가짜, 도구는 고정 데이터). 돈이 들어서 꺼 두었다(몇 원).
+ * 돈이 들어서 꺼 두었다(몇 원).
  * 켜는 법: 환경 변수 PAIR_LIVE_AI=1, ANTHROPIC_API_KEY, OPENAI_API_KEY 를 두고 ./gradlew test --tests '*AgentRunnerLiveTest'
  * (모델은 PAIR_LIVE_CLAUDE, PAIR_LIVE_GPT 로 바꾼다). DB 에 있는 실제 응시로 돌리려면 서버를 띄우고 AgentRunnerService.run("attempt-reader-test", "attemptId=...") 를 부른다.
  */

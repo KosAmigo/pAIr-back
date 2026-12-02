@@ -12,7 +12,6 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 문서(PDF) 쪽별 글 (ERD document_pages). AI 가 쓴 글을 그대로 넣는다 */
 @Entity
 @Table(name = "document_pages")
 @IdClass(DocumentPage.Key.class)

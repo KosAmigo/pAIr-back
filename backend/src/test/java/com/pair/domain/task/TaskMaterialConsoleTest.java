@@ -24,7 +24,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import com.pair.infra.storage.TaskFileStorage;
 import com.pair.global.security.HeaderCurrentUserResolver;
 
-/** 관리자 검수용 PDF 자료 API: ADMIN 만, 숨긴(HIDDEN) 과제도 보이고 숨은 파일은 안 나간다 */
 class TaskMaterialConsoleTest extends ExamIntegrationTest {
 
     @Autowired MockMvc mvc;

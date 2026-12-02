@@ -21,11 +21,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.global.config.PairProperties;
 
 /**
- * 옛 파일 가져오기용, 다음 정리 때 삭제.
- * 프롬프트 버전 원본이 파일(grader/versions/*.json, grader/active.txt)이던 때의 데이터를 DB 로 한 번 옮긴다.
+ * grader/versions/*.json, grader/active.txt 로 저장되던 옛 프롬프트 버전을 DB 로 한 번 옮긴다.
  * - DB 에 같은 name(버전 id)이 없는 파일만 넣는다. 몇 번 돌려도 결과가 같다.
  * - DB 에 활성 버전이 아직 없을 때만 active.txt 가 가리키는 버전을 활성으로 한다.
- * 팀원 로컬 DB 에도 들어가야 하므로 파일은 지우지 않는다. 모두 옮긴 뒤 이 클래스와 파일을 함께 정리한다.
  */
 @Component
 @Slf4j
@@ -50,7 +48,6 @@ public class LegacyPromptImportService {
         importFiles();
     }
 
-    /** 가져온 버전 수를 돌려준다. */
     public synchronized int importFiles() {
         int added = 0;
         if (Files.isDirectory(dir)) {

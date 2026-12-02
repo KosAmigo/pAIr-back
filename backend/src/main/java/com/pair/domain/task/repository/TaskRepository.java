@@ -15,8 +15,9 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
 
     List<Task> findAllByOrderByIdAsc();
 
-    /** 응시자에게 보이는 과제 목록용 (용도와 상태로 거른다) */
     List<Task> findByUsageAndStatusInOrderByIdAsc(Task.Usage usage, Collection<Task.Status> statuses);
+
+    List<Task> findByBaseTaskId(Long baseTaskId);
 
     /** 다른 언어판 전부 */
     List<Task> findByBaseTaskIdNotNull();

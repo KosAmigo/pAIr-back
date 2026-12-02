@@ -37,10 +37,7 @@ import com.pair.domain.task.repository.TaskRepository;
 import com.pair.global.config.ExamIntegrationTest;
 import com.pair.infra.ai.ModelClient;
 
-/**
- * 실제 저장소(H2)와 스프링 연결로 에이전트 런타임을 확인한다: 도구 묶음이 모두 등록되고, 배포된 에이전트 정의는 있는 도구만 쓰며,
- * 가짜 모델이 도구로 응시 기록을 읽어 판정하면 agent_runs / agent_steps 에 저장된다. 모델 호출은 가짜(실제 호출 없음).
- */
+/** 저장소는 H2, 모델 호출은 가짜 */
 class AgentRuntimeIntegrationTest extends ExamIntegrationTest {
 
     @Autowired AgentDefinitionService definitions;
@@ -111,6 +108,6 @@ class AgentRuntimeIntegrationTest extends ExamIntegrationTest {
         assertThat(rows.get(0).isError()).isFalse();
         assertThat(rows.get(1).getOutputSummary()).contains("save path=src/A.java");
         assertThat(rows.get(0).getInputTokens()).isEqualTo(100);
-        assertThat(rows.get(1).getInputTokens()).isZero(); // 한 모델 호출의 토큰은 첫 행에만
+        assertThat(rows.get(1).getInputTokens()).isZero();
     }
 }

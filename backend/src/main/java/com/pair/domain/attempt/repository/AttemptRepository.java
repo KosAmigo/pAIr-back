@@ -11,7 +11,6 @@ import org.springframework.data.repository.query.Param;
 
 public interface AttemptRepository extends JpaRepository<Attempt, Long> {
 
-    /** 내 자가진단 기록 (최근 순) */
     List<Attempt> findByUserIdAndModeOrderByStartedAtDesc(Long userId, Attempt.Mode mode);
 
     /** 제출하지 않은 응시만 지운 것으로 표시한다. 바뀐 행 수(0이면 이미 지웠거나 제출을 마친 응시) */
@@ -54,7 +53,7 @@ public interface AttemptRepository extends JpaRepository<Attempt, Long> {
     /** 이 체크포인트들에서 갈라진 응시 (복기 트리의 자식) */
     List<Attempt> findByForkedFromCheckpointIdIn(Collection<Long> checkpointIds);
 
-    /** 후속 질문까지 마친 응시 ID (최근 순). 채점 툴의 "내 응시" 목록 */
+    /** 후속 질문까지 마친 응시 ID (최근 순) */
     @Query("select a.id from Attempt a where a.followupsDoneAt is not null order by a.id desc")
     List<Long> findFinishedIds();
 

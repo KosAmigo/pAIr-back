@@ -155,7 +155,7 @@ public class AttemptController {
         m.put("attempt", a);
         var def = tasks.get(a.taskId());
         m.put("task", def);
-        // E6: 응시 화면이 남은 턴·첨부 한도를 보여 준다. 과제에 제한이 없으면 전역 설정
+        // 응시 화면이 남은 턴·첨부 한도를 보여 준다. 과제에 제한이 없으면 전역 설정
         var lim = def.aiLimits();
         Map<String, Object> ai = new LinkedHashMap<>();
         ai.put("turns", lim == null ? props.assistant().maxTurns() : lim.turns());
@@ -277,7 +277,6 @@ public class AttemptController {
         return chatAttachments.detail(Long.parseLong(id), attachmentId);
     }
 
-    /** AI 수정 제안 적용(apply) 또는 거절(reject). */
     @PostMapping("/attempts/{id}/edits")
     public AttemptService.EditDecision decideEdit(@PathVariable String id, @RequestBody EditDecisionRequest req) {
         if (!"apply".equals(req.action()) && !"reject".equals(req.action())) throw new IllegalArgumentException("action 은 apply 또는 reject 입니다.");

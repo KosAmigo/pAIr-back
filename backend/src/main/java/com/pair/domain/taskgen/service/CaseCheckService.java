@@ -72,7 +72,7 @@ final class CaseCheckService {
 
     /**
      * 추가 메서드마다 예시를 되풀이하지 않는 사례 중 하나는 결함 사례가 쓰는 입력(따옴표 값·숫자, 예시에는 없는 것)을 지나야 한다.
-     * 경고만(2026-12-01 g33: 새 함수 테스트가 기본값(회원 0%, 포장비 0)만 써서 정책은 고쳐도 새 함수는 대충 짜도 통과). 예시만 되풀이하는 경우는 설계도 형식 검사가 실패로 막는다
+     * 경고만. 예시만 되풀이하는 경우는 설계도 형식 검사가 실패로 막는다
      */
     static GenCheckResultDto addedTraps(BlueprintDto b) {
         Set<String> exampleLits = new LinkedHashSet<>();
@@ -106,8 +106,8 @@ final class CaseCheckService {
     private static final java.util.regex.Pattern STRING_LITERAL = java.util.regex.Pattern.compile("\"([^\"\\n]{2,20})\"");
 
     /**
-     * 숨은 테스트가 쓰는 문자열 입력(숫자가 든 것, 예: "10%") 중 NOTES 에만 있고 요구사항·설명·시작 코드에는 없는 것이 있으면 경고
-     * (2026-12-01 g33 workshop: 입력 형식 "10%" 가 NOTES 에만 있어 요구사항만 읽으면 형식을 알 수 없다). 낮은 우선순위라 경고만
+     * 숨은 테스트가 쓰는 문자열 입력(숫자가 든 것, 예: "10%") 중 NOTES 에만 있고 요구사항·설명·시작 코드에는 없는 것이 있으면 경고.
+     * 낮은 우선순위라 경고만
      */
     @SuppressWarnings("ConstantValue") // 모델 JSON 배열에 null 원소가 올 수 있어 남긴다
     static GenCheckResultDto notesOnlyFormats(List<DevDraftDto.FileDraft> hiddenTests, String notes, String visibleOther) {
