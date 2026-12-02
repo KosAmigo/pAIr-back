@@ -159,7 +159,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
             return draft;
         }
 
-        /** E6·M6 단계 4': 결함을 모르는 싼 모델이 관련 적은 자료를 쓴다. 자료 전체가 맥락 한도의 2.3배가 되도록 파일당 분량을 알려 준다 */
+        /** E6·M6 단계 4': 결함을 모르는 싼 모델이 관련 적은 자료를 쓴다. 자료 전체가 맥락 한도의 1.7배가 되도록 파일당 분량을 알려 준다 */
         private FillerDto fill(String feedback) {
             if (bp.fillers().isEmpty()) return new FillerDto(List.of());
             int neededChars = MaterialGateService.bundleChars(materials(TaskAssemblyService.dev(form, bp, writing, code, answer, null)), bp.neededFiles());

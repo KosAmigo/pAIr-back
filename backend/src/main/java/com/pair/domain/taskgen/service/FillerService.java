@@ -40,7 +40,7 @@ final class FillerService {
 
     /**
      * 문서 종류별 분량 상한(DocKindService.limitOf)을 넘는 파일의 글자 수를 상한으로 줄이고, 줄인 만큼을 상한에 여유가 있는 파일에 나눈다
-     * (자료 전체가 맥락 한도의 2배를 못 채우지 않게). 여유가 모자라면 그대로 둔다: 자료 전체 검사가 알린다
+     * (자료 전체가 맥락 한도의 1.5배를 못 채우지 않게). 여유가 모자라면 그대로 둔다: 자료 전체 검사가 알린다
      */
     static Map<String, Integer> capByKind(BlueprintDto bp, Map<String, Integer> chars) {
         Map<String, Integer> out = new LinkedHashMap<>(chars);
