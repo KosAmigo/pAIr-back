@@ -342,7 +342,10 @@ public class SandboxRunner implements CodeRunner {
                 currentCase = line.substring(caseMark.length()).split(" ", 2);
                 current = new StringBuilder();
             } else if (line.startsWith(exitMark)) {
-                try { junitExit = Integer.parseInt(line.substring(exitMark.length()).trim()); } catch (NumberFormatException ignored) { }
+                try { junitExit = Integer.parseInt(line.substring(exitMark.length()).trim()); } catch (NumberFormatException e) {
+                    // junitExit 가 null 로 남으면 아래에서 "비정상 종료"로 처리한다
+                    log.debug("JUnit 종료 코드를 읽지 못했습니다: {}", line);
+                }
             } else if (runLines.size() < MAX_LINES) {
                 runLines.add(line);
             }
