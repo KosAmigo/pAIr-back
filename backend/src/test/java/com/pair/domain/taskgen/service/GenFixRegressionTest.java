@@ -296,6 +296,17 @@ class GenFixRegressionTest {
     }
 
     @Test
+    @DisplayName("값 없이 '…를 확인함·…에게 전달함'만 적은 업무 경로 문장이 많은 보고서는 실패(library-route-schedule 보고서)")
+    void routingSentencesFail() {
+        String routing = "## 2. 현황\n이태민 주임이 차량 배차 시스템의 조회 항목과 운영량 열을 대조함.\n최하늘 차장이 접수 항목과 배차일지 항목의 확인 경로를 정리함.\n"
+                + "정다은 주임이 거점 회신의 공간 사용 항목을 확인함.\n신청 마감일과 빈자리 확인 항목을 오수진 팀장에게 전달함.\n10월 차량 점검 결과는 세 거점의 기존 정차 위치를 유지할 수 있는 상태로 판정.\n";
+        assertThat(TaskWritingService.circularCheck(List.of(routing)).ok()).isFalse();
+        String events = "## 2. 현황\n10월 차량 점검 결과는 세 거점의 기존 정차 위치를 유지할 수 있는 상태로 판정.\n강변 거점은 11월 둘째 주부터 진입로 공사로 정차 위치를 옮길 예정.\n"
+                + "숲길 거점 공간 사용 회신은 토요일 오전만 가능하다는 내용임.\n달빛 거점은 대기 인원이 가장 적어 현장 접수를 함께 받기로 함.\n";
+        assertThat(TaskWritingService.circularCheck(List.of(events)).ok()).isTrue();
+    }
+
+    @Test
     @DisplayName("g33: 같은 문장 검사는 메일 머리 줄(보낸 사람·받는 사람·제목·날짜)과 문서 머리 정보 블록을 세지 않는다")
     void duplicateIgnoresHeaderLines() {
         String head = "보낸 사람: 김서연 대리 (고객경험팀)\n받는 사람: 박준호 팀장 (운영팀)\n제목: 3월 환불 처리 현황 공유\n날짜: 2026-03-12\n문서 종류: 보고서\n문서번호: CX-2026-031\n";

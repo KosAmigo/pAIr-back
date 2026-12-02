@@ -54,8 +54,8 @@ class DevTaskQualityTest {
 
     @Test
     void bizFillerPromptCarriesShapeRules() {
-        assertThat(TaskPromptService.filler(true)).contains("the same two opening words start at most 3 sentences")
-                .contains("no paragraph over 300 characters").contains("never append a denial");
+        assertThat(TaskPromptService.filler(true)).contains("4 or more sentences start with the same first word")
+                .contains("a paragraph or list line is over 300 characters").contains("no added negation").contains("Never start sentences with a person");
     }
 
     @Test
