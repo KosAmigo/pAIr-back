@@ -98,6 +98,8 @@ class LanguageRuleServiceTest {
     void threeLanguageLinesAreAlwaysAddedForDevPrompts() {
         assertTrue(LanguageRuleService.blueprintLine().contains("round()"));
         assertTrue(LanguageRuleService.codeLine().contains("Python"));
+        assertTrue(LanguageRuleService.codeLine().contains("정수 일수") && LanguageRuleService.codeLine().contains("std::chrono"), "날짜는 정수 일수로, chrono 달력 연산 금지");
+        assertFalse(LanguageRuleService.RULES_TABLE.contains("year_month_day"), "C++ 날짜 칸에 chrono 달력 타입을 권하지 않는다");
         assertTrue(LanguageRuleService.writingLine().contains(".java"));
     }
 }

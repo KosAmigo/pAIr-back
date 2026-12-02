@@ -37,7 +37,7 @@ final class LanguageRuleService {
             | 테스트 | test/<pkg>/XTest.java | test/<pkg>/test_x.py | test/<pkg>/x_test.cpp |
             | 금액 | long (원 단위 정수) | int | long long |
             | 소수 | 쓰지 않음 (금액은 원 정수, 비율은 정수 퍼밀) | 쓰지 않음 | 쓰지 않음 |
-            | 날짜 | LocalDate | datetime.date | std::chrono::year_month_day |
+            | 날짜 | LocalDate | datetime.date | 직접 만든 struct (y,m,d) + 일수 변환 함수 (chrono 달력 연산 금지) |
             | 시각 | LocalDateTime (시간대 없음) | datetime.datetime (naive) | 직접 만든 struct (y,m,d,h,min) |
             | 목록·맵 | List, Map | list, dict | std::vector, std::map |
             | 레코드 | record | @dataclass(frozen=True) | struct + operator== |
@@ -49,7 +49,9 @@ final class LanguageRuleService {
             + "(round()·Math.round 금지: 언어마다 결과가 다릅니다). 소수, 음수의 나눗셈·나머지, 정수 넘침, 문자열 ==, null 이 결과를 가르는 결함은 만들지 않습니다. "
             + "제목(title)·요약(summary)·상황(scenario)에는 프로그래밍 언어 이름(Java·Python·C++)을 쓰지 않습니다(예: '…배정하는 기능을 구현한다').";
     private static final String CODE_LINE = "[세 언어 출제] 코드는 Java 로 쓰되 Python·C++ 로 그대로 옮길 수 있게 씁니다: long·int·String·boolean·LocalDate·LocalDateTime(시간대 없음)·List·Map·record 만 쓰고, "
-            + "소수(float·double), null, 예외, Optional, 리플렉션, 외부 라이브러리는 쓰지 않습니다.";
+            + "소수(float·double), null, 예외, Optional, 리플렉션, 외부 라이브러리는 쓰지 않습니다. "
+            + "날짜는 시간대 없는 날짜를 정수 일수(예: 1970-01-01부터 며칠)나 연·월·일 정수로 다루고, 날짜 계산(더하기·빼기·요일·월말·영업일)은 이 정수로 직접 만든 작은 함수로 합니다. "
+            + "C++ 로 옮길 때 std::chrono 달력 연산(year_month, operator/, sys_days 산술)을 쓰지 않아도 되도록 java.time 의 복잡한 API(Period, TemporalAdjusters, YearMonth 등)도 쓰지 않습니다.";
     private static final String WRITING_LINE = "[세 언어 출제] 제목·요약에 프로그래밍 언어 이름(Java·Python·C++)을 쓰지 않습니다(같은 과제를 세 언어로 냅니다). 설명·요구사항·NOTES.md 에 파일 확장자(.java 등)와 특정 언어의 말(LocalDate, long, record, JUnit 등)을 쓰지 않습니다. "
             + "파일·클래스는 확장자 없이 이름만 말하고, 날짜 표시는 2026-03-01 처럼 언어 중립으로 씁니다.";
 
