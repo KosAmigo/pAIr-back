@@ -124,9 +124,13 @@ public class ProctorService {
         ExamParticipant p = participants.requireByInviteToken(token);
         ExamSession s = p.getSession();
         if (!s.isProctoring()) throw new IllegalStateException("감독을 쓰지 않는 회차입니다.");
-        // 서버 추론 회차의 카메라 이벤트는 추론 서버가 만든다. 응시자 PC 가 보내는 브라우저·화면 공유 이벤트는 그대로 받는다
-        if (vision.enabled() && s.isServerVision() && req.type().source().isCamera()) {
-            throw new CodedException(org.springframework.http.HttpStatus.BAD_REQUEST, "SERVER_VISION_ONLY", "서버 추론 회차의 카메라 이벤트는 서버가 만듭니다.");
+        // 카메라 이벤트는 서버 추론 회차에서 추론 서버만 만든다. 응시자 PC 는 브라우저·화면 공유 이벤트만 보낼 수 있다.
+        // 서버 추론을 끈 회차는 카메라를 쓰지 않으므로 카메라 이벤트를 아예 받지 않는다 (회차마다 기록되는 이벤트 종류가 다르다)
+        if (req.type().source().isCamera()) {
+            if (vision.enabled() && s.isServerVision()) {
+                throw new CodedException(org.springframework.http.HttpStatus.BAD_REQUEST, "SERVER_VISION_ONLY", "서버 추론 회차의 카메라 이벤트는 서버가 만듭니다.");
+            }
+            throw new CodedException(org.springframework.http.HttpStatus.BAD_REQUEST, "BROWSER_ONLY", "서버 추론을 쓰지 않는 회차는 브라우저 이벤트만 기록합니다.");
         }
         if (req.type() == ProctorEvent.Type.CONNECTION_LOST || req.type() == ProctorEvent.Type.LINK_EXPIRED
                 || req.type() == ProctorEvent.Type.LINK_RESTORED || req.type() == ProctorEvent.Type.SUPERVISION_PAUSED) {
