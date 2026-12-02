@@ -46,7 +46,8 @@ final class LanguageRuleService {
 
     private static final String BLUEPRINT_LINE = "[세 언어 출제] 이 과제는 같은 문제를 Java·Python·C++ 세 언어로 냅니다. 결함(flaws)은 업무 규칙(경계 포함, 적용 순서, 포함·제외, 파일 형식)에서만 나오게 하고 언어 차이에서 나오게 하지 않습니다. "
             + "시간 결함(R2)은 시간대·서머타임 계산 없이 시간대 없는 날짜·시각(예: 17시 이후 = 다음 영업일)으로만, 반올림·절사 결함(R3)은 정수 연산(원 단위 정수, 비율은 정수 퍼밀)으로만 만듭니다"
-            + "(round()·Math.round 금지: 언어마다 결과가 다릅니다). 소수, 음수의 나눗셈·나머지, 정수 넘침, 문자열 ==, null 이 결과를 가르는 결함은 만들지 않습니다.";
+            + "(round()·Math.round 금지: 언어마다 결과가 다릅니다). 소수, 음수의 나눗셈·나머지, 정수 넘침, 문자열 ==, null 이 결과를 가르는 결함은 만들지 않습니다. "
+            + "제목(title)·요약(summary)·상황(scenario)에는 프로그래밍 언어 이름(Java·Python·C++)을 쓰지 않습니다(예: '…배정하는 기능을 구현한다').";
     private static final String CODE_LINE = "[세 언어 출제] 코드는 Java 로 쓰되 Python·C++ 로 그대로 옮길 수 있게 씁니다: long·int·String·boolean·LocalDate·LocalDateTime(시간대 없음)·List·Map·record 만 쓰고, "
             + "소수(float·double), null, 예외, Optional, 리플렉션, 외부 라이브러리는 쓰지 않습니다.";
     private static final String WRITING_LINE = "[세 언어 출제] 제목·요약에 프로그래밍 언어 이름(Java·Python·C++)을 쓰지 않습니다(같은 과제를 세 언어로 냅니다). 설명·요구사항·NOTES.md 에 파일 확장자(.java 등)와 특정 언어의 말(LocalDate, long, record, JUnit 등)을 쓰지 않습니다. "
@@ -61,6 +62,17 @@ final class LanguageRuleService {
     static String withoutLanguageName(String s) {
         if (s == null || s.isEmpty()) return s;
         return LANGUAGE_NAME.matcher(s).replaceAll("").replaceAll(" {2,}", " ").strip();
+    }
+
+    /** 설계도의 제목·요약·상황에 언어 이름이 있으면 문제로 돌려준다(설계도를 다시 쓰게 하는 피드백이 된다) */
+    static List<String> languageNameProblems(com.pair.domain.taskgen.dto.BlueprintDto b) {
+        List<String> bad = new ArrayList<>();
+        for (String[] field : new String[][] {{"제목(title)", b.title()}, {"요약(summary)", b.summary()}, {"상황(scenario)", b.scenario()}}) {
+            if (field[1] != null && LANGUAGE_NAME.matcher(field[1]).find()) {
+                bad.add(field[0] + " 에 프로그래밍 언어 이름이 있습니다. 같은 과제를 Java·Python·C++ 세 언어로 내므로 언어 이름을 빼고 다시 쓰세요: " + field[1]);
+            }
+        }
+        return bad;
     }
 
     /** 개발 과제는 항상 세 언어로 만들므로, 설계도 호출 입력 끝에 결함 제약(설계 5절)을 붙인다 */

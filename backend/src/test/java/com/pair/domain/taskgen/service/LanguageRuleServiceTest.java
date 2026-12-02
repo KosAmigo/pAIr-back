@@ -14,6 +14,19 @@ import org.junit.jupiter.api.Test;
 
 class LanguageRuleServiceTest {
 
+    private static com.pair.domain.taskgen.dto.BlueprintDto blueprint(String title, String summary, String scenario) {
+        return new com.pair.domain.taskgen.dto.BlueprintDto(title, summary, "pass", "기능 구현", List.of(), scenario, List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of(), null, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+    }
+
+    @Test
+    void blueprintWithLanguageNameInTitleSummaryScenarioIsSentBack() {
+        assertEquals(List.of(), LanguageRuleService.languageNameProblems(blueprint("시설 점검 배정", "점검 요청을 배정한다", "업무일별로 배정한다")));
+        List<String> bad = LanguageRuleService.languageNameProblems(blueprint("Java 점검 배정", "점검 요청을 Python으로 배정한다", "C++ 로 구현한다"));
+        assertEquals(3, bad.size());
+        assertTrue(bad.get(0).contains("제목") && bad.get(1).contains("요약") && bad.get(2).contains("상황"));
+    }
+
     @Test
     void languageNamesAreRemovedFromTopicSentences() {
         assertEquals("배정하는 기능을 구현한다", LanguageRuleService.withoutLanguageName("배정하는 Java 기능을 구현한다"));
