@@ -108,13 +108,21 @@ class TaskVariantPublishTest extends ExamIntegrationTest {
 
     @Test
     void deletingBaseTaskAlsoDeletesVariantsAndOpenOnesAreRefused() {
-        records.findAll().stream().filter(t -> Long.valueOf(1L).equals(t.getParentTaskId())).forEach(records::delete);  // 실전 복사본이 있으면 못 지운다
-        assertThatThrownBy(() -> deleter.delete(TestTasks.SELF_DEV)).isInstanceOf(ConflictException.class);
-        assertThat(records.findByCode(VARIANT)).isPresent();
+        // 다른 시험이 남긴 응시·회차가 걸리지 않게 이 시험 전용 과제를 쓴다
+        Task base = new Task(9401L, "own-base", "지울 과제", "DEV", 60, Task.Usage.SELF, Task.Status.OPEN, null, 1L, Instant.now());
+        base.setContent("설명", "요구사항", "{}");
+        Task variant = new Task(9402L, "own-base-py", "지울 과제", "DEV", 60, Task.Usage.SELF, Task.Status.OPEN, null, 1L, Instant.now());
+        variant.setContent("설명", "요구사항", "{}");
+        variant.setBaseTaskId(9401L);
+        records.save(base);
+        records.save(variant);
 
-        console.changeStatus(TestTasks.SELF_DEV, Task.Status.HIDDEN);
-        deleter.delete(TestTasks.SELF_DEV);
-        assertThat(records.findByCode(VARIANT)).isEmpty();
-        assertThat(records.findByCode(TestTasks.SELF_DEV)).isEmpty();
+        assertThatThrownBy(() -> deleter.delete("own-base")).isInstanceOf(ConflictException.class);
+        assertThat(records.findByCode("own-base-py")).isPresent();
+
+        console.changeStatus("own-base", Task.Status.HIDDEN);
+        deleter.delete("own-base");
+        assertThat(records.findByCode("own-base-py")).isEmpty();
+        assertThat(records.findByCode("own-base")).isEmpty();
     }
 }
