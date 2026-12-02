@@ -13,7 +13,8 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,prometheus
+        # livesessions: 배포 스크립트가 진행 중인 실전 회차를 확인한다(LiveSessionGateService). 관리 포트는 서버 밖으로 열지 않는다
+        include: health,prometheus,livesessions
   endpoint:
     health:
       # 채점 큐가 꺼져 있으면(기본·테스트) redis 점검 빈이 없어서, 아래 exclude: redis 가 "없는 점검"이라며 시작을 막는다. 검사를 끈다
