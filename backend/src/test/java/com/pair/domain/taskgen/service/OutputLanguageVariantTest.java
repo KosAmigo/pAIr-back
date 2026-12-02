@@ -115,7 +115,7 @@ class OutputLanguageVariantTest {
         assertThat(py.passed()).isTrue();
         assertThat(py.attempts()).isEqualTo(2);
         String retry = ai.inputs.stream().filter(i -> i.contains("Python 로 옮겨")).toList().get(1);
-        assertThat(retry).contains(EquivalenceCheckService.OUT_SOLVED, "required_1", "`ADD 가방 23456 1`", "기대 출력 `230`", "번역 출력 `235`");
+        assertThat(retry).contains(EquivalenceCheckService.OUT_SOLVED, "required_1", "`ADD 가방 23456 1`", "1째 줄", "기대 출력 `230`", "번역 출력 `235`");
     }
 
     @Test
@@ -124,29 +124,35 @@ class OutputLanguageVariantTest {
         DevDraftDto java = OutputCheckServiceTest.draft(runner);
         OutputTranslationDto good = OutputVariantFixtures.python();
         OutputTranslationDto flawFixed = new OutputTranslationDto(List.of(good.files().get(0), new FileDraft("src/order/reward_policy.py", OutputVariantFixtures.PY_POLICY_FIXED)),
-                good.solution(), good.altSolutions(), good.wrongFixes());
+                good.solution());
         FakeOutputTranslator ai = new FakeOutputTranslator().reply("Python", flawFixed).reply("C++", OutputVariantFixtures.cpp());
 
         LanguageVariantDto py = of(service(ai).generate(OutputTaskFixtures.FORM, java, s -> {}), "PYTHON");
 
         assertThat(py.passed()).isFalse();
-        assertThat(String.join(" ", py.problems())).contains(EquivalenceCheckService.OUT_START, "required_1", "Java 시작 코드 출력 `235`");
+        assertThat(String.join(" ", py.problems())).contains(EquivalenceCheckService.OUT_START, "required_1", "1째 줄: Java 시작 코드 출력 `235`");
         assertThat(py.log().getLast()).containsKey("stoppedEarly");
     }
 
     @Test
-    @DisplayName("오답이 Java 와 다른 사례에서 틀리거나 다른 풀이가 다르면 M8 실패")
-    void wrongAndAltMustMatchJava() {
+    @DisplayName("번역 프롬프트와 입력에 다른 풀이·오답이 없고, 번역본 초안의 다른 풀이·오답은 비어 있다")
+    void translatesOnlyStarterAndSolution() {
         DevDraftDto java = OutputCheckServiceTest.draft(runner);
-        OutputTranslationDto good = OutputVariantFixtures.python();
-        OutputTranslationDto bad = new OutputTranslationDto(good.files(), good.solution(),
-                List.of(new DevDraftDto.AltSolution("x", List.of(new FileDraft("src/order/order_checkout.py", OutputVariantFixtures.PY_CHECKOUT_FIXED)))),
-                List.of(good.wrongFixes().getFirst(), good.wrongFixes().getFirst()));
-        FakeOutputTranslator ai = new FakeOutputTranslator().reply("Python", bad).reply("C++", OutputVariantFixtures.cpp());
+        FakeOutputTranslator ai = new FakeOutputTranslator().reply("Python", OutputVariantFixtures.python()).reply("C++", OutputVariantFixtures.cpp());
 
-        LanguageVariantDto py = of(service(ai).generate(OutputTaskFixtures.FORM, java, s -> {}), "PYTHON");
+        var o = service(ai).generate(OutputTaskFixtures.FORM, java, s -> {});
 
-        assertThat(py.passed()).isFalse();
-        assertThat(String.join(" ", py.problems())).contains(EquivalenceCheckService.OUT_WRONG, "오답 2", EquivalenceCheckService.OUT_ALT);
+        assertThat(ai.systems).allSatisfy(s -> assertThat(s).doesNotContain("altSolutions", "wrongFixes"));
+        assertThat(ai.inputs).allSatisfy(i -> assertThat(i).doesNotContain("altSolutions", "wrongFixes"));
+        assertThat(of(o, "PYTHON").draft().altSolutions()).isEmpty();
+        assertThat(of(o, "PYTHON").draft().wrongFixes()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("줄 비교: 같으면 null, 다르면 몇째 줄이 다른지(줄 끝 공백·끝 빈 줄은 무시)")
+    void lineDiffNamesTheLine() {
+        assertThat(EquivalenceCheckService.lineDiff("a\nb \n", "a\nb", "기대 출력")).isNull();
+        assertThat(EquivalenceCheckService.lineDiff("a\nb", "a\nc", "기대 출력")).isEqualTo("2째 줄: 기대 출력 `b`, 번역 출력 `c`");
+        assertThat(EquivalenceCheckService.lineDiff("a\nb", "a", "기대 출력")).contains("2째 줄", "(줄 없음)");
     }
 }

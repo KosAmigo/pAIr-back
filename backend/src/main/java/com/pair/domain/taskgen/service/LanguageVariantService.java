@@ -230,7 +230,7 @@ public class LanguageVariantService {
     }
 
     /**
-     * 출력 비교형 번역본 하나를 검사한다: (C++) 헤더 선언, 결함·정답 힌트 주석, M8 같은 입력 → 같은 출력(정답, 재현성, 시작 코드·오답의 불일치 사례 집합, 다른 풀이, 시간).
+     * 출력 비교형 번역본 하나를 검사한다: (C++) 헤더 선언, 결함·정답 힌트 주석, M8 같은 입력 → 같은 출력(정답은 기대 출력과, 시작 코드는 Java 시작 코드 출력과 줄마다 같음, 재현성, 시간). 다른 풀이·오답은 번역하지 않으므로 검사하지 않는다.
      * 테스트 이름·입력값·API 모양 비교는 하지 않는다(Main 을 코드로 만들어 API 는 컴파일로 확인). 통과하지 못한 검사를 돌려준다(비면 통과)
      */
     List<GenCheckResultDto> verifyOutput(OutputRunService javaRuns, DevDraftDto target, CodeRunner runner) {

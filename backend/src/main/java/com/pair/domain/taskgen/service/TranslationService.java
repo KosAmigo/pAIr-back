@@ -56,7 +56,7 @@ public class TranslationService {
     private static final String CPP_RULES = """
             C++ 규칙: C++20 이고 테스트는 GoogleTest(#include <gtest/gtest.h>)의 TEST(스위트, 케이스)입니다. main() 을 쓰지 않습니다(gtest_main 이 붙습니다). 시작 코드는 src/<패키지>/x.h(#pragma once)와 x.cpp,
             테스트는 test/<패키지>/x_test.cpp 이고 Java 테스트 클래스 하나마다 파일 하나, 스위트 이름은 Java 테스트 클래스 이름입니다. include 는 #include "<패키지>/x.h" 꼴입니다.
-            정답·다른 풀이·오답에서 .cpp 의 함수·생성자 선언(이름, 매개변수 타입)을 바꾸면 짝이 되는 .h 도 같은 묶음에 넣습니다(.cpp 만 내면 헤더와 안 맞아 컴파일되지 않습니다). 선언을 바꾸지 않으면 .cpp 정의를 시작 코드 헤더의 선언 그대로 씁니다.
+            정답에서 .cpp 의 함수·생성자 선언(이름, 매개변수 타입)을 바꾸면 짝이 되는 .h 도 같은 묶음에 넣습니다(.cpp 만 내면 헤더와 안 맞아 컴파일되지 않습니다). 선언을 바꾸지 않으면 .cpp 정의를 시작 코드 헤더의 선언 그대로 씁니다.
             모든 .cpp 가 한 실행 파일로 함께 컴파일되므로 파일 안에서만 쓰는 함수·상수는 익명 namespace 나 static 으로 둡니다. 금액은 long long, 목록·맵은 std::vector·std::map, 레코드는 struct + operator==,
             날짜는 (y, m, d) 를 가진 직접 만든 struct 이고, 시각은 (y, m, d, h, min) 을 가진 직접 만든 struct 입니다.
             날짜 계산(더하기·빼기·요일·월말·영업일)은 std::chrono 달력 연산(year_month, year_month_day 의 operator/, sys_days 산술, 월 더하기)을 쓰지 않고, 정수 일수(1970-01-01부터 며칠)로 바꾸는 직접 만든 작은 함수(daysFromCivil·civilFromDays 꼴)로 계산합니다.
@@ -66,14 +66,14 @@ public class TranslationService {
 
     /** 출력 비교형: 클래스만 옮긴다. Main 과 사례는 서버가 만들고, 같은 입력에서 Java 와 같은 출력이 나와야 한다 */
     private static final String OUTPUT_SYSTEM = """
-            당신은 출력 비교형 개발 과제의 클래스 코드를 다른 프로그래밍 언어로 옮기는 번역가입니다. 입력은 Java 로 만든 과제의 클래스(시작 코드, 정답, 다른 풀이, 오답)와 명령 목록이고, 이것을 %s 로 옮깁니다.
+            당신은 출력 비교형 개발 과제의 클래스 코드를 다른 프로그래밍 언어로 옮기는 번역가입니다. 입력은 Java 로 만든 과제의 클래스(시작 코드, 정답)와 명령 목록이고, 이것을 %s 로 옮깁니다.
             채점 방식: 서버가 명령 목록으로 그 언어의 진입 파일(Main)을 만들어 객체 하나를 만들고 입력 줄마다 메서드를 부르며, 사례 입력을 표준 입력으로 넣어 나온 출력 줄을 Java 의 기대 출력과 비교합니다.
-            목표는 완전히 같은 문제입니다. 같은 입력이면 시작 코드, 정답, 다른 풀이, 오답 모두 Java 와 줄마다 같은 출력을 내야 합니다. 제목·설명·요구사항·NOTES.md·사례 파일은 서버가 그대로 쓰므로 옮기지 않습니다.
+            목표는 완전히 같은 문제입니다. 같은 입력이면 시작 코드와 정답 모두 Java 와 줄마다 같은 출력을 내야 합니다. 제목·설명·요구사항·NOTES.md·사례 파일은 서버가 그대로 쓰므로 옮기지 않습니다.
             규칙:
-            - 클래스만 옮깁니다. 진입 파일(Main), 사례 파일은 쓰지 않습니다. 시작 코드는 files, 정답은 solution(바뀐 src 파일 전체), 다른 풀이는 altSolutions, 오답은 wrongFixes 로, 개수와 순서는 원본과 같게 합니다.
+            - 클래스만 옮깁니다. 진입 파일(Main), 사례 파일은 쓰지 않습니다. 시작 코드는 files, 정답은 solution(바뀐 src 파일 전체)으로 옮깁니다. 다른 풀이와 오답은 옮기지 않습니다.
             - 아래 [Main 이 부르는 모양]을 정확히 지킵니다: 파일 경로, 클래스 이름, 생성자 인자, 메서드 이름과 인자 타입, 반환 타입. 어기면 Main 과 함께 컴파일되지 않습니다.
             - 시작 코드는 원본과 같은 결함을 같은 방식으로 갖습니다. 결함을 고치거나 새 결함을 만들지 않습니다. 원본 시작 코드에서 예외(UnsupportedOperationException "TODO")만 던지는 아직 만들지 않은 기능은 번역 시작 코드에서도 몸체 첫 문장에서 예외를 던집니다(Python raise NotImplementedError("TODO"), C++ throw std::logic_error("TODO"); 와 #include <stdexcept>). 빈 목록·0·기본값을 돌려주게 채우지 않습니다(Main 이 그 줄에 ERROR 를 내야 원본과 같습니다).
-            - 정답과 다른 풀이는 Java 정답과 같은 출력을, 오답은 Java 의 같은 오답과 같은 출력(같은 입력에서 같은 값으로 틀림)을 냅니다.
+            - 정답은 Java 정답과 같은 출력을, 시작 코드는 Java 시작 코드와 같은 출력(같은 입력에서 같은 값으로 틀림, 같은 ERROR)을 냅니다.
             - 출력에 보이는 목록의 순서는 Java 와 같게 합니다(정렬 기준, 넣은 순서 유지). 순서 없는 모음(Python set, C++ unordered_map·unordered_set)의 순서를 출력에 쓰지 않습니다.
             - 원본 이름이 그 언어의 예약어(C++ register·delete·default·new·union, Python pass·from·global·lambda 등)라 쓸 수 없으면 끝에 밑줄 하나만 붙입니다(register → register_). Main 이 부르는 메서드 이름은 바꾸지 않습니다.
             - Java 의 오버로드(같은 이름, 매개변수 수만 다름)는 C++ 에서는 오버로드나 기본 인자로, Python 에서는 기본 인자로 옮깁니다.
@@ -82,7 +82,7 @@ public class TranslationService {
             %s
             언어별 규칙 표(같은 칸의 값을 그대로 따릅니다):
             %s
-            출력은 JSON 하나입니다: files, solution, altSolutions, wrongFixes. 모든 파일은 path 와 content(파일 전체 내용)를 가집니다.""";
+            출력은 JSON 하나입니다: files, solution. 모든 파일은 path 와 content(파일 전체 내용)를 가집니다.""";
 
     private static final String PYTHON_OUTPUT_RULES = """
             Python 규칙: 클래스 파일은 src/<패키지>/<모듈>.py 이고 import 는 from <패키지>.<모듈> import ... 꼴입니다(__init__.py 를 만들지 않습니다). 금액은 int, 목록·맵은 list·dict, 레코드는 @dataclass(frozen=True), 날짜·시각은 datetime.date·naive datetime.datetime 입니다.
@@ -186,7 +186,7 @@ public class TranslationService {
         OutputTranslationDto result = out.value();
         long inTokens = out.inputTokens(), outTokens = out.outputTokens();
         if (!fillers.isEmpty()) {
-            String fillerSystem = system + "\n이번 입력은 다른 파일이 쓰지 않는 독립된 클래스들입니다. files 에 이 파일들만 옮기고, solution·altSolutions·wrongFixes 는 빈 목록으로 둡니다.";
+            String fillerSystem = system + "\n이번 입력은 다른 파일이 쓰지 않는 독립된 클래스들입니다. files 에 이 파일들만 옮기고, solution 은 빈 목록으로 둡니다.";
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("language", label);
             m.put("files", fillers);
@@ -194,7 +194,7 @@ public class TranslationService {
                     OutputTranslationDto.class, cfg.maxTokens(), cfg.effort());
             List<DevDraftDto.FileDraft> files = new ArrayList<>(nz(result.files()));
             files.addAll(nz(f.value().files()));
-            result = new OutputTranslationDto(files, result.solution(), result.altSolutions(), result.wrongFixes());
+            result = new OutputTranslationDto(files, result.solution());
             inTokens += f.inputTokens();
             outTokens += f.outputTokens();
         }
@@ -226,7 +226,7 @@ public class TranslationService {
         return new CommandListDto(l.className(), l.javaImport(), module, header, l.cppDateHeader(), l.cppDateType(), l.cppDateTimeType(), l.constructorArgs(), l.commands());
     }
 
-    /** 번역 입력: Java 클래스(Main 과 관련 적은 자료 제외), 정답·다른 풀이·오답, Main 이 부르는 모양, 앞 시도의 실패 */
+    /** 번역 입력: Java 클래스(Main 과 관련 적은 자료 제외), 정답, Main 이 부르는 모양, 앞 시도의 실패 */
     static String outputInput(DevDraftDto java, CommandListDto list, SourceLanguage target, java.util.Set<String> fillerPaths, String feedback) {
         String label = LanguageRuleService.label(target);
         Map<String, Object> m = new LinkedHashMap<>();
@@ -234,12 +234,10 @@ public class TranslationService {
         m.put("files", nz(java.files()).stream().filter(f -> f != null && f.path() != null && f.path().startsWith("src/") && SourceLanguage.isAnySource(f.path())
                 && !com.pair.infra.sandbox.OutputCases.isFixed(f.path()) && !fillerPaths.contains(f.path())).toList());
         m.put("solution", nz(java.solution()));
-        m.put("altSolutions", nz(java.altSolutions()));
-        m.put("wrongFixes", nz(java.wrongFixes()));
         StringBuilder sb = new StringBuilder("아래 Java 과제 클래스를 ").append(label).append(" 로 옮겨 주세요.\n").append(StageCallService.json(m));
         sb.append("\n\n[Main 이 부르는 모양]\n").append(callShape(list, target));
         if (feedback != null && !feedback.isBlank()) {
-            sb.append("\n\n앞서 옮긴 결과는 아래 검사를 통과하지 못했습니다(같은 입력에서 Java 와 출력이 다름 등). 이 문제를 고쳐 처음부터 다시 옮겨 주세요.\n").append(feedback);
+            sb.append("\n\n앞서 옮긴 결과는 아래 검사를 통과하지 못했습니다(어느 사례 몇째 줄에서 출력이 달랐는지 적혀 있습니다). 이 문제를 고쳐 처음부터 다시 옮겨 주세요.\n").append(feedback);
         }
         return sb.toString();
     }
@@ -294,11 +292,9 @@ public class TranslationService {
                 && !com.pair.infra.sandbox.OutputCases.isFixed(f.path())).toList());
         files.add(target == SourceLanguage.PYTHON ? new DevDraftDto.FileDraft("src/main.py", mains.pythonMain(list)) : new DevDraftDto.FileDraft("src/main.cpp", mains.cppMain(list)));
         nz(java.files()).stream().filter(f -> f != null && f.path() != null && !SourceLanguage.isAnySource(f.path())).forEach(files::add);
-        List<DevDraftDto.AltSolution> alts = keepNotes(nz(java.altSolutions()), nz(t.altSolutions()));
-        List<DevDraftDto.WrongFix> wrongs = keepReasons(nz(java.wrongFixes()), nz(t.wrongFixes()));
         DevDraftDto assembled = new DevDraftDto(java.title(), java.summary(), java.code(), java.category(), java.description(), ioLines(java.requirements(), list, target), java.answer(),
                 files, java.hiddenTests(), nz(t.solution()).stream().filter(f -> f != null).toList(), java.difficulty(), java.competencies(), java.trapKeywords(),
-                wrongs, java.taskFollowUp(), alts, java.judgmentPoints(), java.hiddenFlaws());
+                List.of(), java.taskFollowUp(), List.of(), java.judgmentPoints(), java.hiddenFlaws());
         return VariantTextService.localize(assembled, target).withOutputFields(list, java.cases());
     }
 

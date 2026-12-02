@@ -58,7 +58,7 @@ class OutputVariantRunTest {
         DevDraftDto java = javaTask();
         var good = OutputVariantFixtures.python();
         var flawFixed = new com.pair.domain.taskgen.dto.OutputTranslationDto(List.of(good.files().get(0),
-                new com.pair.domain.taskgen.dto.DevDraftDto.FileDraft("src/order/reward_policy.py", OutputVariantFixtures.PY_POLICY_FIXED)), good.solution(), good.altSolutions(), good.wrongFixes());
+                new com.pair.domain.taskgen.dto.DevDraftDto.FileDraft("src/order/reward_policy.py", OutputVariantFixtures.PY_POLICY_FIXED)), good.solution());
         TaskGenTranslateProperties cfg = new TaskGenTranslateProperties("test-model", "low", 2000, 0, true);
         FakeOutputTranslator ai = new FakeOutputTranslator().reply("Python", flawFixed).reply("C++", OutputVariantFixtures.cpp());
         var o = new LanguageVariantService(new TranslationService(ai, cfg), new TaskGenRunService(runner, runner, 2), cfg).generate(OutputTaskFixtures.FORM, java, s -> {});

@@ -1,8 +1,6 @@
 package com.pair.domain.taskgen.service;
 
-import com.pair.domain.taskgen.dto.DevDraftDto.AltSolution;
 import com.pair.domain.taskgen.dto.DevDraftDto.FileDraft;
-import com.pair.domain.taskgen.dto.DevDraftDto.WrongFix;
 import com.pair.domain.taskgen.dto.OutputTranslationDto;
 import java.util.List;
 
@@ -64,10 +62,7 @@ final class OutputVariantFixtures {
         List<FileDraft> solution = List.of(new FileDraft("src/order/order_checkout.py", PY_CHECKOUT_FIXED), new FileDraft("src/order/reward_policy.py", solvedPolicy));
         return new OutputTranslationDto(
                 List.of(new FileDraft("src/order/order_checkout.py", PY_CHECKOUT), new FileDraft("src/order/reward_policy.py", PY_POLICY)),
-                solution,
-                List.of(new AltSolution("x", solution)),
-                List.of(new WrongFix("x", List.of(new FileDraft("src/order/order_checkout.py", PY_CHECKOUT_FIXED))),
-                        new WrongFix("x", List.of(new FileDraft("src/order/order_checkout.py", PY_CHECKOUT_FIXED), new FileDraft("src/order/reward_policy.py", PY_POLICY_TOTAL_FLOOR)))));
+                solution);
     }
 
     static final String CPP_POLICY_H = """
@@ -155,9 +150,6 @@ final class OutputVariantFixtures {
         return new OutputTranslationDto(
                 List.of(new FileDraft("src/order/order_checkout.h", CPP_CHECKOUT_H), new FileDraft("src/order/order_checkout.cpp", CPP_CHECKOUT),
                         new FileDraft("src/order/reward_policy.h", CPP_POLICY_H), new FileDraft("src/order/reward_policy.cpp", CPP_POLICY)),
-                solution,
-                List.of(new AltSolution("x", solution)),
-                List.of(new WrongFix("x", List.of(new FileDraft("src/order/order_checkout.cpp", CPP_CHECKOUT_FIXED))),
-                        new WrongFix("x", List.of(new FileDraft("src/order/order_checkout.cpp", CPP_CHECKOUT_FIXED), new FileDraft("src/order/reward_policy.cpp", CPP_POLICY_TOTAL_FLOOR)))));
+                solution);
     }
 }
