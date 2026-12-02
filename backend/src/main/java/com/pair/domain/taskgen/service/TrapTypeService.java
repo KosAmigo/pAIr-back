@@ -4,15 +4,19 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.domain.task.entity.Task;
 import com.pair.domain.task.repository.TaskRepository;
+import com.pair.domain.taskgen.entity.TaskGenJob;
 import com.pair.domain.taskgen.repository.GeneratedTaskRepository;
+import com.pair.domain.taskgen.repository.TaskGenJobRepository;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -54,6 +58,7 @@ public class TrapTypeService {
 
     private final TaskRepository tasks;
     private final GeneratedTaskRepository generated;
+    private final TaskGenJobRepository jobs;
     private final ObjectMapper json;
 
     /** 직군(DEV/BIZ)의 유형 목록 */
@@ -73,24 +78,36 @@ public class TrapTypeService {
         return out;
     }
 
+    /** 같은 직군에서 최근 이만큼의 생성 작업에 쓴 유형은 순서 맨 뒤로 보낸다(기준 5장: 같은 유형이 여러 과제에 되풀이되지 않는다) */
+    static int recentWindow(String track) {
+        return "BIZ".equals(track) ? 3 : 2;
+    }
+
     /** count 개의 유형을 최근 기록을 보고 배정한다 */
     public List<TrapType> assign(String track, int count) {
-        return assign(types(track), history(), count);
+        return assign(types(track), history(), recentTypes(track), count);
+    }
+
+    static List<TrapType> assign(List<TrapType> types, Map<String, SoloRecord> records, int count) {
+        return assign(types, records, Set.of(), count);
     }
 
     /**
      * 배정 규칙만 담은 순수 함수. records 에 없는 유형은 기록 0.
-     * 순서: (1) 기록이 MIN_RECORDS 개 이상인 유형을 놓침 비율 높은 순(같으면 번호 순), (2) 나머지를 기록 적은 순(같으면 번호 순). 모자라면 처음부터 다시 돈다
+     * 순서: (1) 기록이 MIN_RECORDS 개 이상인 유형을 놓침 비율 높은 순(같으면 번호 순), (2) 나머지를 기록 적은 순(같으면 번호 순).
+     * 최근에 쓴 유형(recent)은 그 순위를 지킨 채 맨 뒤로 보낸다(즉시 모드처럼 1개씩 만들면 늘 1위 유형만 나오던 것). 모자라면 처음부터 다시 돈다
      */
-    static List<TrapType> assign(List<TrapType> types, Map<String, SoloRecord> records, int count) {
+    static List<TrapType> assign(List<TrapType> types, Map<String, SoloRecord> records, Set<String> recent, int count) {
         if (types.isEmpty() || count < 1) return List.of();
         List<TrapType> known = new ArrayList<>();
         List<TrapType> sparse = new ArrayList<>();
         for (TrapType t : types) (records.getOrDefault(t.id(), new SoloRecord(0, 0)).total() >= MIN_RECORDS ? known : sparse).add(t);
         known.sort(Comparator.comparingDouble((TrapType t) -> -records.get(t.id()).missRate()));
         sparse.sort(Comparator.comparingInt((TrapType t) -> records.getOrDefault(t.id(), new SoloRecord(0, 0)).total()));
-        List<TrapType> order = new ArrayList<>(known);
-        order.addAll(sparse);
+        List<TrapType> ranked = new ArrayList<>(known);
+        ranked.addAll(sparse);
+        List<TrapType> order = new ArrayList<>(ranked.stream().filter(t -> !recent.contains(t.id())).toList());
+        order.addAll(ranked.stream().filter(t -> recent.contains(t.id())).toList());
         List<TrapType> out = new ArrayList<>();
         for (int i = 0; i < count; i++) out.add(order.get(i % order.size()));
         return out;
@@ -114,6 +131,25 @@ public class TrapTypeService {
         }
         Map<String, SoloRecord> out = new LinkedHashMap<>();
         raw.forEach((k, v) -> out.put(k, new SoloRecord(v[0], v[1])));
+        return out;
+    }
+
+    /** 같은 직군의 최근 생성 작업(실패 포함) recentWindow 개가 쓴 유형 번호. 폼을 읽을 수 없는 작업은 건너뛴다 */
+    Set<String> recentTypes(String track) {
+        Set<String> out = new LinkedHashSet<>();
+        int seen = 0;
+        for (TaskGenJob j : jobs.findTop30ByOrderByCreatedAtDesc()) {
+            if (seen >= recentWindow(track)) break;
+            try {
+                JsonNode form = json.readTree(j.getForm());
+                if (!track.equals(form.path("track").asText(""))) continue;
+                seen++;
+                Matcher m = TAG.matcher(form.path("trap").asText(""));
+                if (m.find()) out.add(m.group(1));
+            } catch (Exception e) {
+                log.debug("작업 폼을 읽지 못해 건너뜁니다: {} {}", j.getId(), e.getMessage());
+            }
+        }
         return out;
     }
 }
