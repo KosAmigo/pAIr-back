@@ -1,5 +1,10 @@
 version: "1.0"
 # 검사 설정은 IntelliJ 와 같은 파일을 쓴다 (backend/.idea/inspectionProfiles/Project_Default.xml).
+# 그 파일은 IntelliJ 가 열 때마다 자기 형식(검사 이름 순, 주석 없음)으로 다시 쓰므로 설명은 여기에 둔다.
+# - 수준: ERROR 버그 위험 / WARNING 안 쓰는 코드·불필요한 코드 / WEAK WARNING 취향·정리 / 꺼짐: 우리 프로젝트에 안 맞음
+# - unused: Qodana community 는 Spring·JPA·Jackson 을 몰라 필드·메서드·클래스 "안 쓰임"이 대부분 오탐이라 지역 변수·매개변수만 본다.
+#   안 쓰는 import 는 UNUSED_IMPORT 가 잡는다. 필드·메서드·클래스는 IntelliJ(Spring 플러그인)와 리뷰로 본다.
+# - Gr*·LatestMinorVersion 꺼짐: community 린터가 Gradle 문법을 몰라 잘못 잡고, 의존성·Gradle 버전은 팀이 따로 정한다.
 profile:
   path: .idea/inspectionProfiles/Project_Default.xml
 linter: jetbrains/qodana-jvm-community:2026.3
