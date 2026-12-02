@@ -117,9 +117,10 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             java.util.concurrent.CompletableFuture<FillerDto> fillerJob = null;
             if (e6 && st.contains(Stage.FILLER)) {
                 onStep.accept(STEP_FILLER);
+                List<GenCheckResultDto> fillerFailed = restart || st.contains(Stage.BLUEPRINT) ? List.of() : nz(plan.byStage().get(Stage.FILLER));
                 String fillerFeedback = restart ? "" : StageRouteService.feedback(plan.byStage().get(Stage.FILLER));
                 int guess = (int) Math.round(limits.contextChars() * MaterialGateService.NEEDED_TARGET_RATIO);
-                fillerJob = java.util.concurrent.CompletableFuture.supplyAsync(() -> fill(fillerFeedback, guess), r -> Thread.ofVirtual().start(r));
+                fillerJob = java.util.concurrent.CompletableFuture.supplyAsync(() -> fill(fillerFeedback, guess, fillerFailed), r -> Thread.ofVirtual().start(r));
             }
             if (st.contains(Stage.WRITING)) {
                 onStep.accept(STEP_WRITING);
@@ -155,11 +156,14 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         }
 
         /** E6·M6 단계 4': 결함을 모르는 싼 모델이 관련 적은 문서·CSV 를 쓴다. 자료 전체가 맥락 한도의 2.3배가 되도록 파일당 분량을 알려 준다 */
-        private FillerDto fill(String feedback, int neededChars) {
+        private FillerDto fill(String feedback, int neededChars, List<GenCheckResultDto> failed) {
             if (bp.fillers().isEmpty()) return new FillerDto(List.of());
             var chars = MaterialGateService.bizFillerChars(bp, neededChars, limits);
-            FillerDto raw = FillerService.merge(calls.callParallel(Stage.FILLER, TaskPromptService.filler(true), FillerService.inputs(bp, chars, feedback), FillerDto.class));
-            return FillerService.sanitized(raw, bp);
+            // 다시 쓸 때는 걸린 문서만 쓰고 나머지는 이전 것을 그대로 둔다(걸린 문서를 못 찾으면 전부)
+            Set<String> only = filler == null || failed.isEmpty() ? Set.of() : FillerService.flaggedPaths(filler, failed);
+            FillerDto raw = FillerService.merge(calls.callParallel(Stage.FILLER, TaskPromptService.filler(true), FillerService.inputs(bp, chars, feedback, only.isEmpty() ? null : only), FillerDto.class));
+            FillerDto fresh = FillerService.tablesTrimmed(FillerService.sanitized(raw, bp)); // 표 줄이 많으면 다시 쓰지 않고 코드로 줄인다
+            return only.isEmpty() ? fresh : FillerService.replaced(filler, fresh, bp);
         }
 
         /** 응시자가 첨부할 수 있는 파일(경로 → 글): 문서(응시 화면 첨부와 같은 글), CSV */
