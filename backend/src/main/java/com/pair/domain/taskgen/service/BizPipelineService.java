@@ -137,6 +137,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                     fillerSent = true;
                     writing = rewriteDocs(TaskWritingService.fillerFeedback(filler), filler);
                 }
+                writing = polishStyle(writing);
             }
             if (st.contains(Stage.QUESTIONS)) {
                 onStep.accept(GenStepDto.of(GenStep.QUESTIONS, STEP_QUESTIONS));
@@ -155,6 +156,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                     if (e.getCause() instanceof RuntimeException re) throw re;
                     throw e;
                 }
+                filler = polishFiller(filler);
             }
             List<BizDraftDto.QuestionDraft> assembled = BizQuestionService.assemble(bp, questions, answer);
             BizDraftDto draft = TaskAssemblyService.biz(form, bp, writing, assembled, answer, filler);
@@ -391,6 +393,38 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             return rewriteAt(redo, feedback, docs);
         }
 
+        /**
+         * Q2 문체(문장 시작 반복, 사건 없이 항목만 나열하는 문장): 걸린 문장만 고쳐 쓴다. 문서 전체는 다시 쓰지 않고 사실 문장·숫자는 그대로 둔다.
+         * 고친 뒤에도 남으면 검사가 경고로 남긴다(실패 아님)
+         */
+        private BizWritingDto polishStyle(BizWritingDto w) {
+            Map<String, String> kinds = DocKindService.assign(bp.docs());
+            List<BizDraftDto.DocDraft> docs = new ArrayList<>();
+            for (var d : w.documents()) docs.add(new BizDraftDto.DocDraft(d.path(), polishPages(Stage.WRITING, kinds.get(d.path()), d.pages(), factsAt(d.path()))));
+            return new BizWritingDto(w.description(), w.requirements(), docs, w.taskFollowUp());
+        }
+
+        private FillerDto polishFiller(FillerDto f) {
+            if (f == null) return null;
+            List<DevDraftDto.FileDraft> files = new ArrayList<>();
+            for (var x : f.files()) {
+                if (!x.path().endsWith(".pdf")) {
+                    files.add(x);
+                    continue;
+                }
+                files.add(new DevDraftDto.FileDraft(x.path(), polishPages(Stage.FILLER, FillerService.kindOf(bp, x.path()), List.of(x.content()), List.of()).getFirst()));
+            }
+            return new FillerDto(files);
+        }
+
+        private List<String> polishPages(Stage stage, String kind, List<String> pages, List<String> facts) {
+            List<String> out = pages;
+            List<String> opened = BizSentenceFixService.fix(calls, stage, kindGuide(kind), out, facts);
+            if (opened != null) out = opened;
+            List<String> filled = BizSentenceFixService.fixEmpty(calls, stage, kindGuide(kind), out, facts);
+            return filled != null ? filled : out;
+        }
+
         private List<String> fillerNarration() {
             StringBuilder sb = new StringBuilder();
             writing.documents().forEach(d -> d.pages().forEach(p -> sb.append(p).append('\n')));
@@ -451,7 +485,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             writing.documents().forEach(d -> d.pages().forEach(p -> docText.append(PdfMarkdownService.plain(p)).append('\n')));
             out.add(TaskWritingService.metaCheck(docText.toString()));
             out.add(TaskWritingService.fillerCheck(docText.toString()));
-            out.add(TaskWritingService.circularCheck(writing.documents().stream().map(doc -> doc.pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList()));
+            out.add(styleWarning(TaskWritingService.circularCheck(writing.documents().stream().map(doc -> doc.pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList())));
             if (filler != null) {
                 List<String> fillerTexts = FillerService.bizDocs(filler, bp).stream()
                         .map(doc -> doc.pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList();
@@ -459,7 +493,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 if (!fillerDocs.isEmpty()) out.add(forFiller(BizCheckService.shapeCheck(fillerDocs, p -> FillerService.kindOf(bp, p))));
                 if (!fillerTexts.isEmpty()) {
                     out.add(forFiller(TaskWritingService.fillerCheck(String.join("\n", fillerTexts))));
-                    out.add(forFiller(TaskWritingService.circularCheck(fillerTexts)));
+                    out.add(forFiller(styleWarning(TaskWritingService.circularCheck(fillerTexts))));
                 }
             }
             out.add(TaskWritingService.genMetaCheck(String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()) + "\n" + docText));
@@ -495,6 +529,14 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             }
             return out;
         }
+    }
+
+    /**
+     * Q2 문체 검사(사건 없이 항목만 나열)는 걸린 문장만 고쳐 쓰는 단계(polishStyle)를 거친 뒤에도 남으면 실패가 아니라 경고다.
+     * 경고가 남은 과제도 저장 상태는 숨김(HIDDEN)이라 검수자가 보고 공개한다
+     */
+    private static GenCheckResultDto styleWarning(GenCheckResultDto c) {
+        return c.ok() ? c : new GenCheckResultDto(c.name(), false, "고쳐 쓴 뒤에도 남음: " + c.detail(), GenCheckResultDto.WARN, c.stages());
     }
 
     /** 필요한 문서용 검사 결과를 관련 적은 문서의 것으로 바꾼다: 이름에 표시하고 다시 돌릴 단계를 관련 적은 자료로 */

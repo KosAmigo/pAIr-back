@@ -373,7 +373,8 @@ class MaterialLimitTest {
         String csv = "캠페인,월,금액\n" + "가을,9월,1200\n".repeat(900);
         var ai = new TaskPipelineServiceTest.StageAi().add(BlueprintDto.class, b).add(com.pair.domain.taskgen.dto.BizWritingDto.class, TaskPipelineServiceTest.bizWriting(" " + "가".repeat(3600)))
                 .add(com.pair.domain.taskgen.dto.BizQuestionsDto.class, TaskPipelineServiceTest.bizQuestions()).add(com.pair.domain.taskgen.dto.BizAnswerDto.class, TaskPipelineServiceTest.bizAnswer())
-                .add(FillerDto.class, new FillerDto(List.of(new DevDraftDto.FileDraft("자료/지난 회의록.pdf", longText), new DevDraftDto.FileDraft("자료/타 캠페인 집행.csv", csv))));
+                .add(FillerDto.class, new FillerDto(List.of(new DevDraftDto.FileDraft("자료/지난 회의록.pdf", longText), new DevDraftDto.FileDraft("자료/타 캠페인 집행.csv", csv))))
+                .add(com.pair.domain.taskgen.dto.BizSentenceFixDto.class, new com.pair.domain.taskgen.dto.BizSentenceFixDto(List.of())); // 문체 고쳐 쓰기 단계가 걸린 문장이 있으면 부른다
         var run = new BizPipelineService(ai, E6).start(BIZ_FORM);
         BizDraftDto d = run.create(s -> {});
 

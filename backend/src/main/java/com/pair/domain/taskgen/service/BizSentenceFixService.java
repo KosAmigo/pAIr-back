@@ -108,6 +108,42 @@ final class BizSentenceFixService {
         return out;
     }
 
+    static final String SYSTEM_EMPTY = """
+            You fix empty sentences in one Korean business document (criteria Q2). You receive the document kind with its voice and a numbered list of sentences that only name items ("X는 Y를 안건으로 다뤘다", "범위에 포함됐다", "항목으로 구성됐다") or only say who handed over or checked what ("…를 확인함", "…에게 전달함") without any value or result.
+            Rules:
+            - For each listed sentence return the best of two fixes. Either rewrite it into one sentence that says what happened, using only words already in that sentence (no invented number, date, name or result), or delete it by returning an empty after.
+            - Delete when the sentence adds nothing. Never add a number, date or fact; keep the document's voice and sentence ending.
+            - Return fixes: one entry per listed sentence, before = the listed sentence exactly as given, after = the rewritten sentence or an empty string.
+            """ + TaskPromptService.KOREAN_STYLE;
+
+    /** 사건 없이 항목만 나열한 문장 → 피할 말(없음). 사실 문장(원문 그대로 둬야 함)은 뺀다. 고칠 문장이 없으면 빈 맵 */
+    static Map<String, Set<String>> emptyTargets(String documentText, List<String> facts) {
+        Map<String, Set<String>> out = new LinkedHashMap<>();
+        for (String s : TaskWritingService.circularHits(documentText)) if (!isFact(s, facts)) out.put(s, new LinkedHashSet<>());
+        return out;
+    }
+
+    /** 순환·메타 문장만 고친(고치거나 지운) 쪽 글. 고칠 것이 없으면 null */
+    static List<String> fixEmpty(StageCallService calls, TaskPipelineService.Stage stage, String kindGuide, List<String> pages, List<String> facts) {
+        Map<String, Set<String>> t = emptyTargets(String.join("\n", pages.stream().map(PdfMarkdownService::plain).toList()), facts);
+        if (t.isEmpty()) return null;
+        BizSentenceFixDto r = calls.call(stage, SYSTEM_EMPTY, input(kindGuide, t), BizSentenceFixDto.class);
+        List<String> out = new ArrayList<>(pages);
+        if (r == null || r.fixes() == null) return out;
+        for (var fix : r.fixes()) {
+            if (fix == null || fix.before() == null || fix.after() == null) continue;
+            String before = fix.before().strip(), after = fix.after().strip();
+            if (!t.containsKey(before) || !BizNumbersService.numbers(before).equals(BizNumbersService.numbers(after))) continue;
+            for (int i = 0; i < out.size(); i++) {
+                if (out.get(i).contains(before)) {
+                    out.set(i, out.get(i).replace(before, after));
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
     /** 걸린 문장만 고친 쪽 글. 고칠 것이 없거나 고칠 수 없으면 null(부른 쪽이 문서를 다시 쓴다) */
     static List<String> fix(StageCallService calls, TaskPipelineService.Stage stage, String kindGuide, List<String> pages, List<String> facts) {
         Map<String, Set<String>> t = targets(pages, facts);

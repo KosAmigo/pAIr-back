@@ -65,15 +65,30 @@ class BizSentenceFixServiceTest {
         var run = new BizPipelineService(ai, new com.pair.global.config.TaskGenProperties(null, null, null, null, null))
                 .start(new com.pair.domain.taskgen.dto.TaskGenRequest("BIZ", "캠페인 검토", "지표 정의 차이", "SELF", 20));
         run.create(x -> {});
-        assertThat(run.checks()).filteredOn(c -> c.name().equals(BizCheckService.SHAPE)).allSatisfy(c -> assertThat(c.ok()).isFalse());
 
-        int docCalls = ai.docUsers.size();
-        ai.order.clear();
-        run.redo(List.of(new com.pair.domain.taskgen.dto.GenCheckResultDto(BizCheckService.SHAPE, false, "검토 안내: \"점검팀 …\"로 시작하는 문장이 4개 되풀이됩니다")), x -> {});
-
-        assertThat(ai.order).contains(BizSentenceFixDto.class).doesNotContain(com.pair.domain.taskgen.dto.BizWritingDto.class);
-        assertThat(ai.docUsers).hasSize(docCalls); // 문서를 다시 쓰지 않았다
+        // 쓴 직후 걸린 문장만 고쳐 쓴다(문서를 다시 쓰지 않음)
+        assertThat(ai.order).contains(BizSentenceFixDto.class);
         assertThat(run.checks()).filteredOn(c -> c.name().equals(BizCheckService.SHAPE)).allSatisfy(c -> assertThat(c.ok()).as(c.detail()).isTrue());
+    }
+
+    @Test
+    void 고친_뒤에도_문장_시작_반복이_남으면_실패가_아니라_경고다() {
+        var doc = new com.pair.domain.taskgen.dto.BizDraftDto.DocDraft("자료/검토 안내.pdf", PAGE);
+        var r = BizCheckService.shapeCheck(List.of(doc), p -> null);
+        assertThat(r.ok()).isFalse();
+        assertThat(r.level()).isEqualTo(com.pair.domain.taskgen.dto.GenCheckResultDto.WARN);
+        assertThat(r.needsRegeneration()).isFalse();
+        // 긴 문단 같은 모양 문제는 그대로 실패
+        var longDoc = new com.pair.domain.taskgen.dto.BizDraftDto.DocDraft("자료/검토 안내.pdf", List.of("- " + "가".repeat(400)));
+        assertThat(BizCheckService.shapeCheck(List.of(longDoc), p -> null).needsRegeneration()).isTrue();
+    }
+
+    @Test
+    void 사건_없이_항목만_나열한_문장은_사실이_아닌_것만_골라_고치고_숫자가_바뀌면_넣지_않는다() {
+        String text = "고객경험팀은 환불 처리를 안건으로 다뤘다.\n상담 품질은 이번 점검 범위에 포함됐다.\n이 기록은 접수, 확인, 처리 항목으로 구성됐다.\n응대 지연은 검토 항목에 포함되었다.\n3월 12일 김서연 대리가 취소 건을 분리해 정산표에 올렸다.";
+        var targets = BizSentenceFixService.emptyTargets(text, List.of("응대 지연은 검토 항목에 포함되었다."));
+        assertThat(targets).hasSize(3).doesNotContainKey("응대 지연은 검토 항목에 포함되었다.");
+        assertThat(BizSentenceFixService.emptyTargets("3월 12일 김서연 대리가 취소 건을 분리해 정산표에 올렸다.", List.of())).isEmpty();
     }
 
     @Test

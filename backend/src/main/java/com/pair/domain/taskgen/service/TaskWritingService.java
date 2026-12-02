@@ -579,24 +579,38 @@ final class TaskWritingService {
     static GenCheckResultDto circularCheck(List<String> documentTexts) {
         List<String> bad = new ArrayList<>(), samples = new ArrayList<>();
         for (int d = 0; d < documentTexts.size(); d++) {
-            List<String> all = new ArrayList<>(), hits = new ArrayList<>();
-            for (String line : withoutHeaderLines(documentTexts.get(d)).split(BS_R)) {
-                String t = line.strip();
-                if (t.isEmpty() || t.startsWith("#") || t.startsWith("|")) continue;
-                for (String s : sentences(t.replaceFirst("^[-*]\\s+", ""))) {
-                    if (s.length() < 8) continue;
-                    all.add(s);
-                    if (!s.matches(".*\\d.*") && (CIRCULAR.matcher(s).find() || ROUTING.matcher(s).find() || distinctNouns(s) >= 2)) hits.add(s);
-                }
-            }
-            if (hits.size() >= CIRCULAR_MIN && hits.size() * 100 >= all.size() * CIRCULAR_RATIO_PERCENT) {
-                bad.add("문서 " + (d + 1) + ": 문장 " + all.size() + "개 중 " + hits.size() + "개");
+            int total = circularSentenceCount(documentTexts.get(d));
+            List<String> hits = circularHits(documentTexts.get(d));
+            if (!hits.isEmpty()) {
+                bad.add("문서 " + (d + 1) + ": 문장 " + total + "개 중 " + hits.size() + "개");
                 samples.addAll(hits.subList(0, CIRCULAR_MIN));
             }
         }
         if (bad.isEmpty()) return new GenCheckResultDto(CIRCULAR_CHECK, true, "항목만 나열하는 순환 문장이 많지 않습니다.");
         return new GenCheckResultDto(CIRCULAR_CHECK, false, String.join(", ", bad) + "가 사건 없이 항목만 나열합니다('안건으로 다뤘다·범위에 포함됐다·항목으로 구성됐다', 값 없이 '…를 확인함·…에게 전달함' 꼴): "
                 + String.join(" / ", samples.subList(0, Math.min(5, samples.size()))));
+    }
+
+    /** 순환 검사가 세는 문장(소제목·표 줄·머리 줄·8자 미만 뺌) */
+    private static List<String> circularSentences(String documentText) {
+        List<String> all = new ArrayList<>();
+        for (String line : withoutHeaderLines(documentText).split(BS_R)) {
+            String t = line.strip();
+            if (t.isEmpty() || t.startsWith("#") || t.startsWith("|")) continue;
+            for (String s : sentences(t.replaceFirst("^[-*]\\s+", ""))) if (s.length() >= 8) all.add(s);
+        }
+        return all;
+    }
+
+    static int circularSentenceCount(String documentText) {
+        return circularSentences(documentText).size();
+    }
+
+    /** 문서 하나가 순환 검사에 걸리면(3개 이상이고 20% 이상) 사건 없이 항목만 나열한 문장들, 아니면 빈 목록. 걸린 문장만 고쳐 쓰는 단계도 이 목록을 쓴다 */
+    static List<String> circularHits(String documentText) {
+        List<String> all = circularSentences(documentText);
+        List<String> hits = all.stream().filter(s -> !s.matches(".*\\d.*") && (CIRCULAR.matcher(s).find() || ROUTING.matcher(s).find() || distinctNouns(s) >= 2)).toList();
+        return hits.size() >= CIRCULAR_MIN && hits.size() * 100 >= all.size() * CIRCULAR_RATIO_PERCENT ? hits : List.of();
     }
 
     private static int distinctNouns(String s) {

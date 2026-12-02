@@ -813,6 +813,12 @@ public final class BizCheckService {
 
     /** 문서의 문제(긴 문단, 같은 시작 문장 반복, 사람 주어 문장 반복, 모두 같은 기한 표), 없으면 null */
     static String shapeProblem(List<String> pages) {
+        String layout = layoutProblem(pages);
+        return layout != null ? layout : startProblem(openings(pages));
+    }
+
+    /** 문체가 아닌 모양 문제(긴 문단, 모두 같은 기한 표), 없으면 null. 이것은 고쳐 쓰지 못하면 실패다 */
+    static String layoutProblem(List<String> pages) {
         for (String page : pages) {
             for (String raw : page.split("\\R")) {
                 String t = raw.strip().replaceFirst("^-\\s+", "").replace("**", "");
@@ -822,7 +828,7 @@ public final class BizCheckService {
             String same = sameDeadline(page);
             if (same != null) return same;
         }
-        return startProblem(openings(pages));
+        return null;
     }
 
     /** 같은 시작어·사람 주어 반복 문제, 없으면 null */
@@ -929,7 +935,10 @@ public final class BizCheckService {
         return null;
     }
 
-    /** 긴 문단, 같은 시작 문장 반복, 종류별 구성·분량을 어긴 문서가 있으면 실패(작성 다시) */
+    /**
+     * 긴 문단·같은 기한 표, 종류별 구성·분량을 어긴 문서가 있으면 실패(작성 다시).
+     * 문장 시작 반복(Q2 문체)만 남은 문서는 걸린 문장을 고쳐 쓴 뒤에도 남은 것이므로 실패가 아니라 경고다(기준 문서 4장)
+     */
     public static GenCheckResultDto shapeCheck(BlueprintDto bp, List<BizDraftDto.DocDraft> docs) {
         Map<String, String> assigned = DocKindService.assign(bp.docs());
         return shapeCheck(docs, assigned::get);
@@ -937,15 +946,19 @@ public final class BizCheckService {
 
     /** kindOf: 문서 경로 → 문서 종류(필요한 문서와 관련 적은 문서는 종류를 정하는 목록이 다르다) */
     public static GenCheckResultDto shapeCheck(List<BizDraftDto.DocDraft> docs, Function<String, String> kindOf) {
-        List<String> bad = new ArrayList<>();
+        List<String> bad = new ArrayList<>(), style = new ArrayList<>();
         for (var d : docs == null ? List.<BizDraftDto.DocDraft>of() : docs) {
             if (d.pages() == null) continue;
-            String problem = shapeProblem(d.pages());
+            String problem = layoutProblem(d.pages());
             if (problem == null) problem = kindProblem(kindOf.apply(d.path()), d.pages());
             if (problem != null) bad.add(titleOf(d.path()) + ": " + problem);
+            String start = startProblem(openings(d.pages()));
+            if (start != null) style.add(titleOf(d.path()) + ": " + start);
         }
-        return bad.isEmpty() ? new GenCheckResultDto(SHAPE, true, "문단이 짧고 반복되는 줄이 없고 종류별 구성·분량이 맞습니다.")
-                : new GenCheckResultDto(SHAPE, false, String.join(" / ", bad));
+        if (bad.isEmpty() && style.isEmpty()) return new GenCheckResultDto(SHAPE, true, "문단이 짧고 반복되는 줄이 없고 종류별 구성·분량이 맞습니다.");
+        if (bad.isEmpty()) return new GenCheckResultDto(SHAPE, false, String.join(" / ", style), GenCheckResultDto.WARN);
+        bad.addAll(style);
+        return new GenCheckResultDto(SHAPE, false, String.join(" / ", bad));
     }
 
     public static String titleOf(String path) {
