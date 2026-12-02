@@ -321,6 +321,33 @@ final class TaskWritingService {
                 + String.join(" / ", bad.subList(0, Math.min(5, bad.size()))), GenCheckResultDto.WARN);
     }
 
+    /** 응시자에게 하는 요청 문장 끝(말투 비교에서 뺀다) */
+    private static final Pattern REQUEST_END = Pattern.compile("(세요|주세요|십시오|시오)[.!]?$");
+    private static final Pattern FORMAL_END = Pattern.compile("(습니다|입니다|니다)[.!]?$");
+    private static final Pattern PLAIN_END = Pattern.compile("다[.!]?$");
+    /** 과제마다 되풀이되던 판단 요청 문구(Q2, 설명 문장 틀) */
+    private static final Pattern STOCK_JUDGMENT = Pattern.compile("정하고\\s*선택한\\s*이유를\\s*설명하세요");
+
+    /**
+     * DEV 설명의 말투(경고만, Q2). 요청 문장("~하세요")을 뺀 문장 중 "~습니다"와 "~다"가 섞였거나,
+     * 판단 요청이 과제마다 같던 "…정하고 선택한 이유를 설명하세요" 문구이면 경고한다
+     */
+    static GenCheckResultDto descriptionStyleCheck(List<String> description) {
+        List<String> formal = new ArrayList<>();
+        int plain = 0;
+        List<String> problems = new ArrayList<>();
+        for (String s : sentences(String.join("\n", description))) {
+            if (s.contains("→")) continue;
+            if (STOCK_JUDGMENT.matcher(s).find()) problems.add("과제마다 같은 판단 요청 문구: " + s);
+            if (REQUEST_END.matcher(s).find()) continue;
+            if (FORMAL_END.matcher(s).find()) formal.add(s);
+            else if (PLAIN_END.matcher(s).find()) plain++;
+        }
+        if (!formal.isEmpty() && plain > 0) problems.addFirst("~다 문장 사이에 ~습니다 문장이 섞임: " + formal.getFirst());
+        if (problems.isEmpty()) return new GenCheckResultDto(TaskPipelineService.DESC_STYLE_CHECK, true, "설명이 한 가지 말투이고 판단 요청이 과제에 맞는 문구입니다.", GenCheckResultDto.WARN);
+        return new GenCheckResultDto(TaskPipelineService.DESC_STYLE_CHECK, false, String.join(" / ", problems.stream().limit(3).toList()), GenCheckResultDto.WARN);
+    }
+
     private static final Pattern REVIEW_VERB = Pattern.compile("검토|대조|확인|점검|살펴|검증|비교");
     /** ④ "기존 마감일 계산을 확정 대장과 대조", "기존 조회 결과 점검", "지급 내역을 대조하는 작업" */
     private static final Pattern EXISTING_NOUN = Pattern.compile("기존[^.。\n]{0,40}?(계산|동작|결과|합계|처리|로직|구현|코드|기능|조회|판정|지급액|금액|산정|집계|마감일|발급|규칙)");
@@ -532,6 +559,12 @@ final class TaskWritingService {
     private static final Pattern CIRCULAR = Pattern.compile("(안건|논의\\s*사항|검토\\s*항목|점검\\s*항목|확인\\s*항목)(으로|에)\\s*(다뤘|다루었|다뤄|다룬|올렸|올라|포함|상정|들어)"
             + "|(범위|대상|목록|항목)에\\s*(포함|들어|해당)|항목으로\\s*(구성|이루어|정리|나뉘)|(구성|포함)(됐|되었|되어\\s*있|돼\\s*있)"
             + "|[을를]\\s*(다루는|다룬|담은|정리한)\\s*(문서|자료|표|항목)(이다|입니다)");
+    /**
+     * 사람이 무엇을 누구에게 넘기거나 확인했다는 것만 적은 문장("정다은 주임이 현장 의견 항목을 확인함", "…를 오수진 팀장에게 전달함").
+     * 값·결과 없이 업무 경로만 말해 사실 몇 개를 쪽수로 부풀린다(2026-12-02 백업 library-route-schedule 보고서)
+     */
+    private static final Pattern ROUTING = Pattern.compile("(^[가-힣]{2,4}\\s?(사원|주임|대리|과장|차장|부장|팀장|이사)(이|가|은|는)\\s.*|에게\\s.*)"
+            + "(전달|연결|확인|정리|구분|대조|설명|보고|접수)\\s?(함|됨|받음|했다|하였다|건의함)[.]?$");
     /** 항목 이름을 가리키는 말: 한 문장에 서로 다른 것이 둘 이상 있으면(숫자·날짜 없이) 사건이 아니라 문서 설명이다 */
     private static final Pattern META_NOUN = Pattern.compile("안건|의제|범위|대상|항목|구성|바탕|배경|흐름|연결 관계|논의|담는|다뤘|다루");
     /** 한 문서에서 이 비율(%) 이상이 그런 문장이고 3개 이상이면 실패 */
@@ -549,7 +582,7 @@ final class TaskWritingService {
                 for (String s : sentences(t.replaceFirst("^[-*]\\s+", ""))) {
                     if (s.length() < 8) continue;
                     all.add(s);
-                    if (!s.matches(".*\\d.*") && (CIRCULAR.matcher(s).find() || distinctNouns(s) >= 2)) hits.add(s);
+                    if (!s.matches(".*\\d.*") && (CIRCULAR.matcher(s).find() || ROUTING.matcher(s).find() || distinctNouns(s) >= 2)) hits.add(s);
                 }
             }
             if (hits.size() >= CIRCULAR_MIN && hits.size() * 100 >= all.size() * CIRCULAR_RATIO_PERCENT) {
@@ -558,7 +591,7 @@ final class TaskWritingService {
             }
         }
         if (bad.isEmpty()) return new GenCheckResultDto(CIRCULAR_CHECK, true, "항목만 나열하는 순환 문장이 많지 않습니다.");
-        return new GenCheckResultDto(CIRCULAR_CHECK, false, String.join(", ", bad) + "가 사건 없이 항목만 나열합니다('안건으로 다뤘다·범위에 포함됐다·항목으로 구성됐다' 꼴): "
+        return new GenCheckResultDto(CIRCULAR_CHECK, false, String.join(", ", bad) + "가 사건 없이 항목만 나열합니다('안건으로 다뤘다·범위에 포함됐다·항목으로 구성됐다', 값 없이 '…를 확인함·…에게 전달함' 꼴): "
                 + String.join(" / ", samples.subList(0, Math.min(5, samples.size()))));
     }
 

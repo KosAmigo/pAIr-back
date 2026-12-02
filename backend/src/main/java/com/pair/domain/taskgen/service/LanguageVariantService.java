@@ -33,6 +33,7 @@ public class LanguageVariantService {
     private static final List<SourceLanguage> TARGETS = List.of(SourceLanguage.PYTHON, SourceLanguage.CPP);
     private static final int PROBLEM_CHARS = 300;
     private static final int FEEDBACK_CHARS = 1500;
+    private static final int SIGNATURE_CHARS = 200;
 
     /** 번역 단계 전체 결과: 언어판들(성공·실패 모두), 사용한 토큰, 건너뛴 이유(건너뛰지 않았으면 null) */
     public record Outcome(List<LanguageVariantDto> variants, List<StageUsageDto> usage, String skipped) {}
@@ -84,6 +85,7 @@ public class LanguageVariantService {
         DevDraftDto last = null;
         List<String> problems = List.of();
         int maxAttempts = 1 + cfg.maxRetries();
+        String previous = null;
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             onStep.accept(STEP_TRANSLATING + ": " + label + " " + attempt + "/" + maxAttempts + (attempt == 1 ? "" : " (다시 번역)"));
             Map<String, Object> entry = new LinkedHashMap<>();
@@ -104,6 +106,12 @@ public class LanguageVariantService {
                 entry.put("problems", problems);
                 attemptLog.add(entry);
                 if (failed.isEmpty()) return new LanguageVariantDto(target.name(), true, attempt, last, List.of(), attemptLog);
+                String signature = signature(failed);
+                if (signature.equals(previous)) { // 같은 검사가 같은 오류로 두 번 연속 실패하면 세 번째는 같은 결과라 비용만 든다
+                    entry.put("stoppedEarly", "같은 검사가 같은 오류로 2번 연속 실패해 더 번역하지 않음");
+                    return new LanguageVariantDto(target.name(), false, attempt, last, problems, attemptLog);
+                }
+                previous = signature;
                 feedback = feedback(failed, style);
             } catch (RuntimeException e) { // 호출·실행이 실패해도 다른 언어와 Java 원본은 그대로 간다
                 log.warn("{} 번역 {}번째 시도 실패: {}", label, attempt, e.toString());
@@ -116,6 +124,11 @@ public class LanguageVariantService {
             }
         }
         return new LanguageVariantDto(target.name(), false, maxAttempts, last, problems, attemptLog);
+    }
+
+    /** 실패의 모양: 실패한 검사 이름과 설명 앞부분(오류 첫 줄). 두 번 연속 같으면 같은 오류로 본다 */
+    static String signature(List<GenCheckResultDto> failed) {
+        return failed.stream().map(c -> c.name() + "|" + clip(c.detail() == null ? "" : c.detail().strip(), SIGNATURE_CHARS)).sorted().collect(java.util.stream.Collectors.joining(" / "));
     }
 
     /** 다시 번역할 때 모델에 보내는 글: 통과하지 못한 검사마다 "- 이름: 설명"(길면 줄임, 컴파일 로그가 길다) + 언어 관례 경고 */

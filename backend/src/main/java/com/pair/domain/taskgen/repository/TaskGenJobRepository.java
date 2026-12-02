@@ -30,6 +30,9 @@ public interface TaskGenJobRepository extends JpaRepository<TaskGenJob, String> 
 
     List<TaskGenJob> findByBatchIdOrderByCreatedAtAsc(String batchId);
 
+    /** 최근에 만든 작업(실패 포함, 함정 유형을 연달아 같은 것으로 배정하지 않게 TrapTypeService 가 본다) */
+    List<TaskGenJob> findTop30ByOrderByCreatedAtDesc();
+
     /** 최근 끝난 작업(예상 비용 계산용, TaskGenCostService) */
     List<TaskGenJob> findTop200ByStatusAndCostUsdNotNullOrderByFinishedAtDesc(String status);
 

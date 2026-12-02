@@ -50,6 +50,7 @@ public interface TaskPipelineService<D> {
     String DUPLICATE_CHECK = "같은 문장이 자료에 한 번만 나옴";
     String META_CHECK = "자료에 과제 설계자의 말이 없음";
     String GEN_META_CHECK = "응시자 글에 생성기 내부 정보 없음";
+    String DESC_STYLE_CHECK = "설명 말투가 하나이고 고정 문구가 없음"; // Q2: 설명 안에서 ~다와 ~습니다가 섞이거나 판단 요청이 과제마다 같은 문구
     String MENTION_CHECK = "설명에서 말한 파일이 실제로 있음";
     String FILLER_CHECK = "군더더기 문장 없음";
     String HAN_CHECK = "한자가 섞이지 않음";

@@ -72,7 +72,7 @@ class LanguageVariantServiceTest {
     }
 
     @Test
-    void languageFailingMoreThanRetriesIsDroppedButOthersStay() {
+    void languageFailingTheSameWayTwiceInARowStopsBeforeTheThirdTry() {
         TranslationDto wrongInput = new TranslationDto(LanguageVariantFixtures.cpp().files(),
                 List.of(new FileDraft("test/shop/hidden_price_test.cpp", LanguageVariantFixtures.CPP_HIDDEN.replace("total(100, 20), 120", "total(100, 20), 121"))),
                 LanguageVariantFixtures.cpp().solution(), LanguageVariantFixtures.cpp().altSolutions(), LanguageVariantFixtures.cpp().wrongFixes());
@@ -83,11 +83,23 @@ class LanguageVariantServiceTest {
         assertTrue(of(o, "PYTHON").passed());
         LanguageVariantDto cpp = of(o, "CPP");
         assertFalse(cpp.passed());
-        assertEquals(3, cpp.attempts());
-        assertEquals(3, LanguageVariantFixtures.calls(ai, "C++"));
+        assertEquals(2, cpp.attempts());
+        assertEquals(2, LanguageVariantFixtures.calls(ai, "C++"));
         assertTrue(cpp.problems().stream().anyMatch(p -> p.startsWith(EquivalenceCheckService.INPUTS)), cpp.problems().toString());
-        assertEquals(3, cpp.log().size());
+        assertEquals(2, cpp.log().size());
+        assertTrue(cpp.log().getLast().containsKey("stoppedEarly"));
         assertEquals("failed", cpp.summary().get("status"));
+    }
+
+    @Test
+    void sameFailureSignatureNeedsSameCheckNameAndSameErrorStart() {
+        var a = List.of(new com.pair.domain.taskgen.dto.GenCheckResultDto("컴파일", false, "error: no match for operator/"));
+        var same = List.of(new com.pair.domain.taskgen.dto.GenCheckResultDto("컴파일", false, "error: no match for operator/"));
+        var otherError = List.of(new com.pair.domain.taskgen.dto.GenCheckResultDto("컴파일", false, "error: 'sys_days' was not declared"));
+        var otherCheck = List.of(new com.pair.domain.taskgen.dto.GenCheckResultDto("숨은 테스트", false, "error: no match for operator/"));
+        assertEquals(LanguageVariantService.signature(a), LanguageVariantService.signature(same));
+        assertFalse(LanguageVariantService.signature(a).equals(LanguageVariantService.signature(otherError)));
+        assertFalse(LanguageVariantService.signature(a).equals(LanguageVariantService.signature(otherCheck)));
     }
 
     @Test

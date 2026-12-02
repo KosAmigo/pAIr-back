@@ -4,8 +4,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.pair.domain.taskgen.service.TrapTypeService.SoloRecord;
 import com.pair.domain.taskgen.service.TrapTypeService.TrapType;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.pair.domain.task.repository.TaskRepository;
+import com.pair.domain.taskgen.entity.TaskGenJob;
+import com.pair.domain.taskgen.repository.GeneratedTaskRepository;
+import com.pair.domain.taskgen.repository.TaskGenJobRepository;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -59,5 +69,34 @@ class TrapTypeServiceTest {
         List<TrapType> dev = TrapTypeService.types("DEV");
         Map<String, SoloRecord> history = Map.of("R3", new SoloRecord(3, 2), "R1", new SoloRecord(3, 2));
         assertThat(ids(TrapTypeService.assign(dev, history, 2))).containsExactly("R1", "R3");
+    }
+
+    @Test
+    @DisplayName("최근에 쓴 유형은 순위를 지킨 채 맨 뒤로: 1개씩 만들어도 같은 유형이 연달아 나오지 않는다")
+    void recentTypesGoLast() {
+        List<TrapType> dev = TrapTypeService.types("DEV");
+        Map<String, SoloRecord> history = Map.of("R2", new SoloRecord(5, 0), "R5", new SoloRecord(4, 1));
+        assertThat(ids(TrapTypeService.assign(dev, history, Set.of("R2"), 1))).containsExactly("R5");
+        assertThat(ids(TrapTypeService.assign(dev, history, Set.of("R2", "R5"), 6))).containsExactly("R1", "R3", "R4", "R6", "R2", "R5");
+    }
+
+    @Test
+    @DisplayName("최근 유형은 같은 직군의 최근 작업(실패 포함)만 본다")
+    void recentTypesReadSameTrackJobs() {
+        TaskGenJobRepository jobs = mock(TaskGenJobRepository.class);
+        Instant now = Instant.parse("2026-12-02T01:00:00Z");
+        when(jobs.findTop30ByOrderByCreatedAtDesc()).thenReturn(List.of(
+                job("1", "{\"track\":\"BIZ\",\"trap\":\"[B7 경계 포함 여부] 기준\"}", now),
+                job("2", "{\"track\":\"DEV\",\"trap\":\"[R2 업무 기준 시간대·마감] 메모\"}", now),
+                job("3", "{\"track\":\"BIZ\",\"trap\":\"[B3 집계 기준] 기준\"}", now),
+                job("4", "{\"track\":\"BIZ\",\"trap\":\"[B7 경계 포함 여부] 기준\"}", now),
+                job("5", "{\"track\":\"BIZ\",\"trap\":\"[B9 실적 정의] 기준\"}", now)));
+        TrapTypeService s = new TrapTypeService(mock(TaskRepository.class), mock(GeneratedTaskRepository.class), jobs, new ObjectMapper());
+        assertThat(s.recentTypes("BIZ")).containsExactly("B7", "B3");
+        assertThat(s.recentTypes("DEV")).containsExactly("R2");
+    }
+
+    private static TaskGenJob job(String id, String form, Instant now) {
+        return new TaskGenJob(id, null, "test", "NOW", null, form, 1L, now);
     }
 }

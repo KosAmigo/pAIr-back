@@ -113,13 +113,14 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 bp = blueprint(plan == null ? "" : StageRouteService.feedback(plan.all()));
             }
             // 관련 적은 자료는 설계도만 있으면 쓸 수 있다: 작성·문항·정답 쪽과 동시에 돌려 가장 느린 단계를 겹친다.
-            // 필요한 묶음 글자 수는 아직 모르므로 한도의 55%(관문 40~70% 한가운데)로 어림해 파일 분량을 정한다. 어림이 맞으면 자료 전체는 한도의 2.15~2.45배라 관문(2배)을 넘는다
+            // 필요한 묶음 글자 수는 아직 모르므로 한도의 55%(관문 40~70% 한가운데)로 어림해 파일 분량을 정한다. 어림이 맞으면 자료 전체는 한도의 약 1.55~1.85배라 관문(1.5배)을 넘는다
             java.util.concurrent.CompletableFuture<FillerDto> fillerJob = null;
             if (e6 && st.contains(Stage.FILLER)) {
                 onStep.accept(STEP_FILLER);
+                List<GenCheckResultDto> fillerFailed = restart || st.contains(Stage.BLUEPRINT) ? List.of() : nz(plan.byStage().get(Stage.FILLER));
                 String fillerFeedback = restart ? "" : StageRouteService.feedback(plan.byStage().get(Stage.FILLER));
                 int guess = (int) Math.round(limits.contextChars() * MaterialGateService.NEEDED_TARGET_RATIO);
-                fillerJob = java.util.concurrent.CompletableFuture.supplyAsync(() -> fill(fillerFeedback, guess), r -> Thread.ofVirtual().start(r));
+                fillerJob = java.util.concurrent.CompletableFuture.supplyAsync(() -> fill(fillerFeedback, guess, fillerFailed), r -> Thread.ofVirtual().start(r));
             }
             if (st.contains(Stage.WRITING)) {
                 onStep.accept(STEP_WRITING);
@@ -154,12 +155,15 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             return draft;
         }
 
-        /** E6·M6 단계 4': 결함을 모르는 싼 모델이 관련 적은 문서·CSV 를 쓴다. 자료 전체가 맥락 한도의 2.3배가 되도록 파일당 분량을 알려 준다 */
-        private FillerDto fill(String feedback, int neededChars) {
+        /** E6·M6 단계 4': 결함을 모르는 싼 모델이 관련 적은 문서·CSV 를 쓴다. 자료 전체가 맥락 한도의 1.7배가 되도록 파일당 분량을 알려 준다 */
+        private FillerDto fill(String feedback, int neededChars, List<GenCheckResultDto> failed) {
             if (bp.fillers().isEmpty()) return new FillerDto(List.of());
             var chars = MaterialGateService.bizFillerChars(bp, neededChars, limits);
-            FillerDto raw = FillerService.merge(calls.callParallel(Stage.FILLER, TaskPromptService.filler(true), FillerService.inputs(bp, chars, feedback), FillerDto.class));
-            return FillerService.sanitized(raw, bp);
+            // 다시 쓸 때는 걸린 문서만 쓰고 나머지는 이전 것을 그대로 둔다(걸린 문서를 못 찾으면 전부)
+            Set<String> only = filler == null || failed.isEmpty() ? Set.of() : FillerService.flaggedPaths(filler, failed);
+            FillerDto raw = FillerService.merge(calls.callParallel(Stage.FILLER, TaskPromptService.filler(true), FillerService.inputs(bp, chars, feedback, only.isEmpty() ? null : only), FillerDto.class));
+            FillerDto fresh = FillerService.tablesTrimmed(FillerService.sanitized(raw, bp)); // 표 줄이 많으면 다시 쓰지 않고 코드로 줄인다
+            return only.isEmpty() ? fresh : FillerService.replaced(filler, fresh, bp);
         }
 
         /** 응시자가 첨부할 수 있는 파일(경로 → 글): 문서(응시 화면 첨부와 같은 글), CSV */
@@ -319,7 +323,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             List<String> badSources = TaskAssemblyService.bizSourceProblems(bp, writing, assembled);
             out.add(badSources.isEmpty() ? new GenCheckResultDto(SOURCE_PATH_CHECK, true, "문항 근거 경로가 모두 실제 자료입니다.")
                     : new GenCheckResultDto(SOURCE_PATH_CHECK, false, String.join(" / ", badSources)));
-            if (e6) { // E6·M6: 필요한 묶음은 한도의 70% 이하, 자료 전체는 한도의 2배 이상
+            if (e6) { // E6·M6: 필요한 묶음은 한도의 70% 이하, 자료 전체는 한도의 1.5배 이상
                 var mats = materials(draft);
                 var needed = MaterialGateService.needed(bp, mats, limits);
                 out.add(needed.ok() ? needed : needed.withStages("BLUEPRINT"));

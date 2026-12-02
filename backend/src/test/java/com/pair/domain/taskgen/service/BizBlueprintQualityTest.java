@@ -83,6 +83,53 @@ class BizBlueprintQualityTest {
     }
 
     @Test
+    @DisplayName("CSV 항목 이름이 든 배경 사실은 숫자가 없어도 기록 대상이 있는 사실로 센다(기준 문서: 숫자나 항목 이름이 없는 문장)")
+    void backgroundWithItemName() throws Exception {
+        BlueprintDto b = example();
+        var facts = new ArrayList<>(b.facts());
+        for (String team : List.of("가", "나", "다", "라", "마", "바")) facts.add(new BlueprintDto.Fact(team + "팀은 새봄 캠페인의 신청 화면 문구를 바꿨다.", "자료/운영 메모.pdf"));
+        assertThat(BizBlueprintService.qualityProblems(withFacts(b, facts), 60, TRAP)).noneMatch(p -> p.contains("숫자가 없는 배경 사실"));
+        assertThat(BizBlueprintService.itemNames(b)).contains("새봄", "여름").noneMatch(s -> s.contains("월"));
+    }
+
+    @Test
+    @DisplayName("함정과 상관없는 문항의 근거에 문서 값이 없으면 CSV 하나로 풀려 걸린다")
+    void csvOnlyQuestion() throws Exception {
+        BlueprintDto b = example();
+        var cases = new ArrayList<>(b.cases());
+        cases.add(new BlueprintDto.Case("Q4", "새봄 1~3월 방문자 합계", "30000", "상담팀은 신청 완료 건 일부가 상담 대기로 다음 달로 넘어갔다고 기록했다.", "새봄 1~3월 방문자 합계(명)", List.of(), false));
+        var bp = new BlueprintDto(b.title(), b.summary(), b.code(), b.category(), b.competencies(), b.scenario(), b.api(), b.facts(), b.examples(), b.flaws(),
+                b.judgments(), b.trapKeywords(), b.conclusion(), b.tables(), b.figures(), b.docs(), b.questionPlan(), cases, b.neededFiles(), b.fillers());
+        assertThat(BizBlueprintService.csvOnlyProblems(bp)).singleElement().asString().contains("Q4");
+        assertThat(BizBlueprintService.csvOnlyProblems(b)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("다른 문항 보기 겹침: 단위가 다르면(2곳·2회) 같은 값이 아니고, 한쪽만 단위가 있으면 작은 정수는 보지 않는다")
+    void sameAnswerUnits() {
+        assertThat(BizBlueprintService.sameAnswer("2회", "2곳")).isFalse();
+        assertThat(BizBlueprintService.sameAnswer("5곳", "5")).isFalse();
+        assertThat(BizBlueprintService.sameAnswer("100", "100")).isTrue();
+        assertThat(BizBlueprintService.sameAnswer("180,000원", "180000")).isTrue();
+        assertThat(BizBlueprintService.sameAnswer("3회", "3회")).isTrue();
+        assertThat(BizBlueprintService.sameAnswer("물결마당", "물결마당")).isTrue();
+    }
+
+    @Test
+    @DisplayName("이름 답이 다른 문항 문구에 다른 후보와 함께 나오면 답이 드러나지 않는다")
+    void nameAnswerInAskWithOtherCandidate() throws Exception {
+        BlueprintDto b = example();
+        var cases = new ArrayList<BlueprintDto.Case>();
+        cases.add(new BlueprintDto.Case("Q1", "s", "물결마당", "근거", "지원 대상 사업", List.of("가람뜰", "물결마당", "두 사업 모두", "없음"), false));
+        cases.add(new BlueprintDto.Case("Q2", "s", "300", "근거", "가람뜰과 물결마당의 안전관리비 합계", List.of(), false));
+        cases.add(new BlueprintDto.Case("Q3", "s", "200", "근거", "물결마당의 좌석 수", List.of(), false));
+        var bp = new BlueprintDto(b.title(), b.summary(), b.code(), b.category(), b.competencies(), b.scenario(), b.api(), b.facts(), b.examples(), b.flaws(),
+                b.judgments(), b.trapKeywords(), b.conclusion(), b.tables(), b.figures(), b.docs(), b.questionPlan(), cases, b.neededFiles(), b.fillers());
+        var problems = BizBlueprintService.optionConflicts(bp);
+        assertThat(problems).noneMatch(p -> p.contains("Q2 의 구할 값")).anyMatch(p -> p.contains("Q3 의 구할 값"));
+    }
+
+    @Test
     @DisplayName("CSV 칸 값을 옮겨 적은 사실이 3개 이상이면 걸린다(g26: PDF 하나로 풀림)")
     void csvRestated() throws Exception {
         BlueprintDto b = example();

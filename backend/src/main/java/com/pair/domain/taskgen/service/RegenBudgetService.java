@@ -34,15 +34,31 @@ final class RegenBudgetService {
 
     private final TaskGenProperties props;
     private final double cap;
+    private final double baseCap;
+    private final String capMode;
     private int textRegens, testRegens, restarts, stageRegens;
     private final List<Map<String, Object>> costEstimates = new ArrayList<>();
     private boolean capStopped;
     private String capDetail = "";
 
-    /** cap: 직군·제한시간별 비용 상한($, report cost.capUsd 에 남는다) */
-    RegenBudgetService(TaskGenProperties props, double cap) {
+    /**
+     * cap: 이 작업에 적용하는 비용 상한($, report cost.capUsd 에 남는다). baseCap: 직군·제한시간별 기준 상한(배치 기준).
+     * capMode: NOW(즉시, 기준 상한에 배수를 곱함) 또는 BATCH(기준 그대로)
+     */
+    RegenBudgetService(TaskGenProperties props, double cap, double baseCap, String capMode) {
         this.props = props;
         this.cap = cap;
+        this.baseCap = baseCap;
+        this.capMode = capMode;
+    }
+
+    /** report cost.capBasis: 어떤 기준으로 상한을 계산했는지 */
+    Map<String, Object> capBasis() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("mode", capMode);
+        m.put("baseCapUsd", baseCap);
+        m.put("multiplier", baseCap > 0 ? GenReportService.round4(cap / baseCap) : 1.0);
+        return m;
     }
 
     double cap() {
