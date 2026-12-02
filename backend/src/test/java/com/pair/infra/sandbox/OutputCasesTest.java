@@ -45,12 +45,21 @@ class OutputCasesTest {
                 "cases/sample_2.in", "2", "cases/sample_2.out", "b",
                 "cases/sample_3.in", "3", "cases/sample_3.out", "c");
         var r = OutputCases.judge(raw(
-                new CodeRunner.TestCase("sample_1", false, "", 124),
-                new CodeRunner.TestCase("sample_2", false, "", 1),
+                new CodeRunner.TestCase("sample_1", false, "", 124, null),
+                new CodeRunner.TestCase("sample_2", false, "", 1, null),
                 output("sample_3", false, "")), task, task, true);
         assertThat(r.tests()).extracting(CodeRunner.TestCase::message).containsExactly(
                 "시간 초과", "실행 오류, 종료 코드 1", "실행이 끝나지 않았습니다(오류 또는 시간 초과)");
         assertThat(r.lines()).contains("── sample_1: 불일치 (시간 초과)", "── sample_2: 불일치 (실행 오류, 종료 코드 1)");
+    }
+
+    @Test
+    void 표준_오류는_그_사례의_실제_출력_아래에_보여_준다() {
+        Map<String, String> task = Map.of("cases/sample_1.in", "1", "cases/sample_1.out", "a", "cases/sample_2.in", "2", "cases/sample_2.out", "b");
+        var r = OutputCases.judge(raw(
+                new CodeRunner.TestCase("sample_1", false, "", 1, "Traceback\nValueError: boom\n"),
+                output("sample_2", true, "b")), task, task, true);
+        assertThat(r.lines()).containsSubsequence("── sample_1: 불일치 (실행 오류, 종료 코드 1)", "[실제 출력]", "[표준 오류]", "Traceback", "ValueError: boom", "── sample_2: 일치");
     }
 
     @Test

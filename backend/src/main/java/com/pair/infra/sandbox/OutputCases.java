@@ -65,6 +65,7 @@ public final class OutputCases {
             block(lines, "입력", input);
             if (expected != null) block(lines, "기대 출력", expected);
             block(lines, "실제 출력", actual);
+            if (out != null && out.stderr() != null && !out.stderr().isBlank()) block(lines, "표준 오류", out.stderr());
         });
         int passed = (int) tests.stream().filter(CodeRunner.TestCase::passed).count();
         return new CodeRunner.RunResult(true, lines, passed, tests.size() - passed, tests, raw.diagnostics(), raw.millis());
