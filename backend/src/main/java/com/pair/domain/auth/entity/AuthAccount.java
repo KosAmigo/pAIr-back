@@ -53,6 +53,10 @@ public class AuthAccount {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    /** 탈퇴 뒤 보관 기간이 지나 응시 기록의 내용을 비운 시각(WithdrawnRecordPurgeService). 비어 있으면 아직 파기하지 않았다 */
+    @Column(name = "records_purged_at")
+    private Instant recordsPurgedAt;
+
     @Column(name = "token_version", nullable = false)
     private long tokenVersion;
 
@@ -178,6 +182,11 @@ public class AuthAccount {
         tokenVersion++;
     }
 
+    /** 응시 기록의 내용을 비웠다고 표시한다 */
+    public void markRecordsPurged(Instant at) {
+        this.recordsPurgedAt = at;
+    }
+
     public void deactivate(String anonymousEmail, String invalidPasswordHash, Instant now) {
         withdraw(anonymousEmail, invalidPasswordHash, now);
     }
@@ -193,6 +202,7 @@ public class AuthAccount {
         this.companyId = null;
         this.memberStatus = "ACTIVE";
         this.deletedAt = null;
+        this.recordsPurgedAt = null; // 다시 탈퇴하면 그때부터 보관 기간을 새로 센다
         this.emailVerified = true;
         this.passwordChangeRequired = false;
         this.onboardingMailStatus = "SENT";
