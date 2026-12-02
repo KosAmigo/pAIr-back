@@ -174,7 +174,7 @@ final class TaskReviewService {
             case BACKING -> {
                 // 사례마다 한 묶음: 기대 결과, 그것을 정한다는 근거 문장, 그 사례의 테스트 본문. 질문은 "이 문장이 이 사례의 기대 결과를 실제로 정하는가"
                 if (bp != null && bp.cases() != null && !bp.cases().isEmpty()) {
-                    var bodies = GenTextService.testBodies(d.hiddenTests());
+                    var bodies = d.outputTask() ? OutputCaseService.caseBodies(d.cases()) : GenTextService.testBodies(d.hiddenTests()); // 출력 비교형은 사례의 입력과 기대 출력
                     sb.append(CASES_MARK).append('\n');
                     for (var c : bp.cases()) {
                         sb.append("사례 ").append(c.name()).append(" | 기대 결과: ").append(c.expected()).append(" | 근거 문장: ").append(c.basis())

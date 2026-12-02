@@ -160,6 +160,19 @@ final class DevCheckService {
     }
 
     /**
+     * 출력 비교형 Draft 의 검사 목록. 실행 검사(시작 코드 sample 일치, 결함 사례 불일치, 정답·오답·다른 풀이, 상수 바꾸기)는 아직 테스트형만 있어
+     * 출력 비교형 검사로 바꿀 때까지 돌리지 않고 경고 하나로 남긴다(정답 실행으로 기대 출력 만들기·입력 읽기·재현성은 사례 단계가 본다).
+     * 글·분량·후속 질문·판단 지점처럼 실행 없이 보는 검사는 그대로 쓴다
+     */
+    static List<GenCheckService<DevDraftDto>> forOutputDraft(DevDraftDto draft, TaskGenRequest form) {
+        java.util.Set<String> keep = java.util.Set.of(NO_HINT, AMOUNT, FOLLOW_UP, JUDGMENT);
+        List<GenCheckService<DevDraftDto>> out = new ArrayList<>(forDraft(null, draft, form, null).stream().filter(c -> keep.contains(c.name())).toList());
+        out.add(checkOwnLevel(OutputCaseService.PENDING_CHECK, d -> warnResult("출력 비교형의 실행 검사(시작 코드가 공개 예시와 일치, 결함 사례에서 불일치, "
+                + "오답이 숨은 사례에서 불일치, 다른 풀이가 전 사례 일치, 추가 메서드를 상수로 바꾼 코드가 불일치)는 아직 돌리지 않았습니다.")));
+        return out;
+    }
+
+    /**
      * 정답과 구조가 다른 올바른 풀이 1~2개가 숨은+공개 테스트를 모두 통과해야 한다. 하나라도 떨어지면 fail
      * (숨은 테스트가 특정 구현 구조를 전제해 올바른 풀이를 떨어뜨리는 경우). 없으면 warn.
      */

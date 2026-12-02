@@ -7,6 +7,7 @@ import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.GenStepDto;
 import com.pair.domain.taskgen.entity.GenStep;
 import com.pair.domain.taskgen.dto.LanguageVariantDto;
+import com.pair.domain.taskgen.dto.OutputCaseDto;
 import com.pair.domain.taskgen.repository.GeneratedTaskRepository;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import com.pair.global.config.TaskGenProperties;
@@ -57,6 +58,8 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
     }
 
     private final CodeRunner runner;
+    /** 개발 과제를 출력 비교형으로 만드는가(단계별 생성 + pair.taskgen.dev.output-mode) */
+    private final boolean outputMode;
     private final GeneratedTaskRepository writer;
     private final SoloSolveService solo;
     /** 같은 과제를 Java·Python·C++ 로 내는 단계. 없으면(테스트·옛 생성) 세 언어 출제를 하지 않는다 */
@@ -90,6 +93,7 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
     public DevTaskGeneratorService(TaskGenAiService ai, TaskGenProperties props, CodeRunner runner, GeneratedTaskRepository writer,
             SoloSolveService solo, DevPipelineService pipeline, LanguageVariantService variants) {
         super(ai, props, pipeline);
+        this.outputMode = pipeline != null && pipeline.outputMode() && props.staged();
         this.runner = runner;
         this.writer = writer;
         this.solo = solo;
@@ -111,10 +115,18 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
         return DevDraftDto.class;
     }
 
+    /** 진행 단계 계획에 쓸 값: 출력 비교형이면 사례 단계가 있고 단독 풀이·번역 단계가 없다 */
+    public boolean outputMode() {
+        return outputMode;
+    }
+
     @Override
     protected List<GenCheckService<DevDraftDto>> checks(TaskGenRequest form, DevDraftDto draft) {
+        if (draft.outputTask()) return DevCheckService.forOutputDraft(draft, form);
         return DevCheckService.forDraft(runner, draft, form);
     }
+
+    static final String OUTPUT_SKIP = "출력 비교형 과제는 아직 지원하지 않아 돌리지 않음";
 
     /**
      * 참고 지표(DEV): 검수까지 통과한 Draft 에 "AI 단독 풀이" 를 1회(항상) 돌려 숨은 결함을 잡았는지 기록한다(비용 절약).
@@ -141,6 +153,13 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
      */
     @Override
     protected Extra afterChecks(TaskGenRequest form, DevDraftDto draft, List<GenCheckResultDto> results, java.util.function.Consumer<GenStepDto> onStep) {
+        if (draft.outputTask()) { // 단독 풀이·세 언어 번역은 숨은 테스트를 돌리는 테스트형 기준이라 출력 비교형에서는 아직 건너뛴다(Java 과제만 저장)
+            VARIANTS.set(List.of());
+            Extra skipped = skip(OUTPUT_SKIP);
+            Map<String, Object> details = new LinkedHashMap<>(skipped.details());
+            details.put("languages", Map.of("skipped", OUTPUT_SKIP));
+            return new Extra(skipped.checks(), details, skipped.files());
+        }
         if (solo != null && solo.enabled() && results.stream().noneMatch(GenCheckResultDto::needsRegeneration)) onStep.accept(GenStepDto.of(GenStep.SOLO, STEP_SOLO));
         Extra base = afterChecks(form, draft, results);
         VARIANTS.set(List.of());
@@ -203,6 +222,10 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
         m.put("judgmentPoints", draft.judgmentPoints());
         m.put("hiddenFlaws", draft.hiddenFlaws());
         if (draft.wrongFixes() != null) m.put("wrongFixReasons", draft.wrongFixes().stream().map(DevDraftDto.WrongFix::reason).toList());
+        if (draft.outputTask()) { // 복원(DevDraftRestoreService)이 다시 읽는다. 입력·기대 출력은 사례 파일에 있어 계획 정보만 둔다
+            m.put("commandList", draft.commandList());
+            m.put("outputCases", draft.cases().stream().map(c -> new OutputCaseDto(c.name(), c.target(), c.targetsFlaw(), c.basis(), null, null)).toList());
+        }
         return m;
     }
 
@@ -244,6 +267,7 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
      */
     @Override
     protected ReviewExtra altRun(DevDraftDto draft, List<DevDraftDto.FileDraft> alt) {
+        if (draft.outputTask()) return new ReviewExtra(List.of(), Map.of("altSolution", "검수자 풀이 실행은 " + OUTPUT_SKIP));
         if (alt == null || alt.isEmpty() || alt.stream().anyMatch(f -> f == null || f.path() == null || f.content() == null || !f.path().startsWith("src/"))) {
             return new ReviewExtra(List.of(), Map.of("altSolution", "검수자가 다른 풀이를 내지 않아 돌리지 않음"));
         }

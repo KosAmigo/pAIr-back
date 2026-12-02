@@ -7,7 +7,9 @@ import com.pair.domain.task.entity.Task;
 import com.pair.domain.task.entity.TaskFile;
 import com.pair.domain.task.repository.TaskFileRepository;
 import com.pair.domain.task.repository.TaskRepository;
+import com.pair.domain.taskgen.dto.CommandListDto;
 import com.pair.domain.taskgen.dto.DevDraftDto;
+import com.pair.domain.taskgen.dto.OutputCaseDto;
 import com.pair.domain.taskgen.dto.DevDraftDto.AltSolution;
 import com.pair.domain.taskgen.dto.DevDraftDto.FileDraft;
 import com.pair.domain.taskgen.dto.DevDraftDto.WrongFix;
@@ -76,6 +78,8 @@ public class DevDraftRestoreService {
                 collect(p.substring(WRONG_DIR.length()), c, "reason.md", wrongReason, wrongFiles);
             } else if (p.startsWith(ALT_DIR)) {
                 collect(p.substring(ALT_DIR.length()), c, "note.md", altNote, altFiles);
+            } else if (p.startsWith(OutputCaseService.CASES_DIR)) {
+                hidden.add(new FileDraft(p, c)); // 출력 비교형 숨은 사례는 경로 그대로 저장한다
             } else if (!p.startsWith("_gen/")) {
                 hidden.add(new FileDraft("test/" + p, c));
             }
@@ -91,7 +95,24 @@ public class DevDraftRestoreService {
                 details.path("taskFollowUp").isTextual() ? details.path("taskFollowUp").asText() : null, alt,
                 convert(details.path("judgmentPoints"), new TypeReference<List<DevDraftDto.JudgmentPoint>>() {}),
                 convert(details.path("hiddenFlaws"), new TypeReference<List<DevDraftDto.HiddenFlaw>>() {}));
+        CommandListDto commands = convert(details.path("commandList"), new TypeReference<CommandListDto>() {});
+        if (commands != null) d = withOutput(d, commands, convert(details.path("outputCases"), new TypeReference<List<OutputCaseDto>>() {}));
         return new Restored(t, form, d);
+    }
+
+    /**
+     * 출력 비교형: report 의 명령 목록·사례 계획에 사례 파일의 입력·기대 출력을 채워 붙인다. 사례 파일은 이미 files(공개)·hiddenTests(숨김)에 있으니
+     * 파일은 그대로 두고 칸만 채운다
+     */
+    private static DevDraftDto withOutput(DevDraftDto d, CommandListDto commands, List<OutputCaseDto> plans) {
+        Map<String, String> byPath = new java.util.HashMap<>();
+        d.files().forEach(f -> byPath.put(f.path(), f.content()));
+        d.hiddenTests().forEach(f -> byPath.put(f.path(), f.content()));
+        List<OutputCaseDto> cases = (plans == null ? List.<OutputCaseDto>of() : plans).stream().map(c -> new OutputCaseDto(c.name(), c.target(), c.targetsFlaw(), c.basis(),
+                byPath.get(OutputCaseService.CASES_DIR + c.name() + ".in"), byPath.get(OutputCaseService.CASES_DIR + c.name() + ".out"))).toList();
+        DevDraftDto bare = new DevDraftDto(d.title(), d.summary(), d.code(), d.category(), d.description(), d.requirements(), d.answer(), List.of(), d.hiddenTests(),
+                d.solution(), d.difficulty(), d.competencies(), d.trapKeywords(), d.wrongFixes(), d.taskFollowUp(), d.altSolutions(), d.judgmentPoints(), d.hiddenFlaws());
+        return bare.withOutput(commands, cases, d.files(), d.hiddenTests());
     }
 
     /** 폴더 번호(1, 2, … 10)를 숫자로 비교해 저장 순서를 되살린다 */

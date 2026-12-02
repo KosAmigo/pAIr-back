@@ -1,0 +1,92 @@
+package com.pair.domain.taskgen.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.pair.domain.task.entity.TaskFile;
+import com.pair.domain.task.repository.TaskFileRepository;
+import com.pair.domain.task.repository.TaskRepository;
+import com.pair.domain.taskgen.dto.CaseInputDto;
+import com.pair.domain.taskgen.dto.DevCodeDto;
+import com.pair.domain.taskgen.dto.DevDraftDto;
+import com.pair.domain.taskgen.dto.DevOutputAnswerDto;
+import com.pair.domain.taskgen.dto.DevOutputBlueprintDto;
+import com.pair.domain.taskgen.dto.DevWritingDto;
+import com.pair.domain.taskgen.repository.GeneratedTaskRepository;
+import com.pair.domain.taskgen.service.TaskPipelineServiceTest.StageAi;
+import com.pair.global.config.ExamIntegrationTest;
+import com.pair.global.config.TaskGenProperties;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+/** 출력 비교형 과제 저장: 보이는 파일·읽기 전용·숨김 표시가 규칙(샌드박스_서버_운영.md 4.1)대로이고, 복원하면 같은 Draft 가 된다. 모델·실행은 가짜 */
+class OutputTaskSaveTest extends ExamIntegrationTest {
+
+    @Autowired GeneratedTaskRepository writer;
+    @Autowired TaskRepository tasks;
+    @Autowired TaskFileRepository files;
+    @Autowired DevDraftRestoreService restore;
+
+    private static DevDraftDto draft(String code) {
+        StageAi ai = new StageAi().add(DevOutputBlueprintDto.class, OutputTaskFixtures.blueprint()).add(DevWritingDto.class, OutputTaskFixtures.writing())
+                .add(DevCodeDto.class, OutputTaskFixtures.code()).add(DevOutputAnswerDto.class, OutputTaskFixtures.answer())
+                .add(CaseInputDto.class, OutputTaskFixtures.caseInputs(Map.of()));
+        DevDraftDto d = new DevPipelineService(ai, new TaskGenProperties(null, null, null, null, null), true, new OutputTaskFixtures.FakeRunner(), new OutputMainService())
+                .start(OutputTaskFixtures.FORM).create(s -> {});
+        return new DevDraftDto(d.title(), d.summary(), code, d.category(), d.description(), d.requirements(), d.answer(), List.of(), d.hiddenTests(), d.solution(),
+                d.difficulty(), d.competencies(), d.trapKeywords(), d.wrongFixes(), d.taskFollowUp(), d.altSolutions(), d.judgmentPoints(), d.hiddenFlaws())
+                .withOutput(d.commandList(), d.cases(), d.files(), d.hiddenTests());
+    }
+
+    private String save(DevDraftDto d) {
+        // 생성기가 report details 에 남기는 값(명령 목록·사례 계획 포함)을 그대로 쓴다
+        var generator = new DevTaskGeneratorService(null, new TaskGenProperties(null, null, null, null, null), new OutputTaskFixtures.FakeRunner(), writer, null);
+        var form = OutputTaskFixtures.FORM.withCompetencies(d.competencies()); // 생성기처럼 모델이 고른 역량을 폼에 담아 저장한다
+        var report = new TaskGeneratorService.GenReport("test", 1, 0, 0, 0, true, form, List.of(), null, generator.details(d));
+        return writer.saveDev(form, d, report, 1L);
+    }
+
+    private List<TaskFile> rows(String code) {
+        return files.findByTaskId(tasks.findByCode(code).orElseThrow().getId());
+    }
+
+    private static TaskFile row(List<TaskFile> rows, String path) {
+        return rows.stream().filter(f -> f.getPath().equals(path)).findFirst().orElseThrow(() -> new AssertionError("없는 파일: " + path));
+    }
+
+    @Test
+    void savesVisibleReadOnlyAndHiddenFiles() {
+        String code = save(draft("out-save"));
+        List<TaskFile> rows = rows(code);
+
+        assertThat(row(rows, "src/order/OrderCheckout.java").getVisibility()).isEqualTo(TaskFile.VISIBLE);
+        assertThat(row(rows, "src/order/OrderCheckout.java").isReadOnly()).isFalse();
+        assertThat(row(rows, "src/Main.java").isReadOnly()).isTrue();
+        assertThat(row(rows, "cases/sample_1.in").isReadOnly()).isTrue();
+        assertThat(row(rows, "cases/sample_1.out").getVisibility()).isEqualTo(TaskFile.VISIBLE);
+        assertThat(row(rows, "cases/my_1.in").isReadOnly()).isFalse();
+        assertThat(row(rows, "cases/my_1.in").getContent()).isEmpty();
+        assertThat(row(rows, "NOTES.md").isReadOnly()).isFalse();
+        assertThat(row(rows, "cases/required_settlement_1.in").getVisibility()).isEqualTo(TaskFile.HIDDEN);
+        assertThat(row(rows, "cases/required_settlement_1.out").getContent()).isEqualTo("230\n");
+        assertThat(row(rows, "cases/optional_small_item_1.out").getVisibility()).isEqualTo(TaskFile.HIDDEN);
+        assertThat(rows).extracting(TaskFile::getPath).noneMatch(p -> p.startsWith("test/") || p.startsWith("order/"));
+        assertThat(rows.stream().filter(f -> f.getPath().startsWith("cases/") && TaskFile.HIDDEN.equals(f.getVisibility()))).hasSize(12);
+        assertThat(row(rows, GeneratedTaskRepository.SOLUTION_DIR + "src/order/RewardPolicy.java.txt").getVisibility()).isEqualTo(TaskFile.HIDDEN);
+        assertThat(row(rows, "answer.md").getVisibility()).isEqualTo(TaskFile.HIDDEN);
+    }
+
+    @Test
+    void restoredDraftEqualsSaved() {
+        DevDraftDto d = draft("out-roundtrip");
+        String code = save(d);
+
+        DevDraftDto back = restore.restore(code).draft();
+
+        assertThat(back.outputTask()).isTrue();
+        assertThat(back.commandList()).isEqualTo(d.commandList());
+        assertThat(back.cases()).isEqualTo(d.cases());
+        assertThat(back).usingRecursiveComparison().isEqualTo(d);
+    }
+}
