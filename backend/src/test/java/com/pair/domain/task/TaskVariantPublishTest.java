@@ -9,6 +9,7 @@ import com.pair.domain.task.repository.TaskQuestionRepository;
 import com.pair.domain.task.repository.TaskRepository;
 import com.pair.domain.task.service.TaskCatalogService;
 import com.pair.domain.task.service.TaskConsoleService;
+import com.pair.domain.task.service.TaskDeleteService;
 import com.pair.global.config.ExamIntegrationTest;
 import com.pair.global.error.ConflictException;
 import java.time.Instant;
@@ -25,6 +26,7 @@ class TaskVariantPublishTest extends ExamIntegrationTest {
     @Autowired TaskConsoleService console;
     @Autowired TaskCatalogService catalog;
     @Autowired TaskRepository records;
+    @Autowired TaskDeleteService deleter;
     @Autowired TaskFileRepository files;
     @Autowired TaskQuestionRepository questions;
 
@@ -82,5 +84,37 @@ class TaskVariantPublishTest extends ExamIntegrationTest {
 
         assertThat(catalog.allVariants(TestTasks.SELF_DEV)).extracting(TaskCatalogService.Variant::id).containsExactly(TestTasks.SELF_DEV, VARIANT);
         assertThat(catalog.allVariants(VARIANT)).extracting(TaskCatalogService.Variant::id).containsExactly(TestTasks.SELF_DEV, VARIANT);
+    }
+
+    @Test
+    void consoleListShowsOnlyBaseTasksWithTheirVariants() {
+        var list = console.list();
+
+        assertThat(list).extracting(TaskConsoleService.TaskSummary::id).doesNotContain(VARIANT).contains(TestTasks.SELF_DEV);
+        var base = list.stream().filter(t -> t.id().equals(TestTasks.SELF_DEV)).findFirst().orElseThrow();
+        assertThat(base.variants()).containsExactly(VARIANT);
+        assertThat(base.languages()).hasSize(2).startsWith("java");
+    }
+
+    @Test
+    void changingUsageOnBaseAlsoChangesVariantsAndVariantAloneIsRefused() {
+        console.changeStatus(TestTasks.SELF_DEV, Task.Status.HIDDEN);
+
+        assertThatThrownBy(() -> console.changeUsage(VARIANT, Task.Usage.LIVE)).isInstanceOf(ConflictException.class);
+        console.changeUsage(TestTasks.SELF_DEV, Task.Usage.LIVE);
+        assertThat(records.findByCode(VARIANT).orElseThrow().getUsage()).isEqualTo(Task.Usage.LIVE);
+        console.changeUsage(TestTasks.SELF_DEV, Task.Usage.SELF);
+    }
+
+    @Test
+    void deletingBaseTaskAlsoDeletesVariantsAndOpenOnesAreRefused() {
+        records.findAll().stream().filter(t -> Long.valueOf(1L).equals(t.getParentTaskId())).forEach(records::delete);  // 실전 복사본이 있으면 못 지운다
+        assertThatThrownBy(() -> deleter.delete(TestTasks.SELF_DEV)).isInstanceOf(ConflictException.class);
+        assertThat(records.findByCode(VARIANT)).isPresent();
+
+        console.changeStatus(TestTasks.SELF_DEV, Task.Status.HIDDEN);
+        deleter.delete(TestTasks.SELF_DEV);
+        assertThat(records.findByCode(VARIANT)).isEmpty();
+        assertThat(records.findByCode(TestTasks.SELF_DEV)).isEmpty();
     }
 }

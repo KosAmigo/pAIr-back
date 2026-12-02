@@ -114,6 +114,16 @@ public class TaskCatalogService {
         return new Variant(t.getCode(), SourceLanguage.of(definitions.visibleFiles(t.getCode()).keySet()).name().toLowerCase(Locale.ROOT));
     }
 
+    /** 기준 과제와 언어판의 언어(java|python|cpp), 기준 과제가 먼저 */
+    List<String> languages(Task base, List<Task> others) {
+        return Stream.concat(Stream.of(base), others.stream()).map(this::languageOf).toList();
+    }
+
+    /** 내용이 없는 과제(실전 복사본 등)는 파일이 없으니 java 로 본다 */
+    public String languageOf(Task t) {
+        return TaskDefRepository.hasContent(t) ? variant(t).language() : SourceLanguage.JAVA.name().toLowerCase(Locale.ROOT);
+    }
+
     /** 상태(검수 대기 포함)와 관계없이 묶음의 모든 언어판. 기준 과제가 먼저, 언어판이 없으면 자기 하나 */
     @Transactional(readOnly = true)
     public List<Variant> allVariants(String code) {

@@ -30,10 +30,11 @@ import com.pair.domain.task.repository.TaskRepository;
 @RequiredArgsConstructor
 public class TaskConsoleService {
 
-    /** generated: AI 가 만든 과제(_gen/report.json 있음). checksOk: 확인 검사가 모두 통과했는지(report 가 없으면 null). competencies: settings.competencies, 없으면 빈 목록. usage: SELF 자가진단 / LIVE 기업 실전. parentId: 실전 복사본이면 원본 code */
+    /** generated: AI 가 만든 과제(_gen/report.json 있음). checksOk: 확인 검사가 모두 통과했는지(report 가 없으면 null). competencies: settings.competencies, 없으면 빈 목록. languages: 개발 과제의 언어(java|python|cpp, 기준 과제가 먼저), 개발이 아니면 빈 목록. variants: 언어판 code(기준 과제 줄에만). usage: SELF 자가진단 / LIVE 기업 실전. parentId: 실전 복사본이면 원본 code */
     public record TaskSummary(String id, String type, String title, int minutes, Task.Usage usage, String parentId,
             Task.Status status, Instant publishedAt, Instant updatedAt, String track, String difficulty, String category,
-            String summary, Instant createdAt, boolean generated, Boolean checksOk, List<String> competencies) {}
+            String summary, Instant createdAt, boolean generated, Boolean checksOk, List<String> competencies,
+            List<String> languages, List<String> variants) {}
 
     private final TaskRepository records;
     private final TaskCatalogService catalog;
@@ -42,13 +43,19 @@ public class TaskConsoleService {
     private final ObjectMapper json;
     private final TaskChunkIndexService chunkIndex;
 
+    /** 기준 과제만 돌려준다. 다른 언어판(base_task_id 있음)은 기준 과제 줄의 languages·variants 로 묶는다 */
     @Transactional(readOnly = true)
     public List<TaskSummary> list() {
         List<Task> all = records.findAllByOrderByIdAsc();
         var codes = catalog.codes(all.stream().map(Task::getParentTaskId).filter(java.util.Objects::nonNull).toList());
         Map<Long, Boolean> reports = new HashMap<>();  // 키가 있으면 AI 생성 과제(값은 null 일 수 있음)
         for (TaskFile f : files.findByPath(GeneratedTaskRepository.REPORT_PATH)) reports.put(f.getTaskId(), checksOk(f.getContent()));
-        return all.stream().map(t -> summary(t, t.getParentTaskId() == null ? null : codes.get(t.getParentTaskId()), reports, competenciesOf(t))).toList();
+        Map<Long, List<Task>> variants = all.stream().filter(t -> t.getBaseTaskId() != null)
+                .collect(java.util.stream.Collectors.groupingBy(Task::getBaseTaskId));
+        return all.stream().filter(t -> t.getBaseTaskId() == null)
+                .map(t -> summary(t, t.getParentTaskId() == null ? null : codes.get(t.getParentTaskId()), reports, competenciesOf(t),
+                        variants.getOrDefault(t.getId(), List.of())))
+                .toList();
     }
 
     /** 공개 뒤에는 응시 기록이 용도에 묶이므로 검수 전(HIDDEN) 원본 과제만 바꿀 수 있다 */
@@ -56,10 +63,12 @@ public class TaskConsoleService {
     public TaskSummary changeUsage(String code, Task.Usage usage) {
         Task t = catalog.require(code);
         if (t.getParentTaskId() != null) throw new ConflictException("실전 복사본은 용도를 바꿀 수 없습니다.");
+        if (t.getBaseTaskId() != null) throw new ConflictException("언어판은 용도를 따로 바꿀 수 없습니다. 기준 과제에서 바꾸세요.");
         if (t.getStatus() != Task.Status.HIDDEN) {
             throw new ConflictException("공개한 과제는 용도를 바꿀 수 없습니다. 복제해서 새로 만드세요.");
         }
         t.changeUsage(usage, clock.instant());
+        records.findByBaseTaskId(t.getId()).forEach(v -> v.changeUsage(usage, clock.instant()));  // 언어판도 같이
         return summary(t);
     }
 
@@ -129,7 +138,8 @@ public class TaskConsoleService {
         String parent = t.getParentTaskId() == null ? null : catalog.require(t.getParentTaskId()).getCode();
         Map<Long, Boolean> reports = new HashMap<>();
         files.findByTaskIdAndPath(t.getId(), GeneratedTaskRepository.REPORT_PATH).ifPresent(f -> reports.put(t.getId(), checksOk(f.getContent())));
-        return summary(t, parent, reports, competenciesOf(t));
+        List<Task> others = t.getBaseTaskId() == null ? records.findByBaseTaskId(t.getId()) : List.of();
+        return summary(t, parent, reports, competenciesOf(t), others);
     }
 
     private List<String> competenciesOf(Task t) {
@@ -145,9 +155,12 @@ public class TaskConsoleService {
         }
     }
 
-    private static TaskSummary summary(Task t, String parentCode, Map<Long, Boolean> reports, List<String> competencies) {
+    private TaskSummary summary(Task t, String parentCode, Map<Long, Boolean> reports, List<String> competencies, List<Task> others) {
+        boolean dev = t.getBaseTaskId() == null && "DEV".equalsIgnoreCase(t.getTrack());
+        List<String> languages = dev ? catalog.languages(t, others) : List.of();
         return new TaskSummary(t.getCode(), t.getTrack().toLowerCase(), t.getTitle(), t.getTimeLimitMin(), t.getUsage(), parentCode,
                 t.getStatus(), t.getPublishedAt(), t.getUpdatedAt(), t.getTrack(), t.getDifficulty(), t.getCategory(), t.getSummary(),
-                t.getCreatedAt(), reports.containsKey(t.getId()), reports.get(t.getId()), competencies);
+                t.getCreatedAt(), reports.containsKey(t.getId()), reports.get(t.getId()), competencies,
+                languages, others.stream().map(Task::getCode).toList());
     }
 }

@@ -42,7 +42,7 @@ public class TaskConsoleController {
     private final TaskReviewService review;
     private final TaskDeleteService deleter;
 
-    /** 관리자: 모든 과제. 매니저: 공개한 실전(LIVE) 과제만 */
+    /** 관리자: 모든 과제(언어판은 기준 과제 줄에 묶임). 매니저: 공개한 실전(LIVE) 과제만 */
     @GetMapping
     public List<TaskSummary> list(CurrentUser user) {
         if (user.isAdmin()) return console.list();
@@ -76,7 +76,7 @@ public class TaskConsoleController {
         return console.changeStatus(taskId, Task.Status.HIDDEN);
     }
 
-    /** 공개 중·응시 기록·회차·복사본이 있으면 409, 없는 과제는 404 */
+    /** 기준 과제를 지우면 언어판도 같이 지운다. 공개 중·응시 기록·회차·복사본이 있으면(언어판 포함) 409, 없는 과제는 404 */
     @DeleteMapping("/{taskId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(CurrentUser user, @PathVariable String taskId) {
