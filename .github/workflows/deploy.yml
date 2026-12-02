@@ -1,14 +1,19 @@
 name: Deploy
 
-# 운영 서버(EC2)에 SSH 로 접속해 백엔드와 모니터링을 갱신한다. 두 가지로 쓴다.
+# 운영 서버(EC2)에 SSH 로 접속해 백엔드와 모니터링을 갱신한다. 세 가지로 쓴다.
 #   1) 자동: main 푸시 뒤 release.yml 이 테스트와 이미지 빌드가 성공한 다음 이 워크플로를 호출한다 (backend_tag 는 그 커밋의 sha 태그).
-#   2) 수동: Actions 탭 > Deploy > Run workflow. 이전 버전으로 되돌릴 때 backend_tag 에 이전 sha-xxxxxxx 를 넣는다.
+#   2) 수동: Actions 탭 > Deploy > Run workflow. 특정 버전을 올릴 때 backend_tag 에 sha-xxxxxxx 를 넣는다.
+#   3) 되돌리기: action 을 rollback 으로. 꺼 둔 직전 버전을 다시 켜서 돌리므로 이미지를 받지 않아 빠르다.
 # 프론트는 pAIr-front 저장소가 같은 서버의 frontend 컨테이너만 따로 갱신한다. 두 배포는 서버의 잠금(flock)으로 한 번에 하나씩 돈다.
 #
-# 하는 일: docker-compose.prod.yml, monitoring/, application-secret.yml(시크릿 APP_SECRET_YML), .env(Grafana 비밀번호)를 서버의
-#          incoming/ 에 올린 뒤, 잠금을 잡고 제자리에 옮기고 → GHCR 로그인 → backend 이미지 pull →
-#          backend, prometheus, grafana 를 새로 만든다 (설정 파일이 바뀌면 컨테이너를 다시 만들어야 읽는다). 마지막에 지표 포트로 상태를 확인한다.
-#          새 백엔드가 뜨지 않으면 배포 전에 돌던 정상 이미지(rollback 태그)로 자동으로 되돌리고, 배포는 실패로 남긴다.
+# 블루그린: 백엔드는 backend-blue, backend-green 두 컨테이너 중 하나만 요청을 받는다. 새 버전은 비어 있는 색에 띄워 확인한 뒤
+# 라우터(backend-router)만 돌리고, 옛 색은 하던 일(AI 답변 스트림, 채점)을 마친 뒤 끈다. 그래서 배포 중에도 요청이 끊기지 않고,
+# 새 색이 뜨지 않거나 전환 뒤 확인이 실패하면 옛 색이 그대로 받는다. 실제 일은 deploy/bluegreen.sh 가 한다(로컬 리허설: deploy/rehearsal/run.sh).
+# 진행 중이거나 곧 시작하는 실전 회차가 있어도 기본(warn)은 경고만 하고 배포한다: 감독 연결(WebSocket)은 옛 색이 꺼질 때 끊기지만 클라이언트가 자동으로 다시 붙는다
+# (그 사이 감독 공백이 생기고, 서버 추론 회차는 상시 저장 버퍼의 최대 10초 분 사진을 잃을 수 있다). 저장소 변수 PAIR_DEPLOY_GATE=block 이면 회차가 끝나기를 최대 10분 기다리고, 그래도 있으면 배포하지 않고 실패한다.
+#
+# 하는 일: docker-compose.prod.yml, monitoring/, router/, bluegreen.sh, application-secret.yml(시크릿 APP_SECRET_YML), .env(Grafana 비밀번호)를 서버의
+#          incoming/ 에 올린 뒤, 잠금을 잡고 제자리에 옮기고 → GHCR 로그인 → bluegreen.sh deploy 를 돌린다. 마지막에 HTTPS 로 확인한다.
 #
 # 필요한 설정 (저장소 Settings):
 #   Environments > production 을 만들고 Deployment branches 를 main 만 허용한다. 승인자(Required reviewers)는 선택이다.
@@ -18,16 +23,34 @@ name: Deploy
 #     EC2_SSH_KEY      SSH 개인 키 전체 (-----BEGIN ... 부터 끝까지)
 #     EC2_KNOWN_HOSTS  서버 호스트 키 한 줄. `ssh-keyscan -t ed25519 <주소>` 결과에서 # 로 시작하지 않는 줄
 #     APP_SECRET_YML   서버의 application-secret.yml 전체 내용
+#   production 환경의 Variables(선택, 비밀 아닌 설정. 따옴표 없이 값만): 아래 이름만 서버로 넘어간다(다른 이름은 읽지 않는다).
+#     PAIR_VISION_RUNPOD_GPU_IDS   추론 서버 GPU 시도 순서(쉼표로 구분)
+#     PAIR_SERVER_VISION_ENABLED   서버 추론 감독 사용(true). 꺼져 있으면 응시자 입장이 거절된다
+#     같은 이름을 APP_SECRET_YML 에도 두지 않는다. 추론 서버 이미지(기본 ghcr.io/kosamigo/pair-vision:gpu)·볼륨·레지스트리 인증은 설정하지 않는다
+#     (APP_SECRET_YML 에 PAIR_VISION_RUNPOD_IMAGE, _GLOBAL_VOLUME_ID, _REGISTRY_AUTH_ID 가 있으면 지운다: 기본 동작을 덮어쓴다).
 #     GRAFANA_ADMIN_PASSWORD  Grafana 관리자(admin) 비밀번호. 영문·숫자만 쓴다 (.env 에서 $ 나 따옴표가 있으면 값이 바뀐다). 충분히 길게 정한다
 #   GHCR 패키지 접근: pair-front 는 pAIr-front 저장소가 올린 패키지라, 이 저장소의 GITHUB_TOKEN 으로 받으려면
 #   패키지 설정(Package settings > Manage Actions access)에서 pAIr-back 저장소를 Read 로 추가하거나, 패키지를 Public 으로 바꾼다.
 on:
   workflow_dispatch:
     inputs:
+      action:
+        description: 'deploy: 새 버전 배포, rollback: 꺼 둔 직전 버전으로 되돌리기'
+        type: choice
+        options: [deploy, rollback]
+        default: deploy
       backend_tag:
-        description: '백엔드 이미지 태그 (latest 또는 sha-xxxxxxx)'
+        description: '백엔드 이미지 태그 (latest 또는 sha-xxxxxxx). rollback 에서는 쓰지 않는다'
         default: latest
         required: true
+      legacy_cutover:
+        description: '블루그린 이전 구성에서 처음 넘어갈 때만 켠다(지켜보며 실행). 그 순간 몇 초 동안 일부 요청이 실패할 수 있다'
+        type: boolean
+        default: false
+      skip_gate:
+        description: '진행 중인 실전 회차 확인을 건너뛴다(지금 받는 버전에 확인 기능이 없을 때만, 지켜보며)'
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       backend_tag:
@@ -46,7 +69,8 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 진행 중인 회차 기다리기(최대 10분) + 새 색 기동(최대 3분) + 옛 색 드레인(최대 7분)
+    timeout-minutes: 40
     environment: production
     steps:
       - name: Only main
@@ -79,6 +103,9 @@ jobs:
           APP_SECRET_YML: ${{ secrets.APP_SECRET_YML }}
           GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # 비밀이 아닌 설정은 Variables 에 한 줄씩 둔다 (비어 있으면 백엔드 기본값을 쓴다)
+          PAIR_VISION_RUNPOD_GPU_IDS: ${{ vars.PAIR_VISION_RUNPOD_GPU_IDS }}
+          PAIR_SERVER_VISION_ENABLED: ${{ vars.PAIR_SERVER_VISION_ENABLED }}
         run: |
           SSH="ssh -i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes $EC2_USER@$EC2_HOST"
           # 서버의 incoming/ 에 먼저 올린다. 제자리로 옮기는 일은 아래 단계에서 잠금을 잡고 한 번에 한다
@@ -86,10 +113,22 @@ jobs:
           scp -i "$HOME/.ssh/deploy_key" -o StrictHostKeyChecking=yes -o BatchMode=yes \
             docker-compose.prod.yml "$EC2_USER@$EC2_HOST:pair/incoming/docker-compose.yml"
           tar -cf - monitoring | $SSH 'cd ~/pair/incoming && tar -xf -'
+          # 블루그린: 라우터 설정(nginx.conf)과 전환 스크립트. 받는 색을 적은 router-state/ 는 서버에만 있고 덮어쓰지 않는다
+          tar -cf - -C deploy router | $SSH 'cd ~/pair/incoming && tar -xf -'
+          scp -i "$HOME/.ssh/deploy_key" -o StrictHostKeyChecking=yes -o BatchMode=yes             deploy/bluegreen.sh "$EC2_USER@$EC2_HOST:pair/incoming/bluegreen.sh"
           # 비밀값은 명령줄이 아니라 표준 입력으로 보낸다. 나만 읽을 수 있게 권한을 제한한다
           printf '%s\n' "$APP_SECRET_YML" | $SSH 'umask 077 && cat > ~/pair/incoming/application-secret.yml'
           # compose 가 같은 폴더의 .env 를 읽는다. 값이 한 줄이 되도록 줄바꿈 없이 쓴다
           printf 'GRAFANA_ADMIN_PASSWORD=%s\n' "$GRAFANA_ADMIN_PASSWORD" | $SSH 'umask 077 && cat > ~/pair/incoming/.env'
+          # 위 Variables 중 값이 있는 것만 vision.env 에 쓴다(백엔드 컨테이너 환경변수). 없으면 빈 파일이라 백엔드 기본값이 쓰인다.
+          # 값 양쪽의 따옴표·공백과 \r 은 지운다
+          : > vision.env.tmp
+          for NAME in PAIR_VISION_RUNPOD_GPU_IDS PAIR_SERVER_VISION_ENABLED; do
+            VALUE=$(printf '%s' "${!NAME}" | tr -d '\r\n' | sed -e 's/^[[:space:]"'"'"']*//' -e 's/[[:space:]"'"'"']*$//')
+            if [ -n "$VALUE" ]; then printf '%s=%s\n' "$NAME" "$VALUE" >> vision.env.tmp; fi
+          done
+          $SSH 'umask 077 && cat > ~/pair/incoming/vision.env' < vision.env.tmp
+          rm -f vision.env.tmp
           # 이 실행이 끝나면 만료되는 토큰. 서버에서 GHCR 로그인에만 쓰고 바로 지운다
           printf '%s' "$GHCR_TOKEN" | $SSH 'umask 077 && cat > ~/pair/incoming/ghcr_token'
 
@@ -98,11 +137,17 @@ jobs:
           EC2_HOST: ${{ secrets.EC2_HOST }}
           EC2_USER: ${{ secrets.EC2_USER }}
           BACKEND_TAG: ${{ inputs.backend_tag }}
+          ACTION: ${{ inputs.action || 'deploy' }}
+          LEGACY_CUTOVER: ${{ inputs.legacy_cutover && '1' || '0' }}
+          SKIP_GATE: ${{ inputs.skip_gate && '1' || '0' }}
+          # 진행 중인 실전 회차가 있을 때: warn(기본, 비어 있어도 같다) 경고만 하고 배포 / block 끝나기를 기다리고 그래도 있으면 실패.
+          # 저장소 Settings > Secrets and variables > Actions > Variables 의 PAIR_DEPLOY_GATE 로 바꾼다
+          GATE_MODE: ${{ vars.PAIR_DEPLOY_GATE }}
           GHCR_USER: ${{ github.actor }}
         run: |
           SSH="ssh -i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes $EC2_USER@$EC2_HOST"
           # 프론트 배포와 겹치지 않게 서버에서 잠금(flock)을 잡고 실행한다 (최대 15분 기다림)
-          $SSH "BACKEND_TAG='$BACKEND_TAG' GHCR_USER='$GHCR_USER' flock -w 900 \$HOME/pair/.deploy.lock bash -s" <<'REMOTE'
+          $SSH "BACKEND_TAG='$BACKEND_TAG' ACTION='$ACTION' LEGACY_CUTOVER='$LEGACY_CUTOVER' SKIP_GATE='$SKIP_GATE' GATE_MODE='$GATE_MODE' GHCR_USER='$GHCR_USER' flock -w 900 \$HOME/pair/.deploy.lock bash -s" <<'REMOTE'
           set -euo pipefail
           cd ~/pair
           docker login ghcr.io -u "$GHCR_USER" --password-stdin < incoming/ghcr_token
@@ -111,80 +156,25 @@ jobs:
           mv -f incoming/docker-compose.yml docker-compose.yml
           mv -f incoming/application-secret.yml application-secret.yml
           mv -f incoming/.env .env
-          rm -rf monitoring && mv incoming/monitoring monitoring
-          export BACKEND_TAG
-          # 자동 롤백 대비: 지금 정상으로 도는 백엔드 이미지에 rollback 태그를 붙여 둔다(이미지 정리에서도 지워지지 않는다).
-          # 지금 백엔드가 비정상이면 그대로 두어, 이전에 저장한 정상 이미지가 남게 한다
-          if curl -fsS http://127.0.0.1:8181/actuator/health/core 2>/dev/null | grep -q '"status":"UP"'; then
-            CURRENT_IMAGE=$(docker inspect -f '{{.Image}}' pair-backend-1 2>/dev/null || true)
-            if [ -n "$CURRENT_IMAGE" ]; then
-              docker tag "$CURRENT_IMAGE" ghcr.io/kosamigo/pair-back:rollback
-              echo "롤백용으로 지금 이미지를 저장했습니다 ($CURRENT_IMAGE)"
-            fi
-          fi
-          docker compose pull backend
-          # 예전 구성의 frontend 가 서버의 80 포트를 잡고 있으면 Caddy 가 뜨지 못한다. 그때만(HTTPS 전환 첫 배포)
-          # 지금 떠 있는 이미지 그대로 새 구성으로 다시 만들어 포트를 비운다
-          FRONT_ID=$(docker compose ps -aq frontend)
-          if [ -n "$FRONT_ID" ] && [ "$(docker inspect -f '{{len .HostConfig.PortBindings}}' "$FRONT_ID")" != 0 ]; then
-            FRONT_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$FRONT_ID")
-            FRONTEND_TAG="${FRONT_IMAGE##*:}" docker compose up -d --no-deps --force-recreate frontend
-          fi
-          # 없는 서비스(처음 배포 때의 frontend 등)만 만들고, 이미 떠 있는 것은 건드리지 않는다
-          docker compose up -d --remove-orphans --no-recreate
-          # 시크릿 파일과 모니터링 설정은 컨테이너를 새로 만들어야 읽는다. frontend 는 건드리지 않는다
-          docker compose up -d --force-recreate --no-deps backend prometheus grafana
+          mv -f incoming/vision.env vision.env
+          mv -f incoming/bluegreen.sh bluegreen.sh
+          rm -rf monitoring router && mv incoming/monitoring monitoring && mv incoming/router router
+          export BACKEND_TAG LEGACY_CUTOVER SKIP_GATE GATE_MODE
+          # 성공하면 prometheus·grafana 를 새로 만들어 설정 파일(대상 두 색, 경고 규칙)을 다시 읽게 한다
+          export REFRESH_MONITORING=1
+          # 새 색이 뜨지 않거나 전환 뒤 확인이 실패하면 스크립트가 옛 색을 그대로 두고 실패로 끝낸다(사용자는 영향이 없다)
+          bash bluegreen.sh "$ACTION"
           docker logout ghcr.io || true
           docker image prune -f > /dev/null
+          bash bluegreen.sh status
           REMOTE
 
-      - name: Health check
+      - name: HTTPS check
         env:
           EC2_HOST: ${{ secrets.EC2_HOST }}
           EC2_USER: ${{ secrets.EC2_USER }}
         run: |
           SSH="ssh -i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes $EC2_USER@$EC2_HOST"
-          # 백엔드는 시작하면서 DB 마이그레이션을 확인하므로 올라오기까지 시간이 걸린다 (최대 약 3분)
-          # 컨테이너가 죽었다 살아나기를 반복하면(시작 오류) 끝까지 기다리지 않고 바로 실패로 끝낸다
-          for i in $(seq 1 36); do
-            # Redis(채점 큐)를 뺀 핵심 상태만 본다(core 그룹). Redis 가 잠깐 없어도 백엔드는 서버 안에서 채점한다
-            if $SSH 'curl -fsS http://127.0.0.1:8181/actuator/health/core' 2>/dev/null | grep -q '"status":"UP"'; then
-              echo "백엔드가 올라왔습니다"
-              # Caddy 를 거쳐 HTTPS 로 확인한다. 처음 배포에서는 인증서 발급을 기다려야 해서 다시 시도한다
-              $SSH 'curl -fsS -o /dev/null --retry 12 --retry-delay 5 --retry-all-errors --resolve kosamigo.duckdns.org:443:127.0.0.1 https://kosamigo.duckdns.org/' \
-                || { echo "::error::HTTPS 확인에 실패했습니다. 보안 그룹 80·443 과 'docker compose logs caddy' 를 확인하세요"; exit 1; }
-              echo "프론트도 HTTPS 로 응답합니다"
-              exit 0
-            fi
-            RESTARTS=$($SSH "docker inspect -f '{{.RestartCount}}' pair-backend-1" 2>/dev/null || echo 0)
-            if [ "${RESTARTS:-0}" -ge 2 ]; then
-              echo "::error::백엔드가 시작하다 계속 종료됩니다 (재시작 ${RESTARTS}회)"
-              break
-            fi
-            sleep 5
-          done
-          echo "::error::백엔드가 올라오지 않았습니다. 서버에서 'cd ~/pair && docker compose logs --tail 100 backend' 로 확인하세요"
-          $SSH 'cd ~/pair && docker compose ps && docker compose logs --tail 60 backend' || true
-
-          # 자동 롤백: 배포 전에 저장한 정상 이미지(rollback 태그)로 백엔드를 다시 띄운다. 배포는 실패로 남긴다
-          # (DB 에 새 마이그레이션이 들어갔어도 이전 이미지가 뜨도록 운영은 ignore-migration-patterns 에 *:future 를 둔다)
-          echo "이전 이미지로 되돌립니다"
-          $SSH "flock -w 900 \$HOME/pair/.deploy.lock bash -s" <<'REMOTE'
-          set -euo pipefail
-          cd ~/pair
-          if ! docker image inspect ghcr.io/kosamigo/pair-back:rollback > /dev/null 2>&1; then
-            echo "::error::롤백용 이미지가 없습니다. Actions > Deploy 를 이전 sha 태그로 직접 실행하세요"
-            exit 1
-          fi
-          BACKEND_TAG=rollback docker compose up -d --no-deps --force-recreate backend
-          for i in $(seq 1 36); do
-            if curl -fsS http://127.0.0.1:8181/actuator/health/core 2>/dev/null | grep -q '"status":"UP"'; then
-              echo "::warning::새 버전이 뜨지 않아 이전 버전으로 되돌렸습니다. 원인을 고친 뒤 다시 배포하세요"
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "::error::이전 버전도 뜨지 않았습니다. 'docker compose logs --tail 100 backend' 를 확인하세요"
-          docker compose logs --tail 60 backend || true
-          REMOTE
-          exit 1
+          # Caddy 를 거쳐 HTTPS 로 확인한다. 처음 배포에서는 인증서 발급을 기다려야 해서 다시 시도한다
+          $SSH 'curl -fsS -o /dev/null --retry 12 --retry-delay 5 --retry-all-errors --resolve kosamigo.duckdns.org:443:127.0.0.1 https://kosamigo.duckdns.org/'             || { echo "::error::HTTPS 확인에 실패했습니다. 보안 그룹 80·443 과 'docker compose logs caddy' 를 확인하세요"; exit 1; }
+          echo "프론트도 HTTPS 로 응답합니다"

@@ -83,3 +83,6 @@ poc/rag/extract/gradlew.bat
 
 # 부하 테스트 결과(loadtest/submit_load.py)
 loadtest/results/
+
+# 블루그린 로컬 리허설 작업 폴더
+deploy/rehearsal/work/
