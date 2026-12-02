@@ -329,7 +329,7 @@ class GenFixRegressionTest {
     }
 
     @Test
-    @DisplayName("g33: 함정 근거 사실 3개 이상이 한 문서에 몰리면 설계도 문제, 나누면 통과. 같은 함정 단답 3개·합산 문항도 설계도 문제")
+    @DisplayName("M6: 함정 근거 사실 2개 이상이 한 문서에 몰리면 설계도 문제, 둘 이상 문서에 나누면 통과. 같은 함정 단답 3개·합산 문항도 설계도 문제")
     void trapFactsSplitAndRepeatedShorts() throws Exception {
         BlueprintDto biz = new com.fasterxml.jackson.databind.ObjectMapper().configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
                 .readValue(TaskPromptService.BIZ_EXAMPLE, com.pair.domain.taskgen.dto.BizBlueprintDto.class).toBlueprint();
@@ -340,6 +340,18 @@ class GenFixRegressionTest {
         BlueprintDto packed = new BlueprintDto(biz.title(), biz.summary(), biz.code(), biz.category(), biz.competencies(), biz.scenario(), biz.api(), facts, biz.examples(), biz.flaws(),
                 biz.judgments(), biz.trapKeywords(), biz.conclusion(), biz.tables(), biz.figures(), biz.docs(), biz.questionPlan(), biz.cases(), biz.neededFiles(), biz.fillers());
         assertThat(BizBlueprintService.trapFactProblems(packed)).singleElement().satisfies(p -> assertThat(p).contains("한 문서에 있습니다").contains("나눠"));
+        // 근거가 둘뿐이어도 한 문서에만 있으면 그 문서 하나로 풀린다(M6은 2개 이상 문서)
+        var two = new java.util.ArrayList<BlueprintDto.Fact>();
+        int packedTrap = 0;
+        for (var f : biz.facts()) {
+            boolean trap = biz.flaws().stream().anyMatch(x -> GenTextService.norm(x.evidence()).equals(GenTextService.norm(f.text())))
+                    || biz.cases().stream().anyMatch(c -> !c.judgment() && GenTextService.norm(c.basis()).equals(GenTextService.norm(f.text())));
+            if (trap && packedTrap++ < 2) two.add(new BlueprintDto.Fact(f.text(), onePlace));
+            else if (!trap) two.add(f);
+        }
+        BlueprintDto twoPacked = new BlueprintDto(biz.title(), biz.summary(), biz.code(), biz.category(), biz.competencies(), biz.scenario(), biz.api(), two, biz.examples(), biz.flaws(),
+                biz.judgments(), biz.trapKeywords(), biz.conclusion(), biz.tables(), biz.figures(), biz.docs(), biz.questionPlan(), biz.cases(), biz.neededFiles(), biz.fillers());
+        assertThat(BizBlueprintService.trapFactProblems(twoPacked)).hasSize(1);
 
         // 같은 함정을 묻는 단답 3개(Q2·Q3·Q5) + Q5 = Q2 + Q3
         String ev = biz.flaws().getFirst().evidence();

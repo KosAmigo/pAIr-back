@@ -319,8 +319,8 @@ final class BizBlueprintService {
         return bad;
     }
 
-    /** 함정 근거 사실(결함 근거 문장 + 문항 사례의 근거 문장) 3개 이상이 문서 한 곳에만 있으면 그 문서 하나만 붙여도 풀린다 */
-    static final int TRAP_FACTS_SPLIT_MIN = 3;
+    /** 함정 근거 사실(결함 근거 문장 + 문항 사례의 근거 문장) 2개 이상이 문서 한 곳에만 있으면 그 문서 하나만 붙여도 풀린다(기준 M6: 근거는 2개 이상 문서에 나뉨) */
+    static final int TRAP_FACTS_SPLIT_MIN = 2;
 
     static List<String> trapFactProblems(BlueprintDto b) {
         Set<String> trap = new LinkedHashSet<>();
