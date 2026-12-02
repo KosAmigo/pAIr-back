@@ -329,7 +329,7 @@ public class SandboxRunner implements CodeRunner {
             } else if (current != null) {
                 if (line.equals(endMark)) {
                     if (currentCase == null) reports.add(current.toString());
-                    else cases.add(new TestCase(currentCase[1], currentCase[0].equals("0"), decode(current.toString())));
+                    else cases.add(new TestCase(currentCase[1], currentCase[0].equals("0"), decode(current.toString()), exitCodeOf(currentCase[0])));
                     current = null;
                     currentCase = null;
                 } else if (reportChars < MAX_REPORT_CHARS) {
@@ -349,6 +349,14 @@ public class SandboxRunner implements CodeRunner {
             } else if (runLines.size() < MAX_LINES) {
                 runLines.add(line);
             }
+        }
+    }
+
+    private static Integer exitCodeOf(String code) {
+        try {
+            return Integer.valueOf(code);
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 

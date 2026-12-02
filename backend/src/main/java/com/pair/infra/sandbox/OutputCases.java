@@ -53,15 +53,15 @@ public final class OutputCases {
             CodeRunner.TestCase out = outputs.get(name);
             String actual = out == null ? "" : out.message();
             boolean ran = out != null && out.passed();
+            String failure = ran ? null : failureOf(out);
             String verdict = "확인용";
             if (expected != null) {
                 boolean same = ran && normalize(actual).equals(normalize(expected));
                 verdict = same ? "일치" : "불일치";
-                tests.add(new CodeRunner.TestCase(name, same,
-                        same ? null : ran ? "출력이 다릅니다." : "실행이 끝나지 않았습니다(오류 또는 시간 초과)."));
+                tests.add(new CodeRunner.TestCase(name, same, same ? null : ran ? "출력이 다릅니다." : failure));
             }
             if (!echo) return;
-            lines.add("── " + name + ": " + verdict + (ran ? "" : " (실행 오류 또는 시간 초과)"));
+            lines.add("── " + name + ": " + verdict + (ran ? "" : " (" + failure + ")"));
             block(lines, "입력", input);
             if (expected != null) block(lines, "기대 출력", expected);
             block(lines, "실제 출력", actual);
@@ -79,6 +79,17 @@ public final class OutputCases {
         return current.entrySet().stream()
                 .filter(e -> isInput(e.getKey()) && !e.getValue().isBlank() && !given.contains(normalize(e.getValue())))
                 .count();
+    }
+
+    /** 컨테이너 안 {@code timeout} 이 제한 시간을 넘긴 프로그램을 끝냈을 때의 종료 코드 */
+    private static final int TIMEOUT_EXIT = 124;
+
+    /** 정상 종료하지 못한 사례의 이유. 시간 초과와 실행 오류를 가른다 */
+    private static String failureOf(CodeRunner.TestCase out) {
+        Integer exit = out == null ? null : out.exitCode();
+        if (exit == null) return "실행이 끝나지 않았습니다(오류 또는 시간 초과)";
+        if (exit == TIMEOUT_EXIT) return "시간 초과";
+        return "실행 오류, 종료 코드 " + exit;
     }
 
     /** 줄 끝 공백, 마지막 빈 줄, 줄바꿈 방식(CRLF)은 무시한다 */
