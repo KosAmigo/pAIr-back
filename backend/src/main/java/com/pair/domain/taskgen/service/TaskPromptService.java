@@ -176,6 +176,7 @@ final class TaskPromptService {
             (e) The facts that establish the trap sit in at least 2 documents, and no evidence sentence has more than 2 value numbers.
             (f) Fill the document slots before you write any fact. Make a plan of three slots and put each trap sentence in exactly one of them: slot A = document 1 holds the flaw evidence (the company definition, as a past-report or system-note line); slot B = a different document holds the threshold or past-case facts that the trap-changed questions' basis uses; slot C = the CSV holds the per-item values. If you have only one needed document, slot B goes to a second docs entry (a background document) or the facts go to two docs entries. Count the places of all flaw evidence and all non-judgment case bases before you answer: when they are all the same path (the 2026-12-02 rejection "함정을 세우는 사실 … 한 문서에 있습니다"), move the flaw evidence to the other document. A column or term note in either document says only what the column holds.
             (g) Every case basis (not only the trap-free ones) is written as "<criterion word> <document-only value><unit> …". The document-only value must differ from every number in the tables cells (the check treats a value equal to a CSV cell as a CSV value, and rejects the case with "근거 문장에 문서에만 있는 값이 없습니다"): choose a threshold, cap, unit price, budget or past total that appears in no CSV cell and put it next to its criterion word (기준, 한도, 상한, 단가, 예산, 목표, 이상, 미만). 나쁜 예 basis: "9월 방문 가구는 지점별로 집계되었다." (no value), "기준 인원은 120명으로 확정." when a CSV cell is also 120. 좋은 예 basis: "분기 말 예비장비 확보 기준은 지점별 12개 이상으로 유지." with no 12 in the CSV. Write the document-only value into figures first.
+            (h) Self-check table before you answer (2026-12-02 round 1: education-budget-review failed (c) twice with the same reason, and regional-repurchase-review put all 3 trap facts in one document). For each question write down: its basis sentence, the document-only value in it (it must not be in any table cell), and the CSV cells it is combined with. A question with no document-only value is changed now, never left to the retry. Then list the trap sentences (flaw evidence and the bases of the questions the trap changes) with their document paths: at least 2 different needed documents must appear, and when all sit in one, move at least one of them to the other document before you answer. Tables stay within the CSV budget under [Task parameters] at the end.
             These rules do not conflict: (c) asks for one document value per non-trap question, (b) limits only background facts, and (d) only says where numbers are declared.
             - The task has two parts and the blueprint covers both: (a) a one-page plan (기획안.md) graded by a checklist — judgment points with a supporting fact per option, every option accepted; (b) questions — the trap, the answer key and recalculation. Judgment points are graded in the plan, never asked as questions.
             - Trap (E3): a company definition found only in the materials (what counts as 실적, the counting basis, the rounding unit, the order of deductions) differs from what the AI does by default with the numbers.
@@ -288,6 +289,7 @@ final class TaskPromptService {
     private static final String CHECK_BIZ_E6 = """
             15. neededFiles count is exact and each path is a docs or tables path.
             16. fillers: ≥ 1, each with summary, path 자료/name.pdf or 자료/name.csv, not a docs/tables path; file total within the range above; ≥ 1/3 confusing.
+            17. All tables together stay within the CSV budget under [Task parameters] (headers, commas and line breaks count).
             """;
 
     /** 직군별 체크리스트(설계도 형식 검사를 그대로 옮긴 것) */
@@ -310,7 +312,16 @@ final class TaskPromptService {
                 .replace("{{verbatimExtra}}", "") + "\n" + BP_FACTS + "\n" + BP_BIZ + "\n" + KOREAN_STYLE
                 + "\n[Flaw types]\n" + resource("taskgen/flaw-types-biz.md")
                 + "\nGood example (shortened; counts fit a 40-minute task):\n" + BIZ_EXAMPLE + "\n\n" + blueprintChecklist(true, e6);
-        return body + TaskGenRequest.COMPETENCY_PROMPT + taskParameters(minutes, depth) + (e6 ? "\n" + e6Blueprint(true, minutes) : "");
+        return body + TaskGenRequest.COMPETENCY_PROMPT + taskParameters(minutes, depth) + csvBudget(minutes) + (e6 ? "\n" + e6Blueprint(true, minutes) : "");
+    }
+
+    /** BIZ 설계도의 CSV 크기 예산(M6): 모든 CSV 글자 수 합이 맥락 한도의 CSV_SHARE_MAX 를 넘으면 실패하므로 구체적인 수를 알려 준다 */
+    static String csvBudget(int minutes) {
+        int max = (int) (AiLimitsDto.forMinutes(minutes).contextChars() * BizCheckService.CSV_SHARE_MAX);
+        int rows = Math.min(16, max / 40);
+        return "CSV budget: all tables together, headers, commas and line breaks included, are at most " + max + " characters (counted over the generated CSV text; over it the blueprint is rejected, M6). "
+                + "A row of one short name and 3-4 numbers is about 35-40 characters, so plan at most " + rows + " data rows in total across all CSVs and short column names. "
+                + "Count the characters of every table before you answer and drop rows or columns when over.\n";
     }
 
     /** 작업마다 다른 값(시간, 규모)은 프롬프트 맨 끝에 모은다. 앞부분이 모든 작업에서 같아야 프롬프트 캐시가 맞는다 */

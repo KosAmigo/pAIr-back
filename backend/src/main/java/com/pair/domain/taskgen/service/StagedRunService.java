@@ -132,17 +132,33 @@ abstract class StagedRunService<D> implements Run<D> {
         BlueprintDto b = BlueprintService.normalized(toBlueprint.apply(raw), biz);
         List<String> problems = blueprintProblems(b);
         if (problems.isEmpty()) problems = earlyReview(b);
-        for (int retry = 0; !problems.isEmpty() && retry < 2; retry++) {
+        if (problems.isEmpty()) problems = blueprintOnlyProblems(b);
+        // 설계도 형식 문제는 2번, 설계도만 보는 검사(경고 포함)에 걸린 것뿐이면 1번만 고쳐 본다
+        for (int retry = 0; !problems.isEmpty() && retry < (blueprintProblems(b).isEmpty() ? 1 : 2); retry++) {
             blueprintRetries.add(List.copyOf(problems));
             T next = patch(system, user, type, raw, problems);
             if (next == null) next = calls.call(Stage.BLUEPRINT, system, user + "\n\n설계도가 아래 문제로 걸렸습니다. 고쳐서 다시 내세요:\n- " + String.join("\n- ", problems), type);
             raw = fix.apply(next);
             b = BlueprintService.normalized(toBlueprint.apply(raw), biz);
             problems = blueprintProblems(b);
+            if (problems.isEmpty()) problems = blueprintOnlyProblems(b);
         }
-        if (!problems.isEmpty()) blueprintRetries.add(List.copyOf(problems));
+        // 설계도만 보는 검사의 남은 문제는 그 검사의 최종 결과(경고 또는 실패)로 남으므로 설계도 형식 실패 기록에는 넣지 않는다
+        if (!problems.isEmpty() && !blueprintProblems(b).isEmpty()) blueprintRetries.add(List.copyOf(problems));
         lastRaw = raw;
         return b;
+    }
+
+    /**
+     * 설계도만 보고 알 수 있는 검사들(결함 근거 파일 수, 헷갈리는 자료 비율, 예시 모양 …). 글·코드를 쓰기 전에 설계도 부분 수정으로 싸게 고치려고 돌린다.
+     * 결과는 최종 검사 기록에도 그대로 남으므로(등급 그대로) 여기서 못 고쳐도 설계도 형식 실패로 만들지 않는다. 기본은 없음
+     */
+    List<GenCheckResultDto> blueprintOnlyChecks(BlueprintDto b) {
+        return List.of();
+    }
+
+    private List<String> blueprintOnlyProblems(BlueprintDto b) {
+        return blueprintOnlyChecks(b).stream().filter(c -> !c.ok()).map(c -> c.name() + ": " + c.detail()).toList();
     }
 
     /** 부분 수정 호출 1번: 이전 설계도 + 위반 목록 → 바꿀 칸 목록을 받아 덮는다. 덮지 못하면 null(부르는 쪽이 전체를 다시 받는다) */

@@ -136,7 +136,10 @@ final class DevCheckService {
                     long w = runs.wrongRuns().stream().mapToLong(x -> x.result().millis()).max().orElse(0);
                     String detail = "시작 " + sec(a) + "초, 시작+숨은 " + sec(b) + "초, 정답+숨은 " + sec(c) + "초"
                             + (runs.wrongRuns().isEmpty() ? "" : ", 오답+숨은 최대 " + sec(w) + "초");
-                    return Math.max(Math.max(a, b), Math.max(c, w)) < TIME_LIMIT_MS ? ok(detail) : fail(detail);
+                    if (Math.max(Math.max(a, b), Math.max(c, w)) < TIME_LIMIT_MS) return ok(detail);
+                    // 느린 실행이 시작 코드(시작, 시작+숨은)뿐이면 시작 코드를, 정답 쪽(정답, 오답)뿐이면 정답 쪽을, 둘 다면 둘 다 다시 만든다
+                    boolean startSlow = Math.max(a, b) >= TIME_LIMIT_MS, answerSlow = Math.max(c, w) >= TIME_LIMIT_MS;
+                    return fail(detail).withStages(startSlow && answerSlow ? new String[] {"CODE", "ANSWER"} : startSlow ? new String[] {"CODE"} : new String[] {"ANSWER"});
                 }),
                 checkOwnLevel(AMOUNT, d -> amount(d, form == null ? 60 : form.minutes())),
                 check(FOLLOW_UP, DevCheckService::followUp),

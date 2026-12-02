@@ -419,8 +419,9 @@ public abstract class TaskGeneratorService<D> {
         if (gateSkipped) finalChecks.add(new GenCheckResultDto(GATE_SKIPPED, false, "관문 검사를 하지 못했어요(" + retryError + ")", GenCheckResultDto.WARN));
         Map<String, Object> warnLog = new LinkedHashMap<>();
         if (gated && !gateSkipped && allPassed(finalChecks)) warnLog = addWarnings(reviewer, form, run, draft, gates, finalChecks);
-        // 번역(afterChecks)도 이 작업의 비용 상한 안에서 한다. 남은 돈 = 상한 - 지금까지 쓴 비용(afterChecks 안의 AI 단독 풀이는 luna 라 몇 센트 미만이어서 빼지 않았다)
-        LATER_BUDGET.set(new LanguageVariantService.Budget(budget.cap() - spent(run, reviewCalls), u -> StageCallService.cost(props, u)));
+        // 번역(afterChecks) 예산 = 생성 상한에서 남은 돈 + 번역 전용 추가 예산(통과한 과제를 번역 비용 때문에 버리지 않도록). AI 단독 풀이는 luna 라 몇 센트 미만이어서 빼지 않았다
+        double translationBudget = Math.max(0, budget.cap() - spent(run, reviewCalls)) + props.translationAllowance();
+        LATER_BUDGET.set(new LanguageVariantService.Budget(translationBudget, u -> StageCallService.cost(props, u)));
         Extra extra = afterChecks(form, draft, finalChecks, onStep);
         finalChecks.addAll(extra.checks());
         results = finalChecks;

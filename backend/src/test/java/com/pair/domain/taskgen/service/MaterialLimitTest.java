@@ -296,6 +296,30 @@ class MaterialLimitTest {
                 .anyMatch(m -> m.contains("경로 형식"));
     }
 
+    @Test
+    @DisplayName("설계도: BIZ 표 전체가 맥락 한도의 20% 를 넘으면 설계도 단계에서 걸리고, 프롬프트에 글자 수 예산이 들어간다")
+    void blueprintCsvBudgetBiz() {
+        BlueprintDto b = TaskPipelineServiceTest.bizBlueprint();
+        var fillers = List.of(conf("자료/지난 회의록.pdf", "a"), conf("자료/타 캠페인 집행.csv", "b"));
+        BlueprintDto ok = b.withMaterials(List.of("자료/검토 안내.pdf", "자료/운영 메모.pdf"), fillers);
+        assertThat(BizBlueprintService.csvBudgetProblems(ok, 20)).isEmpty();
+        List<List<String>> rows = new java.util.ArrayList<>();
+        for (int i = 0; i < 200; i++) rows.add(List.of("새봄", i + "월", "10000", "400"));
+        BlueprintDto big = new BlueprintDto(ok.title(), ok.summary(), ok.code(), ok.category(), ok.competencies(), ok.scenario(), ok.api(), ok.facts(), ok.examples(), ok.flaws(),
+                ok.judgments(), ok.trapKeywords(), ok.conclusion(), List.of(new BlueprintDto.Table("자료/캠페인 실적.csv", List.of("캠페인", "월", "방문자 수", "전환 건수"), rows)),
+                ok.figures(), ok.docs(), ok.questionPlan(), ok.cases(), ok.neededFiles(), ok.fillers(), ok.exampleSetups(), ok.exampleNote());
+        assertThat(BizBlueprintService.csvBudgetProblems(big, 20)).singleElement().asString().contains("1600자");
+        // 관련 적은 CSV 는 글 칸 30자 초과 행을 빼고 상한을 넘는 행을 끝에서 잘라 낸다(머리글과 데이터 2행은 남김)
+        StringBuilder csv = new StringBuilder("월,품목,수량\n");
+        for (int i = 0; i < 100; i++) csv.append("2026-").append(i).append(",품목").append(i).append(",10\n");
+        csv.append("2026-12,담당자가 원장 대조 자료와 회신 시각을 확인하고 마감했으며 누락은 재요청함,5\n");
+        String trimmed = FillerService.trimCsv(csv.toString(), 300);
+        assertThat(trimmed.length()).isLessThanOrEqualTo(300);
+        assertThat(trimmed).startsWith("월,품목,수량\n").doesNotContain("담당자가");
+        assertThat(FillerService.trimCsv("월,품목\n2026-1,가\n2026-2,나\n", 5).split("\n")).hasSize(3);
+        assertThat(TaskPromptService.bizBlueprint(20, "", true)).contains("CSV budget: all tables together").contains("at most 1600 characters");
+    }
+
     private static FillerDto devFiller(int charsEach) {
         List<DevDraftDto.FileDraft> files = new java.util.ArrayList<>();
         for (int i = 1; i <= 4; i++) files.add(new DevDraftDto.FileDraft("src/shop/Filler" + i + ".java", "package shop;\nclass Filler" + i + " { String s = \"" + "x".repeat(charsEach) + "\"; }\n"));
@@ -321,11 +345,14 @@ class MaterialLimitTest {
         var run = new DevPipelineService(ai, E6).start(DEV_FORM);
         DevDraftDto d = run.create(s -> {});
 
-        assertThat(ai.order).containsExactly(BlueprintDto.class, com.pair.domain.taskgen.dto.DevWritingDto.class, com.pair.domain.taskgen.dto.DevCodeDto.class,
+        // 설계도만 보는 검사(결함 근거 파일 수, 헷갈리는 자료 비율)에 걸리면 설계도를 한 번 더 받는다: 앞의 설계도 호출 수는 고정하지 않는다
+        int bp = (int) ai.order.stream().filter(BlueprintDto.class::equals).count();
+        assertThat(bp).isBetween(1, 3);
+        assertThat(ai.order.subList(bp, ai.order.size())).containsExactly(com.pair.domain.taskgen.dto.DevWritingDto.class, com.pair.domain.taskgen.dto.DevCodeDto.class,
                 com.pair.domain.taskgen.dto.DevAnswerDto.class, FillerDto.class, FillerDto.class, FillerDto.class, FillerDto.class);
-        assertThat(ai.models.get(4)).isEqualTo("gpt-6.1-terra");
+        assertThat(ai.models.get(bp + 3)).isEqualTo("gpt-6.1-terra");
         assertThat(run.usage()).extracting("stage").contains("FILLER");
-        assertThat(ai.users.get(4)).doesNotContain("double", "부동소수점", "totalsExactly");
+        assertThat(ai.users.get(bp + 3)).doesNotContain("double", "부동소수점", "totalsExactly");
         assertThat(d.files()).extracting(DevDraftDto.FileDraft::path).contains("src/shop/Filler1.java", "src/shop/Filler4.java");
         assertThat(run.checks()).filteredOn(c -> c.name().equals(TaskPipelineService.M6_NEEDED_CHECK) || c.name().equals(TaskPipelineService.M6_TOTAL_CHECK))
                 .hasSize(2).allSatisfy(c -> assertThat(c.ok()).as(c.detail()).isTrue());

@@ -79,6 +79,17 @@ final class BizBlueprintService {
         return bad;
     }
 
+    /**
+     * 필요한 CSV(설계도 표) 전체가 맥락 한도의 20% 를 넘으면 문제(M6). 필요한 CSV 내용은 전부 설계도 표에서 오므로 설계도 때 바로 알 수 있다.
+     * 관련 적은 CSV 는 세지 않는다(그 크기는 관련 적은 자료 단계가 맞춘다)
+     */
+    static List<String> csvBudgetProblems(BlueprintDto b, int minutes) {
+        int csvMax = (int) (com.pair.domain.task.dto.AiLimitsDto.forMinutes(minutes).contextChars() * BizCheckService.CSV_SHARE_MAX);
+        int csvTotal = nz(b.tables()).stream().mapToInt(BizLengthService::csvChars).sum();
+        if (csvTotal <= csvMax) return List.of();
+        return List.of("표(CSV) 전체가 약 " + csvTotal + "자로 맥락 한도의 20%(" + csvMax + "자)를 넘습니다. 문항에 필요한 행과 짧은 이름의 칸만 남기세요(머리글·쉼표·줄바꿈도 글자 수에 듭니다)");
+    }
+
     /** 한 문항의 정답 값이 다른 문항의 보기나 문구(구할 값)에 들어 있으면 그 문항을 풀며 이 문항의 답이 드러난다 */
     static List<String> optionConflicts(BlueprintDto b) {
         List<String> bad = new ArrayList<>();

@@ -94,7 +94,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
         Set<Stage> given = StageRouteService.given(c);
         if (given != null) return given;
         if (n.equals(TaskPipelineService.MENTION_CHECK) || n.equals(TaskPipelineService.GEN_META_CHECK) || n.equals(TaskPipelineService.FLAW_POINTER_CHECK)) return EnumSet.of(Stage.WRITING);
-        if (n.equals(DevCheckService.AMOUNT)) return EnumSet.of(Stage.BLUEPRINT);
+        if (n.equals(DevCheckService.AMOUNT)) return EnumSet.of(Stage.CODE, Stage.ANSWER); // 정답이 고치는 양이 모자란 것: 시작 코드의 결함 크기와 정답을 다시 만든다
         if (n.equals(DevCheckService.FAKE_IMPL)) return EnumSet.of(Stage.BLUEPRINT);
         if (n.equals(DevCheckService.NO_HINT) || n.equals(DevCheckService.START_PASSES) || n.equals(TaskPipelineService.STUB_CHECK)) return EnumSet.of(Stage.CODE);
         if (n.equals(DevCheckService.HIDDEN_CATCHES) || n.equals(DevCheckService.SOLVED_PASSES) || n.equals(DevCheckService.WRONG_FIXES)
@@ -172,6 +172,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
                 onStep.accept(GenStepDto.of(GenStep.WRITING, STEP_WRITING));
                 String fb = restart ? "" : TaskWritingService.writerFeedback(plan.byStage().get(Stage.WRITING), visibleText());
                 writing = write(fb);
+                earlyWritingGate();
             }
             if (st.contains(Stage.CODE)) {
                 onStep.accept(GenStepDto.of(GenStep.CODE, STEP_CODE));
@@ -188,6 +189,18 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
             DevDraftDto draft = TaskAssemblyService.dev(form, bp, writing, code, answer, filler);
             checks = preChecks(draft);
             return draft;
+        }
+
+        /**
+         * 작성 직후 게이트: 사실·예와 사례 근거 문장이 글에 그대로 있는지(작성 결과만 보는 검사)를 시작 코드·정답 쪽을 만들기 전에 한 번 보고, 빠졌으면 작성만 한 번 다시 한다.
+         * 한 번만 하고, 그래도 걸리면 마지막 검사가 잡는다
+         */
+        private void earlyWritingGate() {
+            List<GenCheckResultDto> failed = List.of(TaskWritingService.factsCheck(bp, visibleText(), String.join("\n", writing.requirements())),
+                    TaskWritingService.basisCheck(bp, visibleText())).stream().filter(GenCheckResultDto::needsRegeneration).toList();
+            if (failed.isEmpty()) return;
+            blueprintFixes.add("작성 직후 검사에 걸려 시작 코드·정답 쪽을 만들기 전에 작성만 다시 함: " + failed.stream().map(GenCheckResultDto::name).collect(java.util.stream.Collectors.joining(", ")));
+            writing = write(TaskWritingService.writerFeedback(failed, visibleText()));
         }
 
         /** E6·M6 단계 4': 결함을 모르는 싼 모델이 관련 적은 자료를 쓴다. 자료 전체가 맥락 한도의 1.7배가 되도록 파일당 분량을 알려 준다 */
@@ -210,6 +223,13 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
             String system = TaskPromptService.blueprint(false, form.minutes(), TaskPromptService.stageDepth(false, form.minutes(), e6), e6);
             String user = blueprintInput(form, notesFormat, feedback) + LanguageRuleService.blueprintLine();
             return blueprintWithRetries(system, user, com.pair.domain.taskgen.dto.DevBlueprintDto.class, java.util.function.UnaryOperator.identity(), com.pair.domain.taskgen.dto.DevBlueprintDto::toBlueprint, false);
+        }
+
+        @Override
+        List<GenCheckResultDto> blueprintOnlyChecks(BlueprintDto b) {
+            List<GenCheckResultDto> out = new ArrayList<>(List.of(ExampleLineService.shapeCheck(b), CaseCheckService.addedTraps(b)));
+            if (e6) out.addAll(List.of(MaterialGateService.evidence(b), MaterialGateService.confusing(b)));
+            return out;
         }
 
         /** 설계도 코드 검사 + (E6·M6 켜짐) 필요한 묶음·관련 적은 자료 목록 검사 */

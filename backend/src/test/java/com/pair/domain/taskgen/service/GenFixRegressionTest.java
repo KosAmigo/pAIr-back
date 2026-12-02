@@ -146,20 +146,20 @@ class GenFixRegressionTest {
     }
 
     @Test
-    @DisplayName("g29: CSV 는 짧은 값 표: 30자 넘는 글 칸이나 맥락 한도 20% 를 넘는 CSV 는 설계도부터 다시")
+    @DisplayName("g29: CSV 는 짧은 값 표: 30자 넘는 글 칸은 설계도부터 다시(필요한 CSV 전체 20% 는 설계도 검사가 본다)")
     void csvMustBeCompactValueTable() {
         BizDraftDto d = BizFixtures.good("c");
-        assertThat(BizCheckService.csvSize(d, 40).ok()).isTrue();
+        assertThat(BizCheckService.csvSize(d).ok()).isTrue();
         String memo = "월,요금제,가입자 수,확인 기록\n2026-10,베이직,62000,담당자가 원장 대조 자료와 회신 시각을 확인하고 마감했으며 누락 항목은 다시 요청했다\n";
         var withMemo = BizFixtures.edit(d, b -> b.csvFiles(List.of(new DevDraftDto.FileDraft("자료/매출.csv", memo))));
-        var r = BizCheckService.csvSize(withMemo, 40);
+        var r = BizCheckService.csvSize(withMemo);
         assertThat(r.ok()).isFalse();
         assertThat(r.stages()).containsExactly("BLUEPRINT");
         assertThat(r.detail()).contains("칸");
         StringBuilder big = new StringBuilder("월,요금제,가입자 수,월 요금\n");
         for (int i = 0; i < 200; i++) big.append("2026-10,베이직").append(i).append(",62000,9900\n");
         var tooBig = BizFixtures.edit(d, b -> b.csvFiles(List.of(new DevDraftDto.FileDraft("자료/매출.csv", big.toString()))));
-        assertThat(BizCheckService.csvSize(tooBig, 40).detail()).contains("CSV 전체");
+        assertThat(BizCheckService.csvSize(tooBig).ok()).isTrue(); // 전체 크기는 설계도 검사(csvBudgetProblems)가 본다
         assertThat(TaskPromptService.bizBlueprint(40, "", true)).contains("A CSV is a compact value table").doesNotContain("from the CSV rows and real records");
         assertThat(TaskPromptService.devBlueprint(60, "", true)).contains("No case checks a judgment option");
     }
@@ -379,12 +379,14 @@ class GenFixRegressionTest {
         qs.add(BizFixtures.shortQ("10월 라이트 매출은?", "1", c, BizFixtures.CSV + "|", BizFixtures.DOC1 + "|1"));
         var r = BizCheckService.trapRepeat(BizFixtures.edit(d, x -> x.questions(qs)));
         assertThat(r.ok()).isFalse();
-        assertThat(r.stages()).containsExactly("BLUEPRINT");
+        assertThat(r.stages()).containsExactly("ANSWER"); // 열 묶음은 정답 쪽 계산식에서 나온다
         assertThat(r.detail()).contains("같은 함정 계산을 되풀이");
         // 합산: 2000 + 21080 = 23080
         var sumQs = new java.util.ArrayList<>(d.questions());
         sumQs.add(BizFixtures.shortQ("두 값의 합은?", "23080", "v(\"자료/매출.csv\", \"월=2026-10;요금제=라이트\", \"월 요금(원)\") * 3 + 17180", BizFixtures.CSV + "|", BizFixtures.DOC1 + "|1"));
-        assertThat(BizCheckService.trapRepeat(BizFixtures.edit(d, x -> x.questions(sumQs))).detail()).contains("합산 문항");
+        var sumResult = BizCheckService.trapRepeat(BizFixtures.edit(d, x -> x.questions(sumQs)));
+        assertThat(sumResult.detail()).contains("합산 문항");
+        assertThat(sumResult.stages()).containsExactly("BLUEPRINT"); // 합산 여부는 설계도 사례의 답에서 정해진다
         assertThat(BizCheckService.isSumOfOthers(java.util.Arrays.asList(300.0, 400.0, 700.0), 2)).isTrue();
         assertThat(BizCheckService.isSumOfOthers(java.util.Arrays.asList(300.0, 400.0, 750.0), 2)).isFalse();
     }

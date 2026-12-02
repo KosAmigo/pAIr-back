@@ -91,7 +91,7 @@ public final class BizCheckService {
                 }),
                 check(CSV_SIZE, d -> {
                     if (ctx.problem != null) return skipped();
-                    return csvSize(d, minutes);
+                    return csvSize(d);
                 }),
                 check(CALC, d -> {
                     if (ctx.problem != null) return skipped();
@@ -236,10 +236,11 @@ public final class BizCheckService {
     static final double CSV_SHARE_MAX = 0.2;
 
     /**
-     * CSV 는 숫자와 짧은 이름만 있는 값 표여야 한다: 글 칸이 30자를 넘거나(메모·확인 기록 문장) CSV 전체가 맥락 한도의 20% 를 넘으면 실패(설계도부터)
+     * CSV 는 숫자와 짧은 이름만 있는 값 표여야 한다: 글 칸이 30자를 넘으면(메모·확인 기록 문장) 실패(설계도부터).
+     * 필요한 CSV 의 전체 크기(맥락 한도의 20%)는 설계도에서 이미 정해지므로 설계도 검사(BizBlueprintService.csvBudgetProblems)가 본다.
+     * 관련 적은 CSV 의 크기는 관련 적은 자료 분량 계획과 코드 자르기(FillerService.csvTrimmed)가 맞춘다
      */
-    static GenCheckResultDto csvSize(BizDraftDto d, int minutes) {
-        int limit = com.pair.domain.task.dto.AiLimitsDto.forMinutes(minutes).contextChars();
+    static GenCheckResultDto csvSize(BizDraftDto d) {
         int total = 0;
         List<String> bad = new ArrayList<>();
         for (var f : d.csvFiles()) {
@@ -256,8 +257,6 @@ public final class BizCheckService {
                 if (bad.size() >= 3) break;
             }
         }
-        int max = (int) (limit * CSV_SHARE_MAX);
-        if (total > max) bad.addFirst("CSV 전체 " + total + "자 > 맥락 한도 " + limit + "자의 20%(" + max + "자)");
         return bad.isEmpty() ? ok("CSV 가 짧은 값 표입니다(전체 " + total + "자).")
                 : new GenCheckResultDto("", false, String.join(" / ", bad) + ". CSV 는 숫자와 짧은 이름 칸만 두고(메모·확인 기록 같은 문장 칸 금지), 문항에 필요한 행만 남기세요.",
                         GenCheckResultDto.FAIL, List.of("BLUEPRINT"));
@@ -341,7 +340,8 @@ public final class BizCheckService {
             if (isSumOfOthers(values, k)) bad.add("Q" + shortNo.get(k) + " 의 답이 다른 단답들의 합·차입니다(합산 문항)");
         }
         return bad.isEmpty() ? ok("같은 함정 계산을 되풀이하거나 합산하는 단답이 없습니다.")
-                : fail(String.join(" / ", bad) + ". 같은 함정을 묻는 단답은 " + MAX_SAME_TRAP_SHORTS + "개까지, 나머지는 다른 계산이나 판단 문항으로 바꾸세요.").withStages("BLUEPRINT");
+                : fail(String.join(" / ", bad) + ". 같은 함정을 묻는 단답은 " + MAX_SAME_TRAP_SHORTS + "개까지, 나머지는 다른 계산이나 판단 문항으로 바꾸세요.")
+                        .withStages(bad.stream().anyMatch(s -> s.contains("합산 문항")) ? "BLUEPRINT" : "ANSWER"); // 열 묶음은 정답 쪽 계산식에서 나오고, 합산은 설계도 사례의 답에서 나온다
     }
 
     private static final Pattern DECIMAL_WORDING = Pattern.compile("소수\\s*([첫둘셋])\\s*째\\s*자리");
@@ -607,6 +607,8 @@ public final class BizCheckService {
         String d = problem == null ? "" : problem;
         GenCheckResultDto r = fail(d);
         if (d.contains("설명(description)") || d.contains("요구사항(requirements)") || d.contains("문서") || d.contains("PDF") || d.contains("쪽") || d.contains("후속")) return r.withStages("WRITING");
+        // 객관식·단답형 개수와 보기 4개는 설계도의 문항 계획과 사례에서 정해진다(문항 글·정답 쪽을 다시 써도 같은 수가 나온다)
+        if (d.contains("객관식이 2개") || d.contains("단답형이 ") || d.contains("보기가 4개")) return r.withStages("BLUEPRINT");
         if (d.contains("객관식") || d.contains("보기") || d.contains("문항")) return r.withStages("QUESTIONS", "ANSWER");
         if (d.contains("체크리스트") || d.contains("단답형") || d.contains("계산식")) return r.withStages("ANSWER");
         return r;

@@ -410,6 +410,20 @@ class TaskPipelineServiceTest {
     }
 
     @Test
+    @DisplayName("BIZ 작성 직후 게이트: 작성 결과만 보는 검사(숫자 대조)가 걸리면 문항·정답 쪽을 만들기 전에 작성만 한 번 다시 한다")
+    void bizEarlyWritingGate() {
+        StageAi ai = new StageAi().add(BlueprintDto.class, bizBlueprint())
+                .add(BizWritingDto.class, bizWriting(" 응답자는 37건이었다.")).add(BizWritingDto.class, bizWriting(""))
+                .add(BizQuestionsDto.class, bizQuestions()).add(BizAnswerDto.class, bizAnswer());
+        var run = bizRun(ai);
+        run.create(s -> {});
+
+        assertThat(ai.order).containsExactly(BlueprintDto.class, BizWritingDto.class, BizWritingDto.class, BizQuestionsDto.class, BizAnswerDto.class);
+        assertThat(run.blueprintFixes()).anyMatch(f -> f.contains("작성 직후") && f.contains(BizNumbersService.NAME));
+        assertThat(run.checks()).extracting(GenCheckResultDto::ok).containsOnly(true);
+    }
+
+    @Test
     @DisplayName("BIZ 숫자 대조: 문서에 숫자표에 없는 숫자(37)가 있으면 fail, 월·쪽 같은 날짜·차례 숫자는 허용")
     void bizDocumentNumbers() {
         BlueprintDto b = bizBlueprint();
@@ -576,7 +590,7 @@ class TaskPipelineServiceTest {
 
         var judgment = choiceQuestion("Q2. 먼저 할 작업은?", "안내문을 먼저 한다.", "상담을 먼저 한다.", "둘 다 보류", "추가 검토");
         assertThat(AnswerChoiceService.check(List.of(shortQ, judgment)).ok()).isTrue();
-        assertThat(BizPipelineService.owners(r1)).containsExactly(TaskPipelineService.Stage.QUESTIONS);
+        assertThat(BizPipelineService.owners(r1)).containsExactly(TaskPipelineService.Stage.BLUEPRINT); // 보기는 설계도 사례와 코드가 만든다
     }
 
     private static BizDraftDto.QuestionDraft choiceQuestion(String content, String... choices) {
