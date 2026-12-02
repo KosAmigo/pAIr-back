@@ -107,9 +107,8 @@ final class OutputPromptService {
         return w.replace(WRITING_FROM, WRITING_TO).replace(WRITING_TABLE_FROM, WRITING_TABLE_TO);
     }
 
-    /** 시작 코드: 클래스만(결함 포함). Main·테스트는 쓰지 않는다 */
-    static String code(String depth) {
-        return """
+    /** 시작 코드: 클래스만(결함 포함). Main·테스트는 쓰지 않는다. 과제별 값(규모)은 끝 [Task parameters] 에 붙인다(TaskPromptService.outputCode, 캐시 앞부분 공유) */
+    static final String CODE = """
                 You write the starter code of an output-comparison development task: the plain classes that implement the blueprint's api.
                 Rules:
                 - Pure Java 21 with JDK classes only. No external libraries, files, network or Spring. No tests and no main method. Paths: src/<package>/X.java, where <package> is the package of commandList.javaImport.
@@ -120,11 +119,11 @@ final class OutputPromptService {
                 - Deterministic: never the current date or time (LocalDate.now, System.currentTimeMillis), random values, or hash-ordered iteration in anything returned (use LinkedHashMap, TreeMap or sort before returning a list), so the same input always prints the same output.
                 - No comments (no Javadoc). No names that hint at the flaw or the fix. Write it like real business code.
                 - No code that only looks defensive: never a discarded return value, never a value computed and then unused, never a method that nothing calls (every method is called by another class or by a command, except the stubs). Every statement changes state, returns a value, or throws for a reason the domain gives.
+                - Never guard the same value again and again: validate an input once where it enters. No nonNegative/limit/bounded helpers re-applied to the same amount in every class, no overflow saturation (Long.MAX_VALUE caps) the domain never needs, no splitting a simple percentage into hundreds and remainders (a checkout class that clamps the same amount in five places reads as generated code, Q2).
                 - String literals and identifiers in English or Korean only; never Chinese characters (漢字) or Japanese.
                 - Do not write the solution, alternative solutions, wrong fixes or inputs (later stages do).
-                - Size: {{depth}}
-                """.replace("{{depth}}", depth);
-    }
+                - Size: as given under [Task parameters] at the end.
+                """;
 
     /** 정답 쪽: 정답·다른 풀이·오답(클래스만)과 정답 설명. 기대 출력은 이 정답을 실행해서 만든다 */
     static String answer(int minutes) {

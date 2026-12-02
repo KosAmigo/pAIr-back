@@ -364,14 +364,18 @@ final class TaskPromptService {
 
     /** 2'단계 출력 비교형 시작 코드 프롬프트. E6·M6 켜짐이면 필요한 묶음의 src 경로와 글자 수 범위를 더한다 */
     static String outputCode(String depth, boolean e6, int minutes, int notesChars) {
-        if (!e6) return OutputPromptService.code(depth);
+        String params = "\n[Task parameters]\nSize: " + depth + "\n";
+        if (!e6) return OutputPromptService.CODE + params;
         int[] r = srcRange(minutes, notesChars);
-        return OutputPromptService.code(depth) + "- E6·M6: create exactly the src/ paths in the blueprint's neededFiles. "
-                + "Do not create NOTES.md (another stage writes it) or any other file; the fillers paths are written by another stage. "
-                + "The src files together are " + r[0] + "–" + r[1] + " characters, counting every character of the files; stay inside this range (over the upper end the task is rejected). "
-                + "Reach the size with domain content (more fields of the record, a summary or display method, input parsing the api needs), never with layers of guards around the same value. "
-                + "Validate an input once where it enters. This overrides any file-count statement.\n";
+        return OutputPromptService.CODE + OUTPUT_CODE_E6 + params + "src characters: " + r[0] + "–" + r[1] + "\n";
     }
+
+    /** 출력 비교형 시작 코드의 E6·M6 규칙(값은 끝 [Task parameters] 의 src characters) */
+    private static final String OUTPUT_CODE_E6 = "- E6·M6: create exactly the src/ paths in the blueprint's neededFiles. "
+            + "Do not create NOTES.md (another stage writes it) or any other file; the fillers paths are written by another stage. "
+            + "The src files together have the number of characters given as src characters under [Task parameters], counting every character of the files; stay inside this range (over the upper end the task is rejected). "
+            + "Reach the size with domain content (more fields of the record, a summary or display method, input parsing the api needs), never with layers of guards around the same value. "
+            + "Validate an input once where it enters. This overrides any file-count statement.\n";
 
     /** 2단계(BIZ) 작성 ① 요청 글: 설명·요구사항·후속 질문만(문서는 문서별 호출이 쓴다) */
     static final String WRITING_BIZ_BRIEF = """

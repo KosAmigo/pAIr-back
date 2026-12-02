@@ -155,10 +155,36 @@ class OutputCaseServiceTest {
         assertThat(bp).contains("[Cases]\nsample: 2, required: 6, optional: 3", "commandList", "targetsFlaw", "INT=long")
                 .doesNotContain("JUnit", "public test test/", "hidden tests)", "XTest.java");
         assertThat(TaskPromptService.outputDepth(20, false)).doesNotContain("hidden tests", "E6");
-        for (String p : List.of(OutputPromptService.writing(), OutputPromptService.code("작게"), OutputPromptService.answer(40), OutputPromptService.CASES,
+        for (String p : List.of(OutputPromptService.writing(), TaskPromptService.outputCode("작게", false, 40, 1000), OutputPromptService.answer(40), OutputPromptService.CASES,
                 TaskPromptService.outputCode("작게", true, 40, 1000))) {
             assertThat(p).doesNotContainIgnoringCase("junit").doesNotContainIgnoringCase("hidden test").doesNotContain("assert", "@Test", "test/");
         }
         assertThat(OutputPromptService.writing()).contains(OutputPromptService.WRITING_TO, OutputPromptService.WRITING_TABLE_TO);
+    }
+
+    @Test
+    @DisplayName("캐시: 시작 코드 프롬프트는 과제별 값(규모, src 글자 수)이 끝 [Task parameters] 에만 있어 과제가 달라도 앞부분이 같다")
+    void codePromptKeepsTaskValuesAtTheEnd() {
+        for (boolean e6 : List.of(false, true)) {
+            String a = TaskPromptService.outputCode(TaskPromptService.outputDepth(20, e6), e6, 20, 800);
+            String b = TaskPromptService.outputCode(TaskPromptService.outputDepth(60, e6), e6, 60, 3000);
+            int cut = a.indexOf("\n[Task parameters]");
+            assertThat(cut).isPositive();
+            assertThat(b).startsWith(a.substring(0, cut + "\n[Task parameters]".length()));
+            assertThat(a.substring(cut)).contains("Size: ");
+        }
+        assertThat(TaskPromptService.outputCode("x", true, 40, 1000)).contains("src characters: ");
+    }
+
+    @Test
+    @DisplayName("1차 품질 규칙이 출력 비교형에도: 판단 요청 문구 다양화, 설명 말투 ~다, 마감 사이 값 금지(사례), 같은 값 반복 방어 코드 금지")
+    void firstQualityRulesCarryOver() {
+        String writing = OutputPromptService.writing();
+        assertThat(writing).contains("정하고 선택한 이유를 설명하세요", "One ending style in the description");
+        assertThat(TaskPromptService.devOutputBlueprint(40, TaskPromptService.outputDepth(40, false), false))
+                .contains("Cutoff rules", "A case input must be at or before the latest recorded value");
+        for (boolean e6 : List.of(false, true)) {
+            assertThat(TaskPromptService.outputCode("x", e6, 40, 1000)).contains("Never guard the same value again and again", "Long.MAX_VALUE");
+        }
     }
 }
