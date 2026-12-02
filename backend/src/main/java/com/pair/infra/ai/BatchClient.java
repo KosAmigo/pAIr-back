@@ -328,7 +328,12 @@ public class BatchClient {
     }
 
     /** 배치 결과 하나에서 꺼낸 답. ok=false 면 error 에 이유. */
-    public record Answer(boolean ok, String text, long inputTokens, long outputTokens, long cachedInputTokens, String finishReason, String error) {}
+    public record Answer(boolean ok, String text, long inputTokens, long outputTokens, long cachedInputTokens, long cacheWriteTokens, String finishReason, String error) {
+
+        public Answer(boolean ok, String text, long inputTokens, long outputTokens, long cachedInputTokens, String finishReason, String error) {
+            this(ok, text, inputTokens, outputTokens, cachedInputTokens, 0, finishReason, error);
+        }
+    }
 
     /** Anthropic 결과: 생각 블록 뒤에 오는 마지막 text 블록을 답으로 쓴다(일반 채점과 같음). */
     public static Answer fromAnthropic(JsonNode result) {
@@ -343,7 +348,7 @@ public class BatchClient {
         JsonNode u = msg.path("usage");
         long read = u.path("cache_read_input_tokens").asLong();
         long write = u.path("cache_creation_input_tokens").asLong();
-        return new Answer(true, text, u.path("input_tokens").asLong() + read + write, u.path("output_tokens").asLong(), read,
+        return new Answer(true, text, u.path("input_tokens").asLong() + read + write, u.path("output_tokens").asLong(), read, write,
                 msg.path("stop_reason").asText("none"), null);
     }
 

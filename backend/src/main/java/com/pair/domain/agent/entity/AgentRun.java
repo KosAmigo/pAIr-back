@@ -63,6 +63,9 @@ public class AgentRun {
     @Column(name = "cached_input_tokens", nullable = false)
     private long cachedInputTokens;
 
+    @Column(name = "cache_write_input_tokens", nullable = false)
+    private long cacheWriteInputTokens;
+
     @Column(name = "started_at", nullable = false)
     private Instant startedAt;
 
@@ -77,12 +80,13 @@ public class AgentRun {
         this.startedAt = startedAt;
     }
 
-    public void progress(int steps, int toolCalls, long inputTokens, long outputTokens, long cachedInputTokens) {
+    public void progress(int steps, int toolCalls, long inputTokens, long outputTokens, long cachedInputTokens, long cacheWriteInputTokens) {
         this.stepCount = steps;
         this.toolCallCount = toolCalls;
         this.inputTokens = inputTokens;
         this.outputTokens = outputTokens;
         this.cachedInputTokens = cachedInputTokens;
+        this.cacheWriteInputTokens = cacheWriteInputTokens;
     }
 
     public void finish(Status status, String verdict, String reason, Instant at) {

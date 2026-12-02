@@ -86,7 +86,7 @@ public class ScoringResultRepository {
         Map<String, Long> callIds = new HashMap<>();
         for (ScoringService.JudgeUsage c : judgeCalls) {
             JudgeCall rec = calls.save(new JudgeCall(scoringId, cut(c.model(), 50),
-                    (int) c.input(), (int) c.output(), (int) c.cached(), c.batch()));
+                    (int) c.input(), (int) c.output(), (int) c.cached(), (int) c.cacheWrite(), c.batch()));
             callIds.put(c.judge(), rec.getId());
         }
         List<Check> applicable = RubricService.checksFor(dev);

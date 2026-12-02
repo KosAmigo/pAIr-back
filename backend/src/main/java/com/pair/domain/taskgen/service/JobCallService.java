@@ -134,19 +134,19 @@ public final class JobCallService {
      * via 가 BATCH 면 배치로 받은 결과. 같은 자리(작업, 해시, nth)에 배치 대기(PENDING) 행이 있으면 그 행을 DONE 으로 바꾼다
      * (대기 초과로 배치에서 빼고 바로 부른 결과도 같은 행에 들어간다)
      */
-    void save(String hash, int nth, String stage, String label, String model, Object value, long inputTokens, long outputTokens, long cachedInputTokens, String via, long waitedMs) {
+    void save(String hash, int nth, String stage, String label, String model, Object value, long inputTokens, long outputTokens, long cachedInputTokens, long cacheWriteTokens, String via, long waitedMs) {
         try {
             String vendor = vendorOrEmpty(model);
             String result = json.writeValueAsString(value);
             var existing = repo.findByJobIdAndInputHashAndNth(jobId, hash, nth);
             if (existing.isPresent()) {
                 TaskGenCall c = existing.get();
-                c.done(via, vendor, result, inputTokens, outputTokens, cachedInputTokens, waitedMs);
+                c.done(via, vendor, result, inputTokens, outputTokens, cachedInputTokens, cacheWriteTokens, waitedMs);
                 repo.save(c);
                 return;
             }
             TaskGenCall c = new TaskGenCall(UUID.randomUUID().toString(), jobId, hash, nth, stage, label, vendor, result, inputTokens, outputTokens, Instant.now());
-            if (!StageUsageDto.DIRECT.equals(via) || waitedMs > 0) c.done(via, vendor, result, inputTokens, outputTokens, cachedInputTokens, waitedMs);
+            if (!StageUsageDto.DIRECT.equals(via) || waitedMs > 0) c.done(via, vendor, result, inputTokens, outputTokens, cachedInputTokens, cacheWriteTokens, waitedMs);
             repo.save(c);
         } catch (Exception e) {
             log.warn("호출 결과를 저장하지 못했습니다(생성은 계속): {}", e.getMessage());

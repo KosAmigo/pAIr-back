@@ -98,7 +98,7 @@ public final class BatchCallService implements ScoringService.Calls {
         if (!a.ok()) throw new AiUnavailableException(base.name() + " 채점 배치 실패: " + a.error());
         if (a.text().isBlank()) throw new AiUnavailableException(base.name() + " 채점 배치 응답이 비어 있습니다 (finish=" + a.finishReason() + ").");
         try {
-            return new Judge.Result<>(converter.convert(a.text()), a.inputTokens(), a.outputTokens(), a.cachedInputTokens());
+            return new Judge.Result<>(converter.convert(a.text()), a.inputTokens(), a.outputTokens(), a.cachedInputTokens(), a.cacheWriteTokens());
         } catch (RuntimeException e) {
             throw new AiUnavailableException(base.name() + " 채점 배치 결과를 읽지 못했습니다: " + e.getMessage());
         }
