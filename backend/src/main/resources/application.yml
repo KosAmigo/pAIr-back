@@ -399,10 +399,10 @@ pair:
 
   # 응시자 코드 테스트 실행
   run:
-    # local(기본) = 이 서버의 JVM 에서 바로 실행. 격리가 없어 개발용으로만 쓴다
-    # docker = 실행마다 격리 컨테이너(sh docker/sandbox/build.sh 로 pair-sandbox 이미지 필요). 앱과 샌드박스를 한 서버에 둘 때의 배포값
-    # remote = 별도 샌드박스 서버에 맡김(아래 remote-url, remote-token). 앱 서버에는 DB·API 키가 있고 샌드박스 서버에는 없다
-    mode: ${PAIR_RUN_MODE:local}
+    # docker(기본) = 실행마다 격리 컨테이너. 이 서버에 Docker 와 pair-sandbox 이미지가 필요하다(sh docker/sandbox/build.sh). Python·C++ 도 이 방식으로 돈다
+    # local = 이 서버의 JVM 에서 바로 실행. 격리가 없고 Java 만 되므로 Docker 없는 개발·테스트용(PAIR_RUN_MODE=local)
+    # remote = 운영값. 별도 샌드박스 서버에 맡김(아래 remote-url, remote-token). 앱 서버에는 DB·API 키가 있고 샌드박스 서버에는 없다
+    mode: ${PAIR_RUN_MODE:docker}
     timeout-seconds: 30
     docker-bin: docker
     docker-image: pair-sandbox
