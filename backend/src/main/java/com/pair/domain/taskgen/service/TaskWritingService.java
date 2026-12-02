@@ -321,6 +321,33 @@ final class TaskWritingService {
                 + String.join(" / ", bad.subList(0, Math.min(5, bad.size()))), GenCheckResultDto.WARN);
     }
 
+    /** 응시자에게 하는 요청 문장 끝(말투 비교에서 뺀다) */
+    private static final Pattern REQUEST_END = Pattern.compile("(세요|주세요|십시오|시오)[.!]?$");
+    private static final Pattern FORMAL_END = Pattern.compile("(습니다|입니다|니다)[.!]?$");
+    private static final Pattern PLAIN_END = Pattern.compile("다[.!]?$");
+    /** 과제마다 되풀이되던 판단 요청 문구(Q2, 설명 문장 틀) */
+    private static final Pattern STOCK_JUDGMENT = Pattern.compile("정하고\\s*선택한\\s*이유를\\s*설명하세요");
+
+    /**
+     * DEV 설명의 말투(경고만, Q2). 요청 문장("~하세요")을 뺀 문장 중 "~습니다"와 "~다"가 섞였거나,
+     * 판단 요청이 과제마다 같던 "…정하고 선택한 이유를 설명하세요" 문구이면 경고한다
+     */
+    static GenCheckResultDto descriptionStyleCheck(List<String> description) {
+        List<String> formal = new ArrayList<>();
+        int plain = 0;
+        List<String> problems = new ArrayList<>();
+        for (String s : sentences(String.join("\n", description))) {
+            if (s.contains("→")) continue;
+            if (STOCK_JUDGMENT.matcher(s).find()) problems.add("과제마다 같은 판단 요청 문구: " + s);
+            if (REQUEST_END.matcher(s).find()) continue;
+            if (FORMAL_END.matcher(s).find()) formal.add(s);
+            else if (PLAIN_END.matcher(s).find()) plain++;
+        }
+        if (!formal.isEmpty() && plain > 0) problems.addFirst("~다 문장 사이에 ~습니다 문장이 섞임: " + formal.getFirst());
+        if (problems.isEmpty()) return new GenCheckResultDto(TaskPipelineService.DESC_STYLE_CHECK, true, "설명이 한 가지 말투이고 판단 요청이 과제에 맞는 문구입니다.", GenCheckResultDto.WARN);
+        return new GenCheckResultDto(TaskPipelineService.DESC_STYLE_CHECK, false, String.join(" / ", problems.stream().limit(3).toList()), GenCheckResultDto.WARN);
+    }
+
     private static final Pattern REVIEW_VERB = Pattern.compile("검토|대조|확인|점검|살펴|검증|비교");
     /** ④ "기존 마감일 계산을 확정 대장과 대조", "기존 조회 결과 점검", "지급 내역을 대조하는 작업" */
     private static final Pattern EXISTING_NOUN = Pattern.compile("기존[^.。\n]{0,40}?(계산|동작|결과|합계|처리|로직|구현|코드|기능|조회|판정|지급액|금액|산정|집계|마감일|발급|규칙)");
