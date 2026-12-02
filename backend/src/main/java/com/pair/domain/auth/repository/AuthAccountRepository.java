@@ -14,6 +14,11 @@ import jakarta.persistence.LockModeType;
 
 /** 회원 이메일을 대소문자 구분 없이 조회하고 중복 가입을 확인한다. */
 public interface AuthAccountRepository extends JpaRepository<AuthAccount, Long> {
+    /** 탈퇴한 지 cutoff 이전이고 응시 기록을 아직 비우지 않은 회원(오래된 탈퇴부터) */
+    @Query("select a from AuthAccount a where a.memberStatus = 'WITHDRAWN' and a.deletedAt <= :cutoff and a.recordsPurgedAt is null order by a.deletedAt")
+    java.util.List<AuthAccount> findWithdrawnDue(@org.springframework.data.repository.query.Param("cutoff") java.time.Instant cutoff,
+            org.springframework.data.domain.Pageable page);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<AuthAccount> findByEmailIgnoreCase(String email);
     boolean existsByEmailIgnoreCase(String email);

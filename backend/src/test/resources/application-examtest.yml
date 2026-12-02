@@ -27,6 +27,8 @@ pair:
   toss:
     expiration-enabled: false
     refund-recheck-enabled: false   # 환불 자동 재확인 주기 작업을 끈다(다른 테스트의 REFUNDING 행을 몰래 건드리지 않게). 동작은 recheckStaleRefunds 를 직접 불러 확인한다
+  retention:
+    purge-enabled: false   # 탈퇴 기록 파기 주기 작업을 끈다(다른 테스트의 데이터를 몰래 비우지 않게). 동작은 purge(now) 를 직접 불러 확인한다
   scoring:
     recovery-enabled: false   # 끊긴 채점 복구 주기 작업을 끈다(다른 테스트의 SCORING 응시를 몰래 다시 맡기지 않게). 동작은 recover() 를 직접 불러 확인한다
   taskgen:

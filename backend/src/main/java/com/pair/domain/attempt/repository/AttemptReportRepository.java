@@ -4,6 +4,11 @@ import com.pair.domain.attempt.entity.AttemptReport;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface AttemptReportRepository extends JpaRepository<AttemptReport, Long> {
+    /** 리포트 내용만 바꾼다. 갱신 시각(updatedAt)은 그대로 둔다: MMR 반영 순서가 이 시각을 쓴다. 바뀐 행 수 */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true, clearAutomatically = true)
+    @org.springframework.data.jpa.repository.Query("update AttemptReport r set r.report = :report where r.attemptId = :id")
+    int replaceReport(@org.springframework.data.repository.query.Param("id") Long id, @org.springframework.data.repository.query.Param("report") String report);
+
 
     /** 관리자 통계: 응시 모드와 리포트 JSON (점수는 서비스에서 읽는다) */
     interface ModeReport {
