@@ -170,8 +170,6 @@ public class RatingService {
         return AttemptRatingResponse.of("PENDING", needed);
     }
 
-    // ── 시즌·표시 (랭킹 화면) ─────────────
-
     /** 지금 시즌 번호 */
     public int currentSeason() {
         return seasonOf(Instant.now());
@@ -221,7 +219,7 @@ public class RatingService {
         return props.tierRewards();
     }
 
-    // ── 계산 (단위 테스트용으로 패키지 공개) ─────────────
+    // 아래 계산 메서드는 단위 테스트용으로 패키지 공개
 
     /** 기대 점수 E = 1 / (1 + 10^((과제 − 사용자) / 400)) */
     static double expected(double userMmr, double taskRating) {

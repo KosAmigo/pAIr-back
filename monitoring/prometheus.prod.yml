@@ -1,4 +1,4 @@
-# 운영 서버용 Prometheus 설정 (docker-compose.prod.yml 의 prometheus). 같은 Compose 네트워크의 백엔드 지표 포트(8181)만 읽는다.
+# 운영 서버용 Prometheus 설정 (docker-compose.prod.yml 의 prometheus). 같은 Compose 네트워크의 백엔드(블루·그린) 지표 포트(8181)만 읽는다.
 # 개발용은 prometheus.yml (내 PC 의 백엔드를 읽는 host.docker.internal 대상이 들어 있다).
 global:
   scrape_interval: 15s
@@ -8,7 +8,14 @@ rule_files:
   - /etc/prometheus/alerts.yml
 
 scrape_configs:
+  # 블루·그린 둘 다 읽는다. 꺼 둔 색은 up=0 으로 보이지만 경고 규칙에 up 을 쓰는 것이 없어 영향이 없다.
+  # 두 색이 같이 떠 있는 동안(드레인, 최대 7분)은 DB 에서 세는 지표(pair_grading_pending 등)가 두 번 나온다
   - job_name: pair-backend
     metrics_path: /actuator/prometheus
     static_configs:
-      - targets: ["backend:8181"]
+      - targets: ["backend-blue:8181"]
+        labels:
+          color: blue
+      - targets: ["backend-green:8181"]
+        labels:
+          color: green

@@ -146,8 +146,6 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
         health.onChange(this::onHealthChanged);
     }
 
-    // ── 연결 ──
-
     @Override
     public void afterConnectionEstablished(WebSocketSession raw) {
         raw.getAttributes().put(DECORATED, new ConcurrentWebSocketSessionDecorator(raw, SEND_TIME_LIMIT_MS, SEND_BUFFER_LIMIT));
@@ -287,8 +285,6 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
         }
     }
 
-    // ── 프레임 ──
-
     @Override
     protected void handleBinaryMessage(@NonNull WebSocketSession raw, @NonNull BinaryMessage message) {
         Room room = (Room) raw.getAttributes().get(ROOM);
@@ -370,8 +366,6 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
         sendJson(decorated(raw), json.createObjectNode().put("type", "error").put("code", code).put("message", "이 프레임은 받지 않았습니다."));
     }
 
-    // ── 추론 서버가 보내는 것 (InferenceClient.Listener) ──
-
     /** 입장 점검 중 받은 마지막 휴대폰 사진. 연결이 없거나 시험이 이미 시작됐으면 비어 있다 */
     public java.util.Optional<byte[]> latestCheckPhone(long participantId) {
         Room room = byParticipant.get(participantId);
@@ -437,8 +431,6 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
         return out;
     }
 
-    // ── 추론 서버 등록·상태 ──
-
     /** 추론 서버에 이 응시자의 세션을 등록한다 (비동기). 자리가 없으면 감독 중단(NO_CAPACITY) 후보가 된다 */
     private void startInference(Room room) {
         room.lastStartTry = clock.millis();
@@ -473,8 +465,6 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
             sendStatus(room);
         }
     }
-
-    // ── 점검 주기 ──
 
     @Scheduled(fixedDelay = 2_000)
     void sweep() {
@@ -621,8 +611,6 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
             // 종료 중이다
         }
     }
-
-    // ── 메시지 ──
 
     private ObjectNode ready(Room room, String role) {
         ObjectNode rate = json.createObjectNode().put("fps", props.rateFps());
