@@ -345,11 +345,14 @@ class MaterialLimitTest {
         var run = new DevPipelineService(ai, E6).start(DEV_FORM);
         DevDraftDto d = run.create(s -> {});
 
-        assertThat(ai.order).containsExactly(BlueprintDto.class, com.pair.domain.taskgen.dto.DevWritingDto.class, com.pair.domain.taskgen.dto.DevCodeDto.class,
+        // 설계도만 보는 검사(결함 근거 파일 수, 헷갈리는 자료 비율)에 걸리면 설계도를 한 번 더 받는다: 앞의 설계도 호출 수는 고정하지 않는다
+        int bp = (int) ai.order.stream().filter(BlueprintDto.class::equals).count();
+        assertThat(bp).isBetween(1, 3);
+        assertThat(ai.order.subList(bp, ai.order.size())).containsExactly(com.pair.domain.taskgen.dto.DevWritingDto.class, com.pair.domain.taskgen.dto.DevCodeDto.class,
                 com.pair.domain.taskgen.dto.DevAnswerDto.class, FillerDto.class, FillerDto.class, FillerDto.class, FillerDto.class);
-        assertThat(ai.models.get(4)).isEqualTo("gpt-6.1-terra");
+        assertThat(ai.models.get(bp + 3)).isEqualTo("gpt-6.1-terra");
         assertThat(run.usage()).extracting("stage").contains("FILLER");
-        assertThat(ai.users.get(4)).doesNotContain("double", "부동소수점", "totalsExactly");
+        assertThat(ai.users.get(bp + 3)).doesNotContain("double", "부동소수점", "totalsExactly");
         assertThat(d.files()).extracting(DevDraftDto.FileDraft::path).contains("src/shop/Filler1.java", "src/shop/Filler4.java");
         assertThat(run.checks()).filteredOn(c -> c.name().equals(TaskPipelineService.M6_NEEDED_CHECK) || c.name().equals(TaskPipelineService.M6_TOTAL_CHECK))
                 .hasSize(2).allSatisfy(c -> assertThat(c.ok()).as(c.detail()).isTrue());

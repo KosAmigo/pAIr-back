@@ -57,8 +57,9 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         if (n.equals(TaskPipelineService.BLUEPRINT_SENTENCE_CHECK)) return EnumSet.of(Stage.BLUEPRINT);
         if (n.equals(TaskPipelineService.M6_TOTAL_CHECK)) return EnumSet.of(Stage.FILLER);
         if (n.equals(BizCheckService.SOLVE)) return EnumSet.of(Stage.WRITING);
-        if (n.equals(BizCheckService.CALC_NUMBERS) || n.equals(BizSoloSolveService.NO_DATA_NAME)) return EnumSet.of(Stage.WRITING);
-        if (n.equals(BizCheckService.CALC) || n.equals(BizCheckService.SOURCES) || n.equals(BizCheckService.WRONG_ANSWERS)
+        if (n.equals(BizSoloSolveService.NO_DATA_NAME)) return EnumSet.of(Stage.WRITING);
+        // 계산식 숫자는 자료의 숫자표에서만 나오므로 글이 아니라 정답 쪽(계산식)이 틀린 것이다
+        if (n.equals(BizCheckService.CALC) || n.equals(BizCheckService.CALC_NUMBERS) || n.equals(BizCheckService.SOURCES) || n.equals(BizCheckService.WRONG_ANSWERS)
                 || n.equals(BizCheckService.HIDDEN_FLAW) || n.equals(BizCheckService.TRAP_QUESTION)) return EnumSet.of(Stage.ANSWER);
         if (n.equals(TaskPipelineService.MENTION_CHECK) || n.equals(TaskPipelineService.FILLER_CHECK) || n.equals(TaskPipelineService.GEN_META_CHECK)) return EnumSet.of(Stage.WRITING);
         if (n.equals(TaskWritingService.CIRCULAR_CHECK)) return EnumSet.of(Stage.WRITING);
@@ -67,9 +68,25 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         if (n.equals(BizCheckService.FOLLOW_UP) || n.equals(TaskPipelineService.DUPLICATE_CHECK) || n.equals(TaskPipelineService.META_CHECK)) return EnumSet.of(Stage.WRITING);
         if (n.equals(BizCheckService.TRAP) || n.equals(BizCheckService.LEAK) || n.equals(BizCheckService.JUDGMENT) || n.equals(TaskPipelineService.FACTS_CHECK)
                 || n.equals(TaskPipelineService.BASIS_CHECK) || n.equals(BizNumbersService.NAME)) return EnumSet.of(Stage.WRITING);
-        if (n.equals(BizQuestionService.CHECK) || n.equals(TaskPipelineService.CHOICE_CHECK)) return EnumSet.of(Stage.QUESTIONS);
+        if (n.equals(TaskPipelineService.CHOICE_CHECK)) return EnumSet.of(Stage.BLUEPRINT); // 보기는 설계도 사례와 코드가 만든다
+        if (n.equals(BizQuestionService.CHECK)) return EnumSet.of(Stage.QUESTIONS);
         if (n.equals(TaskPipelineService.SOURCE_PATH_CHECK)) return EnumSet.of(Stage.ANSWER);
         return EnumSet.noneOf(Stage.class);
+    }
+
+    /** 설계도 분량 계획(BizLengthService.plan)의 필요한 묶음이 맥락 한도의 NEEDED_MAX_RATIO 를 넘는가 */
+    static boolean neededPlanOver(BlueprintDto bp, int minutes) {
+        int max = (int) Math.floor(com.pair.domain.task.dto.AiLimitsDto.forMinutes(minutes).contextChars() * MaterialGateService.NEEDED_MAX_RATIO);
+        return BizLengthService.plan(bp, minutes).neededTotal() > max;
+    }
+
+    /** 이 설계도의 관련 적은 자료 경로가 상세에 든 형식 실패는 관련 적은 자료를 만든 단계로: 필요한 문서 쪽(작성)과 달리 관련 적은 자료만 다시 만든다 */
+    static Set<Stage> ownersFor(GenCheckResultDto c, BlueprintDto bp) {
+        if (bp != null && !c.ok() && BizCheckService.FORMAT.equals(c.name()) && c.detail() != null
+                && nz(bp.fillers()).stream().anyMatch(f -> f.path() != null && c.detail().contains(f.path()))) {
+            return EnumSet.of(Stage.FILLER);
+        }
+        return owners(c);
     }
 
     /**
@@ -100,7 +117,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
 
         @Override
         Function<GenCheckResultDto, Set<Stage>> owners() {
-            return BizPipelineService::owners;
+            return c -> ownersFor(c, bp);
         }
 
         @Override
@@ -138,6 +155,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                     writing = rewriteDocs(TaskWritingService.fillerFeedback(filler), filler);
                 }
                 writing = polishStyle(writing);
+                earlyWritingGate(onStep);
             }
             if (st.contains(Stage.QUESTIONS)) {
                 onStep.accept(GenStepDto.of(GenStep.QUESTIONS, STEP_QUESTIONS));
@@ -278,6 +296,11 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             for (var doc : d.documents()) m.put(doc.path(), attachedText(doc.pages()));
             for (var f : d.csvFiles()) m.put(f.path(), f.content() == null ? "" : f.content());
             return m;
+        }
+
+        @Override
+        List<GenCheckResultDto> blueprintOnlyChecks(BlueprintDto b) {
+            return e6 ? List.of(MaterialGateService.evidence(b), MaterialGateService.confusing(b)) : List.of();
         }
 
         /** 설계도 코드 검사 + (E6·M6 켜짐) 필요한 묶음·관련 적은 자료 목록 검사 */
@@ -469,25 +492,60 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             return sb.toString();
         }
 
+        /** 설계도가 계획한 필요한 묶음이 이미 한도의 70% 를 넘는가: 그러면 글이 아니라 설계도(CSV·문서 계획)가 원인이다. 아니면 글이 계획보다 길게 쓰인 것이다 */
+        private boolean neededPlanOver() {
+            return BizPipelineService.neededPlanOver(bp, form.minutes());
+        }
+
+        private String documentText() {
+            StringBuilder docText = new StringBuilder();
+            writing.documents().forEach(d -> d.pages().forEach(p -> docText.append(PdfMarkdownService.plain(p)).append('\n')));
+            return docText.toString();
+        }
+
+        /**
+         * 작성 결과(설명·요구사항·문서)만 보는 코드 검사. 작성 직후 한 번(earlyWritingGate) 돌려 걸리면 문항·정답 쪽을 만들기 전에 작성만 다시 하고,
+         * 마지막에도 같은 검사를 최종 결과로 남긴다
+         */
+        private List<GenCheckResultDto> writingOnlyChecks() {
+            List<GenCheckResultDto> out = new ArrayList<>();
+            out.add(DocKindService.check(bp, writing.documents()));
+            out.add(DocKindService.voiceCheck(bp, writing.documents()));
+            out.add(CompanyRosterService.check(bp, writing.documents()));
+            out.add(BizCheckService.shapeCheck(bp, writing.documents()));
+            out.add(TaskWritingService.factsCheck(bp, visibleText(), "")); // 함정 근거와 사례 근거도 설계도에서 사실 목록에 들어가므로 이 검사가 함께 본다
+            List<String> pages = new ArrayList<>();
+            writing.documents().forEach(doc -> doc.pages().forEach(pg -> pages.add(PdfMarkdownService.plain(pg))));
+            out.add(TaskWritingService.duplicateCheck(pages, String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()), bp));
+            String docText = documentText();
+            out.add(TaskWritingService.metaCheck(docText));
+            out.add(TaskWritingService.fillerCheck(docText));
+            out.add(styleWarning(TaskWritingService.circularCheck(writing.documents().stream().map(doc -> doc.pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList())));
+            out.add(BizNumbersService.documentsCheck(bp, writing.documents()));
+            return out;
+        }
+
+        /**
+         * 작성 직후 게이트: 작성 결과만 보는 검사가 실패하면 문항·정답 쪽을 만들기 전에 작성만 한 번 다시 한다(걸린 글을 문항·정답 쪽에 쓰고 버리지 않으려고).
+         * 한 번만 하고, 그래도 걸리면 평소처럼 마지막 검사가 잡아 다시 만들기 예산으로 이어진다
+         */
+        private void earlyWritingGate(Consumer<GenStepDto> onStep) {
+            List<GenCheckResultDto> failed = writingOnlyChecks().stream().filter(GenCheckResultDto::needsRegeneration).toList();
+            if (failed.isEmpty()) return;
+            blueprintFixes.add("작성 직후 검사에 걸려 문항·정답 쪽을 만들기 전에 작성만 다시 함: " + failed.stream().map(GenCheckResultDto::name).collect(java.util.stream.Collectors.joining(", ")));
+            onStep.accept(GenStepDto.of(GenStep.WRITING, STEP_WRITING + " (다시)"));
+            String feedback = TaskWritingService.writerFeedback(failed, visibleText());
+            boolean shapeOnly = failed.stream().allMatch(c -> BizCheckService.SHAPE.equals(c.name()));
+            writing = polishStyle(shapeOnly ? fixShape(feedback) : write(feedback));
+        }
+
         private List<GenCheckResultDto> preChecks(List<BizDraftDto.QuestionDraft> assembled, BizDraftDto draft) {
             List<String> problems = blueprintProblems(bp);
             List<GenCheckResultDto> out = new ArrayList<>();
             out.add(problems.isEmpty() ? new GenCheckResultDto(BLUEPRINT_CHECK, true, "설계도와 숫자표가 정합합니다.")
                     : new GenCheckResultDto(BLUEPRINT_CHECK, false, String.join(" / ", problems)));
-            out.add(DocKindService.check(bp, writing.documents()));
-            out.add(DocKindService.voiceCheck(bp, writing.documents()));
-            out.add(CompanyRosterService.check(bp, writing.documents()));
-            out.add(BizCheckService.shapeCheck(bp, writing.documents()));
-            out.add(TaskWritingService.factsCheck(bp, visibleText(), ""));
-            out.add(TaskWritingService.basisCheck(bp, visibleText()));
-            List<String> pages = new ArrayList<>();
-            writing.documents().forEach(doc -> doc.pages().forEach(pg -> pages.add(PdfMarkdownService.plain(pg))));
-            out.add(TaskWritingService.duplicateCheck(pages, String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()), bp));
-            StringBuilder docText = new StringBuilder();
-            writing.documents().forEach(d -> d.pages().forEach(p -> docText.append(PdfMarkdownService.plain(p)).append('\n')));
-            out.add(TaskWritingService.metaCheck(docText.toString()));
-            out.add(TaskWritingService.fillerCheck(docText.toString()));
-            out.add(styleWarning(TaskWritingService.circularCheck(writing.documents().stream().map(doc -> doc.pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList())));
+            out.addAll(writingOnlyChecks());
+            String docText = documentText();
             if (filler != null) {
                 List<String> fillerTexts = FillerService.bizDocs(filler, bp).stream()
                         .map(doc -> doc.pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList();
@@ -514,7 +572,6 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             han.put("[정답]", StageCallService.json(answer));
             if (e6 && filler != null) han.put("[관련 적은 자료]", StageCallService.json(filler));
             out.add(TaskWritingService.hanCheck(han));
-            out.add(BizNumbersService.documentsCheck(bp, writing.documents()));
             out.add(BizQuestionService.check(bp, questions));
             out.add(AnswerChoiceService.check(assembled));
             List<String> badSources = TaskAssemblyService.bizSourceProblems(bp, writing, assembled);
@@ -523,7 +580,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             if (e6) { // E6·M6: 필요한 묶음은 한도의 70% 이하, 자료 전체는 한도의 1.5배 이상
                 var mats = materials(draft);
                 var needed = MaterialGateService.needed(bp, mats, limits);
-                out.add(needed.ok() ? needed : needed.withStages("BLUEPRINT"));
+                out.add(needed.ok() ? needed : needed.withStages(neededPlanOver() ? "BLUEPRINT" : "WRITING"));
                 out.add(MaterialGateService.neededMin(bp, mats, limits));
                 out.add(MaterialGateService.evidence(bp));
                 out.add(MaterialGateService.confusing(bp));

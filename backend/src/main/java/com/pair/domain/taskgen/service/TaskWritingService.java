@@ -289,7 +289,7 @@ final class TaskWritingService {
     }
 
     /** 한자 검사 글 표시 → 그 글을 만든 단계 */
-    private static final Map<String, String> HAN_TAG_STAGE = Map.of("[설계도]", "BLUEPRINT", "[작성]", "WRITING", "[코드]", "CODE",
+    private static final Map<String, String> HAN_TAG_STAGE = Map.of("[설계도]", "BLUEPRINT", "[작성]", "WRITING", "[코드]", "CODE", "[사례]", "CASES",
             "[문항]", "QUESTIONS", "[정답]", "ANSWER", "[관련 적은 자료]", "FILLER");
 
     /** 한국어 글에 한자(중국어 글자)가 섞였는지. parts 는 [단계 표시] → 그 단계가 만든 글. 상세 앞의 표시가 다시 돌릴 단계를 가른다 */

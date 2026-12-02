@@ -107,6 +107,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         if (st.contains(Stage.WRITING)) {
             onStep.accept(GenStepDto.of(GenStep.WRITING, TaskPipelineService.STEP_WRITING));
             writing = write(restart ? "" : TaskWritingService.writerFeedback(p.byStage().get(Stage.WRITING), modelText()));
+            earlyWritingGate();
         }
         if (st.contains(Stage.CODE)) {
             onStep.accept(GenStepDto.of(GenStep.CODE, TaskPipelineService.STEP_CODE));
@@ -163,6 +164,11 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         List<String> problems = new ArrayList<>(OutputCaseService.blueprintProblems(plan, b, form.minutes()));
         if (e6) problems.addAll(BlueprintService.materialProblems(b, false, form.minutes()));
         return problems;
+    }
+
+    @Override
+    List<GenCheckResultDto> blueprintOnlyChecks(BlueprintDto b) {
+        return e6 ? List.of(MaterialGateService.evidence(b), MaterialGateService.confusing(b)) : List.of();
     }
 
     @Override
@@ -387,6 +393,18 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         visible.add(new FileDraft(OutputCaseService.JAVA_MAIN, mains.javaMain(commands())));
         visible.addAll(OutputCaseService.visibleFiles(cases));
         return base.withOutput(commands(), cases, visible, OutputCaseService.hiddenFiles(cases));
+    }
+
+    /**
+     * 작성 직후 게이트: 사실·예와 사례 근거 문장이 글에 그대로 있는지(작성 결과만 보는 검사)를 코드·정답 쪽을 만들기 전에 한 번 보고, 빠졌으면 작성만 한 번 다시 한다.
+     * 한 번만 하고, 그래도 걸리면 마지막 검사가 잡는다
+     */
+    private void earlyWritingGate() {
+        List<GenCheckResultDto> failed = List.of(TaskWritingService.factsCheck(bp, modelText(), String.join("\n", writing.requirements())),
+                TaskWritingService.basisCheck(bp, modelText())).stream().filter(GenCheckResultDto::needsRegeneration).toList();
+        if (failed.isEmpty()) return;
+        blueprintFixes.add("작성 직후 검사에 걸려 시작 코드·정답 쪽을 만들기 전에 작성만 다시 함: " + failed.stream().map(GenCheckResultDto::name).collect(java.util.stream.Collectors.joining(", ")));
+        writing = write(TaskWritingService.writerFeedback(failed, modelText()));
     }
 
     /** 단계 결과를 코드가 확인하는 검사. 테스트에 기대던 검사(예 표, 숨은 테스트 이름·틀·호출)는 출력 비교형에 없어 뺐다(사례 검사가 대신한다) */

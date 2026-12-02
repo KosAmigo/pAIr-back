@@ -340,7 +340,8 @@ public final class BizCheckService {
             if (isSumOfOthers(values, k)) bad.add("Q" + shortNo.get(k) + " 의 답이 다른 단답들의 합·차입니다(합산 문항)");
         }
         return bad.isEmpty() ? ok("같은 함정 계산을 되풀이하거나 합산하는 단답이 없습니다.")
-                : fail(String.join(" / ", bad) + ". 같은 함정을 묻는 단답은 " + MAX_SAME_TRAP_SHORTS + "개까지, 나머지는 다른 계산이나 판단 문항으로 바꾸세요.").withStages("BLUEPRINT");
+                : fail(String.join(" / ", bad) + ". 같은 함정을 묻는 단답은 " + MAX_SAME_TRAP_SHORTS + "개까지, 나머지는 다른 계산이나 판단 문항으로 바꾸세요.")
+                        .withStages(bad.stream().anyMatch(s -> s.contains("합산 문항")) ? "BLUEPRINT" : "ANSWER"); // 열 묶음은 정답 쪽 계산식에서 나오고, 합산은 설계도 사례의 답에서 나온다
     }
 
     private static final Pattern DECIMAL_WORDING = Pattern.compile("소수\\s*([첫둘셋])\\s*째\\s*자리");
@@ -606,6 +607,8 @@ public final class BizCheckService {
         String d = problem == null ? "" : problem;
         GenCheckResultDto r = fail(d);
         if (d.contains("설명(description)") || d.contains("요구사항(requirements)") || d.contains("문서") || d.contains("PDF") || d.contains("쪽") || d.contains("후속")) return r.withStages("WRITING");
+        // 객관식·단답형 개수와 보기 4개는 설계도의 문항 계획과 사례에서 정해진다(문항 글·정답 쪽을 다시 써도 같은 수가 나온다)
+        if (d.contains("객관식이 2개") || d.contains("단답형이 ") || d.contains("보기가 4개")) return r.withStages("BLUEPRINT");
         if (d.contains("객관식") || d.contains("보기") || d.contains("문항")) return r.withStages("QUESTIONS", "ANSWER");
         if (d.contains("체크리스트") || d.contains("단답형") || d.contains("계산식")) return r.withStages("ANSWER");
         return r;

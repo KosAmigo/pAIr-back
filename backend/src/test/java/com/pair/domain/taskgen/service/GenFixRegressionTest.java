@@ -379,12 +379,14 @@ class GenFixRegressionTest {
         qs.add(BizFixtures.shortQ("10월 라이트 매출은?", "1", c, BizFixtures.CSV + "|", BizFixtures.DOC1 + "|1"));
         var r = BizCheckService.trapRepeat(BizFixtures.edit(d, x -> x.questions(qs)));
         assertThat(r.ok()).isFalse();
-        assertThat(r.stages()).containsExactly("BLUEPRINT");
+        assertThat(r.stages()).containsExactly("ANSWER"); // 열 묶음은 정답 쪽 계산식에서 나온다
         assertThat(r.detail()).contains("같은 함정 계산을 되풀이");
         // 합산: 2000 + 21080 = 23080
         var sumQs = new java.util.ArrayList<>(d.questions());
         sumQs.add(BizFixtures.shortQ("두 값의 합은?", "23080", "v(\"자료/매출.csv\", \"월=2026-10;요금제=라이트\", \"월 요금(원)\") * 3 + 17180", BizFixtures.CSV + "|", BizFixtures.DOC1 + "|1"));
-        assertThat(BizCheckService.trapRepeat(BizFixtures.edit(d, x -> x.questions(sumQs))).detail()).contains("합산 문항");
+        var sumResult = BizCheckService.trapRepeat(BizFixtures.edit(d, x -> x.questions(sumQs)));
+        assertThat(sumResult.detail()).contains("합산 문항");
+        assertThat(sumResult.stages()).containsExactly("BLUEPRINT"); // 합산 여부는 설계도 사례의 답에서 정해진다
         assertThat(BizCheckService.isSumOfOthers(java.util.Arrays.asList(300.0, 400.0, 700.0), 2)).isTrue();
         assertThat(BizCheckService.isSumOfOthers(java.util.Arrays.asList(300.0, 400.0, 750.0), 2)).isFalse();
     }

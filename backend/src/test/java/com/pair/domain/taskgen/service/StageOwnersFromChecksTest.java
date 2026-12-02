@@ -30,10 +30,12 @@ class StageOwnersFromChecksTest {
     @DisplayName("BIZ 형식 검사: 문서·설명 → WRITING, 객관식·보기·문항 → QUESTIONS+ANSWER, 체크리스트·단답형 → ANSWER, 그 밖 → 빈 목록")
     void bizFormatStages() {
         assertThat(BizCheckService.formatFail("문서(PDF)가 2개 이상 있어야 합니다.").stages()).containsExactly("WRITING");
-        assertThat(BizCheckService.formatFail("객관식은 보기가 4개여야 합니다: x").stages()).containsExactly("QUESTIONS", "ANSWER");
+        assertThat(BizCheckService.formatFail("객관식은 보기가 4개여야 합니다: x").stages()).containsExactly("BLUEPRINT"); // 보기 수는 설계도 사례가 정한다
+        assertThat(BizCheckService.formatFail("문항의 유형이나 내용이 비어 있습니다.").stages()).containsExactly("QUESTIONS", "ANSWER");
         assertThat(BizCheckService.formatFail("단답형에 계산식(calc)이 없습니다").stages()).containsExactly("ANSWER");
         assertThat(BizCheckService.formatFail("제목이 비어 있습니다.").stages()).isEmpty();
-        assertThat(BizPipelineService.owners(BizCheckService.formatFail("객관식은 보기가 4개여야 합니다: x"))).containsExactlyInAnyOrder(Stage.QUESTIONS, Stage.ANSWER);
+        assertThat(BizPipelineService.owners(BizCheckService.formatFail("객관식은 보기가 4개여야 합니다: x"))).containsExactly(Stage.BLUEPRINT);
+        assertThat(BizPipelineService.owners(BizCheckService.formatFail("문항의 유형이나 내용이 비어 있습니다."))).containsExactlyInAnyOrder(Stage.QUESTIONS, Stage.ANSWER);
     }
 
     @Test
