@@ -5,21 +5,27 @@ package com.pair.domain.taskgen.dto;
  * outputLimit: 출력 한도 끊김 처리. "" 없음, "lowered" 추론 강도를 낮춰 다시 불러 받음, "failed" 낮춰도 끊겨 단계 실패(토큰은 버린 것까지)
  * via: DIRECT(바로 호출) 또는 BATCH(배치, 가격 50%). waitedMs: 배치 창구에서 기다린 시간(ms, 바로 호출은 0).
  * cachedInputTokens: 입력 중 캐시에서 읽은 토큰(inputTokens 에 포함, 할인 가격)
+ * cacheWriteTokens: 입력 중 캐시에 쓴 토큰(Anthropic 만, inputTokens 에 포함, 할증 가격)
  * directReason: 배치 작업인데 바로 호출로 부른 이유(wait 대기 초과, deadline 마감, length 출력 한도 끊김, failed 배치 실패). 아니면 ""
  */
 public record StageUsageDto(String stage, String model, String effort, long inputTokens, long outputTokens, long seconds, String outputLimit,
-        String via, long waitedMs, String directReason, long cachedInputTokens) {
+        String via, long waitedMs, String directReason, long cachedInputTokens, long cacheWriteTokens) {
 
     public static final String DIRECT = "DIRECT";
     public static final String BATCH = "BATCH";
 
     public StageUsageDto(String stage, String model, String effort, long inputTokens, long outputTokens, long seconds, String outputLimit,
+            String via, long waitedMs, String directReason, long cachedInputTokens) {
+        this(stage, model, effort, inputTokens, outputTokens, seconds, outputLimit, via, waitedMs, directReason, cachedInputTokens, 0);
+    }
+
+    public StageUsageDto(String stage, String model, String effort, long inputTokens, long outputTokens, long seconds, String outputLimit,
             String via, long waitedMs, String directReason) {
-        this(stage, model, effort, inputTokens, outputTokens, seconds, outputLimit, via, waitedMs, directReason, 0);
+        this(stage, model, effort, inputTokens, outputTokens, seconds, outputLimit, via, waitedMs, directReason, 0, 0);
     }
 
     public StageUsageDto(String stage, String model, String effort, long inputTokens, long outputTokens, long seconds, String outputLimit) {
-        this(stage, model, effort, inputTokens, outputTokens, seconds, outputLimit, DIRECT, 0, "", 0);
+        this(stage, model, effort, inputTokens, outputTokens, seconds, outputLimit, DIRECT, 0, "", 0, 0);
     }
 
     public StageUsageDto(String stage, String model, String effort, long inputTokens, long outputTokens, long seconds) {

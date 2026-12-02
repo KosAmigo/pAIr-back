@@ -35,6 +35,7 @@ class TaskPipelineServiceTest {
         final List<Class<?>> order = new ArrayList<>();
         final List<String> users = new ArrayList<>();
         final List<String> docUsers = java.util.Collections.synchronizedList(new ArrayList<>());
+        final List<String> patchUsers = new ArrayList<>();
         final List<String> systems = new ArrayList<>();
         final List<String> models = new ArrayList<>();
         final List<String> efforts = new ArrayList<>();
@@ -56,6 +57,12 @@ class TaskPipelineServiceTest {
                 @SuppressWarnings("unchecked")
                 Output<T> clean = new Output<>((T) new com.pair.domain.taskgen.dto.ReviewResultDto(List.of()), 10, 10);
                 return clean;
+            }
+            if (type == com.pair.domain.taskgen.dto.BlueprintPatchDto.class) { // 설계도 부분 수정: 대본이 없으면 빈 패치(덮을 것이 없어 설계도 전체를 다시 받는다)
+                patchUsers.add(user);
+                Deque<Object> q = script.get(type);
+                Object v = q == null ? new com.pair.domain.taskgen.dto.BlueprintPatchDto(List.of()) : q.size() > 1 ? q.poll() : q.peek();
+                return new Output<>((T) v, 100, 20);
             }
             if (type == com.pair.domain.taskgen.dto.DevBlueprintDto.class || type == com.pair.domain.taskgen.dto.BizBlueprintDto.class) {
                 Output<BlueprintDto> o = generate(model, system, user, BlueprintDto.class, maxTokens, effort);
@@ -300,6 +307,26 @@ class TaskPipelineServiceTest {
 
         assertThat(ai.order).startsWith(BlueprintDto.class, BlueprintDto.class, DevWritingDto.class);
         assertThat(ai.users.get(1)).contains("설계도가 아래 문제로 걸렸습니다").contains("사실 목록(facts)이 3개 이상");
+    }
+
+    @Test
+    @DisplayName("설계도 부분 수정: 위반만 고치는 패치를 받아 이전 설계도에 덮고, 설계도 전체를 다시 받지 않는다. 덮은 기록이 blueprintFixes 에 남는다")
+    void blueprintPatchedNotRewritten() throws Exception {
+        BlueprintDto b = devBlueprint();
+        BlueprintDto thin = new BlueprintDto(b.title(), b.summary(), b.code(), b.category(), b.competencies(), b.scenario(), b.api(),
+                b.facts(), b.examples(), b.flaws(), b.judgments(), List.of("하나"), b.conclusion(), b.tables(),
+                b.figures(), b.docs(), b.questionPlan(), b.cases(), b.neededFiles(), b.fillers(), b.exampleSetups(), b.exampleNote());
+        String keywords = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(b.trapKeywords());
+        var patch = new com.pair.domain.taskgen.dto.BlueprintPatchDto(List.of(new com.pair.domain.taskgen.dto.BlueprintPatchDto.Change("trapKeywords", "set", keywords)));
+        StageAi ai = new StageAi().add(BlueprintDto.class, thin).add(com.pair.domain.taskgen.dto.BlueprintPatchDto.class, patch).add(DevWritingDto.class, devWriting())
+                .add(DevCodeDto.class, devCode()).add(DevAnswerDto.class, devAnswer());
+        var run = devRun(ai);
+        run.create(s -> {});
+
+        assertThat(ai.order).startsWith(BlueprintDto.class, DevWritingDto.class); // 설계도는 처음 1번만 통째로 받는다
+        assertThat(ai.patchUsers).singleElement().satisfies(u -> assertThat(u).contains("[이전 설계도]").contains("trapKeywords 는 2~5개"));
+        assertThat(run.blueprint().trapKeywords()).isEqualTo(b.trapKeywords());
+        assertThat(run.blueprintFixes()).singleElement().asString().contains("부분 수정");
     }
 
     @Test
@@ -565,7 +592,7 @@ class TaskPipelineServiceTest {
         assertThat(bp).contains("records and observations").contains("Not a fact").contains("Fact: \"견적서").contains("one raw record line");
         assertThat(TaskPromptService.blueprint(false, 20, "깊이", false)).contains("must already pass on the flawed starter code");
         assertThat(TaskPromptService.WRITING_DEV).contains("write only background").contains("문자 그대로 취급한다");
-        assertThat(TaskPromptService.writingBizDoc(20, false, 2, 0)).contains("write only background");
+        assertThat(TaskPromptService.WRITING_BIZ_DOC).contains("write only background");
         assertThat(TaskPromptService.QUESTIONS_BIZ).contains("Do not put another question's value").contains("copy the given candidates exactly");
         assertThat(TaskPromptService.answerBiz("깊이")).contains("You write only the answer keys").doesNotContain("taskFollowUp");
         assertThat(TaskPromptService.answerDev(20)).contains("situation input values exactly");

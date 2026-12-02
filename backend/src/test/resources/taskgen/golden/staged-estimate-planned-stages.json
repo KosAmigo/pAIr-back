@@ -57,7 +57,8 @@
       "outputLimit" : "",
       "via" : "DIRECT",
       "directReason" : "",
-      "cachedInputTokens" : 0
+      "cachedInputTokens" : 0,
+      "cacheWriteTokens" : 0
     }, {
       "stage" : "ANSWER",
       "model" : "gpt-6.1-terra",
@@ -67,7 +68,8 @@
       "outputLimit" : "",
       "via" : "DIRECT",
       "directReason" : "",
-      "cachedInputTokens" : 0
+      "cachedInputTokens" : 0,
+      "cacheWriteTokens" : 0
     }, {
       "stage" : "REVIEW:LEAK",
       "model" : "gpt-6.1-sol",
@@ -77,7 +79,8 @@
       "outputLimit" : "",
       "via" : "DIRECT",
       "directReason" : "",
-      "cachedInputTokens" : 0
+      "cachedInputTokens" : 0,
+      "cacheWriteTokens" : 0
     }, {
       "stage" : "REVIEW:LEAK",
       "model" : "gpt-6.1-sol",
@@ -87,7 +90,8 @@
       "outputLimit" : "",
       "via" : "DIRECT",
       "directReason" : "",
-      "cachedInputTokens" : 0
+      "cachedInputTokens" : 0,
+      "cacheWriteTokens" : 0
     }, {
       "stage" : "REVIEW2:LEAK",
       "model" : "claude-sonnet-5-5",
@@ -97,7 +101,8 @@
       "outputLimit" : "",
       "via" : "DIRECT",
       "directReason" : "",
-      "cachedInputTokens" : 0
+      "cachedInputTokens" : 0,
+      "cacheWriteTokens" : 0
     }, {
       "stage" : "REVIEW:BACKING",
       "model" : "gpt-6.1-sol",
@@ -107,7 +112,8 @@
       "outputLimit" : "",
       "via" : "DIRECT",
       "directReason" : "",
-      "cachedInputTokens" : 0
+      "cachedInputTokens" : 0,
+      "cacheWriteTokens" : 0
     }, {
       "stage" : "REVIEW:ALT",
       "model" : "gpt-6.1-sol",
@@ -117,7 +123,8 @@
       "outputLimit" : "",
       "via" : "DIRECT",
       "directReason" : "",
-      "cachedInputTokens" : 0
+      "cachedInputTokens" : 0,
+      "cacheWriteTokens" : 0
     }, {
       "stage" : "REVIEW:CONSISTENCY",
       "model" : "gpt-6.1-sol",
@@ -127,7 +134,8 @@
       "outputLimit" : "",
       "via" : "DIRECT",
       "directReason" : "",
-      "cachedInputTokens" : 0
+      "cachedInputTokens" : 0,
+      "cacheWriteTokens" : 0
     } ],
     "outputLimit" : {
       "effortLowered" : 0,

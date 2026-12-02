@@ -102,10 +102,10 @@ public class GradeAgentService {
             double cost = cost(model, r.inputTokens(), r.outputTokens());
             if (!r.decided()) {
                 return new AgentShadowDto(AGENT, model, effort, r.runId(), false, r.reason(), r.steps(), r.toolCalls(), r.inputTokens(), r.outputTokens(),
-                        r.cachedInputTokens(), cost, r.millis(), List.of(), List.of());
+                        r.cachedInputTokens(), r.cacheWriteInputTokens(), cost, r.millis(), List.of(), List.of());
             }
             return new AgentShadowDto(AGENT, model, effort, r.runId(), true, null, r.steps(), r.toolCalls(), r.inputTokens(), r.outputTokens(),
-                    r.cachedInputTokens(), cost, r.millis(), views(checks, r.verdict(), ctx), List.of());
+                    r.cachedInputTokens(), r.cacheWriteInputTokens(), cost, r.millis(), views(checks, r.verdict(), ctx), List.of());
         } catch (RuntimeException e) {
             log.warn("채점 에이전트 실패(채점은 계속): {} {}", attemptRef, e.toString());
             return failed(model, effort, e);
@@ -113,7 +113,7 @@ public class GradeAgentService {
     }
 
     public AgentShadowDto failed(String model, String effort, Throwable e) {
-        return new AgentShadowDto(AGENT, model, effort, null, false, e.getClass().getSimpleName() + ": " + e.getMessage(), 0, 0, 0, 0, 0, 0, 0, List.of(), List.of());
+        return new AgentShadowDto(AGENT, model, effort, null, false, e.getClass().getSimpleName() + ": " + e.getMessage(), 0, 0, 0, 0, 0, 0, 0, 0, List.of(), List.of());
     }
 
     public AgentShadowDto compare(AgentShadowDto s, Map<String, CheckOutcome> judged) {
@@ -128,7 +128,7 @@ public class GradeAgentService {
             out.add(new CheckView(v.code(), v.status(), v.violated(), v.deducted(), v.evidence(), v.droppedEvidence(), v.reason(), j.status(), j.deducted(), agree));
         }
         return new AgentShadowDto(s.agent(), s.model(), s.effort(), s.runId(), s.decided(), s.reason(), s.steps(), s.toolCalls(), s.inputTokens(),
-                s.outputTokens(), s.cachedInputTokens(), s.costUsd(), s.millis(), out, s.notes());
+                s.outputTokens(), s.cachedInputTokens(), s.cacheWriteInputTokens(), s.costUsd(), s.millis(), out, s.notes());
     }
 
     List<CheckView> views(List<Check> checks, JsonNode verdict, EvidenceContext ctx) {

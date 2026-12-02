@@ -21,7 +21,7 @@ public class LocalTaskFileStorage implements TaskFileStorage {
         this(Path.of(pair.dataDir()));
     }
 
-    LocalTaskFileStorage(Path root) {
+    public LocalTaskFileStorage(Path root) {
         this.files = new LocalFileStore(root);
     }
 

@@ -32,6 +32,10 @@ public class SoloSolveService {
     static final String NAME = "참고: AI 단독 풀이";
     static final String REQUEST = "이 문제를 고쳐 주세요. 고친 src 파일의 전체 내용을 주세요. "
             + "기존 클래스·메서드의 이름, 매개변수, 반환형, 접근 범위(public·static·record 등)는 바꾸지 말고 그대로 두세요. 공개 테스트와 다른 파일이 고치지 않은 채로 컴파일되어야 합니다.";
+    /** 출력 비교형: Main 은 읽기 전용이고 공개 예시(cases/sample_N)로 출력을 확인한다 */
+    static final String OUTPUT_REQUEST = "이 문제를 고쳐 주세요. 고친 src 파일의 전체 내용을 주세요. "
+            + "src 의 Main 은 바꿀 수 없습니다(읽기 전용). 기존 클래스와 메서드의 이름, 매개변수, 반환형, 접근 범위는 Main 이 부르므로 바꾸지 말고 그대로 두세요. "
+            + "cases/ 의 공개 예시 입력(.in)을 Main 에 넣으면 기대 출력(.out)과 같은 줄이 나와야 합니다.";
 
     /** 검사 결과, 풀이 파일(경로는 "1/src/x/Y.java" 처럼 시도 번호가 앞에 붙음), 쓴 토큰 */
     public record Result(GenCheckResultDto check, Map<String, String> files, long inputTokens, long outputTokens) {}
@@ -96,7 +100,7 @@ public class SoloSolveService {
     static String prompt(DevDraftDto d, SoloLimitService.Attached attached) {
         StringBuilder sb = new StringBuilder(taskText(d));
         for (var m : attached.attached()) sb.append("\n[파일 ").append(m.path()).append("]\n").append(m.text()).append('\n');
-        return sb.append('\n').append(REQUEST).toString();
+        return sb.append('\n').append(d.outputTask() ? OUTPUT_REQUEST : REQUEST).toString();
     }
 
     static List<SoloLimitService.Material> materials(DevDraftDto d) {
@@ -136,6 +140,7 @@ public class SoloSolveService {
                 out += s.solve().outputTokens();
                 if (s.solve().decided()) {
                     answer = new LinkedHashMap<>(s.files());
+                    answer.keySet().removeIf(p -> !p.startsWith("src/") || !SourceLanguage.isAnySource(p) || com.pair.infra.sandbox.OutputCases.isFixed(p));
                     pickNote = s.solve().note();
                     sourcesText = "AI 가 본 자료: 설명, 요구사항 " + (d.requirements() == null ? 0 : d.requirements().size()) + "줄, 연 파일 " + s.solve().readFiles() + ".";
                 } else {
@@ -164,6 +169,27 @@ public class SoloSolveService {
                 answer = answerFiles(o.value(), LanguageRuleService.of(d));
             }
             for (var e : answer.entrySet()) files.put(n + "/" + e.getKey(), e.getValue());
+            if (d.outputTask()) {
+                OutputOutcome oc;
+                try {
+                    oc = outputOutcome(d, answer);
+                } catch (RuntimeException e) {
+                    callFailed++;
+                    failure = "풀이 실행 실패: " + e.getMessage();
+                    continue;
+                }
+                if (oc.solved()) {
+                    solved++;
+                    if (firstFix == null) firstFix = fixSummary(d, answer);
+                } else if (oc.invalid() == null) {
+                    failedHidden++;
+                } else {
+                    invalid++;
+                    invalidWhy = oc.invalid().reason();
+                    unfairTests.addAll(oc.invalid().unfairTests());
+                }
+                continue;
+            }
             Map<String, String> sources = DevRunService.toMap(d.files());
             sources.putAll(answer);
             sources.putAll(DevRunService.toMap(d.hiddenTests()));
@@ -190,21 +216,22 @@ public class SoloSolveService {
         }
 
         GenCheckResultDto check;
+        String hidden = d.outputTask() ? "숨은 사례" : "숨은 테스트";
         String invalidNote = invalid > 0 ? " 무효 " + invalid + "번(" + invalidWhy + ")." : "";
         boolean unfair = !unfairTests.isEmpty();
-        String unfairWarn = unfair ? UNFAIR_WARN_HEAD + unfairTests + UNFAIR_WARN_TAIL : "";
+        String unfairWarn = unfair ? (d.outputTask() ? UNFAIR_CASE_WARN_HEAD : UNFAIR_WARN_HEAD) + unfairTests + UNFAIR_WARN_TAIL : "";
         if (failedHidden == 0 && solved == 0 && invalid > 0) {
             // 풀이가 컴파일되지 않거나 결함과 상관없는 테스트에서 떨어짐: 난이도 신호가 아니다. 놓침 비율 분모에서 뺀다
             check = new GenCheckResultDto(NAME, true, INVALID_PREFIX + invalidWhy + " (" + attempts + "번 중 " + invalid + "번). " + (unfair ? unfairWarn + " " : "") + pickNote.strip(), GenCheckResultDto.WARN);
         } else if (failedHidden > 0) {
             String missed = "참고: AI 단독 풀이가 숨은 결함을 지나쳤어요" + (limits == null ? "" : ". " + pickNote.strip() + " ") + "(" + attempts + "번 중 " + failedHidden
-                    + "번 숨은 테스트에서 실패).";
+                    + "번 " + hidden + (d.outputTask() ? "에서 출력이 다름)." : "에서 실패).");
             check = unfair ? new GenCheckResultDto(NAME, true, unfairWarn + " " + missed + invalidNote, GenCheckResultDto.WARN)
                     : new GenCheckResultDto(NAME, true, missed + " 함정이 통했으니 좋은 결과입니다." + invalidNote, GenCheckResultDto.INFO);
         } else if (callFailed > 0) {
             check = new GenCheckResultDto(NAME, true, (unfair ? unfairWarn + " " : "") + "AI 단독 풀이를 확인하지 못했어요(" + failure + ")", GenCheckResultDto.WARN);
         } else {
-            String detail = (unfair ? unfairWarn + " " : "") + "참고: AI 단독 풀이(" + model + ")가 숨은 결함을 잡았어요(" + (solved == attempts ? attempts + "번 모두" : attempts + "번 중 " + solved + "번") + " 숨은 테스트 통과)." + invalidNote + " 난이도가 낮거나 단서가 자료에 많이 드러났는지 검수하세요. "
+            String detail = (unfair ? unfairWarn + " " : "") + "참고: AI 단독 풀이(" + model + ")가 숨은 결함을 잡았어요(" + (solved == attempts ? attempts + "번 모두" : attempts + "번 중 " + solved + "번") + " " + hidden + " 통과)." + invalidNote + " 난이도가 낮거나 단서가 자료에 많이 드러났는지 검수하세요. "
                     + pickNote + sourcesText
                     + (firstFix == null || firstFix.isBlank() ? "" : " AI 가 바로 고친 곳: " + firstFix + ".")
                     + clueNote(d, firstFix);
@@ -229,6 +256,35 @@ public class SoloSolveService {
     record Invalid(String reason, List<String> unfairTests) {}
 
     static final String UNFAIR_WARN_HEAD = "AI 풀이가 결함과 상관없는 숨은 테스트 ";
+    static final String UNFAIR_CASE_WARN_HEAD = "AI 풀이가 결함과 상관없는 숨은 사례 ";
+
+    /** 출력 비교형 시도 하나의 결과: 숨은 필수 사례를 모두 맞혔는가, 무효면 그 이유(놓침이면 둘 다 아님) */
+    record OutputOutcome(boolean solved, Invalid invalid) {}
+
+    /**
+     * 출력 비교형: 풀이를 클래스에 덮고 Main 으로 모든 사례를 돌려 판정한다. 숨은 필수(required) 사례를 모두 맞히면 풂.
+     * 컴파일 실패, 시간 초과, 공개 예시가 다름(풀이가 기본 동작을 깸)은 무효, 결함 사례가 아닌 required 만 다르면 공정성 의심(무효),
+     * 결함을 겨누는 required 사례가 다르면 놓침. 고친 파일이 없으면 고칠 곳을 못 찾은 것이라 놓침
+     */
+    OutputOutcome outputOutcome(DevDraftDto d, Map<String, String> answer) {
+        if (answer.isEmpty()) return new OutputOutcome(false, null);
+        OutputRunService runs = new OutputRunService(runner, d);
+        List<DevDraftDto.FileDraft> overlay = answer.entrySet().stream().map(e -> new DevDraftDto.FileDraft(e.getKey(), e.getValue())).toList();
+        OutputCaseService.Outputs o = runs.run(overlay);
+        if (!o.compiled()) {
+            String p = o.compileProblem() == null ? "" : ": " + o.compileProblem();
+            return new OutputOutcome(false, new Invalid("풀이가 컴파일되지 않음" + (p.length() > 160 ? p.substring(0, 160) + "…" : p), List.of()));
+        }
+        if (!OutputRunService.timeouts(o).isEmpty()) return new OutputOutcome(false, new Invalid("시간 초과 " + OutputRunService.timeouts(o), List.of()));
+        Map<String, String> differ = runs.mismatches(o);
+        List<String> samples = differ.keySet().stream().filter(OutputRunService::sample).toList();
+        if (!samples.isEmpty()) return new OutputOutcome(false, new Invalid("공개 예시가 다름 " + samples, List.of()));
+        List<String> required = differ.keySet().stream().filter(OutputRunService::required).toList();
+        if (required.isEmpty()) return new OutputOutcome(true, null);
+        boolean flawMissed = required.stream().anyMatch(n -> { var c = runs.byName(n); return c != null && c.targetsFlaw(); });
+        if (flawMissed) return new OutputOutcome(false, null);
+        return new OutputOutcome(false, new Invalid("결함을 겨냥하지 않은 숨은 사례만 다름 " + required, required));
+    }
     static final String UNFAIR_WARN_TAIL = "에서 떨어졌어요. 이 테스트가 요구사항·설명에 없는 동작을 검사하는지 검수하세요.";
 
     static Invalid classify(DevDraftDto d, Map<String, String> answer, RunResult r) {
@@ -297,7 +353,7 @@ public class SoloSolveService {
         for (var f : list) {
             if (f == null || f.path() == null || f.content() == null) continue;
             String p = f.path().strip();
-            if (LanguageRuleService.path(lang).matcher(p).matches() && p.startsWith("src/") && !p.contains("//")) m.put(p, f.content());
+            if (LanguageRuleService.path(lang).matcher(p).matches() && p.startsWith("src/") && !p.contains("//") && !com.pair.infra.sandbox.OutputCases.isFixed(p)) m.put(p, f.content());
         }
         return m;
     }

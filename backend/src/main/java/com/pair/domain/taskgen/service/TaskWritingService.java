@@ -85,7 +85,11 @@ final class TaskWritingService {
     static String bizDocInput(BlueprintDto b, BlueprintDto.Doc doc, int minutes, String feedback, String mark) {
         StringBuilder sb = new StringBuilder(mark).append("\n제한 시간: ").append(minutes).append("분\n상황: ").append(b.scenario()).append('\n');
         sb.append("이 문서: ").append(doc.path()).append(" (").append(doc.role()).append(")\n");
-        sb.append(DocKindService.promptFor(DocKindService.assign(b.docs()).get(doc.path()), DocKindService.cast(b), doc.path()));
+        String kind = DocKindService.assign(b.docs()).get(doc.path());
+        sb.append(DocKindService.promptFor(kind, DocKindService.cast(b), doc.path()));
+        Integer target = BizLengthService.plan(b, minutes).docs().get(doc.path());
+        if (target != null) sb.append(lengthLine(target, kind));
+        sb.append(BizSentenceFixService.factOpeningsLine(b, doc.path()));
         List<String> others = new ArrayList<>();
         b.docs().stream().filter(d -> !d.path().equals(doc.path())).forEach(d -> others.add(d.path()));
         b.tables().forEach(t -> others.add(t.path()));
@@ -99,14 +103,14 @@ final class TaskWritingService {
         return sb.toString();
     }
 
-    /** 설계도 CSV 표들이 차지할 글자 수(머리글+행). 문서 분량 목표에서 뺀다 */
-    public static int csvChars(BlueprintDto b) {
-        int n = 0;
-        for (var t : b.tables()) {
-            n += String.join(",", t.columns()).length() + 1;
-            for (var r : t.rows()) n += String.join(",", r).length() + 1;
-        }
-        return n;
+    /** 문서 하나의 분량 줄(BizLengthService 가 정한 본문 목표, ±10%). 관련 적은 문서 입력도 같은 꼴을 쓴다 */
+    static String lengthLine(int target, String kind) {
+        DocKindService.Limit l = DocKindService.limitOf(kind);
+        int lo = (int) Math.round(target * 0.9 / 100.0) * 100;
+        int hi = (int) Math.round(target * 1.1 / 100.0) * 100;
+        if (l != null) hi = Math.min(hi, l.chars());
+        return "[이 문서의 분량] 머리 정보를 뺀 본문 " + lo + "~" + hi + "자(목표 약 " + target + "자). 이보다 짧으면 다시 쓴다"
+                + (l == null ? "" : ", " + kind + " 상한 " + l.chars() + "자를 넘겨도 다시 쓴다") + ". 모자라면 날짜·항목·담당이 있는 기록 줄이나 표 행을 더한다.\n";
     }
 
     /** place 자리의 사실을 섞어 붙인다(같은 설계도면 같은 순서) */

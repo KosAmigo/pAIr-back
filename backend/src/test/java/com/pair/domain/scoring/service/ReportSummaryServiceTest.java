@@ -39,7 +39,7 @@ class ReportSummaryServiceTest {
     }
 
     private void answer(SummaryOutput out) {
-        when(models.json(eq("claude-haiku-5-5"), anyString(), anyString(), eq(SummaryOutput.class), anyInt(), isNull()))
+        when(models.json(eq("claude-haiku-5-5"), anyString(), isNull(), anyString(), eq(SummaryOutput.class), anyInt(), isNull(), eq(ModelClient.CacheHint.OFF)))
                 .thenReturn(new ModelClient.Result<>(out, 120, 40, 0));
     }
 
@@ -55,7 +55,7 @@ class ReportSummaryServiceTest {
 
     @Test
     void 모델_호출이_실패하면_summary_없이_끝난다() {
-        when(models.json(anyString(), anyString(), anyString(), any(), anyInt(), any())).thenThrow(new AiUnavailableException("연결 실패"));
+        when(models.json(anyString(), anyString(), isNull(), anyString(), any(), anyInt(), any(), any(ModelClient.CacheHint.class))).thenThrow(new AiUnavailableException("연결 실패"));
         Map<String, Object> r = report(true);
         service.attach(r);
 
@@ -75,7 +75,7 @@ class ReportSummaryServiceTest {
     void 꺼져_있으면_모델을_부르지_않는다() {
         new ReportSummaryService(models, false, "claude-haiku-5-5").attach(report(true));
 
-        verify(models, never()).json(anyString(), anyString(), anyString(), any(), anyInt(), any());
+        verify(models, never()).json(anyString(), anyString(), isNull(), anyString(), any(), anyInt(), any(), any(ModelClient.CacheHint.class));
     }
 
     @Test

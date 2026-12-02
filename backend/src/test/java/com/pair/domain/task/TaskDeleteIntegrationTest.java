@@ -147,15 +147,25 @@ class TaskDeleteIntegrationTest extends ExamIntegrationTest {
     }
 
     @Test
-    @DisplayName("다른 언어판이 있는 기준 과제는 409")
-    void baseIs409() throws Exception {
+    @DisplayName("기준 과제를 지우면 언어판도 같이 지워진다")
+    void baseDeletesVariantsToo() throws Exception {
         task(9108, Task.Usage.SELF, Task.Status.HIDDEN, null);
         task(9109, Task.Usage.SELF, Task.Status.HIDDEN, null);
         jdbc.update("update tasks set base_task_id = 9108 where task_id = 9109");
-        mvc.perform(admin(delete("/api/console/tasks/del-9108"))).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("언어판")));
-        mvc.perform(admin(delete("/api/console/tasks/del-9109"))).andExpect(status().isNoContent());
         mvc.perform(admin(delete("/api/console/tasks/del-9108"))).andExpect(status().isNoContent());
+        assertEquals(0, count("select count(*) from tasks where task_id in (9108, 9109)"));
+    }
+
+    @Test
+    @DisplayName("언어판 하나라도 못 지우면 기준 과제와 다른 언어판도 그대로")
+    void variantBlockedKeepsEverything() throws Exception {
+        task(9110, Task.Usage.SELF, Task.Status.HIDDEN, null);
+        task(9111, Task.Usage.SELF, Task.Status.OPEN, null);
+        jdbc.update("update tasks set base_task_id = 9110 where task_id = 9111");
+        mvc.perform(admin(delete("/api/console/tasks/del-9110"))).andExpect(status().isConflict());
+        assertEquals(2, count("select count(*) from tasks where task_id in (9110, 9111)"));
+        jdbc.update("update tasks set status = 'HIDDEN' where task_id = 9111");
+        mvc.perform(admin(delete("/api/console/tasks/del-9110"))).andExpect(status().isNoContent());
     }
 
     @Test

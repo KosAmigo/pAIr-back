@@ -43,7 +43,7 @@ class TaskGenPropertiesYmlTest {
         assertThat(p.stage(true, "BLUEPRINT").maxTokens()).isEqualTo(24000);
         assertThat(p.stage(true, "ANSWER").maxTokens()).isEqualTo(32000);
         assertThat(p.costCap()).isEqualTo(0.6);
-        assertThat(p.costCap(true, 40)).isEqualTo(0.6);
+        assertThat(p.costCap(true, 40)).isEqualTo(0.8);
         assertThat(p.costCap(false, 20)).isEqualTo(0.6);
         assertThat(p.costCap(false, 40)).isEqualTo(0.8);
         assertThat(p.costCap(false, 60)).isEqualTo(1.0);

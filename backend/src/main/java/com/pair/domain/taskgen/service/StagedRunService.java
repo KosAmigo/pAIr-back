@@ -2,6 +2,7 @@ package com.pair.domain.taskgen.service;
 
 import com.pair.domain.task.dto.AiLimitsDto;
 import com.pair.domain.taskgen.dto.BlueprintDto;
+import com.pair.domain.taskgen.dto.BlueprintPatchDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.GenStepDto;
 import com.pair.domain.taskgen.dto.StageUsageDto;
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 /**
  * 단계별 생성(BIZ·DEV)이 같이 쓰는 Run 뼈대: 다시 만들기 계획(어느 단계부터), 이어 만들기, 설계도 형식 검사 재시도, 조기 점검.
@@ -31,6 +33,12 @@ abstract class StagedRunService<D> implements Run<D> {
     List<String> redone = List.of();
     final List<List<String>> blueprintRetries = new ArrayList<>();
     List<GenCheckResultDto> previous = List.of();
+    /** 기계적 수정·부분 수정 기록(report blueprintFixes) */
+    final List<String> blueprintFixes = new ArrayList<>();
+    /** 마지막으로 받은(기계적 수정까지 한) 설계도 원본. 다시 만들기에서 부분 수정의 바탕 */
+    private Object lastRaw;
+    /** 다음 설계도 단계에서 처음부터 쓰지 않고 lastRaw 를 고칠 위반 목록(설계도 검사만 실패해 다시 만들 때). 없으면 null */
+    private List<String> patchProblems;
 
     StagedRunService(TaskGenRequest form, StageCallService calls, boolean e6) {
         this.form = form;
@@ -94,6 +102,8 @@ abstract class StagedRunService<D> implements Run<D> {
         StageRouteService.Plan plan = plan(failed);
         redone = plan.stages().stream().map(Enum::name).toList();
         previous = failed;
+        patchProblems = plan.fromBlueprint() && !failed.isEmpty() && failed.stream().allMatch(c -> c.name().equals(TaskPipelineService.BLUEPRINT_CHECK))
+                ? failed.stream().flatMap(c -> java.util.Arrays.stream(String.valueOf(c.detail()).split(" / "))).toList() : null;
         return execute(plan, onStep);
     }
 
@@ -108,29 +118,55 @@ abstract class StagedRunService<D> implements Run<D> {
     }
 
     /**
-     * 설계도를 받고 코드 검사 → (통과하면) 조기 점검 → 걸리면 최대 2번 이유를 알려 다시 받는다(다시 받은 것도 검사한다).
-     * 재시도를 다 쓰고도 남은 문제는 blueprintRetries 의 마지막 항목으로 남는다
+     * 설계도를 받고 기계적 수정(fix) → 코드 검사 → (통과하면) 조기 점검 → 걸리면 최대 2번 고친다(고친 것도 검사한다).
+     * 고칠 때는 설계도 전체를 다시 쓰지 않고 위반 항목만 고치는 부분 수정(BlueprintPatchService)을 먼저 부르고, 패치를 덮지 못하면 예전처럼 전체를 다시 받는다.
+     * 재시도를 다 쓰고도 남은 문제는 blueprintRetries 의 마지막 항목으로 남는다.
+     * fix: 직군별 기계적 규칙(개발 출력 비교형은 OutputBlueprintFixService, 없으면 UnaryOperator.identity())
      */
-    <T> BlueprintDto blueprintWithRetries(String system, String user, Class<T> type, Function<T, BlueprintDto> toBlueprint, boolean biz) {
-        BlueprintDto b = BlueprintService.normalized(toBlueprint.apply(calls.call(Stage.BLUEPRINT, system, user, type)), biz);
+    <T> BlueprintDto blueprintWithRetries(String system, String user, Class<T> type, UnaryOperator<T> fix, Function<T, BlueprintDto> toBlueprint, boolean biz) {
+        T raw = null;
+        List<String> carried = patchProblems;
+        patchProblems = null;
+        if (carried != null && type.isInstance(lastRaw)) raw = patch(system, user, type, type.cast(lastRaw), carried); // 앞 시도의 설계도 검사 실패만 남았으면 고쳐 쓴다
+        raw = fix.apply(raw != null ? raw : calls.call(Stage.BLUEPRINT, system, user, type));
+        BlueprintDto b = BlueprintService.normalized(toBlueprint.apply(raw), biz);
         List<String> problems = blueprintProblems(b);
         if (problems.isEmpty()) problems = earlyReview(b);
         for (int retry = 0; !problems.isEmpty() && retry < 2; retry++) {
             blueprintRetries.add(List.copyOf(problems));
-            b = BlueprintService.normalized(toBlueprint.apply(calls.call(Stage.BLUEPRINT, system,
-                    user + "\n\n설계도가 아래 문제로 걸렸습니다. 고쳐서 다시 내세요:\n- " + String.join("\n- ", problems), type)), biz);
+            T next = patch(system, user, type, raw, problems);
+            if (next == null) next = calls.call(Stage.BLUEPRINT, system, user + "\n\n설계도가 아래 문제로 걸렸습니다. 고쳐서 다시 내세요:\n- " + String.join("\n- ", problems), type);
+            raw = fix.apply(next);
+            b = BlueprintService.normalized(toBlueprint.apply(raw), biz);
             problems = blueprintProblems(b);
         }
         if (!problems.isEmpty()) blueprintRetries.add(List.copyOf(problems));
+        lastRaw = raw;
         return b;
     }
 
+    /** 부분 수정 호출 1번: 이전 설계도 + 위반 목록 → 바꿀 칸 목록을 받아 덮는다. 덮지 못하면 null(부르는 쪽이 전체를 다시 받는다) */
+    private <T> T patch(String system, String user, Class<T> type, T previous, List<String> problems) {
+        BlueprintPatchDto p = calls.call(Stage.BLUEPRINT, PATCH_LABEL, system, BlueprintPatchService.input(user, previous, problems), BlueprintPatchDto.class);
+        T out = BlueprintPatchService.apply(previous, p, type);
+        blueprintFixes.add(out == null ? "부분 수정을 덮지 못해 설계도 전체를 다시 받음" : "부분 수정으로 " + p.changes().size() + "칸 고침");
+        return out;
+    }
+
+    /** 부분 수정 호출의 기록 이름(BLUEPRINT:PATCH) */
+    static final String PATCH_LABEL = "PATCH";
+
     private List<String> earlyReview(BlueprintDto b) {
         try {
-            return new TaskReviewService(calls).blueprintProblems(b);
+            return blueprintReview(b);
         } catch (RuntimeException e) {
             return List.of(); // 이 점검이 실패해도 과제를 버리지 않는다(관문이 다시 본다)
         }
+    }
+
+    /** 설계도 조기 점검(AI) 한 번. 출력 비교형은 공개 예시 계획을 함께 보는 점검으로 바꾼다 */
+    List<String> blueprintReview(BlueprintDto b) {
+        return new TaskReviewService(calls).blueprintProblems(b);
     }
 
     @Override
@@ -156,5 +192,10 @@ abstract class StagedRunService<D> implements Run<D> {
     @Override
     public List<List<String>> blueprintRetries() {
         return List.copyOf(blueprintRetries);
+    }
+
+    @Override
+    public List<String> blueprintFixes() {
+        return List.copyOf(blueprintFixes);
     }
 }

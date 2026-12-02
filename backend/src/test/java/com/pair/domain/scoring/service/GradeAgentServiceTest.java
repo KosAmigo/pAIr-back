@@ -49,7 +49,7 @@ class GradeAgentServiceTest {
     }
 
     AgentResultDto decided(String verdictJson) throws Exception {
-        return new AgentResultDto(7L, true, JSON.readTree(verdictJson), null, 4, 6, 20000, 1500, 5000, 12000);
+        return new AgentResultDto(7L, true, JSON.readTree(verdictJson), null, 4, 6, 20000, 1500, 5000, 0, 12000);
     }
 
     @Test
@@ -135,7 +135,7 @@ class GradeAgentServiceTest {
     @DisplayName("에이전트가 판정하지 못하면(예산 초과 등) 판정 없는 결과를 돌려준다")
     void undecidedHasNoChecks() {
         when(runner.run(any(AgentDefinitionDto.class), anyString())).thenReturn(
-                new AgentResultDto(8L, false, null, "step budget exceeded (14 model calls)", 14, 20, 90000, 3000, 0, 60000));
+                new AgentResultDto(8L, false, null, "step budget exceeded (14 model calls)", 14, 20, 90000, 3000, 0, 0, 60000));
 
         AgentShadowDto s = service(AgentProperties.off()).run("1", "p", "s", CHECKS, CTX, null);
 

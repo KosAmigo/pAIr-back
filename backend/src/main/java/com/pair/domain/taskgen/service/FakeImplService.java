@@ -67,6 +67,21 @@ final class FakeImplService {
         return out;
     }
 
+    /** 시작 코드(src)에서 틀(본문이 예외만 던짐)인 메서드 이름들: 응시자가 추가할 메서드 */
+    @SuppressWarnings("ConstantValue") // 모델 JSON 배열에 null 원소가 올 수 있어 남긴다
+    static java.util.Set<String> stubMethods(DevDraftDto d) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        for (var f : d.files() == null ? List.<DevDraftDto.FileDraft>of() : d.files()) {
+            if (f == null || f.path() == null || f.content() == null || !f.path().startsWith("src/") || !f.path().endsWith(".java")) continue;
+            Matcher m = DECL.matcher(f.content());
+            while (m.find()) {
+                String body = FeatureCheckService.bodyOf(f.content(), m.end());
+                if (body != null && FeatureCheckService.isStub(body)) out.add(m.group(2));
+            }
+        }
+        return out;
+    }
+
     /** 정답 파일에서 같은 이름·매개변수 타입의 메서드 본문을 "return 상수;" 로 바꾼 내용(못 찾으면 null) */
     static String replaceBody(String source, String name, String paramTypes, String constant) {
         Matcher m = DECL.matcher(source);

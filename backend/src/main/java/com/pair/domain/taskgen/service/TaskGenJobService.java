@@ -272,7 +272,7 @@ public class TaskGenJobService {
         boolean waiting = waitingBatch(j);
         String detail = waiting ? WAITING_RESULT : j.getStepDetail();
         List<String> redo = j.getRedoKeys() == null || j.getRedoKeys().isBlank() ? List.of() : List.of(j.getRedoKeys().split(","));
-        List<StepPlanDto> plan = GenStep.plan(form == null ? null : form.track()).stream().map(StepPlanDto::of).toList();
+        List<StepPlanDto> plan = GenStep.plan(form == null ? null : form.track(), dev.outputMode()).stream().map(StepPlanDto::of).toList();
         return new JobStatus(j.getId(), State.valueOf(j.getStatus()), j.getStep(), j.getTaskCode(), j.getPassed(), readChecks(j.getChecks()), j.getError(),
                 j.getMode(), j.getDeadlineAt(), position, j.getBatchId(), form == null ? null : form.topic(), form == null ? null : form.track(),
                 form == null ? null : form.minutes(), j.getCostUsd(), j.getCreatedAt(), waiting,

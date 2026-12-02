@@ -15,7 +15,8 @@ import java.util.function.Consumer;
 public interface TaskPipelineService<D> {
 
     /** 1 설계도, 2 작성, 2' 시작 코드(DEV), 3 문항 글(BIZ), 4 정답 쪽, 4' 관련 적은 자료(FILLER, 싼 모델, E6), REVIEW·REVIEW2·FILLER_REVIEW 관문 검사(직군마다 생성과 다른 회사 모델). 순서대로 앞 단계 결과가 뒤 단계의 입력이다 */
-    enum Stage { BLUEPRINT, WRITING, CODE, QUESTIONS, ANSWER, FILLER, REVIEW, REVIEW2, FILLER_REVIEW }
+    /** 순서가 곧 단계 순서다(StageRouteService.from 이 ordinal 로 뒤 단계를 고른다). CASES 는 출력 비교형 DEV 의 사례 단계 */
+    enum Stage { BLUEPRINT, WRITING, CODE, QUESTIONS, ANSWER, CASES, FILLER, REVIEW, REVIEW2, FILLER_REVIEW }
 
     String STEP_BLUEPRINT = "설계도 작성 중";
     String STEP_WRITING = "글 작성 중";
@@ -23,6 +24,7 @@ public interface TaskPipelineService<D> {
     String STEP_QUESTIONS = "문항 글 작성 중";
     String STEP_ANSWER = "정답 쪽 작성 중";
     String STEP_FILLER = "관련 적은 자료 작성 중";
+    String STEP_CASES = "사례 입력 작성과 기대 출력 실행 중";
 
     /** 코드가 단계 결과를 보고 확인하는 검사 이름(실행·계산 검사와 같이 results 에 들어간다) */
     String BLUEPRINT_CHECK = "설계도 형식";
@@ -104,6 +106,11 @@ public interface TaskPipelineService<D> {
 
         /** 설계도 형식 검사에 걸려 설계도를 다시 받을 때마다 그 문제 목록(마지막 항목은 재시도를 다 쓰고도 남은 문제일 수 있다). 단계별 생성이 아니면 빈 목록 */
         default List<List<String>> blueprintRetries() {
+            return List.of();
+        }
+
+        /** 설계도 기계적 수정·부분 수정 기록(report blueprintFixes). 단계별 생성이 아니면 빈 목록 */
+        default List<String> blueprintFixes() {
             return List.of();
         }
 

@@ -100,13 +100,23 @@ final class BizQuestionService {
                 BlueprintDto.Case count = which == x ? y : x;
                 Set<String> shared = new java.util.LinkedHashSet<>(askWords(x.ask()));
                 shared.retainAll(askWords(y.ask()));
-                boolean sameNumber = String.valueOf(count.expected()).strip().equals(String.valueOf(parts(which.expected())));
-                if (shared.size() >= 2 || (shared.size() >= 1 && sameNumber)) {
+                // 개수 답이 목록 답의 항목 수(또는 표 행에서 그 나머지 수)일 때만 한쪽 답이 다른 쪽을 알려 준다.
+                // 낱말만 겹치는 것("이번 분기 교체 실적 미달 지점은 어디" / "이번 분기 교체 장비는 몇 개")은 다른 값을 묻는다(2026-12-02 branch-safety 3번 오탐)
+                if (!shared.isEmpty() && countFromList(b, which, count)) {
                     bad.add(x.name() + "와 " + y.name() + " 가 같은 답을 다르게 묻습니다(\"어디\"와 \"몇 개\"로 같은 대상: " + String.join(", ", shared) + "). 하나는 다른 값(비교·합계·판단)을 묻도록 바꾸세요");
                 }
             }
         }
         return bad;
+    }
+
+    /** 개수 문항의 답이 목록 문항 답의 항목 수이거나, 어느 표의 행 수에서 그 항목 수를 뺀 수인가 */
+    static boolean countFromList(BlueprintDto b, BlueprintDto.Case which, BlueprintDto.Case count) {
+        String e = String.valueOf(count.expected()).strip();
+        if (!e.matches("\\d+\\s*[가-힣]{0,2}")) return false; // "2", "2곳", "3개"
+        int n = number(e);
+        int items = parts(which.expected());
+        return n == items || nz(b.tables()).stream().anyMatch(t -> nz(t.rows()).size() - items == n);
     }
 
     /** 객관식 사례: 보기 후보가 있는 사례 */

@@ -29,6 +29,7 @@ import com.pair.global.config.PairProperties;
 import com.pair.infra.ai.ModelClient;
 import com.pair.infra.sandbox.CodeRunner;
 import com.pair.infra.sandbox.CodeRunner.RunResult;
+import com.pair.infra.sandbox.OutputCases;
 import com.pair.infra.sandbox.SourceLanguage;
 
 /**
@@ -219,14 +220,20 @@ public class SoloAgentService {
                     "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"A path exactly as listed\"}},\"required\":[\"path\"],\"additionalProperties\":false}",
                     this::readFile));
             if (dev) {
-                out.add(new AgentToolDto("edit_file",
-                        "Replace the whole content of a Java file under src/ (create it if it does not exist). Files under test/ cannot be changed.",
+                out.add(new AgentToolDto("edit_file", output()
+                        ? "Replace the whole content of a code file under src/ (create it if it does not exist), or of cases/my_1.in (your own check input). src/Main and the public cases cannot be changed."
+                        : "Replace the whole content of a Java file under src/ (create it if it does not exist). Files under test/ cannot be changed.",
                         "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"],\"additionalProperties\":false}",
                         this::editFile));
                 out.add(new AgentToolDto("compile", "Compile the project with your edits and report compile errors.",
                         "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}", a -> compile()));
-                out.add(new AgentToolDto("run_public_tests", "Compile and run the public tests (the test/ files in the file list) with your edits. Hidden tests are not run.",
-                        "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}", a -> tests()));
+                if (output()) {
+                    out.add(new AgentToolDto("run_cases", "Compile and run Main with each input in cases/ (the public samples and your cases/my_1.in) using your edits, and show the printed output next to the expected output. Hidden inputs are not run.",
+                            "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}", a -> cases()));
+                } else {
+                    out.add(new AgentToolDto("run_public_tests", "Compile and run the public tests (the test/ files in the file list) with your edits. Hidden tests are not run.",
+                            "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}", a -> tests()));
+                }
             }
             return out;
         }
@@ -261,6 +268,11 @@ public class SoloAgentService {
             String content = args.path("content").asText(null);
             if (content == null) throw new AgentToolException("Missing required argument: content");
             SourceLanguage lang = SourceLanguage.of(start.keySet());
+            if (output() && path.equals(OutputCaseService.MY_INPUT)) {
+                edits.put(path, content);
+                return "saved " + path + " (" + content.length() + " chars)";
+            }
+            if (output() && OutputCases.isFixed(path)) throw new AgentToolException(path + " is read-only (Main is generated and the public cases are fixed).");
             if (!LanguageRuleService.path(lang).matcher(path).matches() || !path.startsWith("src/") || path.contains("//")) {
                 throw new AgentToolException("Only " + LanguageRuleService.label(lang) + " files under src/ can be edited (same kind as the starter files): " + path);
             }
@@ -294,6 +306,19 @@ public class SoloAgentService {
             RunResult r = runCode();
             if (r.compiled()) return "Compiled OK.";
             return AgentTextService.clip(diagnostics(r), 3000);
+        }
+
+        /** 출력 비교형 과제인가(보이는 파일에 cases/*.in 이 있다) */
+        private boolean output() {
+            return OutputCases.isOutputTask(start.keySet());
+        }
+
+        /** 출력 비교형: 공개 예시와 my_1.in 을 돌려 응시 화면처럼 입력, 기대 출력, 실제 출력을 보여 준다 */
+        private String cases() {
+            RunResult r = runCode();
+            if (!r.compiled()) return AgentTextService.clip(diagnostics(r), 3000);
+            RunResult judged = OutputCases.judge(r, start, sources(), true);
+            return AgentTextService.clip("Compiled OK. Public cases: " + judged.passed() + " same, " + judged.failed() + " different.\n" + String.join("\n", judged.lines()), 3000);
         }
 
         private String tests() {
