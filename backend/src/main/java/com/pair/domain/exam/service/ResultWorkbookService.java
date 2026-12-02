@@ -60,8 +60,6 @@ final class ResultWorkbookService {
         }
     }
 
-    // ── 요약 시트 ──
-
     private static void summary(XSSFWorkbook wb, XlsxStyleService st, SessionResultService.Result r) {
         XSSFSheet sh = wb.createSheet("요약");
         sh.setDisplayGridlines(false);
@@ -76,7 +74,6 @@ final class ResultWorkbookService {
         st.band(sh, 1, 5, r.title() + "  ·  " + phase(r.phase()) + "  ·  출력 " + STAMP.format(Instant.now()) + " (KST)", sub, 30);
         sh.createRow(2).setHeightInPoints(10);
 
-        // 지표 카드: 라벨 줄 + 숫자 줄
         String[] labels = {"대상자", "응시 시작", "제출", "채점 완료", "평균 점수", "감독 이벤트 합계"};
         Object[] values = {r.participants(), r.started(), r.submitted(), r.scored(), r.average() == null ? "-" : r.average(), totalEvents(r)};
         XSSFCellStyle label = st.style(st.font(10, true, XlsxStyleService.MUTED, false), XlsxStyleService.ZEBRA, HorizontalAlignment.CENTER, true, false);
@@ -204,8 +201,6 @@ final class ResultWorkbookService {
         }
     }
 
-    // ── 응시자 결과 시트 ──
-
     private static void table(XSSFWorkbook wb, XlsxStyleService st, SessionResultService.Result r) {
         XSSFSheet sh = wb.createSheet("응시자 결과");
         sh.setDisplayGridlines(false);
@@ -301,8 +296,6 @@ final class ResultWorkbookService {
             cf.addConditionalFormatting(new CellRangeAddress[] {new CellRangeAddress(first, lastRow, eventStartCol, lastCol)}, ev);
         }
     }
-
-    // ── 도우미 ──
 
     private static String state(SessionResultService.State s) {
         return switch (s) {

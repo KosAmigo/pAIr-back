@@ -129,8 +129,6 @@ public class VisionServerService {
         }
     }
 
-    // ---- 내부 ----
-
     private static final String DISCOVERY_FAILED = "RunPod 상태를 확인하지 못했습니다";
 
     private void terminate(Instant now, String reason) {
