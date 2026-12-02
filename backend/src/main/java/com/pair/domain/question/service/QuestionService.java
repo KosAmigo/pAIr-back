@@ -37,7 +37,6 @@ import com.pair.domain.task.repository.TaskQuestionRepository;
 import com.pair.global.error.ConflictException;
 
 /**
- * 비개발 과제의 객관식·단답형 문항: 보여 주기, 답 저장, 자동 채점, 리포트용 결과.
  * 문항 점수는 6개 역량 점수와 따로 "문항 n/m점"으로 보여 준다. 채점은 AI 없이 코드로만 한다.
  * 정답·인정 답안·근거 문서는 풀이 중에는 절대 내보내지 않는다(리포트의 correctAnswer 만 제출 뒤에 나간다).
  */
@@ -58,8 +57,6 @@ public class QuestionService {
     private final QuestionResultRepository results;
     private final ScoringRepository scorings;
 
-    // ── 응답 모양 ─────────────────
-
     public record ChoiceView(Long id, int seq, String content) {}
 
     /** choiceIds(객관식) 또는 text(단답형) 중 하나만 나간다 */
@@ -75,8 +72,6 @@ public class QuestionService {
                              String yourAnswer, String correctAnswer, boolean correct) {}
 
     public record Report(int score, int max, List<ReportItem> items) {}
-
-    // ── 문항 보기 ─────────────────
 
     /** 응시자에게 보여 줄 문항(정답 정보 없음)과 지금까지 저장한 답. 문항이 없으면 빈 목록 */
     @Transactional(readOnly = true)
@@ -104,8 +99,6 @@ public class QuestionService {
         }
         return out;
     }
-
-    // ── 답 저장 ─────────────────
 
     /**
      * 풀이 중에만 저장한다. 다시 보내면 덮어쓴다(객관식은 그 문항의 기존 선택을 지우고 새로 저장).
@@ -156,8 +149,6 @@ public class QuestionService {
         store.appendEvent(String.valueOf(attemptId), "answer", event);
         return saved;
     }
-
-    // ── 채점 (AI 없음) ─────────────────
 
     /** 한 문항의 채점 결과. correct 는 정답 여부, reason 은 "정답" / "오답 (답: X / 정답: Y)" / "답 없음" */
     public record Graded(int score, boolean correct, String reason) {}
@@ -223,8 +214,6 @@ public class QuestionService {
         return out;
     }
 
-    // ── 리포트 ─────────────────
-
     /** 가장 최근에 끝난 채점의 문항 결과. 문항 채점 결과가 없으면 null (문항 없는 과제, 옛 채점) */
     @Transactional(readOnly = true)
     public Report report(long attemptId) {
@@ -264,15 +253,11 @@ public class QuestionService {
         return new Report(score, max, items);
     }
 
-    // ── 보조 ─────────────────
-
-    /** 문항 id → 보기 목록(순서대로) */
     private Map<Long, List<QuestionChoice>> choicesByQuestion(List<Long> ids) {
         return choices.findByQuestionIdInOrderBySeqAsc(ids).stream()
                 .collect(Collectors.groupingBy(QuestionChoice::getQuestionId));
     }
 
-    /** 문항 id → 인정 답 목록 */
     private Map<Long, List<String>> acceptedByQuestion(List<Long> ids) {
         Map<Long, List<String>> m = new HashMap<>();
         for (ShortAnswerKey k : keys.findByQuestionIdInOrderByIdAsc(ids)) {
@@ -281,13 +266,11 @@ public class QuestionService {
         return m;
     }
 
-    /** 문항 id → 쓴 답 */
     private Map<Long, String> textsByQuestion(long attemptId) {
         return textAnswers.findByAttemptId(attemptId).stream()
                 .collect(Collectors.toMap(TextAnswer::getQuestionId, TextAnswer::getContent));
     }
 
-    /** 문항 id → 고른 보기 id (보기 id 순) */
     private Map<Long, List<Long>> chosenByQuestion(long attemptId) {
         Map<Long, List<Long>> m = new HashMap<>();
         choiceAnswers.findByAttemptId(attemptId).stream().sorted(Comparator.comparing(ChoiceAnswer::getChoiceId))

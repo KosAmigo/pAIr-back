@@ -25,7 +25,6 @@ import com.pair.domain.auth.service.AuthService;
 import com.pair.domain.auth.AuthTestSupport;
 
 /** 오류 밑줄 API: 저장 전 내용을 덮어 분석하고, 저장·기록은 건드리지 않으며, 남의 응시는 막는다 */
-// 테스트 속도: 컨텍스트를 같이 쓰려고 공통 설정(BearerIntegrationTest)을 상속하도록 바꿈. 설정만 옮겼고 테스트 내용은 그대로
 class DiagnosticsApiTest extends BearerIntegrationTest {
 
     @Autowired AttemptService attempts;

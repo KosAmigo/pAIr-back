@@ -64,14 +64,14 @@ final class StageRouteService {
             d = loc;
             Set<Stage> s = EnumSet.noneOf(Stage.class);
             if (biz && (d.contains("문항") || d.contains("보기") || d.contains("question:") || d.contains("choice:") || d.matches("(?s).*\\bQ\\d.*"))) s.add(Stage.QUESTIONS);
-            if (!biz && (d.contains("src/") || d.contains("test/") || d.contains("시작 코드") || d.contains(".java"))) s.add(Stage.CODE);
+            if (!biz && (d.contains("src/") || d.contains("test/") || d.contains("시작 코드") || d.matches("(?s).*\\.(java|py|cpp|h|hpp)\\b.*"))) s.add(Stage.CODE);
             if (s.isEmpty() || d.contains("설명") || d.contains("요구사항") || d.contains("문서") || d.contains("NOTES") || d.contains("CSV")) s.add(Stage.WRITING);
             return s;
         }
-        if (n.equals(TaskPipelineService.FILLER_GATE)) return EnumSet.of(Stage.FILLER); // 관련 적은 자료만 다시 만든다(M6)
+        if (n.equals(TaskPipelineService.FILLER_GATE)) return EnumSet.of(Stage.FILLER);
         if (n.equals(TaskPipelineService.KEY_GATE) || n.equals(TaskPipelineService.BACKING_GATE) || n.equals(TaskPipelineService.ALT_GATE)) {
             Set<Stage> marked = markedStages(c.detail());
-            if (!marked.isEmpty()) return marked; // 관문이 직접 적은 고칠 단계
+            if (!marked.isEmpty()) return marked;
             // 적지 않았으면 기본: 테스트 근거는 자료(작성), 정답 키는 정답 쪽, 다른 풀이가 떨어지면 사례가 너무 엄격한 것(설계도)
             if (n.equals(TaskPipelineService.BACKING_GATE)) return EnumSet.of(Stage.WRITING);
             if (n.equals(TaskPipelineService.KEY_GATE)) return EnumSet.of(Stage.ANSWER);
@@ -99,7 +99,6 @@ final class StageRouteService {
             try {
                 out.add(Stage.valueOf(m.group(1)));
             } catch (IllegalArgumentException ignore) {
-                // 모르는 단계 이름은 버린다
             }
         }
         return out;
@@ -134,7 +133,7 @@ final class StageRouteService {
         return out;
     }
 
-    /** 관문 상세에서 인용한 글 원문들(10자 이상). 글 단계에 "이 문구를 또 쓰지 말라"고 알릴 때 쓴다(2026-12-01 g33: 점검이 지적한 문구가 다시 만든 글에도 그대로 나옴) */
+    /** 관문 상세에서 인용한 글 원문들(10자 이상). 글 단계에 "이 문구를 또 쓰지 말라"고 알릴 때 쓴다 */
     static List<String> rawQuotes(String detail) {
         List<String> out = new ArrayList<>();
         if (detail == null) return out;
@@ -158,7 +157,7 @@ final class StageRouteService {
             raw.add(e.input());
             raw.add(e.expected());
             raw.add(e.input() + " → " + e.expected());
-            raw.add(ExampleLineService.line(e)); // 요구사항에 들어가는 표 줄(Q7)
+            raw.add(ExampleLineService.line(e));
         });
         if (bp.exampleSetups() != null) bp.exampleSetups().forEach(s -> raw.add(s.text()));
         raw.add(bp.exampleNote());

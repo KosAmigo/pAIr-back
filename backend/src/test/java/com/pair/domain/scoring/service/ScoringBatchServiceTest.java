@@ -65,7 +65,6 @@ class ScoringBatchServiceTest {
         when(scoring.defaultOptions()).thenReturn(opt);
         when(scoring.live()).thenReturn(liveCalls);
         when(records.start(anyLong(), any())).thenReturn(5L);
-        // 저장 단계는 그대로 돌린다 (가짜 채점 서비스라 실제 일은 없음)
     }
 
     void setNow(Instant t) {
@@ -76,7 +75,6 @@ class ScoringBatchServiceTest {
         return new ScoringBatch(7L, 5L, T0, T0.plus(Duration.ofMinutes(10)));
     }
 
-    /** 요청 모으는 단계에서 claude 판정 요청 하나를 만든다 */
     void collectsOneRequest() {
         Judge claude = new Judge() {
             public String name() { return "claude"; }
@@ -93,8 +91,6 @@ class ScoringBatchServiceTest {
     BatchClient.Status status(boolean done) {
         return new BatchClient.Status(done ? "ended" : "in_progress", done, done ? "url" : null, null, null, "라벨", 0, 1);
     }
-
-    // ── 대상 ─────────────────────
 
     @Test
     void LIVE_응시만_배치_대상이다() {
@@ -129,7 +125,7 @@ class ScoringBatchServiceTest {
         verify(batchSvc).start("1"); // 바로 채점(scoreNow)은 필드가 비어 있어 불렀다면 NPE 가 났을 것
 
         when(batchSvc.accepts("2")).thenReturn(false);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> real.score("2")).isInstanceOf(NullPointerException.class); // scoreNow 로 갔다
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> real.score("2")).isInstanceOf(NullPointerException.class);
         verify(batchSvc, never()).start("2");
     }
 
@@ -137,13 +133,11 @@ class ScoringBatchServiceTest {
     void 꺼져_있으면_바로_채점한다() {
         @SuppressWarnings("unchecked")
         org.springframework.beans.factory.ObjectProvider<ScoringBatchService> provider = mock(org.springframework.beans.factory.ObjectProvider.class);
-        when(provider.getIfAvailable()).thenReturn(null); // 빈이 없다(enabled=false)
+        when(provider.getIfAvailable()).thenReturn(null);
         ScoringService real = mock(ScoringService.class, CALLS_REAL_METHODS);
         ReflectionTestUtils.setField(real, "liveBatches", provider);
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> real.score("1")).isInstanceOf(NullPointerException.class);
     }
-
-    // ── 접수 ─────────────────────
 
     @Test
     void 접수하면_채점_행을_열고_마감은_10분_뒤다() {
@@ -171,8 +165,6 @@ class ScoringBatchServiceTest {
         svc.start("7");
         verify(records).fail(eq(5L), anyString());
     }
-
-    // ── 진행 ─────────────────────
 
     @Test
     void 첫_진행은_요청을_모아_배치를_보낸다() {
@@ -238,7 +230,6 @@ class ScoringBatchServiceTest {
 
     @Test
     void 마감은_단계마다가_아니라_처음_접수_시각_기준이다() {
-        // 2단계 결과를 받은 시점이 이미 마감 뒤면 새 배치를 보내지 않고 바로 호출로 끝낸다
         ScoringBatch j = job();
         j.sent(1, "{\"claude\":\"b1\"}");
         when(batch.anthropicStatus("b1")).thenReturn(status(true));
@@ -258,7 +249,7 @@ class ScoringBatchServiceTest {
         svc.advance(j);
         assertThat(j.getStatus()).isEqualTo("WAITING");
         verify(scoring, never()).scoreWith(anyLong(), anyString(), any(), any(), any());
-        svc.advance(j); // 3번째 연속 실패
+        svc.advance(j);
         verify(scoring).scoreWith(eq(5L), eq("7"), eq(liveCalls), eq("live"), any());
         assertThat(j.getStatus()).isEqualTo("DONE");
     }
@@ -283,8 +274,6 @@ class ScoringBatchServiceTest {
         verify(batch, never()).anthropicStatus(anyString());
     }
 
-    // ── 비용 ─────────────────────
-
     @Test
     void 배치로_받은_호출만_batched_로_표시한다() {
         Judge claude = new Judge() {
@@ -295,7 +284,7 @@ class ScoringBatchServiceTest {
         BatchCallService calls = new BatchCallService("u0", Map.of("u0-claude-1", new BatchClient.Answer(true, "{}", 1, 1, 0, "end", null)),
                 new java.util.ArrayList<>(), true, batch, scoring, liveCalls);
         assertThat(calls.batched(claude, 1)).isTrue();
-        assertThat(calls.batched(claude, 2)).isFalse(); // 결과가 없어 바로 호출로 부른 호출
+        assertThat(calls.batched(claude, 2)).isFalse();
     }
 
     @Test

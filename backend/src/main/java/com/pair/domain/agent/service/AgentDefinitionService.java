@@ -22,7 +22,6 @@ import com.pair.domain.agent.dto.AgentDefinitionDto;
 import com.pair.domain.agent.exception.AgentDefinitionException;
 
 /**
- * 에이전트 정의를 resources/agent/*.md 에서 읽는다. 에이전트를 하나 늘리는 일은 파일 하나를 더하는 일이다.
  * 파일 모양: 첫 줄 ---, 머리말(YAML), ---, 그 아래가 시스템 글.
  * <pre>
  * ---
@@ -77,7 +76,6 @@ public class AgentDefinitionService {
         return out;
     }
 
-    /** 파일 하나를 정의로 바꾼다. 형식이 틀리면 어느 파일의 무엇이 틀렸는지 알려 준다 */
     AgentDefinitionDto parse(String file, String text) {
         String t = text.replace("\r\n", "\n");
         if (!t.startsWith("---\n")) throw new AgentDefinitionException(file + ".md: 첫 줄은 --- 여야 합니다");

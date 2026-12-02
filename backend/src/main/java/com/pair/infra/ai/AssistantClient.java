@@ -21,7 +21,6 @@ import org.springframework.stereotype.Component;
 import com.pair.domain.attempt.dto.ChatTurnStateDto.AssistantRequest;
 import com.pair.global.config.AiKeyProperties;
 
-/** 응시자가 쓰는 AI 어시스턴트 (Spring AI OpenAI). */
 @Component
 @RequiredArgsConstructor
 public class AssistantClient {
@@ -46,11 +45,8 @@ public class AssistantClient {
         return chatModel;
     }
 
-    /**
-     * 스트리밍 호출: 답변 글자가 오는 대로 onDelta 로 넘기고, 끝나면 전체 답변을 돌려준다.
-     * 사용량(토큰)은 마지막 조각에 실려 오도록 stream_options.include_usage 를 켠다.
-     */
-    @SuppressWarnings("ConstantValue") // Spring AI 응답의 null 검사는 외부 라이브러리 방어로 남긴다
+    /** 사용량(토큰)은 마지막 조각에 실려 오도록 stream_options.include_usage 를 켠다. */
+    @SuppressWarnings("ConstantValue")
     public Reply stream(AssistantRequest req, Consumer<String> onDelta) {
         Prompt prompt = prompt(req, true);
         StringBuilder text = new StringBuilder();

@@ -42,7 +42,6 @@ import com.pair.domain.auth.AuthTestSupport;
  * 실행기는 응시 파일을 DB 에서 읽어 매번 넘겨 받으므로(LocalJvmRunner·SandboxRunner 모두 상태 없음),
  * 롤백이 attempt_files 를 맞춰 두면 컨테이너 쪽에 따로 할 일이 없다.
  */
-// 테스트 속도: 컨텍스트를 같이 쓰려고 공통 설정(ExamIntegrationTest)을 상속하도록 바꿈. 설정만 옮겼고 테스트 내용은 그대로
 class RollbackRunTest extends ExamIntegrationTest {
 
     @Autowired AttemptService attempts;

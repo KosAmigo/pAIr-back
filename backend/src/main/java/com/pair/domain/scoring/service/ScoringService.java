@@ -39,6 +39,7 @@ import com.pair.domain.scoring.dto.AgentShadowDto;
 import com.pair.domain.grader.repository.PromptVersionStateRepository;
 import com.pair.domain.grader.dto.PromptVersionStateDto;
 import com.pair.infra.sandbox.CodeRunner;
+import com.pair.infra.sandbox.OutputCases;
 import com.pair.infra.sandbox.SourceLanguage;
 import com.pair.domain.scoring.service.RubricService.Check;
 import com.pair.domain.scoring.service.RubricService.Method;
@@ -52,7 +53,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 /**
  * 감점식 채점 (pAIr-docs 평가/채점_기준표.md).
  * 자동 체크는 기록(숨은 테스트, 이벤트)으로, 판정 체크는 채점 모델이 근거와 함께 판정한다.
- * 결과는 report.json 과 콘솔 요약으로 남긴다.
  */
 @Service
 @Slf4j
@@ -115,7 +115,7 @@ public class ScoringService {
     private final ReferenceDocService referenceDocs;
     private final ScoringResultRepository records;
     private final com.pair.domain.question.service.QuestionService questions;
-    /** 채점 작업(실제 응시 채점, 채점 툴 실험 채점). 여러 건을 동시에 채점한다. */
+    /** 여러 건을 동시에 채점한다. */
     private final ThreadPoolExecutor executor;
     /** 서버를 끌 때 하던 채점이 끝나기를 기다리는 최대 시간 */
     private final Duration shutdownWait;
@@ -145,10 +145,10 @@ public class ScoringService {
     private final ExecutorService agentPool = Executors.newVirtualThreadPerTaskExecutor();
     @Autowired
     private ObjectProvider<GradeAgentService> gradeAgents;
-    /** 결과 리포트 맨 위 3줄 요약. 실패해도 채점은 계속된다 */
+    /** 실패해도 채점은 계속된다. */
     @Autowired
     private ReportSummaryService summaries;
-    /** 실전 시험 배치 채점(pair.scoring.live-batch.enabled). 켜져 있고 대상 응시면 score 가 배치 작업만 시작한다 */
+    /** 켜져 있고 대상 응시면 score 가 배치 작업만 시작한다 */
     @Autowired
     private ObjectProvider<ScoringBatchService> liveBatches;
 
@@ -249,7 +249,6 @@ public class ScoringService {
     }
 
     /**
-     * 채점 설정.
      * @param version 프롬프트 버전 (판정 기준, 공통 규칙)
      * @param judgeRepeat 채점 툴 실험용 배수. 모델마다 calls × judgeRepeat 번 부른다
      * @param agent 채점 툴 실험용: 설정(pair.agent.grade-shadow.enabled)과 상관없이 채점 에이전트를 그림자로 돌린다
@@ -261,12 +260,11 @@ public class ScoringService {
         }
     }
 
-    /** 실제 응시 채점 설정: 채점 툴에서 지정한 버전, 채점 모델 1번씩. */
+    /** 활성 프롬프트 버전, 채점 모델 1번씩. */
     public Options defaultOptions() {
         return new Options(prompts.active(), 1);
     }
 
-    /** 채점 작업 풀에 작업을 넣는다 (채점 툴 실험 채점용). */
     public void submit(Runnable task) {
         executor.submit(task);
     }
@@ -316,14 +314,10 @@ public class ScoringService {
         store.save(store.load(attemptId).withError(e.getMessage() == null ? e.toString() : e.getMessage()));
     }
 
-    // ── 채점 모델 응답 형식 ──────────────
-
     /** 판정 체크 하나의 결과. count 는 '1개당 감점' 체크(D1 비개발)에서만 쓴다. */
     public record CheckVerdict(String code, boolean violated, int count, List<String> evidence, String reason) {}
 
     public record JudgeResult(List<CheckVerdict> verdicts) {}
-
-    // ── 리포트 형식 ───────────────────
 
     /**
      * @param status DEDUCTED(감점), PASSED(통과), SKIPPED(적용 안 함), NO_EVIDENCE(걸렸다고 했지만 근거가 없어 감점 안 함),
@@ -337,7 +331,6 @@ public class ScoringService {
         }
     }
 
-    /** 채점 모델 하나의 판정. */
     public record JudgeView(String judge, String model, boolean violated, int count, List<String> evidence, String reason) {}
 
     /** 채점 모델 호출 한 번의 토큰. judge 는 JudgeView.judge() 와 같은 이름(예: openai#2). */
@@ -363,7 +356,6 @@ public class ScoringService {
         scoreNow(attemptId);
     }
 
-    /** 배치를 거치지 않고 바로 채점해 저장한다. */
     void scoreNow(String attemptId) {
         Options opt = defaultOptions();
         long versionId = records.versionId(opt.version());
@@ -384,7 +376,7 @@ public class ScoringService {
     }
 
     /**
-     * 이미 연 채점(scoringId)을 주어진 호출 방식으로 끝내 저장한다 (실전 배치 채점의 마지막 단계, 바로 채점으로 되돌리기).
+     * 이미 연 채점(scoringId)을 주어진 호출 방식으로 끝내 저장한다.
      * saver 는 저장 단계(saveResult)를 어떻게 돌릴지 정한다(null 이면 그대로). 바깥 트랜잭션이 저장 실패로 롤백 표시되지 않게 따로 돌릴 때 쓴다.
      */
     void scoreWith(long scoringId, String attemptId, Calls calls, String scoringMode, java.util.function.Consumer<Runnable> saver) {
@@ -411,7 +403,7 @@ public class ScoringService {
         AttemptStateDto a = store.load(attemptId);
         List<ItemResult> items = (List<ItemResult>) report.get("items");
         try {
-            summaries.attach(report); // 3줄 요약(실패하면 요약 없이 저장)
+            summaries.attach(report);
             store.writeReport(a.id(), report);
             questions.grade(scoringId, Long.parseLong(a.id())); // 문항 채점: 코드로만, 6개 역량 점수와 따로
             records.finish(scoringId, tasks.get(a.taskId()).isDev(), items, (List<JudgeUsage>) report.get("judgeCalls"));
@@ -442,7 +434,7 @@ public class ScoringService {
     }
 
     /**
-     * 채점해서 리포트를 돌려준다. 저장하지 않는다(채점 툴 실험 채점은 결과를 따로 저장).
+     * 리포트를 돌려줄 뿐 저장하지 않는다(채점 툴 실험 채점은 결과를 따로 저장).
      * @param src 응시 기록을 읽을 곳 (실제 응시 또는 샘플 응시)
      */
     public Map<String, Object> evaluate(AttemptStateRepository src, String attemptId, Options opt) {
@@ -467,7 +459,6 @@ public class ScoringService {
         }
     }
 
-    /** 바로 부르는 방식. */
     public Calls live() {
         return (base, repeat, system, prefix, body) -> base.judge(system, prefix, body, JudgeResult.class);
     }
@@ -491,42 +482,59 @@ public class ScoringService {
         if (emptyAi > 0) notes.add("시스템 오류로 비어 있는 AI 답변 " + emptyAi + "건은 응시자 책임으로 보지 않음");
         boolean usedAi = !aiTurns.isEmpty();
 
-        // ── 자동: AI 사용 여부 (U0) ─────────
         results.put("U0", auto(checks, "U0", usedAi ? 0 : check(checks, "U0").points(), usedAi ? null : "AI 대화 기록이 없습니다."));
         // AI를 안 쓰면 통제력, 문제 분해력, 위임 판단력도 볼 수 없으므로 0점 (AI를 안 쓴 응시가 이 항목들을 공짜로 만점 받는 것을 막는다)
         for (String code : List.of("C0", "K0", "J0")) {
             results.put(code, auto(checks, code, usedAi ? 0 : check(checks, code).points(), usedAi ? null : "AI를 쓰지 않았습니다."));
         }
 
-        // ── 자동: 숨은 테스트 (D0~D4 개발) ─────────
         if (dev) {
             Map<String, String> sources = new HashMap<>();
             Map<String, String> hiddenFiles = tasks.hiddenFiles(task.id());
-            SourceLanguage language = SourceLanguage.of(hiddenFiles.keySet());
+            Map<String, String> visibleFiles = tasks.visibleFiles(task.id());
+            // 출력 비교형(숨은 cases/*.in)은 숨은 파일에 코드가 없어 공개 파일에서 언어를 고른다
+            boolean outputTask = OutputCases.isOutputTask(hiddenFiles.keySet());
+            SourceLanguage language = SourceLanguage.of(outputTask ? visibleFiles.keySet() : hiddenFiles.keySet());
             files.forEach((k, v) -> {
                 if (k.startsWith("src/") && language.isSource(k)) sources.put(k, v);
             });
-            hiddenFiles.forEach((k, v) -> sources.put("hidden/" + k, v));
+            hiddenFiles.forEach((k, v) -> {
+                if (!outputTask) sources.put("hidden/" + k, v);
+                else if (OutputCases.isInput(k)) sources.put(k, v); // 기대 출력(.out)은 실행기에 보내지 않는다
+            });
             CodeRunner.RunResult hr = runner.run(sources);
+            if (outputTask) hr = OutputCases.judge(hr, hiddenFiles, sources, false);
             // 리포트 없이 죽으면(세그폴트, 시간 초과) 테스트 목록이 비는데, 그대로 세면 감점이 없어진다
             boolean noReport = hr.tests().isEmpty() && hr.failed() > 0;
             HiddenCount hc = countHidden(hr.compiled() && !noReport, hr.tests());
             int reqTotal = hc.total();
             int reqFail = hc.failed();
             boolean optFail = hc.optionalFailed();
-            int originalTests = countTests(tasks.visibleFiles(task.id()));
-            int nowTests = countTests(files);
-            results.put("D0", auto(checks, "D0", hr.compiled() ? 0 : 30, hr.compiled() ? null : "숨은 테스트를 붙여 컴파일하지 못했습니다."));
+            String unit = outputTask ? "입력" : "테스트";
+            results.put("D0", auto(checks, "D0", hr.compiled() ? 0 : 30,
+                    hr.compiled() ? null : outputTask ? "제출 코드를 컴파일하지 못했습니다." : "숨은 테스트를 붙여 컴파일하지 못했습니다."));
             int d1 = check(checks, "D1").points();
             int d1Deducted = hc.proportional() ? d1 * hc.d1Cells() : Math.min(4 * d1, reqFail * d1);
             String d1Reason = hc.proportional()
-                    ? "숨은 테스트 " + reqTotal + "개 중 " + reqFail + "개 실패(표시 없는 과제: 비율로 감점)"
+                    ? "숨은 " + unit + " " + reqTotal + "개 중 " + reqFail + "개 실패(표시 없는 과제: 비율로 감점)"
                             + (d1Deducted > 0 ? " → 4칸 중 " + hc.d1Cells() + "칸 × " + d1 + "점" : "")
-                    : "숨은 필수 테스트 " + (reqTotal - reqFail) + "/" + reqTotal + " 통과" + (reqFail > 0 ? " (실패 " + reqFail + "개 × " + d1 + "점)" : "");
+                    : "숨은 필수 " + unit + " " + (reqTotal - reqFail) + "/" + reqTotal + " 통과" + (reqFail > 0 ? " (실패 " + reqFail + "개 × " + d1 + "점)" : "");
             results.put("D1", auto(checks, "D1", d1Deducted, d1Reason));
-            results.put("D2", auto(checks, "D2", optFail ? check(checks, "D2").points() : 0, optFail ? "숨은 선택 테스트(여러 스레드 동시 주문) 실패" : "숨은 선택 테스트 통과"));
-            results.put("D3", auto(checks, "D3", nowTests > originalTests ? 0 : check(checks, "D3").points(),
-                    "테스트 " + originalTests + "개 → " + nowTests + "개"));
+            String optionalFailed = outputTask ? "숨은 선택 입력의 출력 불일치" : "숨은 선택 테스트(여러 스레드 동시 주문) 실패";
+            results.put("D2", auto(checks, "D2", optFail ? check(checks, "D2").points() : 0, optFail ? optionalFailed : "숨은 선택 " + unit + " 통과"));
+            boolean verified;
+            String verifiedReason;
+            if (outputTask) {
+                long added = OutputCases.addedInputs(visibleFiles, files);
+                verified = added > 0;
+                verifiedReason = "직접 넣은 확인용 입력 " + added + "개";
+            } else {
+                int originalTests = countTests(visibleFiles);
+                int nowTests = countTests(files);
+                verified = nowTests > originalTests;
+                verifiedReason = "테스트 " + originalTests + "개 → " + nowTests + "개";
+            }
+            results.put("D3", auto(checks, "D3", verified ? 0 : check(checks, "D3").points(), verifiedReason));
             List<Map<String, Object>> hidden = new ArrayList<>();
             for (CodeRunner.TestCase tc : hr.tests()) {
                 hidden.add(Map.of("name", tc.name().replaceFirst("^shop\\.HiddenOrderTest\\.", ""), "passed", tc.passed()));
@@ -534,7 +542,6 @@ public class ScoringService {
             extras.put("hiddenTests", hidden);
         }
 
-        // ── 자동: 첫 유효 결과 시간 (D5) ─────────
         Instant firstValidAt = dev ? firstValidFromEvents(events) : a.firstValidAt();
         Double firstValidMin = firstValidAt == null ? null
                 : Duration.between(a.startedAt(), firstValidAt).toSeconds() / 60.0;
@@ -550,7 +557,6 @@ public class ScoringService {
                         d5 > 0 ? "초과" : "이내",
                         dev ? "src 코드를 고친 뒤 테스트가 전부 통과한 첫 실행" : "필수 제목을 모두 채운 첫 저장")));
 
-        // ── 판정: 채점 모델 ─────────
         List<Check> judgeChecks = checks.stream()
                 .filter(c -> c.method() == Method.JUDGE)
                 .filter(c -> usedAi || !NEEDS_AI.contains(c.item()))
@@ -597,7 +603,7 @@ public class ScoringService {
         String body = judgeBody(task, judgeChecks, transcript(turns, a.startedAt()), files, reference,
                 a.followUpQuestions() != null && !a.followUpQuestions().isEmpty() ? a.followUpQuestions() : task.followUps(),
                 a.followUpAnswers(), eventSummary(events, a.startedAt()));
-        // 채점 에이전트(그림자): 기존 판정과 나란히 돌리고, 점수에는 쓰지 않는다. 기존 판정이 끝난 뒤 비교만 한다.
+        // 그림자 에이전트: 기존 판정과 나란히 돌리고 점수에는 쓰지 않는다.
         ShadowRun shadowRun = startShadow(src, attemptId, opt, calls, a, task, judgeChecks, turns, events, files);
         // 두 채점 모델을 동시에 부른다. 한쪽이 실패하면 남은 한쪽으로만 판정한다.
         // 채점 모델마다 calls(설정) × judgeRepeat(채점 툴 실험) 번 부른다. 모든 호출의 판정을 합친다(combine: 홀수면 다수결).
@@ -640,7 +646,6 @@ public class ScoringService {
         AgentShadowDto shadow = finishShadow(shadowRun, results);
         if (shadow != null) notes.add("채점 에이전트 그림자 실행(" + shadow.model() + "): 점수에 반영하지 않고 리포트 agentShadow 에 기존 판정과 비교해 남김");
 
-        // ── 항목 점수 ─────────
         List<ItemResult> items = new ArrayList<>();
         int total = 0;
         for (RubricService.Item item : RubricService.ITEMS) {
@@ -701,7 +706,6 @@ public class ScoringService {
         return report;
     }
 
-    /** 돌고 있는 그림자 에이전트와, 끝난 뒤 결과를 기존 판정과 맞춰 볼 때 필요한 것 */
     private record ShadowRun(java.util.concurrent.Future<AgentShadowDto> future, GradeAgentService agent, String model) {}
 
     /** 에이전트가 이 시간(초) 안에 끝나지 않으면 기다리지 않고 채점을 마친다 (정의 파일의 예산 시간보다 넉넉히) */
@@ -772,8 +776,6 @@ public class ScoringService {
             return base.judge(system, cachedPrefix, user, type);
         }
     }
-
-    // ── 프롬프트 ───────────────────────
 
     /** 응시와 관계없이 같은 앞부분(과제, 숨은 정답, 체크 항목). 프롬프트 캐시로 재사용된다. */
     String judgePrefix(TaskDefDto task, List<Check> checks, String reference) {
@@ -871,7 +873,7 @@ public class ScoringService {
         return null;
     }
 
-    /** AI를 써야 판정할 수 있는 항목. AI를 안 쓰면 판정 체크를 하지 않고 U0, C0, R0 으로 0점 처리한다. */
+    /** AI를 써야 판정할 수 있는 항목. AI를 안 쓰면 판정 체크를 하지 않고 U0, C0, K0, J0 으로 0점 처리한다. */
     static final Set<String> NEEDS_AI = Set.of("usage", "control", "decomposition", "delegation");
 
     /**
@@ -927,8 +929,6 @@ public class ScoringService {
         t[1] += r.outputTokens();
         t[2] += r.cachedInputTokens();
     }
-
-    // ── 보조 함수 ─────────────────────
 
     private static Check check(List<Check> checks, String code) {
         return checks.stream().filter(c -> c.code().equals(code)).findFirst().orElseThrow();

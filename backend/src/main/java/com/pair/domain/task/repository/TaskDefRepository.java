@@ -28,16 +28,12 @@ import org.springframework.transaction.annotation.Transactional;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-/**
- * DB(tasks, task_files, task_questions)에서 과제 내용을 읽는다.
- * 조회할 때마다 DB 를 읽으므로 나중에 새로 들어온 과제(AI 생성 등)도 재시작 없이 보인다.
- * 실전(LIVE) 복사본은 내용 행이 없어 여기서 찾지 못한다. TaskCatalogService 가 원본 code 로 바꿔 부른다.
- */
+/** 실전(LIVE) 복사본은 내용 행이 없어 여기서 찾지 못한다. TaskCatalogService 가 원본 code 로 바꿔 부른다. */
 @Component
 @RequiredArgsConstructor
 public class TaskDefRepository {
 
-    /** 직군별 안내 문구. 과제 내용이 아니라 평가 방식 안내라 코드에 둔다 */
+    /** 과제 내용이 아니라 평가 방식 안내라 코드에 둔다 */
     private static final List<String> NOTES_DEV = List.of(
             "AI 답변을 그대로 믿지 말고 직접 검증하는 과정도 평가에 포함됩니다.",
             "AI는 대화창에 붙여 넣은 내용만 볼 수 있습니다. 필요한 코드와 로그는 직접 전달하세요.",
@@ -57,13 +53,13 @@ public class TaskDefRepository {
     private final QuestionSourceRepository sources;
     private final ObjectMapper json;
 
-    /** 내용이 DB 에 있는 모든 과제 (원본만, 번호 순). 관리자 과제 콘솔 목록용 */
+    /** 원본만, 번호 순. 관리자 과제 콘솔 목록용 */
     @Transactional(readOnly = true)
     public List<TaskDefDto> all() {
         return records.findAllByOrderByIdAsc().stream().filter(TaskDefRepository::hasContent).map(this::toDef).toList();
     }
 
-    /** 이 code 의 과제 내용이 DB 에 있는지 (실전 복사본은 없다) */
+    /** 실전 복사본은 없다 */
     @Transactional(readOnly = true)
     public boolean has(String id) {
         return records.findByCode(id).filter(TaskDefRepository::hasContent).isPresent();
@@ -74,24 +70,18 @@ public class TaskDefRepository {
         return toDef(find(id));
     }
 
-    /** 응시자에게 보이는 파일들 (상대 경로 → 내용). */
     @Transactional(readOnly = true)
     public Map<String, String> visibleFiles(String id) {
         return readFiles(find(id), TaskFile.VISIBLE);
     }
 
-    /** 숨은 테스트, 체크리스트 (상대 경로 → 내용). API로 내보내지 않는다. */
+    /** API로 내보내지 않는다 */
     @Transactional(readOnly = true)
     public Map<String, String> hiddenFiles(String id) {
         return readFiles(find(id), TaskFile.HIDDEN);
     }
 
-    /**
-     * 채점에 쓸 제공 자료: 과제 원본의 공개 파일 중 "자료/" 아래 파일 (경로 → 글, 경로 순).
-     * 텍스트 파일(CSV, md)은 content 그대로, PDF(content 없음)는 document_pages 를 쪽 순서로 "--- N쪽 ---" 줄과 함께 이어 붙인다.
-     * 응시 작업 파일이 아니라 과제 원본에서 읽으므로 응시자가 자료를 고쳐도 채점 근거는 그대로다.
-     * 실전 복사본은 원본 code 로 불러야 한다(TaskCatalogService.definitionCode).
-     */
+    /** 과제 원본의 공개 파일 중 "자료/" 아래 파일. PDF 는 document_pages 를 쪽 순서로 "--- N쪽 ---" 줄과 함께 이어 붙인다. 응시 파일이 아니라 원본에서 읽으므로 응시자가 고쳐도 채점 근거는 그대로다. 실전 복사본은 원본 code 로 불러야 한다(TaskCatalogService.definitionCode). */
     @Transactional(readOnly = true)
     public Map<String, String> materials(String id) {
         Map<String, String> out = new TreeMap<>();
@@ -99,7 +89,7 @@ public class TaskDefRepository {
         return out;
     }
 
-    /** materials() 와 같은 자료를 과제 파일 ID 와 함께 (경로 순). 조각 임베딩을 파일 단위로 저장·재사용할 때 쓴다 */
+    /** materials() 와 같은 자료를 과제 파일 ID 와 함께. 조각 임베딩을 파일 단위로 저장·재사용할 때 쓴다 */
     @Transactional(readOnly = true)
     public List<MaterialFileDto> materialFiles(String id) {
         List<MaterialFileDto> out = new ArrayList<>();
@@ -118,11 +108,7 @@ public class TaskDefRepository {
         return out;
     }
 
-    /**
-     * AI 가 만든 비개발 과제의 함정·근거를 채점 프롬프트용 글로 돌려준다. 함정 정보가 없으면(손으로 만든 과제 등) null.
-     * 함정은 생성 확인 결과(_gen/report.json 의 details.trap)에서 읽는다. 이미 만들어진 과제도 그대로 되고 생성 쪽 저장 형식은 바꾸지 않는다.
-     * 캐시되는 프롬프트 앞부분에 들어가므로 같은 과제면 글이 항상 같다(자료·문항 모두 고정 순서).
-     */
+    /** 함정 정보가 없으면(손으로 만든 과제 등) null. _gen/report.json 의 details.trap 에서 읽는다. 캐시되는 프롬프트 앞부분에 들어가므로 같은 과제면 글이 항상 같아야 한다(고정 순서). */
     @Transactional(readOnly = true)
     public String trapNotes(String id) {
         Task t = find(id);
@@ -164,7 +150,7 @@ public class TaskDefRepository {
         return sb.toString();
     }
 
-    /** 근거 문장이 들어 있는 자료 경로와 쪽(PDF 만). 공백 차이는 무시한다. 못 찾으면 null */
+    /** 공백 차이는 무시한다. 못 찾으면 null */
     static String locate(Map<String, String> materials, String evidence) {
         String ev = unquote(evidence).replaceAll("\\s+", "");
         if (ev.isEmpty()) return null;
@@ -211,7 +197,7 @@ public class TaskDefRepository {
         return Arrays.stream(text.split("\\R")).filter(l -> !l.isBlank()).toList();
     }
 
-    /** 텍스트 파일(content 가 있는 것)만 읽는다. storage_key 만 있는 바이너리(PDF)는 아직 지원하지 않아 건너뛴다. */
+    /** storage_key 만 있는 바이너리(PDF)는 건너뛴다 */
     private Map<String, String> readFiles(Task t, String visibility) {
         Map<String, String> out = new TreeMap<>();
         for (TaskFile f : files.findByTaskIdAndVisibilityOrderByPathAsc(t.getId(), visibility)) {
@@ -228,7 +214,6 @@ public class TaskDefRepository {
         }
     }
 
-    /** tasks.settings JSON 모양 */
     private record Settings(String openFile, String editableFile, List<String> requiredHeadings,
             List<Integer> d4Minutes, Integer aiTurns, Integer aiMaxAttach, Integer aiContextChars) {}
 }

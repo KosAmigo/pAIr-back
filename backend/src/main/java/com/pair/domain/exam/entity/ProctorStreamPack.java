@@ -115,6 +115,5 @@ public class ProctorStreamPack {
         this.deletedAt = at;
     }
 
-    /** 필드는 short 이지만 호출하는 쪽은 int 로 쓴다 */
     public int getFrameCount() { return frameCount; }
 }

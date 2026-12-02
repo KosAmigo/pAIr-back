@@ -15,10 +15,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/**
- * 회원 계정. ERD 의 users 테이블(V1)을 그대로 쓴다. 응시·회차가 가리키는 user_id 와 같은 ID 라서 따로 계정 테이블을 두지 않는다.
- * 가입하면 member_status 는 ACTIVE 로 둔다.
- */
+/** 응시·회차가 가리키는 user_id 와 같은 ID 라서 따로 계정 테이블을 두지 않는다. */
 @Entity
 @Table(name = "users")
 @Getter

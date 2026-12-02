@@ -111,7 +111,7 @@ class TaskGenQueueTest extends ExamIntegrationTest {
         });
         TaskGenJobService s = service(dev, uniqueEnv(), 2, true);
 
-        String a = s.start(form("a"), 1L); // 상한과 상관없이 바로 QUEUED 로 받는다
+        String a = s.start(form("a"), 1L);
         String b = s.start(form("b"), 1L);
         String c = s.start(form("c"), 1L);
         assertThat(s.status(a).status()).isEqualTo(State.QUEUED);
@@ -124,7 +124,7 @@ class TaskGenQueueTest extends ExamIntegrationTest {
         assertThat(s.status(c).queuePosition()).isEqualTo(1);
         assertThat(s.status(c).topic()).isEqualTo("c");
 
-        s.tick(); // 자리가 없으면 아무것도 안 집는다
+        s.tick();
         assertThat(s.status(c).status()).isEqualTo(State.QUEUED);
 
         gate.countDown();
@@ -148,7 +148,7 @@ class TaskGenQueueTest extends ExamIntegrationTest {
         String id = mine.start(form("x"), 1L);
         other.tick();
         assertThat(mine.status(id).status()).isEqualTo(State.QUEUED);
-        assertThat(other.active()).isEmpty(); // 목록도 내 env 것만
+        assertThat(other.active()).isEmpty();
 
         TaskGenJobService sameEnvOff = service(dev, jobRepo.findById(id).orElseThrow().getEnv(), 5, false);
         sameEnvOff.tick();
@@ -185,15 +185,15 @@ class TaskGenQueueTest extends ExamIntegrationTest {
 
         String id = first.start(form("resume"), 1L);
         first.tick();
-        await(() -> !callRepo.findByJobId(id).isEmpty()); // 첫 서버가 호출을 저장함
+        await(() -> !callRepo.findByJobId(id).isEmpty());
         assertThat(ai.models).hasSize(1);
 
-        second.tick(); // 아직 heartbeat 가 신선해서 건드리지 않는다
+        second.tick();
         assertThat(first.status(id).status()).isEqualTo(State.RUNNING);
 
         jdbc.update("update task_gen_jobs set heartbeat_at = ? where id = ?",
                 java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(180)), id);
-        second.tick(); // 끊긴 것을 대기로 되돌리고 바로 다시 집는다
+        second.tick();
         await(() -> second.status(id).status() == State.DONE);
 
         assertThat(second.status(id).taskCode()).isEqualTo("resumed-1");
@@ -228,17 +228,17 @@ class TaskGenQueueTest extends ExamIntegrationTest {
         assertThat(ai.models).hasSize(2);
         assertThat(callRepo.findByJobId(jobId)).extracting("nth").containsExactlyInAnyOrder(0, 1);
 
-        JobCallService rec2 = new JobCallService(jobId, callRepo, json); // 다시 돌린 작업
+        JobCallService rec2 = new JobCallService(jobId, callRepo, json);
         rec2.bind();
         try {
             var calls = new StageCallService(ai, PROPS, true);
             var again1 = calls.call(Stage.REVIEW, "s", "u", ReviewResultDto.class);
             var again2 = calls.call(Stage.REVIEW, "s", "u", ReviewResultDto.class);
             assertThat(List.of(again1, again2)).isEqualTo(got1);
-            assertThat(calls.usage()).hasSize(2); // 토큰 기록도 저장된 값으로 쌓인다
+            assertThat(calls.usage()).hasSize(2);
             assertThat(rec2.reusedCount()).isEqualTo(2);
             assertThat(rec2.costUsd()).isCloseTo(cost1, org.assertj.core.data.Offset.offset(1e-12));
-            calls.call(Stage.REVIEW, "s", "다른 입력", ReviewResultDto.class); // 저장된 게 없으면 부른다
+            calls.call(Stage.REVIEW, "s", "다른 입력", ReviewResultDto.class);
         } finally {
             JobCallService.unbind();
         }
@@ -277,7 +277,7 @@ class TaskGenQueueTest extends ExamIntegrationTest {
         assertThatThrownBy(() -> s.cancel("none")).isInstanceOf(NoSuchElementException.class);
 
         s.tick();
-        assertThat(s.status(waiting).status()).isEqualTo(State.CANCELED); // 취소한 것은 줍지 않는다
+        assertThat(s.status(waiting).status()).isEqualTo(State.CANCELED);
         gate.countDown();
         await(() -> s.status(running).status() == State.DONE);
     }
@@ -300,7 +300,7 @@ class TaskGenQueueTest extends ExamIntegrationTest {
         s.tick();
         await(() -> s.status(solo).status() == State.FAILED);
         assertThat(s.status(solo).error()).contains("모델이 죽었어요");
-        assertThat(s.active()).hasSize(3); // 대기·실행 + 최근 끝난 것
+        assertThat(s.active()).hasSize(3);
         assertThat(s.batch(batch.batchId())).hasSize(2);
         assertThatThrownBy(() -> s.start(form("x"), 1L, "BATCH", 2, null)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> s.start(form("x"), 1L, "SOON", null, null)).isInstanceOf(IllegalArgumentException.class);

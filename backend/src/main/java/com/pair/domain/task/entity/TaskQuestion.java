@@ -11,7 +11,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 문항 (ERD task_questions). TASK 문항(객관식·단답형)과 후속 질문(FOLLOWUP, ESSAY) */
+/** TASK 문항(객관식·단답형)과 후속 질문(FOLLOWUP, ESSAY) */
 @Entity
 @Table(name = "task_questions")
 @Getter
@@ -42,13 +42,12 @@ public class TaskQuestion {
     @Column(nullable = false, columnDefinition = "text")
     private String content;
 
-    /** 배점 (TASK 문항만. 객관식 5, 단답형 3) */
+    /** TASK 문항만. 객관식 5, 단답형 3 */
     private Integer points;
 
     @Column(nullable = false)
     private boolean active = true;
 
-    /** 테스트·시드용 */
     public TaskQuestion(Long taskId, String stage, String questionType, int seq, String content) {
         this.taskId = taskId;
         this.stage = stage;

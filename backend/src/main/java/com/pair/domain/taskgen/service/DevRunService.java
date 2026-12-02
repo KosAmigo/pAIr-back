@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 
 import com.pair.infra.sandbox.CodeRunner;
 import com.pair.infra.sandbox.CodeRunner.RunResult;
+import com.pair.infra.sandbox.SourceLanguage;
 
 /**
  * 한 Draft 에 대한 세 번의 실행(시작 코드, 시작 코드+숨은 테스트, 정답+숨은 테스트).
@@ -18,7 +19,8 @@ import com.pair.infra.sandbox.CodeRunner.RunResult;
  */
 final class DevRunService {
 
-    static final Pattern PATH = Pattern.compile("(src|test)/[\\w/]+\\.java");
+    /** Java 의 경로 규칙. 다른 언어는 {@link LanguageRuleService#path} */
+    static final Pattern PATH = LanguageRuleService.path(SourceLanguage.JAVA);
     /** 응시자에게 보이는 자료 파일: 장애 접수 메모, 재현 로그. 실행(컴파일)에는 쓰이지 않는다 */
     static final Pattern EXTRA = Pattern.compile("NOTES\\.md|INCIDENT\\.md|logs/[\\w.\\-]+\\.(log|txt|md)");
     static final int MAX_WRONG_FIXES = 3;
@@ -54,11 +56,12 @@ final class DevRunService {
         List<DevDraftDto.FileDraft> files = nz(d.files());
         List<DevDraftDto.FileDraft> hidden = nz(d.hiddenTests());
         List<DevDraftDto.FileDraft> sol = nz(d.solution());
+        SourceLanguage lang = LanguageRuleService.of(d);
         for (var f : concat(files, hidden, sol)) {
             if (f == null || f.path() == null || f.content() == null) return "경로나 내용이 빈 파일이 있습니다.";
             if (files.contains(f) && EXTRA.matcher(f.path()).matches()) continue;
-            if (!PATH.matcher(f.path()).matches() || f.path().contains("//")) {
-                return "파일 경로 형식이 맞지 않습니다: " + f.path() + " (src/…java 또는 test/…java)";
+            if (!LanguageRuleService.path(lang).matcher(f.path()).matches() || f.path().contains("//")) {
+                return "파일 경로 형식이 맞지 않습니다: " + f.path() + " (" + LanguageRuleService.pathExample(lang) + ")";
             }
         }
         Map<String, Integer> seen = new LinkedHashMap<>();
@@ -105,14 +108,15 @@ final class DevRunService {
         if (fixes.size() < 2) return "그럴듯한 오답(wrongFixes)이 2~3개 있어야 합니다 (지금 " + fixes.size() + "개).";
         if (fixes.size() > MAX_WRONG_FIXES) return "그럴듯한 오답(wrongFixes)은 3개까지입니다 (지금 " + fixes.size() + "개).";
         int n = 0;
+        SourceLanguage lang = LanguageRuleService.of(d);
         for (var w : fixes) {
             n++;
             if (w == null || isBlank(w.reason())) return "오답 " + n + "에 틀린 이유(reason)가 없습니다.";
             if (nz(w.files()).isEmpty()) return "오답 " + n + "에 파일이 없습니다.";
             for (var f : w.files()) {
                 if (f == null || f.path() == null || f.content() == null) return "오답 " + n + "에 경로나 내용이 빈 파일이 있습니다.";
-                if (!PATH.matcher(f.path()).matches() || f.path().contains("//") || !f.path().startsWith("src/")) {
-                    return "오답 " + n + "의 파일 경로가 맞지 않습니다: " + f.path() + " (src/…java)";
+                if (!LanguageRuleService.path(lang).matcher(f.path()).matches() || f.path().contains("//") || !f.path().startsWith("src/")) {
+                    return "오답 " + n + "의 파일 경로가 맞지 않습니다: " + f.path() + " (" + LanguageRuleService.srcExample(lang) + ")";
                 }
             }
         }
@@ -143,13 +147,14 @@ final class DevRunService {
     /** 다른 풀이(altSolutions)의 형식 문제. 없거나(옛 형식) 문제가 없으면 null. src/ 파일만 가능하다 */
     static String altSolutionProblem(DevDraftDto d) {
         int n = 0;
+        SourceLanguage lang = LanguageRuleService.of(d);
         for (var a : nz(d.altSolutions())) {
             n++;
             if (a == null || nz(a.files()).isEmpty()) return "다른 풀이 " + n + "에 파일이 없습니다.";
             for (var f : a.files()) {
                 if (f == null || f.path() == null || f.content() == null) return "다른 풀이 " + n + "에 경로나 내용이 빈 파일이 있습니다.";
-                if (!PATH.matcher(f.path()).matches() || f.path().contains("//") || !f.path().startsWith("src/")) {
-                    return "다른 풀이 " + n + "의 파일 경로가 맞지 않습니다: " + f.path() + " (src/…java)";
+                if (!LanguageRuleService.path(lang).matcher(f.path()).matches() || f.path().contains("//") || !f.path().startsWith("src/")) {
+                    return "다른 풀이 " + n + "의 파일 경로가 맞지 않습니다: " + f.path() + " (" + LanguageRuleService.srcExample(lang) + ")";
                 }
             }
         }

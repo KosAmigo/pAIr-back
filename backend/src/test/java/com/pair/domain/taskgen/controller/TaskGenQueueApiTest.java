@@ -43,7 +43,7 @@ class TaskGenQueueApiTest extends ExamIntegrationTest {
     private JsonNode body(MockHttpServletRequestBuilder b, int expected) throws Exception {
         var res = mvc.perform(as(b, "ADMIN")).andExpect(status().is(expected)).andReturn().getResponse();
         String text = res.getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
-        return text.isBlank() ? MissingNode.getInstance() : json.readTree(text); // 빈 응답도 null 이 아닌 빈 노드로
+        return text.isBlank() ? MissingNode.getInstance() : json.readTree(text);
     }
 
     private static final String TOPICS = """
@@ -68,7 +68,7 @@ class TaskGenQueueApiTest extends ExamIntegrationTest {
         assertThat(j.get("topic").asText()).isEqualTo("쿠폰 할인 계산");
         assertThat(j.get("track").asText()).isEqualTo("DEV");
         assertThat(j.get("minutes").asInt()).isEqualTo(60);
-        assertThat(j.has("taskCode") && j.has("checks") && j.has("error") && j.has("step")).isTrue(); // 프런트가 쓰는 기존 칸
+        assertThat(j.has("taskCode") && j.has("checks") && j.has("error") && j.has("step")).isTrue();
         JsonNode j2 = body(get("/api/admin/task-gen/" + id2), 200);
         assertThat(j2.get("mode").asText()).isEqualTo("NOW");
         assertThat(j2.get("queuePosition").asInt()).isEqualTo(2);
@@ -110,7 +110,6 @@ class TaskGenQueueApiTest extends ExamIntegrationTest {
         assertThat(body(post("/api/admin/task-gen/" + first + "/cancel"), 200).get("status").asText()).isEqualTo("CANCELED");
         body(post("/api/admin/task-gen/" + first + "/cancel"), 409);
         body(post("/api/admin/task-gen/none/cancel"), 404);
-        // 취소하면 뒤 작업의 순번이 당겨진다
         assertThat(body(get("/api/admin/task-gen/" + r.get("jobIds").get(1).asText()), 200).get("queuePosition").asInt()).isEqualTo(1);
     }
 
@@ -128,7 +127,6 @@ class TaskGenQueueApiTest extends ExamIntegrationTest {
         body(post("/api/admin/task-gen/" + a + "/cancel"), 200);
         body(post("/api/admin/task-gen/" + b + "/cancel"), 200);
 
-        // 끝났는데 확인 안 한 작업은 목록에 남고, finishedAt 이 있고 seenAt 은 비어 있다
         JsonNode list = body(get("/api/admin/task-gen/jobs"), 200);
         assertThat(list).hasSize(3);
         JsonNode endedA = body(get("/api/admin/task-gen/" + a), 200);
@@ -138,18 +136,16 @@ class TaskGenQueueApiTest extends ExamIntegrationTest {
         JsonNode seenA = body(post("/api/admin/task-gen/" + a + "/seen"), 200);
         assertThat(seenA.get("seenAt").isNull()).isFalse();
         String firstSeenAt = seenA.get("seenAt").asText();
-        assertThat(body(post("/api/admin/task-gen/" + a + "/seen"), 200).get("seenAt").asText()).isEqualTo(firstSeenAt); // 멱등: 처음 시각 그대로
+        assertThat(body(post("/api/admin/task-gen/" + a + "/seen"), 200).get("seenAt").asText()).isEqualTo(firstSeenAt);
         assertThat(body(get("/api/admin/task-gen/jobs"), 200).findValuesAsText("jobId")).containsExactlyInAnyOrder(b, c);
-        assertThat(body(get("/api/admin/task-gen/" + a), 200).get("status").asText()).isEqualTo("CANCELED"); // 주소로 직접 들어오면 그대로 보인다
+        assertThat(body(get("/api/admin/task-gen/" + a), 200).get("status").asText()).isEqualTo("CANCELED");
 
-        body(post("/api/admin/task-gen/" + c + "/seen"), 409); // 아직 대기 중
+        body(post("/api/admin/task-gen/" + c + "/seen"), 409);
         body(post("/api/admin/task-gen/none/seen"), 404);
 
-        // 모두 확인: 끝난 b 만 바뀌고 대기 중 c 는 남는다
         assertThat(body(post("/api/admin/task-gen/seen-all"), 200).get("seen").asInt()).isEqualTo(1);
         assertThat(body(get("/api/admin/task-gen/jobs"), 200).findValuesAsText("jobId")).containsExactly(c);
         assertThat(body(post("/api/admin/task-gen/seen-all"), 200).get("seen").asInt()).isZero();
-        // 묶음 조회(batchId)는 확인 여부와 상관없이 전부
         assertThat(body(get("/api/admin/task-gen/jobs").param("batchId", r.get("batchId").asText()), 200)).hasSize(3);
     }
 

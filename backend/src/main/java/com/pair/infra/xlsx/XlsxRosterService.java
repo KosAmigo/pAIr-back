@@ -25,9 +25,6 @@ import org.apache.poi.xssf.usermodel.XSSFCellStyle;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
-/**
- * 명단 엑셀(대상자·기업 회원)이 함께 쓰는 읽기·인쇄·저장 코드. 다른 부분(열 이름, 한 행을 DTO로 바꾸기)은 호출하는 쪽이 넘긴다.
- */
 public final class XlsxRosterService {
 
     private XlsxRosterService() {}
@@ -90,9 +87,9 @@ public final class XlsxRosterService {
         return out;
     }
 
-    /** 칸이 모두 비어 있는 레코드인가(빈 줄, 엑셀이 끝에 붙이는 ",,") */
-    public static boolean isBlankRecord(List<String> record) {
-        return record.stream().allMatch(String::isBlank);
+    /** 칸 중 하나라도 글이 있는 레코드인가(빈 줄, 엑셀이 끝에 붙이는 ",,"는 false) */
+    public static boolean hasContent(List<String> record) {
+        return !record.stream().allMatch(String::isBlank);
     }
 
     /**

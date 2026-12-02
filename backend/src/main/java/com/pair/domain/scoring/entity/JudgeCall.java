@@ -11,7 +11,6 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 채점 모델 호출 한 번 (ERD judge_calls) */
 @Entity
 @Table(name = "judge_calls")
 @Getter
@@ -38,7 +37,7 @@ public class JudgeCall {
     @Column(name = "cached_tokens", nullable = false)
     private int cachedTokens;
 
-    /** 배치 API(할인 가격)로 받은 호출인지. 비용 통계가 반으로 계산한다 */
+    /** 배치 API(반값)로 받은 호출인지. 비용 통계가 절반으로 계산한다 */
     @Column(nullable = false)
     private boolean batch;
 

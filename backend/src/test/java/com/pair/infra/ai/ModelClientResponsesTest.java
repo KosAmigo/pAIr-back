@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Test;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-/** OpenAI Responses API(도구 + 추론): 요청 만들기와 응답 읽기. 추론 항목은 raw 로 받아 다음 요청에 그대로 되돌려 보낸다(네트워크 없음) */
 class ModelClientResponsesTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();

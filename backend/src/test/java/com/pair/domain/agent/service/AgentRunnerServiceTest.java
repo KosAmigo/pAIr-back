@@ -34,7 +34,6 @@ import com.pair.domain.agent.repository.AgentStepRepository;
 import com.pair.infra.ai.AiUnavailableException;
 import com.pair.infra.ai.ModelClient;
 
-/** 에이전트 실행 루프: 가짜 모델(Mockito)이 정해 둔 순서로 도구를 부르게 해서 끝내기, 예산, 도구 오류, 병렬 호출, 허용 도구를 확인한다(스프링·실제 호출 없음) */
 class AgentRunnerServiceTest {
 
     static final ObjectMapper JSON = new ObjectMapper();
@@ -46,7 +45,6 @@ class AgentRunnerServiceTest {
     AgentStepRepository steps;
     List<AgentStep> savedSteps;
     List<AgentRun> savedRuns;
-    /** 모델에게 간 요청(그때의 대화 복사본)과 도구 목록 */
     List<List<ModelClient.StepMessage>> seenMessages;
     List<List<ModelClient.ToolSpec>> seenTools;
     java.util.Deque<Function<Integer, ModelClient.StepResult>> script;
@@ -130,12 +128,10 @@ class AgentRunnerServiceTest {
         assertThat(r.toolCalls()).isEqualTo(2);
         assertThat(r.inputTokens()).isEqualTo(250);
         assertThat(r.outputTokens()).isEqualTo(30);
-        // 둘째 호출에는 첫 도구 결과가 붙어 있다
         var second = seenMessages.get(1);
         assertThat(second).extracting(ModelClient.StepMessage::role).containsExactly("user", "assistant", "tool");
         assertThat(second.get(2).toolResults().getFirst().content()).isEqualTo("echo:hi");
         assertThat(second.get(2).toolResults().getFirst().callId()).isEqualTo("c1");
-        // 기록: 실행 1건(DECIDED), 단계 2건(도구 echo, submit_verdict)
         assertThat(savedRuns.getLast().getStatus()).isEqualTo(AgentRun.Status.DECIDED);
         assertThat(savedRuns.getFirst().getVerdict()).contains("done");
         assertThat(savedSteps).extracting(AgentStep::getToolName).containsExactly("echo", "submit_verdict");
@@ -205,7 +201,7 @@ class AgentRunnerServiceTest {
     @DisplayName("시간 예산: 시계가 상한을 넘으면 다음 모델 호출 전에 끝낸다")
     void stopsAtTimeBudget() {
         script.add(n -> {
-            clock.addAndGet(70_000_000_000L); // 모델 호출에 70초가 걸렸다고 친다
+            clock.addAndGet(70_000_000_000L);
             return calls(10, 1, call("a", "echo", "{\"text\":\"1\"}"));
         });
 
@@ -287,7 +283,7 @@ class AgentRunnerServiceTest {
         })).run(def(BIG, "echo"), "x");
 
         assertThat(seenTools.get(0)).extracting(ModelClient.ToolSpec::name).containsExactly("echo", "submit_verdict");
-        assertThat(seenTools.get(1)).extracting(ModelClient.ToolSpec::name).containsExactly("echo", "submit_verdict"); // 실행 중 도구 목록이 바뀌지 않는다
+        assertThat(seenTools.get(1)).extracting(ModelClient.ToolSpec::name).containsExactly("echo", "submit_verdict");
         assertThat(seenTools.get(0).get(1).inputSchema()).contains("\"ok\"");
         assertThat(secretRan.get()).isZero();
         assertThat(seenMessages.get(1).get(2).toolResults().getFirst().content()).contains("Unknown tool 'secret'");

@@ -77,8 +77,6 @@ dependencies {
     implementation 'org.apache.pdfbox:pdfbox:3.0.5'
     // 마크다운 → HTML → PDF (회사 문서 틀). 1.1.37 은 PDFBox 3 용 artifact (선언은 3.0.3, 위 3.0.5 로 올려 씀)
     implementation 'io.github.openhtmltopdf:openhtmltopdf-pdfbox:1.1.37'
-    // 마크다운 → HTML → PDF (회사 문서 틀). 1.1.37 은 PDFBox 3 용 artifact (선언 3.0.3, 3.0.5 로 올려 씀)
-    implementation 'io.github.openhtmltopdf:openhtmltopdf-pdfbox:1.1.37'
 
     // AI 어시스턴트와 OpenAI 채점 (Spring AI OpenAI), Claude 채점 (Spring AI Anthropic)
     implementation 'org.springframework.ai:spring-ai-starter-model-openai'

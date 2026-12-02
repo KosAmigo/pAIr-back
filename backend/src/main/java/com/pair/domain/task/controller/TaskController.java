@@ -19,7 +19,7 @@ public class TaskController {
 
     private final TaskCatalogService catalog;
 
-    /** 자가진단 과제 목록 (응시자용). track=dev|biz 로 직군을 거를 수 있다 */
+    /** track=dev|biz 로 직군을 거를 수 있다 */
     @GetMapping("/tasks")
     public List<TaskCatalogService.Summary> taskList(@RequestParam(required = false) String track) {
         return catalog.selfTasks(track);

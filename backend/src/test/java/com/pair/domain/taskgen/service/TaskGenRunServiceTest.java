@@ -1,6 +1,7 @@
 package com.pair.domain.taskgen.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -18,10 +19,11 @@ class TaskGenRunServiceTest {
 
     /** 동시에 몇 개가 도는지 세는 가짜 실행기 */
     static class Counting implements CodeRunner {
-        final AtomicInteger now = new AtomicInteger(), max = new AtomicInteger();
+        final AtomicInteger now = new AtomicInteger(), max = new AtomicInteger(), calls = new AtomicInteger();
 
         @Override
         public RunResult run(Map<String, String> sources) {
+            calls.incrementAndGet();
             int n = now.incrementAndGet();
             max.accumulateAndGet(n, Math::max);
             try {
@@ -53,6 +55,21 @@ class TaskGenRunServiceTest {
         }
         assertEquals(2, fake.max.get());
         assertEquals(0, svc.waiting());
+    }
+
+    @Test
+    void pythonAndCppGoToTheSandboxRunnerAndJavaStaysLocal() {
+        Counting local = new Counting(), sandbox = new Counting();
+        TaskGenRunService svc = new TaskGenRunService(local, sandbox, 2);
+
+        svc.runner().run(Map.of("src/shop/A.java", ""));
+        svc.runner().run(Map.of("src/shop/a.py", ""));
+        svc.runner().run(Map.of("src/shop/a.cpp", ""));
+
+        assertTrue(svc.multiLanguage());
+        assertEquals(1, local.calls.get());
+        assertEquals(2, sandbox.calls.get());
+        assertFalse(new TaskGenRunService(local, 2).multiLanguage(), "응시용 실행기가 local 이면 Python·C++ 를 실행할 수 없다");
     }
 
     @Test

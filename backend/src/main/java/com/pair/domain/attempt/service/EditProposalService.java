@@ -69,7 +69,6 @@ public final class EditProposalService {
             String replace = h.replace().replace("\r\n", "\n");
             int at = s.indexOf(search);
             if (at < 0 || search.isEmpty()) {
-                // 줄 끝 공백 차이는 봐준다
                 Optional<int[]> loose = looseFind(s, search);
                 if (loose.isEmpty()) return Optional.empty();
                 int[] r = loose.get();

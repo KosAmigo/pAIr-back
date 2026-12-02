@@ -30,10 +30,7 @@ import com.pair.domain.task.repository.TaskFileRepository;
 import com.pair.domain.task.repository.TaskQuestionRepository;
 import com.pair.domain.task.repository.TaskRepository;
 
-/**
- * 과제 도구(읽기 전용): 응시자에게 보인 자료와 파일, 그리고 채점·생성 전용 정답 키(get_answer_key).
- * taskCode 는 과제 원본 code 다(응시 기록의 taskId 가 그 값이다).
- */
+/** taskCode 는 과제 원본 code(응시 기록의 taskId 가 그 값). get_answer_key 는 채점·생성 전용 */
 @Service
 @RequiredArgsConstructor
 public class TaskToolService implements AgentToolService {
@@ -121,7 +118,6 @@ public class TaskToolService implements AgentToolService {
         try {
             trap = defs.trapNotes(code);
         } catch (RuntimeException e) {
-            // 함정 정보가 없는 과제는 건너뛴다
         }
         if (trap != null) sb.append(trap);
         if (sb.isEmpty()) return "(this task has no hidden answer material)";

@@ -12,7 +12,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 과제 파일 (ERD task_files). 텍스트 파일은 content 에, PDF 같은 바이너리는 storage_key 에 둔다 */
+/** 텍스트 파일은 content 에, PDF 같은 바이너리는 storage_key 에 둔다 */
 @Entity
 @Table(name = "task_files", uniqueConstraints = @UniqueConstraint(columnNames = {"task_id", "path"}))
 @Getter
@@ -52,7 +52,6 @@ public class TaskFile {
     @Column(name = "read_only", nullable = false)
     private boolean readOnly;
 
-    /** 테스트·시드용 텍스트 파일 */
     public TaskFile(Long taskId, String path, String content, String mimeType, long sizeBytes, String visibility,
             boolean readOnly) {
         this.taskId = taskId;

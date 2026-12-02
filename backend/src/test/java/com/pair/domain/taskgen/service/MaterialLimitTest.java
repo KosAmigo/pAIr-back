@@ -45,8 +45,6 @@ class MaterialLimitTest {
                 new DevDraftDto.FileDraft("test/shop/PaymentDiscountTest.java", "package shop;\nclass PaymentDiscountTest {\n" + pad + b + "}\n")));
     }
 
-    // ── 과제별 AI 제한 기본값 ─────────────────────────────
-
     @Test
     @DisplayName("기본 제한: 20분 10/2/8000, 40분 16/3/12000, 60분 24/3/16000")
     void defaultLimitsByMinutes() {
@@ -63,8 +61,6 @@ class MaterialLimitTest {
         assertThat(AiLimitsDto.ofOrNull(10, 0, 8000)).isNull();
     }
 
-    // ── AI 단독 풀이: 앞에서부터 한도까지 ─────────────────────────────
-
     @Test
     @DisplayName("앞에서부터 붙인다: 개수 한도를 넘는 파일은 못 붙이고, 글자 한도에서 마지막 파일이 잘린다")
     void attachInOrderUpToLimits() {
@@ -75,11 +71,11 @@ class MaterialLimitTest {
         assertThat(byCount.omitted()).containsExactly("c");
 
         var byChars = SoloLimitService.attach(all, new AiLimitsDto(10, 3, 100));
-        assertThat(byChars.attached().get(1).text()).hasSize(40); // 100 - 60
+        assertThat(byChars.attached().get(1).text()).hasSize(40);
         assertThat(byChars.omitted()).containsExactly("c");
         assertThat(byChars.chars()).isEqualTo(100);
 
-        assertThat(SoloLimitService.attach(all, null).attached()).hasSize(3); // 제한 없음
+        assertThat(SoloLimitService.attach(all, null).attached()).hasSize(3);
     }
 
     @Test
@@ -103,15 +99,13 @@ class MaterialLimitTest {
         String limited = BizSoloSolveService.prompt(d, new AiLimitsDto(10, 1, 120));
         List<String> names = new java.util.ArrayList<>(d.documents().stream().map(BizDraftDto.DocDraft::path).toList());
         d.csvFiles().forEach(f -> names.add(f.path()));
-        names.sort(String.CASE_INSENSITIVE_ORDER); // 이름순(응시 화면 파일 목록과 같음)으로 앞에서부터 붙인다
+        names.sort(String.CASE_INSENSITIVE_ORDER);
         assertThat(limited).contains("[자료 " + names.getFirst());
         names.stream().skip(1).forEach(n -> assertThat(limited).doesNotContain("[자료 " + n));
         assertThat(limited).contains("[문항]").contains("Q1.");
         String unlimited = BizSoloSolveService.prompt(d);
         assertThat(unlimited).contains(d.documents().get(1).path()).contains(d.csvFiles().getFirst().path());
     }
-
-    // ── M6 결정적 검사 ─────────────────────────────
 
     private static BlueprintDto bp(List<String> needed, List<BlueprintDto.Filler> fillers) {
         return TaskPipelineServiceTest.devBlueprint().withMaterials(needed, fillers);
@@ -125,14 +119,14 @@ class MaterialLimitTest {
 
         Map<String, String> ok = Map.of("src/a.java", "x".repeat(400), "src/b.java", "x".repeat(300));
         assertThat(MaterialGateService.needed(b, ok, limit).ok()).isTrue(); // 700 = 70%
-        assertThat(MaterialGateService.needed(b, ok, limit).detail()).contains("파일: ").contains("src/a.java 400자").contains("src/b.java 300자"); // 통과해도 판정이 쓸 파일 목록(g15)
+        assertThat(MaterialGateService.needed(b, ok, limit).detail()).contains("파일: ").contains("src/a.java 400자").contains("src/b.java 300자");
         Map<String, String> big = Map.of("src/a.java", "x".repeat(400), "src/b.java", "x".repeat(301));
         GenCheckResultDto fail = MaterialGateService.needed(b, big, limit);
         assertThat(fail.ok()).isFalse();
         assertThat(fail.name()).isEqualTo(TaskPipelineService.M6_NEEDED_CHECK);
-        assertThat(DevPipelineService.owners(fail, List.of())).containsExactly(Stage.CODE); // NOTES.md 가 없으니 코드만
+        assertThat(DevPipelineService.owners(fail, List.of())).containsExactly(Stage.CODE);
         assertThat(fail.stages()).containsExactly("CODE");
-        assertThat(BizPipelineService.owners(fail.withStages("BLUEPRINT"))).containsExactly(Stage.BLUEPRINT); // BIZ 는 호출부(BizPipelineService)가 언제나 설계도로 바꿔 담는다
+        assertThat(BizPipelineService.owners(fail.withStages("BLUEPRINT"))).containsExactly(Stage.BLUEPRINT);
     }
 
     @Test
@@ -155,7 +149,6 @@ class MaterialLimitTest {
         assertThat(warn.level()).isEqualTo(GenCheckResultDto.WARN);
         assertThat(warn.needsRegeneration()).isFalse();
         assertThat(warn.detail()).contains("40%");
-        // 70% 검사(실패 조건)는 작은 묶음을 실패로 보지 않는다
         assertThat(MaterialGateService.needed(b, Map.of("src/a.java", "x", "src/b.java", "x"), limit).ok()).isTrue();
     }
 
@@ -167,16 +160,13 @@ class MaterialLimitTest {
     @Test
     @DisplayName("M6 근거 파일: 결함 위치 파일과 사례 근거 파일을 합쳐 필요한 파일 2개 이상이면 통과, 아니면 경고만")
     void evidenceInTwoNeededFiles() {
-        // g7: 고정 설계도의 결함 위치는 api 밖 클래스(DiscountLedger.add)
         BlueprintDto base = TaskPipelineServiceTest.devBlueprint().withMaterials(List.of("src/shop/DiscountLedger.java", "NOTES.md"), List.of(conf("src/shop/F.java", "로그")));
-        // 사례 근거가 설명(description)에 있으면 필요한 파일이 아니라서 결함 위치 파일 1개뿐
         GenCheckResultDto one = MaterialGateService.evidence(base);
         assertThat(one.ok()).isFalse();
         assertThat(one.name()).isEqualTo(TaskPipelineService.M6_EVIDENCE_CHECK);
         assertThat(one.level()).isEqualTo(GenCheckResultDto.WARN);
         assertThat(one.needsRegeneration()).isFalse();
         assertThat(one.detail()).contains("1개");
-        // 사례 근거 사실이 NOTES.md 에 있으면 코드 파일(결함 위치) + NOTES.md = 2개
         String basis = base.cases().getFirst().basis();
         List<BlueprintDto.Fact> moved = base.facts().stream().map(f -> f.text().equals(basis) ? new BlueprintDto.Fact(f.text(), "NOTES.md") : f).toList();
         GenCheckResultDto two = MaterialGateService.evidence(withFacts(base, moved));
@@ -194,7 +184,6 @@ class MaterialLimitTest {
         assertThat(warn.name()).isEqualTo(TaskPipelineService.M6_CONFUSING_CHECK);
         var two = List.of(conf("src/f1.java", "a"), conf("src/f2.java", "b"), plain.get(2), plain.get(3));
         assertThat(MaterialGateService.confusing(bp(List.of("src/a.java", "test/aTest.java"), two)).ok()).isTrue();
-        // 설계도 단계는 더 이상 헷갈리는 자료 수로 다시 만들게 하지 않는다
         assertThat(BlueprintService.materialProblems(bp(List.of("src/a.java", "test/aTest.java"), plain), false, 20)).isEmpty();
         assertThat(MaterialGateService.confusingMin(4)).isEqualTo(2);
         assertThat(MaterialGateService.confusingMin(3)).isEqualTo(1);
@@ -223,7 +212,7 @@ class MaterialLimitTest {
         GenCheckResultDto missingNotes = MaterialGateService.needed(b, Map.of("src/a.java", "m"), new AiLimitsDto(10, 2, 1000));
         assertThat(missingNotes.stages()).containsExactly("WRITING");
         assertThat(DevPipelineService.owners(missingNotes, List.of())).containsExactly(Stage.WRITING);
-        assertThat(MaterialGateService.needed(bp(List.of(), List.of()), Map.of(), new AiLimitsDto(10, 2, 1000)).stages()).containsExactly("BLUEPRINT"); // 필요한 묶음이 설계도에 없음
+        assertThat(MaterialGateService.needed(bp(List.of(), List.of()), Map.of(), new AiLimitsDto(10, 2, 1000)).stages()).containsExactly("BLUEPRINT");
     }
 
     @Test
@@ -232,13 +221,12 @@ class MaterialLimitTest {
         BlueprintDto b = bp(List.of("src/a.java"), List.of(conf("src/f1.java", "로그 형식")));
         AiLimitsDto limit = new AiLimitsDto(10, 2, 1000);
 
-        assertThat(MaterialGateService.total(b, Map.of("src/a.java", "x".repeat(500), "src/f1.java", "x".repeat(1500)), limit).ok()).isTrue(); // 2000
+        assertThat(MaterialGateService.total(b, Map.of("src/a.java", "x".repeat(500), "src/f1.java", "x".repeat(1500)), limit).ok()).isTrue();
         GenCheckResultDto fail = MaterialGateService.total(b, Map.of("src/a.java", "x".repeat(500), "src/f1.java", "x".repeat(1499)), limit);
         assertThat(fail.ok()).isFalse();
         assertThat(fail.detail()).contains("2000").contains("부족 약 1자");
         assertThat(DevPipelineService.owners(fail, List.of())).containsExactly(Stage.FILLER);
         assertThat(BizPipelineService.owners(fail)).containsExactly(Stage.FILLER);
-        // 설계도가 정한 관련 적은 자료 파일이 빠져도 실패
         GenCheckResultDto missing = MaterialGateService.total(b, Map.of("src/a.java", "x".repeat(3000)), limit);
         assertThat(missing.ok()).isFalse();
         assertThat(missing.detail()).contains("src/f1.java");
@@ -251,8 +239,6 @@ class MaterialLimitTest {
         // 8000 × 2.3 = 18400, 필요한 묶음 4000 → 14400 / 2 = 7200
         assertThat(MaterialGateService.perFillerChars(b, 4000, new AiLimitsDto(10, 2, 8000))).isEqualTo(7200);
     }
-
-    // ── 단계 4' 입력·다듬기 ─────────────────────────────
 
     @Test
     @DisplayName("단계 4' 입력에는 시나리오·관련 적은 자료 목록·필요한 묶음 이름만 있고 결함·사실·사례는 없다")
@@ -277,16 +263,14 @@ class MaterialLimitTest {
     }
 
     @Test
-    @DisplayName("BIZ 문서는 코드가 쪽으로 나눈다: 쪽마다 글자 수 상한 안")
-    void paginate() {
-        String text = "회의록\n\n" + ("월간 집행 점검 내용을 정리했다. 담당자는 일정과 예산을 확인했다.\n\n").repeat(40);
-        List<String> pages = FillerService.paginate(text);
-        assertThat(pages.size()).isGreaterThan(3);
-        assertThat(pages).allSatisfy(p -> assertThat(p.length()).isLessThanOrEqualTo(FillerService.PAGE_CHARS));
+    @DisplayName("관련 적은 문서는 \"## \" 소제목마다 섹션으로 나눈다(글이 끊기지 않는다)")
+    void sections() {
+        String text = "문서 종류: 보고서\n작성일: 2026-04-12\n\n## 1. 요약\n내용\n\n## 2. 현황\n| a | b |\n|---|---|\n| 1 | 2 |";
+        List<String> pages = FillerService.sections(text);
+        assertThat(pages).hasSize(2);
+        assertThat(pages.get(1)).startsWith("## 2. 현황");
         assertThat(String.join("", pages).replaceAll("\\s", "")).isEqualTo(text.replaceAll("\\s", ""));
     }
-
-    // ── 설계도 묶음 검사(6장 시간별 분량) ─────────────────────────────
 
     @Test
     @DisplayName("설계도: 20분 DEV 는 필요한 묶음 2~3개, 관련 적은 자료로 파일 6~8개 안팎이어야 한다")
@@ -304,15 +288,13 @@ class MaterialLimitTest {
     @Test
     @DisplayName("설계도: BIZ 필요한 묶음은 문서 계획·표 경로 안에서 고르고, 관련 적은 자료는 자료/ 아래 pdf·csv")
     void blueprintMaterialRangeBiz() {
-        BlueprintDto b = TaskPipelineServiceTest.bizBlueprint(); // docs 2 + tables 1
+        BlueprintDto b = TaskPipelineServiceTest.bizBlueprint();
         var fillers = List.of(conf("자료/지난 회의록.pdf", "a"), conf("자료/타 캠페인 집행.csv", "b"));
         assertThat(BlueprintService.materialProblems(b.withMaterials(List.of("자료/검토 안내.pdf", "자료/운영 메모.pdf"), fillers), true, 20)).isEmpty();
         assertThat(BlueprintService.materialProblems(b.withMaterials(List.of("자료/검토 안내.pdf", "자료/없는 문서.pdf"), fillers), true, 20)).anyMatch(m -> m.contains("없습니다"));
         assertThat(BlueprintService.materialProblems(b.withMaterials(List.of("자료/검토 안내.pdf", "자료/운영 메모.pdf"), List.of(conf("src/x.java", "a"), fillers.get(1))), true, 20))
                 .anyMatch(m -> m.contains("경로 형식"));
     }
-
-    // ── 파이프라인 연결 ─────────────────────────────
 
     private static FillerDto devFiller(int charsEach) {
         List<DevDraftDto.FileDraft> files = new java.util.ArrayList<>();
@@ -340,8 +322,8 @@ class MaterialLimitTest {
         DevDraftDto d = run.create(s -> {});
 
         assertThat(ai.order).containsExactly(BlueprintDto.class, com.pair.domain.taskgen.dto.DevWritingDto.class, com.pair.domain.taskgen.dto.DevCodeDto.class,
-                com.pair.domain.taskgen.dto.DevAnswerDto.class, FillerDto.class, FillerDto.class, FillerDto.class, FillerDto.class); // 관련 적은 자료 4개를 파일마다 따로 부른다
-        assertThat(ai.models.get(4)).isEqualTo("gpt-6.1-terra"); // 싼 모델(설정 기본값)
+                com.pair.domain.taskgen.dto.DevAnswerDto.class, FillerDto.class, FillerDto.class, FillerDto.class, FillerDto.class);
+        assertThat(ai.models.get(4)).isEqualTo("gpt-6.1-terra");
         assertThat(run.usage()).extracting("stage").contains("FILLER");
         assertThat(ai.users.get(4)).doesNotContain("double", "부동소수점", "totalsExactly");
         assertThat(d.files()).extracting(DevDraftDto.FileDraft::path).contains("src/shop/Filler1.java", "src/shop/Filler4.java");
@@ -365,8 +347,8 @@ class MaterialLimitTest {
         ai.script.get(FillerDto.class).add(devFiller(4200));
         int calls = ai.order.size();
         run.redo(failed, s -> {});
-        assertThat(ai.order.subList(calls, ai.order.size())).containsOnly(FillerDto.class).hasSize(4); // 설계도·작성·코드·정답은 다시 안 돈다
-        assertThat(ai.users.getLast()).contains("자료 전체"); // 앞서 실패한 이유를 알려 준다
+        assertThat(ai.order.subList(calls, ai.order.size())).containsOnly(FillerDto.class).hasSize(4);
+        assertThat(ai.users.getLast()).contains("자료 전체");
         assertThat(run.checks().stream().filter(GenCheckResultDto::needsRegeneration).toList()).isEmpty();
     }
 
@@ -397,13 +379,11 @@ class MaterialLimitTest {
 
         assertThat(ai.order).contains(FillerDto.class); // 관련 적은 자료는 설계도 직후 작성 등과 동시에 돈다(순서는 정해지지 않음)
         assertThat(d.documents()).extracting(BizDraftDto.DocDraft::path).containsExactly("자료/검토 안내.pdf", "자료/운영 메모.pdf", "자료/지난 회의록.pdf");
-        assertThat(d.documents().get(2).pages().size()).isGreaterThan(5);
+        assertThat(PdfMarkdownService.parse(d.documents().get(2).pages()).meta()).containsKeys("문서 종류", "회사명", "문서번호", "작성일");
         assertThat(d.csvFiles()).extracting(DevDraftDto.FileDraft::path).containsExactly("자료/캠페인 실적.csv", "자료/타 캠페인 집행.csv");
         var m6 = run.checks().stream().filter(c -> c.name().equals(TaskPipelineService.M6_NEEDED_CHECK) || c.name().equals(TaskPipelineService.M6_TOTAL_CHECK)).toList();
         assertThat(m6).hasSize(2).allSatisfy(c -> assertThat(c.ok()).as(c.detail()).isTrue());
     }
-
-    // ── 관문(AI): 관련 적은 자료 ─────────────────────────────
 
     @Test
     @DisplayName("관련 적은 자료 점검 입력: 출제자만 아는 정보(결함·사례 기대 결과·판단 지점)와 관련 적은 자료 글, 자료가 없으면 점검하지 않는다")

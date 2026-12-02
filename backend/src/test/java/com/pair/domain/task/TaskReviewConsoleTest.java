@@ -32,7 +32,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import com.pair.infra.storage.TaskFileStorage;
 import com.pair.global.security.HeaderCurrentUserResolver;
 
-/** 관리자 검수용 파일·문항 API: ADMIN 만, 숨긴(HIDDEN) 과제도 보이고 숨은 파일·정답까지 나간다 */
 class TaskReviewConsoleTest extends ExamIntegrationTest {
 
     @Autowired MockMvc mvc;
@@ -97,7 +96,6 @@ class TaskReviewConsoleTest extends ExamIntegrationTest {
                 .andExpect(jsonPath("$[*].visibility", contains("VISIBLE", "VISIBLE", "VISIBLE", "VISIBLE", "HIDDEN", "HIDDEN")))
                 .andExpect(jsonPath("$[0].path").value("README.md")).andExpect(jsonPath("$[0].content").value("안내"))
                 .andExpect(jsonPath("$[0].readOnly").value(true))
-                // PDF 는 content 가 null
                 .andExpect(jsonPath("$[?(@.path == '" + MaterialFixtures.PDF_PATH + "')].content", contains((Object) null)))
                 .andExpect(jsonPath("$[?(@.path == 'answer.md')].visibility", contains("HIDDEN")))
                 .andExpect(jsonPath("$[?(@.path == 'answer.md')].content", contains("정답 설명")));

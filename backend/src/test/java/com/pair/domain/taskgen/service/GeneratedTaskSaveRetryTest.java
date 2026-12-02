@@ -68,7 +68,6 @@ class GeneratedTaskSaveRetryTest {
 
     @Test
     void savedSettingsKeepAiLimitsByMinutes() throws Exception {
-        // E6: 생성기가 저장할 때 과제별 AI 제한(제한시간 기본값)을 settings 에 함께 넣는다
         var form = TaskGenFixtures.form();
         String code = writer.saveDev(form, draft("limits-solo"), report(), 1L);
         var settings = new com.fasterxml.jackson.databind.ObjectMapper().readTree(realFind(code).orElseThrow().getSettings());
@@ -76,6 +75,26 @@ class GeneratedTaskSaveRetryTest {
         assertThat(settings.path("aiTurns").asInt()).isEqualTo(expected.turns());
         assertThat(settings.path("aiMaxAttach").asInt()).isEqualTo(expected.maxAttach());
         assertThat(settings.path("aiContextChars").asInt()).isEqualTo(expected.contextChars());
+    }
+
+    @Test
+    void savesPassedLanguageVariantsLinkedToBaseTask() {
+        var py = new com.pair.domain.taskgen.dto.LanguageVariantDto("PYTHON", true, 1,
+                TranslationService.assemble(LanguageVariantFixtures.java(), LanguageVariantFixtures.python()), List.of(), List.of());
+        var dropped = new com.pair.domain.taskgen.dto.LanguageVariantDto("CPP", false, 3, null, List.of("실패"), List.of());
+
+        String code = writer.saveDev(TaskGenFixtures.form(), draft("lang-base"), report(), 1L, Map.of(), List.of(py, dropped));
+
+        Task base = realFind(code).orElseThrow();
+        Task variant = realFind(code + "-py").orElseThrow();
+        assertThat(base.getBaseTaskId()).isNull();
+        assertThat(variant.getBaseTaskId()).isEqualTo(base.getId());
+        assertThat(variant.getStatus()).isEqualTo(Task.Status.HIDDEN);
+        assertThat(realFind(code + "-cpp")).as("실패한 언어는 저장하지 않는다").isEmpty();
+        var rows = files.findAll().stream().filter(f -> variant.getId().equals(f.getTaskId())).toList();
+        assertThat(rows).anyMatch(f -> f.getPath().equals("src/shop/price.py") && "VISIBLE".equals(f.getVisibility()));
+        assertThat(rows).anyMatch(f -> f.getPath().equals("shop/test_hidden_price.py") && "HIDDEN".equals(f.getVisibility()));
+        assertThat(rows).anyMatch(f -> f.getPath().equals(GeneratedTaskRepository.REPORT_PATH));
     }
 
     @Test
@@ -93,7 +112,6 @@ class GeneratedTaskSaveRetryTest {
         Task first = records.findByCode("retry-solo").orElseThrow();
         Task second = records.findByCode("retry-solo-2").orElseThrow();
         assertThat(second.getId()).isNotEqualTo(first.getId());
-        // 실패한 시도의 파일이 남지 않았다: 과제마다 같은 수의 파일
         long n1 = files.findAll().stream().filter(f -> first.getId().equals(f.getTaskId())).count();
         long n2 = files.findAll().stream().filter(f -> second.getId().equals(f.getTaskId())).count();
         assertThat(n2).isEqualTo(n1);

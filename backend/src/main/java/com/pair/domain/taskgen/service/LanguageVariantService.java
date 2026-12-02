@@ -1,0 +1,158 @@
+package com.pair.domain.taskgen.service;
+
+import com.pair.domain.taskgen.dto.DevDraftDto;
+import com.pair.domain.taskgen.dto.GenCheckResultDto;
+import com.pair.domain.taskgen.dto.LanguageVariantDto;
+import com.pair.domain.taskgen.dto.StageUsageDto;
+import com.pair.domain.taskgen.dto.TaskGenRequest;
+import com.pair.global.config.TaskGenTranslateProperties;
+import com.pair.infra.sandbox.CodeRunner;
+import com.pair.infra.sandbox.SourceLanguage;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+
+/**
+ * 같은 과제를 세 언어로 만드는 단계(설계 pAIr-docs 설계/같은_과제_여러_언어.md 2절).
+ * Java 원본이 모든 검사를 통과한 뒤, Python·C++ 로 번역하고 → 언어별 실행 검사 → 동일성 검사(M8)를 한다.
+ */
+@Service
+@Slf4j
+public class LanguageVariantService {
+
+    static final String STEP_TRANSLATING = "언어판 번역 중";
+    /** 언어별로 돌리는 기존 실행 검사(DevCheckService): 시작 코드 통과, 숨은 테스트가 잡음, 정답 통과, 오답 걸러냄, 다른 풀이 통과 + 형식·시간·숨은 결함 */
+    static final Set<String> EXECUTION_CHECKS = Set.of(DevCheckService.FORMAT, DevCheckService.NO_HINT, DevCheckService.START_PASSES,
+            DevCheckService.HIDDEN_CATCHES, DevCheckService.SOLVED_PASSES, DevCheckService.WRONG_FIXES, DevCheckService.TIME,
+            DevCheckService.ALT_SOLUTIONS, DevCheckService.HIDDEN_FLAW);
+    private static final List<SourceLanguage> TARGETS = List.of(SourceLanguage.PYTHON, SourceLanguage.CPP);
+    private static final int PROBLEM_CHARS = 300;
+    private static final int FEEDBACK_CHARS = 1500;
+
+    /** 번역 단계 전체 결과: 언어판들(성공·실패 모두), 사용한 토큰, 건너뛴 이유(건너뛰지 않았으면 null) */
+    public record Outcome(List<LanguageVariantDto> variants, List<StageUsageDto> usage, String skipped) {}
+
+    private final TranslationService translation;
+    private final TaskGenRunService run;
+    private final TaskGenTranslateProperties cfg;
+
+    public LanguageVariantService(TranslationService translation, TaskGenRunService run, TaskGenTranslateProperties cfg) {
+        this.translation = translation;
+        this.run = run;
+        this.cfg = cfg;
+    }
+
+    static final String LOCAL_MODE_MESSAGE = "개발 과제는 세 언어 검사가 필요해 실행 방식이 docker 또는 remote여야 합니다.";
+
+    /** 개발 과제 생성을 시작하기 전에 부른다: 이 서버가 Python·C++ 를 실행할 수 없으면(pair.run.mode=local) 거절한다(IllegalArgumentException → 400) */
+    public void requireStartable() {
+        if (cfg.requireDocker() && !run.multiLanguage()) throw new IllegalArgumentException(LOCAL_MODE_MESSAGE);
+    }
+
+    /** 설정(require-docker=false, 테스트용)이 local 실행을 허용했으면 번역 단계를 아예 돌리지 않는다 */
+    boolean skipsAllLanguages() {
+        return !cfg.requireDocker() && !run.multiLanguage();
+    }
+
+    /** 번역을 할 수 없는 이유. 할 수 있으면 null */
+    String unavailable() {
+        return run.multiLanguage() ? null : "pair.run.mode 가 local 이라 Python·C++ 를 실행할 수 없어 번역을 건너뜀(docker 또는 remote 필요)";
+    }
+
+    /** Java 원본 draft(모든 검사 통과)를 Python·C++ 로 번역하고 검사한다. onStep 으로 진행 상황을 알린다 */
+    public Outcome generate(TaskGenRequest form, DevDraftDto java, Consumer<String> onStep) {
+        String why = unavailable();
+        if (why != null) return new Outcome(List.of(), List.of(), why);
+        CodeRunner runner = run.runner();
+        EquivalenceCheckService.Runs javaRuns = runs(new DevRunService(runner, java));
+        List<LanguageVariantDto> variants = new ArrayList<>();
+        List<StageUsageDto> usage = new ArrayList<>();
+        for (SourceLanguage target : TARGETS) variants.add(one(form, java, javaRuns, target, runner, onStep, usage));
+        return new Outcome(variants, usage, null);
+    }
+
+    private LanguageVariantDto one(TaskGenRequest form, DevDraftDto java, EquivalenceCheckService.Runs javaRuns, SourceLanguage target,
+            CodeRunner runner, Consumer<String> onStep, List<StageUsageDto> usage) {
+        String label = LanguageRuleService.label(target);
+        List<Map<String, Object>> attemptLog = new ArrayList<>();
+        String feedback = "";
+        DevDraftDto last = null;
+        List<String> problems = List.of();
+        int maxAttempts = 1 + cfg.maxRetries();
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            onStep.accept(STEP_TRANSLATING + ": " + label + " " + attempt + "/" + maxAttempts + (attempt == 1 ? "" : " (다시 번역)"));
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("attempt", attempt);
+            boolean translated = false;
+            try {
+                TranslationService.Translated t = translation.translate(java, target, feedback);
+                usage.add(t.usage());
+                entry.put("tokens", t.usage().inputTokens() + "+" + t.usage().outputTokens());
+                entry.put("seconds", t.usage().seconds());
+                last = t.draft();
+                translated = true;
+                List<GenCheckResultDto> failed = verify(form, java, javaRuns, last, runner);
+                GenCheckResultDto style = LanguageStyleService.check(java, last);
+                if (!style.ok()) entry.put("warnings", List.of(style.name() + ": " + clip(style.detail())));
+                problems = failed.stream().map(c -> c.name() + ": " + clip(c.detail())).toList();
+                entry.put("passed", failed.isEmpty());
+                entry.put("problems", problems);
+                attemptLog.add(entry);
+                if (failed.isEmpty()) return new LanguageVariantDto(target.name(), true, attempt, last, List.of(), attemptLog);
+                feedback = feedback(failed, style);
+            } catch (RuntimeException e) { // 호출·실행이 실패해도 다른 언어와 Java 원본은 그대로 간다
+                log.warn("{} 번역 {}번째 시도 실패: {}", label, attempt, e.toString());
+                problems = List.of("번역·검사 중 오류: " + clip(String.valueOf(e.getMessage())));
+                entry.put("passed", false);
+                entry.put("problems", problems);
+                attemptLog.add(entry);
+                // 번역 호출이 실패했으면 앞 피드백을 그대로 두고, 번역은 됐는데 검사(실행) 중 오류가 났으면 그 오류를 알린다
+                if (translated) feedback = "- 검사 중 오류: " + clip(String.valueOf(e.getMessage()));
+            }
+        }
+        return new LanguageVariantDto(target.name(), false, maxAttempts, last, problems, attemptLog);
+    }
+
+    /** 다시 번역할 때 모델에 보내는 글: 통과하지 못한 검사마다 "- 이름: 설명"(길면 줄임, 컴파일 로그가 길다) + 언어 관례 경고 */
+    static String feedback(List<GenCheckResultDto> failed, GenCheckResultDto style) {
+        List<String> lines = new ArrayList<>(failed.stream().map(c -> "- " + c.name() + ": " + clip(c.detail(), FEEDBACK_CHARS)).toList());
+        if (!style.ok()) lines.add("- (경고) " + style.name() + ": " + clip(style.detail(), FEEDBACK_CHARS));
+        return String.join("\n", lines);
+    }
+
+    /** 번역본 하나를 검사한다: 언어별 기존 실행 검사 + 동일성 검사. 통과하지 못한 검사를 돌려준다(비면 통과) */
+    List<GenCheckResultDto> verify(TaskGenRequest form, DevDraftDto java, EquivalenceCheckService.Runs javaRuns, DevDraftDto target, CodeRunner runner) {
+        List<GenCheckResultDto> failed = new ArrayList<>();
+        if (LanguageRuleService.of(target) == SourceLanguage.CPP) {
+            GenCheckResultDto header = CppHeaderService.check(target);
+            if (header.needsRegeneration()) return List.of(header);
+        }
+        DevRunService targetRun = new DevRunService(runner, target);
+        for (GenCheckService<DevDraftDto> c : DevCheckService.forDraft(runner, target, form, targetRun)) {
+            if (!EXECUTION_CHECKS.contains(c.name())) continue;
+            GenCheckResultDto r = c.run(target);
+            if (r.needsRegeneration()) failed.add(r);
+        }
+        if (!failed.isEmpty() && failed.stream().anyMatch(c -> DevCheckService.FORMAT.equals(c.name()))) return failed;
+        EquivalenceCheckService.Runs targetRuns = runs(targetRun);
+        EquivalenceCheckService.check(java, javaRuns, target, targetRuns).stream().filter(GenCheckResultDto::needsRegeneration).forEach(failed::add);
+        return failed;
+    }
+
+    private static EquivalenceCheckService.Runs runs(DevRunService runs) {
+        return new EquivalenceCheckService.Runs(runs.startHidden(), runs.solved(), runs.wrongRuns().stream().map(DevRunService.WrongRun::result).toList());
+    }
+
+    private static String clip(String s) {
+        return clip(s, PROBLEM_CHARS);
+    }
+
+    private static String clip(String s, int max) {
+        return s == null ? "" : s.length() > max ? s.substring(0, max) + "…" : s;
+    }
+}

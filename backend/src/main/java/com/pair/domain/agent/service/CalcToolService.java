@@ -23,10 +23,7 @@ import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.service.BizTableService;
 import com.pair.domain.taskgen.service.CalcParserService;
 
-/**
- * 계산 도구(읽기 전용): 과제 CSV 자료에서 값을 찾고(query_csv), 검산식을 계산한다(calc).
- * 과제 생성의 검산식 파서(CalcParserService)와 CSV 읽기(BizTableService)를 그대로 쓰므로, 생성 때와 같은 방식으로 다시 계산한다.
- */
+/** 생성 때와 같은 방식으로 다시 계산하려고 CalcParserService 와 BizTableService 를 그대로 쓴다 */
 @Service
 @RequiredArgsConstructor
 public class CalcToolService implements AgentToolService {
@@ -132,7 +129,6 @@ public class CalcToolService implements AgentToolService {
         return text;
     }
 
-    /** 1234.0 → "1234", 소수는 불필요한 0 없이 */
     static String plain(double v) {
         BigDecimal b = BigDecimal.valueOf(v).stripTrailingZeros();
         return b.scale() < 0 ? b.setScale(0, RoundingMode.UNNECESSARY).toPlainString() : b.toPlainString();

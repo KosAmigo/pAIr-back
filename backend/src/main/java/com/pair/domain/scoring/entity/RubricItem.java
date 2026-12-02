@@ -9,7 +9,6 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 역량 항목 (ERD rubric_items) */
 @Entity
 @Table(name = "rubric_items")
 @Getter

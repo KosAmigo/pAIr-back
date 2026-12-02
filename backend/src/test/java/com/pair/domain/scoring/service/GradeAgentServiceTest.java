@@ -28,7 +28,7 @@ import com.pair.domain.scoring.service.ScoringService.CheckOutcome;
 import com.pair.global.config.AgentProperties;
 import com.pair.global.config.PairProperties;
 
-/** 채점 에이전트(그림자): 판정 읽기, 근거 확인, 실패 처리, 기존 판정과 비교. 모델은 가짜(AgentRunnerService 를 가짜로) */
+/** 모델은 가짜(AgentRunnerService 를 가짜로) */
 class GradeAgentServiceTest {
 
     static final ObjectMapper JSON = new ObjectMapper();
@@ -52,8 +52,6 @@ class GradeAgentServiceTest {
         return new AgentResultDto(7L, true, JSON.readTree(verdictJson), null, 4, 6, 20000, 1500, 5000, 12000);
     }
 
-    // ── 근거 확인 ─────────────────
-
     @Test
     @DisplayName("근거는 실제 있는 턴, 이벤트, 후속 질문, 파일을 가리킬 때만 인정한다")
     void evidenceResolves() {
@@ -64,18 +62,14 @@ class GradeAgentServiceTest {
         assertThat(GradeAgentService.resolves("Q2", CTX)).isTrue();
         assertThat(GradeAgentService.resolves("NOTES.md", CTX)).isTrue();
         assertThat(GradeAgentService.resolves("src/Order.java 42행", CTX)).isTrue();
-        // 없는 것
         assertThat(GradeAgentService.resolves("#T09", CTX)).isFalse();
-        assertThat(GradeAgentService.resolves("event 6", CTX)).isFalse(); // 이벤트는 0~5
+        assertThat(GradeAgentService.resolves("event 6", CTX)).isFalse();
         assertThat(GradeAgentService.resolves("Q3", CTX)).isFalse();
         assertThat(GradeAgentService.resolves("src/Missing.java", CTX)).isFalse();
         assertThat(GradeAgentService.resolves("그냥 이유를 적음", CTX)).isFalse();
         assertThat(GradeAgentService.resolves("", CTX)).isFalse();
-        // 있는 것과 없는 것을 함께 대면 인정하지 않는다
         assertThat(GradeAgentService.resolves("#T01, #T09", CTX)).isFalse();
     }
-
-    // ── 판정 읽기 ─────────────────
 
     @Test
     @DisplayName("에이전트 판정을 읽어 근거를 확인하고, 없는 근거만 댄 판정은 NO_EVIDENCE, 판정이 빠진 항목은 MISSING 으로 둔다")
@@ -130,14 +124,12 @@ class GradeAgentServiceTest {
         when(runner.run(any(AgentDefinitionDto.class), anyString())).thenReturn(decided("{\"verdicts\":[]}"));
         var cfg = AgentProperties.ofShadow(new AgentProperties.GradeShadow(true, "claude-haiku-5-5", "low", null));
 
-        assertThat(service(AgentProperties.off()).run("1", "p", "s", CHECKS, CTX, null).model()).isEqualTo("claude-sonnet-5-5"); // 정의 파일
+        assertThat(service(AgentProperties.off()).run("1", "p", "s", CHECKS, CTX, null).model()).isEqualTo("claude-sonnet-5-5");
         var withCfg = service(cfg).run("1", "p", "s", CHECKS, CTX, null);
         assertThat(withCfg.model()).isEqualTo("claude-haiku-5-5");
         assertThat(withCfg.effort()).isEqualTo("low");
         assertThat(service(cfg).run("1", "p", "s", CHECKS, CTX, "claude-opus-5-5").model()).isEqualTo("claude-opus-5-5");
     }
-
-    // ── 실패 ─────────────────
 
     @Test
     @DisplayName("에이전트가 판정하지 못하면(예산 초과 등) 판정 없는 결과를 돌려준다")
@@ -150,7 +142,7 @@ class GradeAgentServiceTest {
         assertThat(s.decided()).isFalse();
         assertThat(s.reason()).contains("budget");
         assertThat(s.checks()).isEmpty();
-        assertThat(s.costUsd()).isGreaterThan(0); // 못 끝내도 쓴 비용은 남긴다
+        assertThat(s.costUsd()).isGreaterThan(0);
     }
 
     @Test
@@ -164,8 +156,6 @@ class GradeAgentServiceTest {
         assertThat(s.reason()).contains("IllegalStateException").contains("모델 키 없음");
         assertThat(s.checks()).isEmpty();
     }
-
-    // ── 기존 판정과 비교 ─────────────────
 
     @Test
     @DisplayName("기존 판정(합친 결과)과 감점 여부가 같은지 항목마다 채운다")
@@ -183,7 +173,7 @@ class GradeAgentServiceTest {
         Map<String, CheckOutcome> judged = Map.of(
                 "C1", new CheckOutcome("C1", "l", "JUDGE", 5, 5, "DEDUCTED", List.of("#T01"), "r"),
                 "C2", new CheckOutcome("C2", "l", "JUDGE", 5, 0, "PASSED", List.of(), "r"),
-                "J3", new CheckOutcome("J3", "l", "JUDGE", 3, 0, "SPLIT", List.of(), "r"),   // 판정 엇갈림이지만 감점 0
+                "J3", new CheckOutcome("J3", "l", "JUDGE", 3, 0, "SPLIT", List.of(), "r"),
                 "P3", new CheckOutcome("P3", "l", "JUDGE", 3, 3, "DEDUCTED", List.of("#T02"), "r"));
         AgentShadowDto cmp = svc.compare(raw, judged);
 

@@ -46,7 +46,7 @@ public class TaskGenJobService {
     static final Duration RECENT_FINISHED = Duration.ofDays(7);
     private static final Set<String> ACTIVE = Set.of(TaskGenJob.QUEUED, TaskGenJob.RUNNING);
     private static final Set<String> ENDED = Set.of(TaskGenJob.DONE, TaskGenJob.FAILED, TaskGenJob.CANCELED);
-    private static final Set<Integer> DEADLINE_HOURS = Set.of(3, 6, 12, 24); // 2026-11-27 사용자 결정(1시간은 대부분 바로 호출로 넘어가 뺌)
+    private static final Set<Integer> DEADLINE_HOURS = Set.of(3, 6, 12, 24);
 
     public enum State { QUEUED, RUNNING, DONE, FAILED, CANCELED }
 
@@ -70,7 +70,7 @@ public class TaskGenJobService {
     private final TaskGenJobRepository jobs;
     private final TaskGenCallRepository calls;
     private final ObjectMapper json;
-    private final BatchCallService batchWindow; // 배치 작업의 모델 호출을 맡길 창구(없으면 배치도 바로 호출)
+    private final BatchCallService batchWindow;
     private final String env;
     private final int maxConcurrent;
     private final boolean workerEnabled;
@@ -108,8 +108,6 @@ public class TaskGenJobService {
         this.workerEnabled = workerEnabled;
     }
 
-    // ── 시작·조회·취소 ──
-
     private static final java.util.concurrent.atomic.AtomicLong LAST_CREATED_MILLIS = new java.util.concurrent.atomic.AtomicLong();
 
     /** 대기 순번은 createdAt 순서로 센다. 같은 밀리초에 들어온 작업도 순서가 갈리도록 1ms 씩 늘려 준다 */
@@ -125,7 +123,8 @@ public class TaskGenJobService {
 
     /** mode 는 NOW/BATCH(BATCH 는 모델 호출을 배치 창구에 맡긴다). BATCH 면 deadlineHours(3/6/12/24, 기본 3)로 마감 시각을 정한다 */
     public String start(TaskGenRequest form, long adminId, String mode, Integer deadlineHours, String batchId) {
-        storageGuard.requireSafe(form.track()); // AI 를 부르기 전에 막는다
+        storageGuard.requireSafe(form.track());
+        requireLanguageSupport(form);
         String m = checkedMode(mode);
         Instant now = nextCreatedAt();
         Instant deadline = null;
@@ -139,10 +138,16 @@ public class TaskGenJobService {
         return id;
     }
 
+    /** 개발 과제는 항상 세 언어로 만들기 때문에, Python·C++ 를 실행할 수 없는 서버(local)에서는 시작하지 않는다. 비개발은 그대로 된다 */
+    private void requireLanguageSupport(TaskGenRequest form) {
+        if ("DEV".equals(form.track())) dev.requireLanguageSupport();
+    }
+
     /** 폼 여러 개를 한 묶음(batchId)으로 대기열에 넣는다 */
     public Batch startAll(List<TaskGenRequest> forms, long adminId, String mode, Integer deadlineHours) {
         checkedMode(mode);
-        forms.forEach(f -> storageGuard.requireSafe(f.track())); // 하나도 넣기 전에 막는다
+        forms.forEach(f -> storageGuard.requireSafe(f.track()));
+        forms.forEach(this::requireLanguageSupport);
         String batchId = UUID.randomUUID().toString();
         List<String> ids = new ArrayList<>();
         for (TaskGenRequest f : forms) ids.add(start(f, adminId, mode, deadlineHours, batchId));
@@ -190,8 +195,6 @@ public class TaskGenJobService {
         return m;
     }
 
-    // ── 워커 ──
-
     /** 5초마다: 끊긴 작업을 되돌리고, 자리가 있으면 내 env 의 대기 작업을 집어 돌린다. 워커가 꺼져 있으면 아무것도 안 한다 */
     @Scheduled(fixedDelay = 5_000, initialDelay = 5_000)
     public void tick() {
@@ -233,7 +236,7 @@ public class TaskGenJobService {
             TaskGenRequest form = json.readValue(job.getForm(), TaskGenRequest.class);
             TaskGeneratorService<?> generator = "BIZ".equals(form.track()) ? biz : dev;
             JobCallService rec = recorder;
-            TaskGeneratorService.Outcome o = generator.generate(form, job.getAdminId(), step -> step(jobId, step, rec.costUsd())); // 단계마다 지금까지 쓴 비용도 남긴다
+            TaskGeneratorService.Outcome o = generator.generate(form, job.getAdminId(), step -> step(jobId, step, rec.costUsd()));
             jobs.finish(jobId, workerId, TaskGenJob.DONE, "완료", o.taskCode(), o.passed(), toJson(o.checks()), null, recorder.costUsd(), Instant.now());
         } catch (Exception e) {
             if (stopping) return; // 서버가 꺼지는 중이라 끊긴 것: RUNNING 으로 두면 다음 서버가 heartbeat 규칙으로 이어 간다
@@ -252,8 +255,6 @@ public class TaskGenJobService {
             log.warn("단계 기록 실패: {}", e.getMessage());
         }
     }
-
-    // ── 응답 ──
 
     private JobStatus view(TaskGenJob j) {
         Integer position = TaskGenJob.QUEUED.equals(j.getStatus())

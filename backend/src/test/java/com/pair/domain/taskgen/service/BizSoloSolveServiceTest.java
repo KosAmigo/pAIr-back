@@ -119,7 +119,7 @@ class BizSoloSolveServiceTest {
     @Test
     @DisplayName("(b) 결론 객관식은 보기가 trap 결론 문구와 같으면 함정 문항이다: 단답형은 맞혀도 결론을 틀리면 ok")
     void conclusionQuestionMissed() {
-        ai.script.add(answers("1", "2", "21080", "2000")); // Q1 정답은 2번(시범 출시), AI 는 1번(전면 출시)
+        ai.script.add(answers("1", "2", "21080", "2000"));
         var r = service().run(withConclusionQuestion());
 
         assertThat(r.check().ok()).isTrue();
@@ -184,7 +184,7 @@ class BizSoloSolveServiceTest {
         var r = service().run(BizFixtures.good("biz-solo"));
 
         assertThat(r.check().ok()).isTrue();
-        assertThat(r.check().level()).isEqualTo(GenCheckResultDto.INFO); // 함정이 통한 것은 경고가 아니라 정보(g33)
+        assertThat(r.check().level()).isEqualTo(GenCheckResultDto.INFO);
         assertThat(r.check().detail()).contains("함정 문항에서 틀렸어요", "Q3(AI 답 23560, 정답 21080)");
     }
 
@@ -259,8 +259,6 @@ class BizSoloSolveServiceTest {
 
         assertThat(ai.models).containsExactly("gpt-6-mini");
     }
-
-    // ── 생성기 연결 (afterChecks) ─────────────────
 
     private BizTaskGeneratorService generator(TaskGenProperties props) {
         return new BizTaskGeneratorService(ai, props, null, null, null, service(props));

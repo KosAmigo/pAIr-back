@@ -20,7 +20,6 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 채점 모델 호출별 판정 (ERD judge_verdicts + verdict_evidences) */
 @Entity
 @Table(name = "judge_verdicts")
 @Getter

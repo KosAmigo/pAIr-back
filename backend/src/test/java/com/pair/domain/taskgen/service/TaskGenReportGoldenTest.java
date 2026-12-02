@@ -41,8 +41,6 @@ class TaskGenReportGoldenTest {
     private static final Path GOLDEN_DIR = Path.of("src/test/resources/taskgen/golden");
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    // ── 공통 도우미 ─────────────────────────────
-
     private static DevDraftDto draft(String line) {
         return TaskGenFixtures.edit(TaskGenFixtures.good(), b -> b.description(List.of("쿠폰 두 장을 쓰면 결제 금액이 이상합니다.", line)));
     }
@@ -120,8 +118,6 @@ class TaskGenReportGoldenTest {
         assertThat(actual).isEqualTo(Files.readString(file, StandardCharsets.UTF_8).replace("\r\n", "\n"));
     }
 
-    // ── 옛 방식(oneshot) ─────────────────────────────
-
     /** pipeline 이 없는 생성기: 한 번에 과제 전체를 받는다. 설명에 execFailText 가 있으면 실행 검사 실패 */
     static class OneShotHarness extends TaskGeneratorService<DevDraftDto> {
         GenReport report;
@@ -174,8 +170,6 @@ class TaskGenReportGoldenTest {
             return "saved";
         }
     }
-
-    // ── 경우들 ─────────────────────────────
 
     @Test
     @DisplayName("단계별: 한 번에 통과")

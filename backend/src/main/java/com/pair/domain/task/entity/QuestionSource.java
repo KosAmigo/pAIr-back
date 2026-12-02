@@ -12,7 +12,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 문항 근거 문서 (ERD question_sources). pages 는 "1,2" 같은 쪽 번호 */
+/** pages 는 "1,2" 같은 쪽 번호 */
 @Entity
 @Table(name = "question_sources")
 @IdClass(QuestionSource.Key.class)

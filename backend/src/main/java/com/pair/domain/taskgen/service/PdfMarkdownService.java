@@ -17,13 +17,13 @@ public final class PdfMarkdownService {
     private PdfMarkdownService() {}
 
     /** 머리 정보 블록에서 인정하는 키 */
-    static final List<String> META_KEYS = List.of("문서 종류", "회사명", "문서번호", "작성일", "작성 부서", "작성자", "보안 등급", "수신", "참조", "제목", "일시", "장소", "참석자");
+    static final List<String> META_KEYS = List.of("문서 종류", "회사명", "문서번호", "작성일", "작성 부서", "작성자", "보안 등급", "수신", "참조", "제목", "일시", "장소", "참석자", "보낸 사람", "받는 사람", "보낸 날짜", CompanyRosterService.LEAD_KEY);
 
     private static final Pattern HEADING = Pattern.compile("^(#{1,2})\\s+(.+)$");
     private static final Pattern BULLET = Pattern.compile("^-\\s+(.+)$");
     private static final Pattern BOLD = Pattern.compile("\\*\\*(.+?)\\*\\*");
     private static final Pattern SEPARATOR = Pattern.compile("^\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)*\\|?$");
-    private static final Pattern NUMBER = Pattern.compile("^[+\\-−]?[\\d,]+(\\.\\d+)?\\s*(%|원|건|명|개|일|시간|회|점|배|만원|억원|천원)?$");
+    private static final Pattern SUB_ITEM = Pattern.compile("^[가-하]\\.\\s");
 
     /** 읽은 결과: 머리 정보 + 쪽별 HTML 조각 */
     public record Parsed(Map<String, String> meta, List<String> pageHtml, boolean hasTitleHeading) {}
@@ -45,13 +45,14 @@ public final class PdfMarkdownService {
         Map<String, String> meta = metaOf(lines(pages.getFirst()));
         List<String> html = new ArrayList<>();
         boolean title = false;
+        int[] section = {0}; // 소제목(##) 번호는 코드가 1부터 차례로 붙인다(종류마다 번호 규칙이 달라지지 않게)
         for (int i = 0; i < pages.size(); i++) {
             List<String> ls = lines(pages.get(i));
             if (i == 0) {
                 ls = ls.subList(metaLineCount(ls), ls.size());
                 for (String l : ls) if (l.strip().matches("^#\\s+.+")) { title = true; break; }
             }
-            html.add(toHtml(ls));
+            html.add(toHtml(ls, section));
         }
         return new Parsed(meta, html, title);
     }
@@ -110,7 +111,18 @@ public final class PdfMarkdownService {
         return String.join("\n", out).strip();
     }
 
-    // ----- 내부 -----
+    /** 첫 쪽 맨 앞 머리 정보 블록을 meta 로 바꾼다(first 에 든 키를 맨 앞에). 머리 정보가 없던 글이면 블록과 빈 줄을 새로 붙인다 */
+    public static List<String> withMeta(List<String> pages, Map<String, String> meta, List<String> first) {
+        List<String> ls = lines(pages.getFirst());
+        List<String> rest = new ArrayList<>(ls.subList(metaLineCount(ls), ls.size()));
+        StringBuilder head = new StringBuilder();
+        for (String k : first) if (meta.containsKey(k)) head.append(k).append(": ").append(meta.get(k).replace('\n', ' ')).append('\n');
+        for (var e : meta.entrySet()) if (!first.contains(e.getKey())) head.append(e.getKey()).append(": ").append(e.getValue().replace('\n', ' ')).append('\n');
+        while (!rest.isEmpty() && rest.getFirst().isBlank()) rest.removeFirst();
+        List<String> out = new ArrayList<>(pages);
+        out.set(0, head + "\n" + String.join("\n", rest));
+        return out;
+    }
 
     private static List<String> lines(String s) {
         return new ArrayList<>(List.of(s.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1)));
@@ -120,6 +132,22 @@ public final class PdfMarkdownService {
         int n = 0;
         while (n < ls.size() && !ls.get(n).isBlank() && keyOf(ls.get(n)) != null) n++;
         return n;
+    }
+
+    /**
+     * i 줄부터 이어지는 "키: 값" 머리 정보 줄 수. 글 중간(답장 메일, 이어 붙은 문서)에 머리 블록이 나온 경우에만 센다:
+     * 머리 줄이 2개 이상이거나 "문서 종류:" 줄이 있을 때(본문 한 줄 "장소: …" 는 일반 글). 아니면 0
+     */
+    private static int midMetaCount(List<String> ls, int i) {
+        int n = 0;
+        boolean kind = false;
+        while (i + n < ls.size() && !ls.get(i + n).isBlank()) {
+            String k = keyOf(ls.get(i + n));
+            if (k == null) break;
+            if (k.equals("문서 종류")) kind = true;
+            n++;
+        }
+        return n >= 2 || kind ? n : 0;
     }
 
     private static Map<String, String> metaOf(List<String> ls) {
@@ -144,16 +172,25 @@ public final class PdfMarkdownService {
         return META_KEYS.contains(k) ? k : null;
     }
 
-    private static String toHtml(List<String> ls) {
+    private static String toHtml(List<String> ls, int[] section) {
         StringBuilder sb = new StringBuilder();
         int i = 0;
         while (i < ls.size()) {
             String t = ls.get(i).strip();
             if (t.isEmpty()) { i++; continue; }
+            int block = midMetaCount(ls, i);
+            if (block > 0) {
+                Map<String, String> m = metaOf(ls.subList(i, i + block));
+                sb.append(PdfHtmlService.midMeta(m));
+                i += block;
+                continue;
+            }
             Matcher h = HEADING.matcher(t);
             if (h.matches()) {
                 String tag = h.group(1).length() == 1 ? "h1" : "h2";
-                sb.append('<').append(tag).append('>').append(inline(h.group(2))).append("</").append(tag).append(">\n");
+                String text = h.group(2);
+                if (tag.equals("h2")) text = ++section[0] + ". " + text.replaceFirst("^\\s*\\d+\\s*[.)]\\s*", "");
+                sb.append('<').append(tag).append('>').append(inline(text)).append("</").append(tag).append(">\n");
                 i++;
             } else if (BULLET.matcher(t).matches()) {
                 sb.append("<ul>");
@@ -175,14 +212,15 @@ public final class PdfMarkdownService {
                 }
                 sb.append(table(rows, header));
             } else {
-                sb.append("<p>").append(inline(t)).append("</p>\n");
+                String cls = SUB_ITEM.matcher(t).find() ? " class=\"sub\"" : t.startsWith("붙임") ? " class=\"att\"" : "";
+                sb.append("<p").append(cls).append('>').append(inline(t)).append("</p>\n");
                 i++;
             }
         }
         return sb.toString();
     }
 
-    private static List<String> cells(String row) {
+    static List<String> cells(String row) {
         String r = row.strip();
         if (r.startsWith("|")) r = r.substring(1);
         if (r.endsWith("|")) r = r.substring(0, r.length() - 1);
@@ -201,7 +239,6 @@ public final class PdfMarkdownService {
             for (String c : rows.get(r)) {
                 String tag = th ? "th" : "td";
                 sb.append('<').append(tag);
-                if (!th && NUMBER.matcher(c.replace("**", "")).matches()) sb.append(" class=\"num\"");
                 sb.append('>').append(inline(c)).append("</").append(tag).append('>');
             }
             sb.append(th ? "</tr></thead>" : "</tr>");

@@ -16,7 +16,7 @@ import com.pair.global.config.PairProperties;
 @EnabledIf("dockerReady")
 class SandboxRunnerTest extends CodeRunnerContractTest {
 
-    @SuppressWarnings("BooleanMethodIsAlwaysInverted") // @EnabledIf 문자열로만 불리고 직접 호출은 없다
+    @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     static boolean dockerReady() {
         try {
             Process p = new ProcessBuilder("docker", "image", "inspect", "pair-sandbox").redirectErrorStream(true).start();

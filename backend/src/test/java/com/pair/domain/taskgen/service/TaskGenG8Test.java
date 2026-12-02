@@ -11,17 +11,17 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 2026-11-26 g8: g7 판정 반영(설명의 결함 지목 검사, 첨부 수 경고, 실제 첨부 글자 수, AI 가 고르는 단독 풀이, 후속 질문 문구) */
+/** 설명의 결함 지목 검사, 첨부 수 경고, 실제 첨부 글자 수, AI 가 고르는 단독 풀이, 후속 질문 문구 */
 class TaskGenG8Test {
 
     @Test
     @DisplayName("설명 결함 지목 검사(경고): 결함 클래스 이름, 기존 메서드를 대조·검토하라는 문장, 결함 사례 입력을 잡고 '추가:' 요청만 있는 설명은 통과")
     void flawPointer() {
-        BlueprintDto b = TaskPipelineServiceTest.devBlueprint(); // 결함 위치 DiscountLedger.add, 기존 api totalDiscount
+        BlueprintDto b = TaskPipelineServiceTest.devBlueprint();
         List<String> bad = List.of("기존 totalDiscount() 의 조회 결과를 정산 기록과 대조하고 결제액 조회를 추가하세요.", "합계는 DiscountLedger 가 모읍니다.");
         GenCheckResultDto r = TaskWritingService.flawPointerCheck(b, bad, List.of("새 PaymentDiscount에 할인 1.25, 2.25를 등록한 뒤 totalDiscount() → 3.50"));
         assertThat(r.ok()).isFalse();
-        assertThat(r.level()).isEqualTo(GenCheckResultDto.FAIL); // g10: 결함 클래스 이름·기존 메서드 검토 지시는 실패
+        assertThat(r.level()).isEqualTo(GenCheckResultDto.FAIL);
         assertThat(r.detail()).contains("DiscountLedger").contains("totalDiscount");
         GenCheckResultDto ok = TaskWritingService.flawPointerCheck(b, List.of("결제 화면에 결제액 조회를 추가하세요.", "할인이 원금보다 클 때의 처리 방식을 정하고 선택한 이유를 설명하세요."),
                 List.of("새 PaymentDiscount에 할인 1.25, 2.25를 등록한 뒤 totalDiscount() → 3.50"));
@@ -74,15 +74,14 @@ class TaskGenG8Test {
         var ai = new SoloSolveServiceTest.FakeAi();
         ai.script.add(new SoloPickDto(List.of("src/a/A.java")));
         var files = List.of(new SoloLimitService.Material("src/a/A.java", "class A {}"), new SoloLimitService.Material("NOTES.md", "9월 3일 정산 기록"));
-        var one = new AiLimitsDto(10, 1, 1000); // 한 번에 1개: 고를 것이 있다
+        var one = new AiLimitsDto(10, 1, 1000);
         var p = SoloLimitService.pick(ai, "m", "", 100, "low", "[설명]\n과제", files, one);
         assertThat(p.fallback()).isFalse();
         assertThat(p.attached().attached()).extracting(SoloLimitService.Material::path).containsExactly("src/a/A.java");
         assertThat(SoloLimitService.note(p, one)).contains("AI 가 고른 파일: [src/a/A.java]");
-        var failed = SoloLimitService.pick(ai, "m", "", 100, "low", "[설명]\n과제", files, one); // 준비된 답 없음 → 호출 실패
+        var failed = SoloLimitService.pick(ai, "m", "", 100, "low", "[설명]\n과제", files, one);
         assertThat(failed.fallback()).isTrue();
-        assertThat(failed.attached().attached()).extracting(SoloLimitService.Material::path).containsExactly("src/a/A.java"); // 이름순 앞(폴더가 먼저라 src/ 가 NOTES.md 보다 앞)
-        // 다 붙일 수 있으면 모델을 부르지 않고 모두 붙인다
+        assertThat(failed.attached().attached()).extracting(SoloLimitService.Material::path).containsExactly("src/a/A.java");
         int calls = ai.users.size();
         var all = SoloLimitService.pick(ai, "m", "", 100, "low", "[설명]\n과제", files, new AiLimitsDto(10, 2, 1000));
         assertThat(ai.users).hasSize(calls);

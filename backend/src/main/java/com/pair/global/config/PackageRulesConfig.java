@@ -52,7 +52,6 @@ public class PackageRulesConfig {
         System.exit(1);
     }
 
-    /** 서버가 켜질 때, 빈을 만들기 전에 검사한다. IntelliJ 에서 PairApplication 을 바로 실행해도 돈다 */
     @Bean
     static BeanFactoryPostProcessor packageRulesCheck() {
         return beanFactory -> {
@@ -62,7 +61,6 @@ public class PackageRulesConfig {
         };
     }
 
-    /** 규칙을 어긴 클래스마다 한 줄. 비어 있으면 통과 */
     public static List<String> violations() {
         List<String> out = new ArrayList<>();
         for (String name : mainClassNames()) {
@@ -112,7 +110,6 @@ public class PackageRulesConfig {
             }
         }
 
-        // 애너테이션·타입별 위치
         if (restController && !"controller".equals(layer))
             out.add(c.getName() + ": @RestController 는 domain/<기능>/controller/ 에 둡니다");
         if (entity && !"entity".equals(layer))
@@ -124,7 +121,6 @@ public class PackageRulesConfig {
         if (throwable && layer != null && !"exception".equals(layer))
             out.add(c.getName() + ": 기능 전용 예외는 domain/<기능>/exception/ 에 둡니다 (여러 기능이 쓰면 global/error/)");
 
-        // 이름 규칙
         if (throwable && !simple.endsWith("Exception"))
             out.add(c.getName() + ": 예외 이름은 Exception 으로 끝나야 합니다");
         if (service && !simple.endsWith("Service"))

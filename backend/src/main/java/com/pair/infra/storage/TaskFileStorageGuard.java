@@ -28,7 +28,6 @@ public class TaskFileStorageGuard {
         this.dbUrl = dbUrl == null ? "" : dbUrl.trim();
     }
 
-    /** BIZ 생성을 시작하기 전에 부른다. 위험한 조합이면 알기 쉬운 오류(400) */
     public void requireSafe(String track) {
         if (!"BIZ".equals(track)) return;
         if (isRisky()) throw new IllegalStateException(MESSAGE);
@@ -47,7 +46,6 @@ public class TaskFileStorageGuard {
         }
     }
 
-    /** H2 이거나 호스트가 localhost / 127.0.0.1 (::1 포함)이면 로컬 DB */
     static boolean isLocalDb(String url) {
         if (url.toLowerCase(Locale.ROOT).startsWith("jdbc:h2:")) return true;
         String host = hostOf(url);
@@ -56,7 +54,6 @@ public class TaskFileStorageGuard {
 
     private static String hostOf(String url) {
         try {
-            // jdbc:postgresql://host:5432/db → host
             String s = url.startsWith("jdbc:") ? url.substring(5) : url;
             String h = URI.create(s).getHost();
             return h == null ? "" : h.toLowerCase(Locale.ROOT);

@@ -10,7 +10,6 @@ import org.springframework.http.ResponseEntity;
 
 import com.pair.domain.task.service.TaskMaterialService.PdfFile;
 
-/** PDF 자료 응답 헤더(응시용·관리자용 공통) */
 public final class MaterialPdfHeaderService {
 
     private MaterialPdfHeaderService() {}

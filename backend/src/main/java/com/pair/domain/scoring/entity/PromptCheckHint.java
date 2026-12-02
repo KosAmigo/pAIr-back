@@ -13,7 +13,6 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 판정 기준 문장 (ERD prompt_check_hints) */
 @Entity
 @Table(name = "prompt_check_hints")
 @IdClass(PromptCheckHint.Key.class)

@@ -31,14 +31,13 @@ public class S3SnapshotStorage implements SnapshotStorage, DisposableBean {
     private final String bucket;
     private final String prefix;
 
-    @Autowired // 테스트용 생성자가 하나 더 있어 Spring 이 쓸 생성자를 정해 준다
+    @Autowired
     public S3SnapshotStorage(
             @Value("${pair.exam.s3.bucket}") String bucket,
             @Value("${pair.exam.s3.region:ap-northeast-2}") String region,
             @Value("${pair.exam.s3.prefix:}") String prefix,
             // MinIO·LocalStack 같은 S3 호환 서버로 테스트할 때만 넣는다 (비우면 AWS)
             @Value("${pair.exam.s3.endpoint:}") String endpoint,
-            // 로컬 개발용. 둘 다 비우면 AWS 기본 방식을 쓴다
             @Value("${pair.exam.s3.access-key:}") String accessKey,
             @Value("${pair.exam.s3.secret-key:}") String secretKey) {
         this(S3Clients.build(region, endpoint, accessKey, secretKey), bucket, prefix);

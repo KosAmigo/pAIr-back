@@ -8,7 +8,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 생성 프롬프트에 기준 문서(좋은_과제_기준.md, 2026-11-24 개정)의 핵심 정의·E1~E5·경계·품질 규칙이 들어갔는지 확인한다 */
+/** 생성 프롬프트에 기준 문서(좋은_과제_기준.md)의 핵심 정의·E1~E5·경계·품질 규칙이 들어갔는지 확인한다 */
 class GoodTaskPromptTest {
 
     private static TaskGenRequest form(String track) {

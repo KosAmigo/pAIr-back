@@ -17,11 +17,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * DEV 요구사항의 예시 줄을 설계도에서 코드로 만든다(기준 Q7, 2026-11-28). 작성 모델은 예시를 쓰지 않는다.
- * 줄 모양은 pAIr-front 가 표(매개변수 | 결과)로 그리는 약속이라 바꾸면 화면도 같이 바꾼다:
- * "예시 공통: …"(과제당 0~1줄), "예시 준비: {method,text}"(함수별 0~1줄), "예시: {method,args,expected}"(한 줄 JSON).
- * 화면에는 "추가:" 메서드(새로 만들 함수)의 예시만 낸다. "기존:" 메서드 예시는 설계도에 남아 공개 테스트·사례 근거로만 쓴다(Q7 2026-11-28 개정).
- * 예시 줄은 그 함수의 "만들 기능" 줄과 매개변수 줄 뒤에 모으고, 만들 기능 줄이 없으면 맨 뒤에 둔다
+ * DEV 요구사항의 예시 줄을 설계도에서 코드로 만든다(기준 Q7).
+ * 작성 모델은 예시를 쓰지 않는다.
  */
 final class ExampleLineService {
 
@@ -127,7 +124,7 @@ final class ExampleLineService {
             String l = lines.get(i);
             out.add(l);
             if (!FEATURE_LINE.matcher(l).find()) continue;
-            while (i + 1 < lines.size() && lines.get(i + 1).startsWith("-")) out.add(lines.get(++i)); // 매개변수 줄
+            while (i + 1 < lines.size() && lines.get(i + 1).startsWith("-")) out.add(lines.get(++i));
             String method = matchMethod(l, blocks.keySet(), done);
             if (method != null) {
                 out.addAll(blocks.get(method));
@@ -238,7 +235,7 @@ final class ExampleLineService {
     private static final Pattern STRING_LITERAL = Pattern.compile("\"((?:[^\"\\\\]|\\\\.)*)\"");
 
     /**
-     * 화면 표시값·준비 문장이 숨은 테스트용 input 과 어긋나는 곳(형식 실패, g25 03: 준비 "바다 10,000원", input load("바일;10000")).
+     * 화면 표시값·준비 문장이 숨은 테스트용 input 과 어긋나는 곳(형식 실패).
      * ① 매개변수 표시값의 이름·코드 낱말과 숫자가 그 예의 input 에 있다. ② 준비 문장의 숫자가 그 함수 예들의 input 에 있다.
      * ③ 그 함수 예들의 input 문자열 값 속 이름은 준비 문장이나 그 예의 표시값에 나온다. 숫자는 값으로 비교한다(2026-06-10 ↔ LocalDate.of(2026, 6, 10), 40,000 ↔ 40000)
      */
@@ -292,7 +289,6 @@ final class ExampleLineService {
             try {
                 out.add(new java.math.BigDecimal(raw).stripTrailingZeros().toPlainString());
             } catch (NumberFormatException ignored) {
-                // 숫자 꼴이 아니면 건너뛴다
             }
         }
         return out;
@@ -306,7 +302,6 @@ final class ExampleLineService {
             var node = JSON.readTree(t);
             if (node.isArray()) return node.size();
         } catch (JsonProcessingException ignored) {
-            // JSON 이 아니면 쉼표로 센다
         }
         String inner = t.substring(1, t.length() - 1).strip();
         return inner.isEmpty() ? 0 : inner.split(",").length;

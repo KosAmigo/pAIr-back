@@ -41,7 +41,7 @@ class SandboxConcurrencyLimitTest {
     private static final Map<String, String> OK = Map.of("src/a/A.java", "package a; public class A {}");
 
     @Test
-    @SuppressWarnings("BusyWait") // 떠 있는 컨테이너 수를 0.1초마다 확인한다
+    @SuppressWarnings("BusyWait")
     void neverRunsMoreContainersThanTheLimit_andAllRequestsFinish() throws Exception {
         SandboxRunner runner = runner(2, 120);
         AtomicInteger peak = new AtomicInteger();

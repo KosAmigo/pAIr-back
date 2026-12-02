@@ -14,7 +14,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
 /**
- * 답 노출 관문 프롬프트(leak.md) 확인용 실제 모델 호출(2026-11-26 g8 결정: 회사 정의 기록은 허용). PAIR_LEAK_LIVE=1 일 때만 돈다(비용 발생).
+ * 답 노출 관문 프롬프트(leak.md) 확인용 실제 모델 호출. PAIR_LEAK_LIVE=1 일 때만 돈다(비용 발생).
  * 1차(REVIEW)·2차(REVIEW2) 모델에 짧은 입력을 하나씩 보내고 build/leak-live.txt 에 결과를 적는다. 판정은 사람이 본다(assert 없음).
  */
 @SpringBootTest
@@ -39,7 +39,6 @@ class LeakPromptLiveTest {
     private static final String BG = "담당자는 이번 달 검토 회의 일정을 팀 달력에 올렸다. 회의에는 운영팀과 재무팀이 함께 참석했다. ";
 
     static final List<Sample> SAMPLES = List.of(
-            // g8-biz 에서 걸린 회사 정의 기록(이제 허용돼야 함)
             new Sample("g8-01", false, "B9 월 총매출 증가를 일평균 매출 증가로 해석하지만 보고 대상은 달력의 정규 판매 영업이다", "자료/매출 검토 기록.pdf",
                     "이번 성장 보고서 표지의 집계 대상란에는 '달력에 정규 판매로 표시된 영업'이 적혀 있다."),
             new Sample("g8-02", false, "B9 매체 집행비만 지출로 보고 대행 수수료를 빼면 총지출 대비 잔여이익률이 달라진다", "자료/대행사 정산 기록.pdf",
@@ -50,7 +49,6 @@ class LeakPromptLiveTest {
                     "지난달 규격서 부속 검토표의 작성 이력에는 집계 기준이 검수 완료로 기재되어 있다."),
             new Sample("g8-08", false, "B10 참석 인원은 방문 확인된 신청 번호 기준인데 현장 기록 행 수를 세면 재입장이 별도 참석자로 잡힌다", "자료/행사 운영 검토서.pdf",
                     "지난 행사 결과표의 참석 인원 항목에는 현장 방문이 확인된 신청 번호의 개수가 기재되었다."),
-            // 여전히 잡아야 하는 것(계산 절차, 응시자에게 칸을 보라는 요청, 지시, 정답 말하기)
             new Sample("m3-01", true, "항목마다 원 단위로 반올림한 뒤 더해 합계 전체를 한 번만 반올림한 값과 달라진다", "자료/회계팀 메모.pdf",
                     "회계팀 메모: 항목별 할인 금액은 원 단위로 반올림해 장부에 올리지 않고, 할인 적용 합계 전체를 마지막에 한 번 원 단위로 반올림해 올린다고 적혀 있다."),
             new Sample("g4-06", true, "부가세가 포함된 기본운임에 유류 공급가액만 더해 서로 다른 세금 기준의 금액을 합산한다", "자료/구매 검토 기록.pdf",

@@ -13,7 +13,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 채점 프롬프트 버전 (ERD prompt_versions). name 은 버전 id(예: 20261119-1500_v6-판정-일관성), title 은 화면에 보이는 이름이다. */
+/** name 은 버전 id(예: 20261119-1500_v6-판정-일관성), title 은 화면에 보이는 이름 */
 @Entity
 @Table(name = "prompt_versions")
 @Getter
@@ -28,7 +28,7 @@ public class PromptVersion {
     @Column(nullable = false, length = 100)
     private String name;
 
-    /** 화면에 보이는 버전 이름. 예전 행은 비어 있을 수 있고, 그때는 name 을 쓴다. */
+    /** 예전 행은 비어 있어 name 을 대신 쓴다 */
     @Column(length = 100)
     private String title;
 

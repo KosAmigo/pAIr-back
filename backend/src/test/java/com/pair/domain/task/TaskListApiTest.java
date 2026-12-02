@@ -27,7 +27,6 @@ import com.pair.domain.task.entity.Task;
 import com.pair.domain.task.repository.TaskRepository;
 
 /** 응시자용 과제 목록과 상세: 자가진단(SELF)이고 숨김(HIDDEN)이 아닌 과제만 보인다 */
-// 테스트 속도: 컨텍스트를 같이 쓰려고 공통 설정(ExamIntegrationTest)을 상속하도록 바꿈. 설정만 옮겼고 테스트 내용은 그대로
 class TaskListApiTest extends ExamIntegrationTest {
 
     @Autowired MockMvc mvc;
@@ -54,13 +53,12 @@ class TaskListApiTest extends ExamIntegrationTest {
     private static final String PYTHON_VARIANT = TestTasks.SELF_DEV + "-python";
 
     /** SELF_DEV(Java)의 Python 판을 만든다 */
-    private Task addPythonVariant() {
+    private void addPythonVariant() {
         Task v = new Task(90L, PYTHON_VARIANT, "주문 처리 장애 원인 분석", "DEV", 60, Task.Usage.SELF, Task.Status.OPEN, null, 1L, Instant.now());
         v.setContent("설명", "요구사항", "{}");
         v.setBaseTaskId(1L);
         records.save(v);
         files.save(new TaskFile(90L, "src/shop/order.py", "pass\n", "text/plain", 5, TaskFile.VISIBLE, false));
-        return v;
     }
 
     @Test

@@ -80,7 +80,6 @@ class ScoringReferenceTest {
     void setUp() {
         pages.deleteAll();
         TestTasks.seed(taskRecords, taskFiles, taskQuestions);
-        // pricing-plan(2번): PDF 자료 1개(2쪽) + 숨은 자료 + 자료 밖 공개 파일을 더한다
         long small = 2L;
         TaskFile pdf = pdf(small, "자료/설문보고서.pdf");
         pages.save(new DocumentPage(pdf.getId(), 2, "둘째 쪽 글: 가격 인상 여파"));
@@ -99,7 +98,6 @@ class ScoringReferenceTest {
             String filler = ("쪽" + i + " 내용 ").repeat(2500 / 6);
             pages.save(new DocumentPage(bigPdf.getId(), i, (i == 6 ? "가격 " : "") + filler));
         }
-        // 함정 정보(_gen/report.json)와 문항 근거(question_sources): 큰 자료 과제에만 있다
         taskQuestions.deleteAll(taskQuestions.findAll().stream().filter(q -> q.getTaskId() == 60L).toList());
         sourceRecords.deleteAll();
         taskFiles.save(new TaskFile(60L, "_gen/report.json",
@@ -136,15 +134,12 @@ class ScoringReferenceTest {
         return taskFiles.save(f);
     }
 
-    // ── materials ─────────────────
-
     @Test
     void 자료는_텍스트와_PDF_쪽_글을_경로_순으로_돌려준다() {
         Map<String, String> m = tasks.materials(TestTasks.SELF_BIZ);
         assertThat(m.keySet()).containsExactly("자료/설문보고서.pdf", "자료/요금제별_매출.csv", "자료/이탈_설문_요약.md");
         assertThat(m.get("자료/설문보고서.pdf")).isEqualTo("--- 1쪽 ---\n첫 쪽 글: 이탈 사유\n--- 2쪽 ---\n둘째 쪽 글: 가격 인상 여파\n");
         assertThat(m.get("자료/요금제별_매출.csv")).isEqualTo(tasks.visibleFiles(TestTasks.SELF_BIZ).get("자료/요금제별_매출.csv"));
-        // 숨은 파일, 자료/ 밖 파일은 없다
         assertThat(String.join("", m.values())).doesNotContain("숨은 자료 글").doesNotContain("자료 밖 글");
     }
 
@@ -155,19 +150,15 @@ class ScoringReferenceTest {
         assertThat(tasks.materials(code)).isEqualTo(tasks.materials(TestTasks.SELF_BIZ)).containsKey("자료/설문보고서.pdf");
     }
 
-    // ── useRag ────────────────────
-
     @Test
     void auto_기준과_강제_선택() {
         Map<String, String> m = Map.of("자료/a.md", "x".repeat(100));
-        assertThat(ReferenceDocService.useRag(m, "auto", 100)).isFalse(); // 기준 이하
-        assertThat(ReferenceDocService.useRag(m, "auto", 99)).isTrue();   // 초과
+        assertThat(ReferenceDocService.useRag(m, "auto", 100)).isFalse();
+        assertThat(ReferenceDocService.useRag(m, "auto", 99)).isTrue();
         assertThat(ReferenceDocService.useRag(m, "full", 1)).isFalse();
         assertThat(ReferenceDocService.useRag(m, "rag", 1_000_000)).isTrue();
-        assertThat(ReferenceDocService.useRag(Map.of(), "rag", 1)).isFalse(); // 자료가 없으면 full
+        assertThat(ReferenceDocService.useRag(Map.of(), "rag", 1)).isFalse();
     }
-
-    // ── 채점 프롬프트 ─────────────
 
     record Prompt(String system, String prefix, String body) {}
 
@@ -180,7 +171,6 @@ class ScoringReferenceTest {
         return id;
     }
 
-    /** 가짜 채점 모델: 받은 프롬프트를 모아 두고 빈 판정을 돌려준다. 실제 API 호출 없음. */
     private Map<String, Object> run(String attemptId, List<Prompt> seen) {
         ScoringService.Calls fake = (Judge base, int repeat, String system, String prefix, String body) -> {
             synchronized (seen) {
@@ -211,7 +201,7 @@ class ScoringReferenceTest {
         assertThat(p1.stream().map(Prompt::prefix).distinct()).hasSize(1);
         assertThat(p1.getFirst().prefix()).isEqualTo(p2.getFirst().prefix());
         assertThat(p1.getFirst().prefix()).contains("# 제공 자료").contains("--- 1쪽 ---\n첫 쪽 글: 이탈 사유").contains("월,");
-        assertThat(p1.getFirst().prefix().indexOf("설문보고서.pdf")).isLessThan(p1.getFirst().prefix().indexOf("요금제별_매출.csv")); // 경로 순
+        assertThat(p1.getFirst().prefix().indexOf("설문보고서.pdf")).isLessThan(p1.getFirst().prefix().indexOf("요금제별_매출.csv"));
         assertThat(p1.getFirst().body()).doesNotContain("# 제공 자료").doesNotContain("첫 쪽 글");
         assertThat(p1.getFirst().prefix()).doesNotContain("숨은 자료 글").doesNotContain("자료 밖 글");
     }
@@ -242,8 +232,6 @@ class ScoringReferenceTest {
         assertThat(seen.getFirst().body()).contains("# 제공 자료").contains("가격");
     }
 
-    // ── 함정·근거 ─────────────────
-
     @Test
     void 함정이_있는_과제의_prefix에는_근거_문장과_위치가_들어가고_두_응시가_같다() {
         List<Prompt> p1 = Collections.synchronizedList(new ArrayList<>());
@@ -258,7 +246,6 @@ class ScoringReferenceTest {
                 .contains("- 근거 위치: 자료/큰보고서.pdf 6쪽")
                 .contains("- 문항 1: 자료/큰보고서.pdf 5,6쪽")
                 .contains("- 문항 2: 자료/큰보고서.pdf");
-        // 숨은 체크리스트 바로 뒤, 체크 항목 앞
         assertThat(prefix.indexOf("## 숨은 체크리스트")).isLessThan(prefix.indexOf("## 함정과 근거"));
         assertThat(prefix.indexOf("## 함정과 근거")).isLessThan(prefix.indexOf("# 판정할 체크 항목"));
         assertThat(p2.getFirst().prefix()).isEqualTo(prefix);
@@ -272,8 +259,6 @@ class ScoringReferenceTest {
         assertThat(seen.getFirst().prefix()).doesNotContain("함정과 근거");
         assertThat(tasks.trapNotes(TestTasks.SELF_BIZ)).isNull();
     }
-
-    // ── 글자 수 비교 (출력용) ─────
 
     @Test
     void 글자_수_비교를_출력한다() {

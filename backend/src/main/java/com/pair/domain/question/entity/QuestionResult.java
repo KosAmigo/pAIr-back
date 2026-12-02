@@ -11,7 +11,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 문항 채점 결과 (ERD question_results). 채점(scoring_id)마다 문항 하나가 한 행 */
+/** 채점(scoring_id)마다 문항 하나가 한 행 */
 @Entity
 @Table(name = "question_results")
 @IdClass(QuestionResult.Key.class)

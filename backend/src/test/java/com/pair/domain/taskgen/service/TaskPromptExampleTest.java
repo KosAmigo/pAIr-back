@@ -10,7 +10,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 2026-11-26 g5 프롬프트 다시 쓰기(점검: taskgen-runs/_verify/prompt-audit-2026-11-26.md) */
+/** 프롬프트 규칙·체크리스트·예시 확인 */
 class TaskPromptExampleTest {
 
     private static final ObjectMapper JSON = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
@@ -46,7 +46,7 @@ class TaskPromptExampleTest {
         var d = run.create(s -> {});
         assertThat(run.checks()).filteredOn(c -> c.name().equals(TaskPipelineService.MENTION_CHECK)).singleElement().satisfies(c -> assertThat(c.ok()).isTrue());
         assertThat(d.documents()).extracting(com.pair.domain.taskgen.dto.BizDraftDto.DocDraft::path).containsExactly("자료/검토 안내.pdf", "자료/운영 메모.pdf");
-        assertThat(run.usage()).filteredOn(u -> u.stage().equals("WRITING")).hasSize(3); // 문서 2 + 요청 글 1
+        assertThat(run.usage()).filteredOn(u -> u.stage().equals("WRITING")).hasSize(3);
     }
 
     @Test
@@ -59,7 +59,7 @@ class TaskPromptExampleTest {
         for (var f : biz.facts()) {
             if (f.place().equals(guide.path())) assertThat(doc).contains(f.text());
             else assertThat(doc).doesNotContain(f.text());
-            assertThat(brief).doesNotContain(f.text()); // 좋은 예에는 description 자리 사실이 없다
+            assertThat(brief).doesNotContain(f.text());
         }
         assertThat(doc).startsWith(BizPipelineService.DOC_CALL_MARK).contains("자료/캠페인 실적.csv").contains("10000");
         assertThat(brief).contains(biz.judgments().getFirst().question());
@@ -72,7 +72,7 @@ class TaskPromptExampleTest {
         BlueprintDto dev = parse(TaskPromptService.DEV_EXAMPLE, false);
         assertThat(BlueprintService.problems(dev, false)).isEmpty();
         assertThat(BlueprintService.materialProblems(dev, false, 20)).isEmpty();
-        assertThat(MaterialGateService.evidence(dev).ok()).isTrue(); // 결함 위치(코드 파일) + notes 사실(NOTES.md)
+        assertThat(MaterialGateService.evidence(dev).ok()).isTrue();
         assertThat(MaterialGateService.confusing(dev).ok()).isTrue();
 
         BlueprintDto biz = parse(TaskPromptService.BIZ_EXAMPLE, true);
@@ -108,7 +108,7 @@ class TaskPromptExampleTest {
                 dev.flaws(), dev.judgments(), dev.trapKeywords(), dev.conclusion(), dev.tables(), dev.figures(), dev.docs(), dev.questionPlan(), dev.cases(),
                 dev.neededFiles(), dev.fillers());
         assertThat(BlueprintService.materialProblems(noNotes, false, 20)).anyMatch(p -> p.contains("place 가 notes 인 사실"));
-        assertThat(MaterialGateService.evidence(noNotes).ok()).isFalse(); // notes 가 없으면 코드 파일 1개뿐
+        assertThat(MaterialGateService.evidence(noNotes).ok()).isFalse();
     }
 
     @Test
@@ -123,7 +123,6 @@ class TaskPromptExampleTest {
                 dev.neededFiles(), dev.fillers());
         assertThat(DevBlueprintService.exampleBasisCases(changed)).singleElement().asString().contains("payableAfterPoints").contains("노트");
         assertThat(BlueprintService.problems(changed, false)).anyMatch(p -> p.contains("근거가 예면"));
-        // 근거가 사실(정산 기록)인 사례는 입력이 달라도 된다
         assertThat(DevBlueprintService.exampleBasisCases(dev)).noneMatch(p -> p.contains("pointsFollowSettlementRecord"));
     }
 
@@ -139,13 +138,12 @@ class TaskPromptExampleTest {
     @DisplayName("g14 묶음 크기: 코드 단계 src 범위는 작성 단계가 쓴 NOTES.md 길이를 빼서 잡고, 묶음이 크면 설계도가 아니라 코드(NOTES 가 크면 작성도)를 다시 쓴다")
     void bundleBudgetUsesActualNotes() throws Exception {
         // 20분: 맥락 8000자, 상한 5600자, 하한 3200자
-        assertThat(TaskPromptService.srcRange(20, 1000)).containsExactly(2200, 4300);
+        assertThat(TaskPromptService.srcRange(20, 1000)).containsExactly(3000, 4300);
         assertThat(TaskPromptService.srcRange(20, 2500)).containsExactly(1500, 2800);
-        assertThat(TaskPromptService.srcRange(20, 5000)).containsExactly(1500, 1500); // NOTES 가 너무 크면 코드는 최소로(작성이 줄여야 함)
+        assertThat(TaskPromptService.srcRange(20, 5000)).containsExactly(1500, 1500);
         assertThat(TaskPromptService.code("x", true, 20, 2500)).contains("1500–2800 characters");
-        assertThat(TaskPromptService.code("x", true, 20, TaskPromptService.ASSUMED_NOTES_CHARS)).contains("2200–4300 characters"); // NOTES 를 모르면 1000자로 가정(예전과 같음)
+        assertThat(TaskPromptService.code("x", true, 20, TaskPromptService.ASSUMED_NOTES_CHARS)).contains("3000–4300 characters");
 
-        // 실제 필요한 묶음 검사가 단계를 정한다(글을 다시 읽지 않는다). 20분: 상한 5600자, NOTES.md 한도 2240자(40%)
         var limits = AiLimitsDto.forMinutes(20);
         var bigNotesFiles = java.util.Map.of("src/receipt/ReceptionLedger.java", "x".repeat(2369), "src/receipt/ReceptionDatePolicy.java", "x".repeat(1902), "NOTES.md", "x".repeat(2529));
         var bigCodeFiles = java.util.Map.of("src/a/A.java", "x".repeat(3800), "src/a/B.java", "x".repeat(1500), "NOTES.md", "x".repeat(900));
@@ -156,14 +154,14 @@ class TaskPromptExampleTest {
         assertThat(failCode.stages()).containsExactly("CODE");
         assertThat(DevPipelineService.owners(fail, List.of())).containsExactlyInAnyOrder(TaskPipelineService.Stage.WRITING, TaskPipelineService.Stage.CODE);
         assertThat(DevPipelineService.owners(failCode, List.of())).containsExactly(TaskPipelineService.Stage.CODE);
-        assertThat(TaskWritingService.writerFeedback(List.of(fail), "")).contains("notes 가 너무 길다").doesNotContain("5600"); // 작성 단계에 글자 수 같은 생성기 정보는 안 준다
+        assertThat(TaskWritingService.writerFeedback(List.of(fail), "")).contains("notes 가 너무 길다").doesNotContain("5600");
         assertThat(TaskPromptService.WRITING_DEV).contains("Keep it compact");
     }
 
     @Test
     @DisplayName("요구사항 만들 기능 줄(2026-11-27): 추가 메서드마다 '만들 기능: `시그니처` — …' 줄이 있으면 통과, 없으면 경고(다시 만들지 않음)")
     void featureLinesInRequirements() throws Exception {
-        BlueprintDto dev = parse(TaskPromptService.DEV_EXAMPLE, false); // 추가: OrderCheckout.payable(long usedPoints): long
+        BlueprintDto dev = parse(TaskPromptService.DEV_EXAMPLE, false);
         List<String> good = List.of("만들 기능: `OrderCheckout.payable(long usedPoints): long` — 적립금을 쓴 뒤 결제할 금액을 돌려준다",
                 "- usedPoints: 이번 주문에 쓸 적립금", "addItem(\"노트\", 10000, 2) 뒤 payable(500) → 19500");
         assertThat(TaskWritingService.featureLinesCheck(dev, good).ok()).isTrue();
@@ -196,10 +194,9 @@ class TaskPromptExampleTest {
         String biz = TaskPromptService.bizBlueprint(40, TaskPromptService.stageDepth(true, 40, true), true);
         assertThat(dev).contains("a DIFFERENT calculation or feature").doesNotContain("an old version doing the same calculation").doesNotContain("LegacyPointRule");
         assertThat(biz).contains("an old version doing the same calculation").doesNotContain("a DIFFERENT calculation or feature");
-        assertThat(dev.split("AI default solution =", -1)).hasSize(2); // 기본 풀이 규칙은 한 번만
-        assertThat(dev).doesNotContain("\n            - Never put generator"); // 텍스트 블록 들여쓰기가 맞으면 앞 공백이 없다
+        assertThat(dev.split("AI default solution =", -1)).hasSize(2);
+        assertThat(dev).doesNotContain("\n            - Never put generator");
         assertThat(TaskPromptService.filler(false)).contains("Implement only what the one-line content says");
-        // g12 03: 추가 메서드 예도 결함이 바꾸는 값을 보이면 안 된다(설계도 규칙·체크리스트·조기 점검)
         assertThat(dev).contains("they too use only inputs where the flaw does not change the result").contains("No example (기존 or 추가 method) has an expected value that the flaw changes")
                 .doesNotContain("Examples calling a 추가 method are exempt");
         assertThat(TaskPromptService.check("blueprint-leak")).contains("예가 결함의 답을 보임");

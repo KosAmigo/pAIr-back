@@ -11,6 +11,7 @@ import com.pair.global.config.PairProperties;
 import com.pair.global.config.TaskGenProperties;
 import com.pair.infra.ai.AiUnavailableException;
 import com.pair.infra.sandbox.CodeRunner;
+import com.pair.infra.sandbox.CodeRunner.TestCase;
 import com.pair.infra.sandbox.LocalJvmRunner;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -30,6 +31,7 @@ class SoloSolveServiceTest {
     private static final String TEST = "package calc;\nimport static org.junit.jupiter.api.Assertions.assertEquals;\nimport org.junit.jupiter.api.Test;\n";
     private static final String RIGHT = "package calc;\npublic class Calc { public static int abs(int n) { return n < 0 ? -n : n; } }\n";
     private static final String WRONG = "package calc;\npublic class Calc { public static int abs(int n) { return n; } }\n";
+    private static final String UNFAIR = "package calc;\npublic class Calc { public static int abs(int n) { return n == 0 ? 1 : n; } }\n";
     private static final String BROKEN = "package calc;\npublic class Calc { public static int abs(int n) { return n < 0 ? -n : ; } }\n";
 
     /** 준비한 답(SoloAnswerDto)이나 오류를 차례로 돌려주는 가짜 AI. 요청 전체를 기록한다 */
@@ -71,6 +73,7 @@ class SoloSolveServiceTest {
             calls.add(sources);
             String calc = sources.get("src/calc/Calc.java");
             if (BROKEN.equals(calc)) return new RunResult(false, List.of("compile error"), 0, 0, List.of(), List.of(), 10);
+            if (UNFAIR.equals(calc)) return new RunResult(true, List.of(), 1, 1, List.of(new TestCase("calc.HiddenCalcTest.zero", false, "x")), List.of(), 10);
             if (RIGHT.equals(calc)) return new RunResult(true, List.of(), 2, 0, List.of(), List.of(), 10);
             return new RunResult(true, List.of(), 1, 1, List.of(), List.of(), 10);
         }
@@ -188,7 +191,7 @@ class SoloSolveServiceTest {
         var r = service().run(draft());
 
         assertThat(r.check().ok()).isTrue();
-        assertThat(r.check().level()).isEqualTo(GenCheckResultDto.INFO); // 놓침은 경고가 아니라 정보(g33)
+        assertThat(r.check().level()).isEqualTo(GenCheckResultDto.INFO);
         assertThat(r.check().detail()).isEqualTo("참고: AI 단독 풀이가 숨은 결함을 지나쳤어요(2번 중 1번 숨은 테스트에서 실패). 함정이 통했으니 좋은 결과입니다.");
     }
 
@@ -205,6 +208,46 @@ class SoloSolveServiceTest {
         ai.script.clear();
         ai.script.add(answer(BROKEN));
         assertThat(service().run(draft()).check().detail()).startsWith(SoloSolveService.INVALID_PREFIX + "풀이가 컴파일되지 않음");
+    }
+
+    @Test
+    @DisplayName("결함과 상관없는 숨은 테스트 실패(공정성 의심)가 한 번이라도 있으면 놓침·통과와 관계없이 WARN, 경고가 앞에 오고 안심 문구는 없다")
+    void unfairSuspectWarns() {
+        ai.script.add(answer(WRONG));
+        ai.script.add(answer(UNFAIR));
+        var missed = service().run(draft()).check();
+        assertThat(missed.ok()).isTrue();
+        assertThat(missed.level()).isEqualTo(GenCheckResultDto.WARN);
+        assertThat(missed.detail()).startsWith("AI 풀이가 결함과 상관없는 숨은 테스트 [calc.HiddenCalcTest.zero]에서 떨어졌어요. 이 테스트가 요구사항·설명에 없는 동작을 검사하는지 검수하세요.")
+                .contains("지나쳤어요").doesNotContain("좋은 결과입니다");
+        assertThat(GenReportService.soloOutcome(List.of(missed))).containsEntry("status", "missed").containsEntry("unfairSuspect", true);
+
+        ai.script.clear();
+        ai.script.add(answer(RIGHT));
+        ai.script.add(answer(UNFAIR));
+        var caught = service().run(draft()).check();
+        assertThat(caught.ok()).isTrue();
+        assertThat(caught.needsRegeneration()).isFalse();
+        assertThat(caught.level()).isEqualTo(GenCheckResultDto.WARN);
+        assertThat(caught.detail()).startsWith("AI 풀이가 결함과 상관없는 숨은 테스트 ").contains("잡았어요");
+
+        ai.script.clear();
+        ai.script.add(answer(UNFAIR));
+        ai.script.add(answer(UNFAIR));
+        var all = service().run(draft()).check();
+        assertThat(all.detail()).startsWith(SoloSolveService.INVALID_PREFIX + "결함을 겨냥하지 않은").contains("검수하세요");
+        assertThat(GenReportService.soloOutcome(List.of(all))).containsEntry("status", "invalid").containsEntry("unfairSuspect", true);
+    }
+
+    @Test
+    @DisplayName("잡음뿐인 무효(컴파일 실패)는 공정성 경고 없이 예전과 같다")
+    void noiseOnlyStaysQuiet() {
+        ai.script.add(answer(WRONG));
+        ai.script.add(answer(BROKEN));
+        var c = service().run(draft()).check();
+        assertThat(c.level()).isEqualTo(GenCheckResultDto.INFO);
+        assertThat(c.detail()).startsWith("참고: AI 단독 풀이가 숨은 결함을 지나쳤어요").contains("함정이 통했으니 좋은 결과입니다.").contains("무효 1번(풀이가 컴파일되지 않음)")
+                .doesNotContain("상관없는");
     }
 
     @Test
@@ -280,7 +323,7 @@ class SoloSolveServiceTest {
         var extra = gen.afterChecks(TaskGenFixtures.form(), draft(), List.of());
 
         assertThat(ai.users).isEmpty();
-        assertThat(extra.checks()).hasSize(1); // 건너뜀
+        assertThat(extra.checks()).hasSize(1);
         assertThat(extra.checks().getFirst().name()).isEqualTo(SoloSolveService.NAME);
         assertThat(extra.checks().getFirst().ok()).isTrue();
         assertThat(extra.checks().getFirst().detail()).startsWith("건너뜀");

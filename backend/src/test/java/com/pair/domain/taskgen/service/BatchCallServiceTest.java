@@ -48,7 +48,7 @@ class BatchCallServiceTest {
         var f1 = submit("job-1", "gpt-6.1-sol", false, "a");
         await(() -> svc.queuedCount() == 1);
         svc.tick();
-        assertThat(batch.created).isEmpty(); // 작업 2 가 아직 호출을 안 맡겼다
+        assertThat(batch.created).isEmpty();
         var f2 = submit("job-2", "gpt-6.1-sol", false, "b");
         await(() -> svc.queuedCount() == 2);
         svc.tick();
@@ -85,7 +85,6 @@ class BatchCallServiceTest {
         assertThat(batch.created).extracting(BatchTestKit.Created::vendor).containsExactlyInAnyOrder("openai", "anthropic");
         var openai = batch.created.stream().filter(c -> c.vendor().equals("openai")).findFirst().orElseThrow();
         assertThat(openai.reqs()).hasSize(2);
-        // 보낸 호출은 task_gen_calls 에 PENDING + via=BATCH + vendor 로 남는다
         assertThat(calls.all()).hasSize(3).allSatisfy(c -> {
             assertThat(c.getStatus()).isEqualTo(TaskGenCall.PENDING);
             assertThat(c.getVia()).isEqualTo(TaskGenCall.BATCH);
@@ -105,7 +104,7 @@ class BatchCallServiceTest {
         batch.finish(id);
         clock.advance(Duration.ofSeconds(10));
         svc.tick();
-        assertThat(batch.statusCalls).isEmpty(); // 아직 30초가 안 됐다
+        assertThat(batch.statusCalls).isEmpty();
         assertThat(f1.isDone()).isFalse();
         clock.advance(Duration.ofSeconds(20));
         batch.answerFor = customId -> new BatchClient.Answer(true, EMPTY_REVIEW, 100 + customId.length(), 50, 0, "stop", null);
@@ -133,7 +132,7 @@ class BatchCallServiceTest {
         svc.tick();
         assertThat(gate.join().fallback()).isEqualTo(BatchCallService.WAIT);
         assertThat(gen.isDone()).isFalse();
-        assertThat(batch.cancelled).isEmpty(); // 생성 요청이 아직 남아 있다
+        assertThat(batch.cancelled).isEmpty();
         clock.advance(Duration.ofMinutes(10));
         svc.tick();
         assertThat(gen.join().fallback()).isEqualTo(BatchCallService.WAIT);
@@ -153,7 +152,7 @@ class BatchCallServiceTest {
         assertThat(gate.join().fallback()).isEqualTo(BatchCallService.WAIT);
         batch.finish("batch-1");
         clock.advance(Duration.ofSeconds(30));
-        svc.tick(); // 배치가 끝났다: gen 은 결과를 받고, gate 는 이미 빠졌으니 결과를 받지 않는다
+        svc.tick();
         assertThat(gen.join().answered()).isTrue();
         assertThat(gate.join().answered()).isFalse();
     }
@@ -211,7 +210,7 @@ class BatchCallServiceTest {
         var f = submit("job-1", "gpt-6.1-sol", false, "a");
         await(() -> svc.reattachedCount() == 1); // submit 이 기록을 보고 다시 확인할 배치로 넘길 때까지
         svc.tick();
-        assertThat(batch.created).isEmpty(); // 새로 보내지 않는다
+        assertThat(batch.created).isEmpty();
         assertThat(batch.statusCalls).containsExactly("batch-old");
         assertThat(f.isDone()).isFalse();
         batch.finish("batch-old");
@@ -225,11 +224,11 @@ class BatchCallServiceTest {
     @DisplayName("마감: 남은 시간이 (남은 단계 × 90초 + 15분)보다 적으면 true, 마감이 없으면 false")
     void deadlineTightRule() {
         Instant now = clock.instant();
-        int remaining = Stage.values().length - Stage.ANSWER.ordinal(); // 정답 쪽부터 끝까지
+        int remaining = Stage.values().length - Stage.ANSWER.ordinal();
         long need = remaining * 90L + 15 * 60;
         assertThat(svc.deadlineTight(now.plusSeconds(need - 1), Stage.ANSWER)).isTrue();
         assertThat(svc.deadlineTight(now.plusSeconds(need + 1), Stage.ANSWER)).isFalse();
-        assertThat(svc.deadlineTight(now.plusSeconds(need - 1), Stage.FILLER_REVIEW)).isFalse(); // 마지막 단계는 필요한 시간이 짧다
+        assertThat(svc.deadlineTight(now.plusSeconds(need - 1), Stage.FILLER_REVIEW)).isFalse();
         assertThat(svc.deadlineTight(null, Stage.BLUEPRINT)).isFalse();
     }
 }

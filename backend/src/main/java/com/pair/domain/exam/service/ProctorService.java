@@ -240,11 +240,22 @@ public class ProctorService {
                     storage.delete(f.getStorageKey());
                     f.markDeleted(now);
                 }
+                scrubFacePoints(frameBatch.stream().map(com.pair.domain.exam.entity.ProctorEventFrame::getEventId).collect(java.util.stream.Collectors.toSet()));
                 clipFrames.flush();
                 total += frameBatch.size();
             } while (frameBatch.size() == PURGE_BATCH);
         }
         return total;
+    }
+
+    /** 사진이 지워진 이벤트의 detail 에서 얼굴·어깨 좌표도 지운다 (사람 얼굴 정보라서 사진과 같은 보관 규칙을 따른다) */
+    private void scrubFacePoints(java.util.Set<Long> eventIds) {
+        for (Long eventId : eventIds) {
+            events.findById(eventId).ifPresent(e -> {
+                String stripped = EventFaceService.strip(json, e.getDetail());
+                if (stripped != null && !stripped.equals(e.getDetail())) e.replaceDetail(stripped);
+            });
+        }
     }
 
     /** 다른 회차 번호로는 이벤트를 볼 수도 판정할 수도 없다 */

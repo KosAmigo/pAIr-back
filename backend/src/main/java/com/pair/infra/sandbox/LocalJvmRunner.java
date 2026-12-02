@@ -148,7 +148,6 @@ public class LocalJvmRunner implements CodeRunner {
         }
     }
 
-    /** .java 소스만 src 아래에 쓰고 경로 목록을 돌려준다. */
     private static List<Path> writeJavaSources(Map<String, String> sources, Path src) throws IOException {
         List<Path> files = new ArrayList<>();
         for (Map.Entry<String, String> e : sources.entrySet()) {
@@ -162,6 +161,9 @@ public class LocalJvmRunner implements CodeRunner {
     }
 
     private static void requireJava(Map<String, String> sources) {
+        if (OutputCases.isOutputTask(sources.keySet())) {
+            throw new IllegalStateException("출력 비교형 과제는 pair.run.mode=docker 또는 remote 에서만 실행합니다.");
+        }
         if (SourceLanguage.of(sources.keySet()) != SourceLanguage.JAVA) {
             throw new IllegalStateException("Python·C++ 과제는 pair.run.mode=docker 또는 remote 에서만 실행합니다.");
         }

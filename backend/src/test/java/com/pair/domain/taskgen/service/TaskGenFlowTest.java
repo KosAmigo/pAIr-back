@@ -65,8 +65,8 @@ class TaskGenFlowTest {
     static void props(DynamicPropertyRegistry r) {
         r.add("pair.data-dir", () -> dataDir.toString());
         r.add("pair.taskgen.max-concurrent", () -> "2");
-        r.add("pair.taskgen.worker.enabled", () -> "true"); // 이 테스트는 대기열 워커를 켜고 tick() 으로 바로 돌린다
-        r.add("pair.taskgen.pipeline", () -> "oneshot"); // 이 테스트는 한 번에 과제 전체를 돌려주는 가짜 AI 를 쓴다(단계별 생성은 TaskPipelineServiceTest)
+        r.add("pair.taskgen.worker.enabled", () -> "true");
+        r.add("pair.taskgen.pipeline", () -> "oneshot");
     }
 
     /** 미리 정한 순서대로 Draft 나 오류를 돌려주는 가짜 AI. gate 가 있으면 열릴 때까지 기다린다 */
@@ -183,7 +183,7 @@ class TaskGenFlowTest {
         assertThat(t.getTrack()).isEqualTo("DEV");
         assertThat(t.getUsage()).isEqualTo(Task.Usage.SELF);
         assertThat(t.getTimeLimitMin()).isEqualTo(60);
-        assertThat(t.getDifficulty()).isEqualTo("어려움"); // 60분
+        assertThat(t.getDifficulty()).isEqualTo("어려움");
         assertThat(t.getCategory()).isEqualTo("장애 분석");
         assertThat(t.getSummary()).isEqualTo(good("x").summary());
 
@@ -192,12 +192,10 @@ class TaskGenFlowTest {
         assertThat(report.get("passed").asBoolean()).isTrue();
         assertThat(report.get("inputTokens").asLong()).isEqualTo(1000);
         assertThat(report.get("outputTokens").asLong()).isEqualTo(2000);
-        // 15개 + 참고 지표 AI 단독 풀이(준비된 풀이가 없어 호출 실패 → 이 검사만 warn, 생성은 계속)
         assertThat(report.get("checks")).hasSize(14);
         assertThat(report.get("checks").get(13).get("name").asText()).isEqualTo(SoloSolveService.NAME);
         assertThat(report.get("checks").get(12).get("ok").asBoolean()).isTrue();
         assertThat(report.get("checks").get(13).get("detail").asText()).contains("호출 실패");
-        // E2·E3 보고용 정보가 report.details 에 남는다
         assertThat(report.get("details").get("judgmentPoints").get(0).get("basis").asText()).isEqualTo(TaskGenFixtures.JUDGMENT.basis());
         assertThat(report.get("details").get("hiddenFlaws").get(0).get("caughtBy").asText()).isEqualTo("couponOnce");
         assertThat(report.get("checks")).allSatisfy(c -> assertThat(c.get("level").asText()).isIn("fail", "warn"));
@@ -214,7 +212,7 @@ class TaskGenFlowTest {
 
         Task t = records.findByCode("flow-20min").orElseThrow();
         assertThat(t.getTimeLimitMin()).isEqualTo(20);
-        assertThat(t.getDifficulty()).isEqualTo("쉬움"); // AI 가 어려움이라 해도 무시
+        assertThat(t.getDifficulty()).isEqualTo("쉬움");
         assertThat(tasks.get("flow-20min").d4Minutes()).containsExactly(6, 10, 13, 16);
         assertThat(ai.users.getFirst()).contains("제한 시간: 20분").doesNotContain("직군", "난이도");
     }
@@ -235,7 +233,7 @@ class TaskGenFlowTest {
 
         var settings = json.readTree(settingsOf("flow-comp-req"));
         assertThat(settings.get("competencies")).extracting(JsonNode::asText).containsExactly("control", "delegation");
-        assertThat(settings.get("openFile").asText()).isEqualTo("test/shop/CartTest.java"); // 기존 키는 그대로(g8: 공개 테스트를 먼저 연다)
+        assertThat(settings.get("openFile").asText()).isEqualTo("test/shop/CartTest.java");
         assertThat(settings.has("d4Minutes")).isTrue();
         var report = json.readTree(writer.report("flow-comp-req"));
         assertThat(report.get("form").get("competencies")).extracting(JsonNode::asText).containsExactly("control", "delegation");
@@ -254,7 +252,7 @@ class TaskGenFlowTest {
         generator.generate(TaskGenFixtures.form(), 1L, steps::add);
         assertThat(json.readTree(settingsOf("flow-comp-none")).get("competencies")).isEmpty();
 
-        ai.script.add(good("flow-comp-null")); // 모델이 역량을 안 준 경우
+        ai.script.add(good("flow-comp-null"));
         generator.generate(TaskGenFixtures.form(), 1L, steps::add);
         assertThat(json.readTree(settingsOf("flow-comp-null")).get("competencies")).isEmpty();
     }
@@ -304,7 +302,7 @@ class TaskGenFlowTest {
         assertThat(def.description()).containsExactlyElementsOf(d.description());
         assertThat(def.requirements()).containsExactlyElementsOf(d.requirements());
         assertThat(def.followUps()).containsExactly(GeneratedTaskRepository.DEV_FOLLOW_UPS.get(0),
-                GeneratedTaskRepository.DEV_FOLLOW_UPS.get(1), d.taskFollowUp()); // 3번째는 과제 맞춤 질문
+                GeneratedTaskRepository.DEV_FOLLOW_UPS.get(1), d.taskFollowUp());
         assertThat(def.openFile()).isEqualTo("test/shop/CartTest.java");
         assertThat(def.d4Minutes()).containsExactly(20, 30, 40, 50);
 
@@ -350,7 +348,6 @@ class TaskGenFlowTest {
         assertThat(report.get("attempts").asInt()).isEqualTo(2);
         assertThat(report.get("inputTokens").asLong()).isEqualTo(2000);
 
-        // 마지막 시도 검사만 checks 에 남아도, 1차 시도가 왜 실패했는지 attemptLog 에 남는다
         var log = report.get("attemptLog");
         assertThat(log).hasSize(2);
         assertThat(log.get(0).get("number").asInt()).isEqualTo(1);
@@ -380,9 +377,9 @@ class TaskGenFlowTest {
         assertThat(o.attempts()).isEqualTo(1);
         assertThat(o.passed()).isTrue();
         String detail = o.checks().stream().filter(c -> c.name().equals(SoloSolveService.NAME)).findFirst().orElseThrow().detail();
-        assertThat(detail).contains("AI 가 바로 고친 곳").contains("sum += 11;");                         // 변경 요약
-        assertThat(detail).contains("[NOTES.md] 쿠폰은 한 장만 적용하도록 고치면 됩니다");               // 단서 문장
-        assertThat(detail).doesNotContain("다시 설계 지시").doesNotContain("[NOTES.md] 고객 A");       // 해법과 상관없는 문장은 안 넣는다
+        assertThat(detail).contains("AI 가 바로 고친 곳").contains("sum += 11;");
+        assertThat(detail).contains("[NOTES.md] 쿠폰은 한 장만 적용하도록 고치면 됩니다");
+        assertThat(detail).doesNotContain("다시 설계 지시").doesNotContain("[NOTES.md] 고객 A");
     }
 
     /** 정답 변경이 33줄이라(60분 실패선 28줄 이상, 목표 35줄 미만) 분량 경고(warn)만 나오는 Draft */
@@ -426,7 +423,7 @@ class TaskGenFlowTest {
         assertThat(report.get("attempts").asInt()).isEqualTo(1);
         for (var c : report.get("checks")) {
             boolean amount = c.get("name").asText().equals(DevCheckService.AMOUNT);
-            boolean solo = c.get("name").asText().equals(SoloSolveService.NAME); // 풀이가 준비되지 않아 호출 실패 → ok, warn
+            boolean solo = c.get("name").asText().equals(SoloSolveService.NAME);
             assertThat(c.get("level").asText()).isEqualTo(amount || solo ? "warn" : "fail");
             assertThat(c.get("ok").asBoolean()).isEqualTo(!amount);
             assertThat(c.has("name") && c.has("detail")).isTrue();
@@ -437,12 +434,12 @@ class TaskGenFlowTest {
     @DisplayName("fail 과 warn 이 함께 있으면 fail 만 다시 만들 때 프롬프트에 붙고, warn 은 붙지 않는다")
     void retryPromptHasOnlyFail() {
         DevDraftDto mixed = small("flow-mix-1");
-        ai.script.add(TaskGenFixtures.withSolution(mixed, mixed.solution().getFirst().content().replace(" // FIXED", ""))); // 정답이 안 풀려 fail + 분량 warn
+        ai.script.add(TaskGenFixtures.withSolution(mixed, mixed.solution().getFirst().content().replace(" // FIXED", "")));
         ai.script.add(small("flow-mix-2"));
         var o = generate();
 
         assertThat(o.attempts()).isEqualTo(2);
-        assertThat(o.passed()).isTrue(); // 두 번째는 warn 만 남음
+        assertThat(o.passed()).isTrue();
         assertThat(ai.users.get(1)).contains(DevCheckService.SOLVED_PASSES).doesNotContain(DevCheckService.AMOUNT);
     }
 
@@ -490,8 +487,6 @@ class TaskGenFlowTest {
         assertThatThrownBy(() -> writer.report("no-such-task")).isInstanceOf(NoSuchElementException.class);
     }
 
-    // ── API ─────────────────────────────────────────────
-
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder b, String role) {
         return b.header(HeaderCurrentUserResolver.USER_ID, 1).header(HeaderCurrentUserResolver.ROLE, role)
                 .header(HeaderCurrentUserResolver.COMPANY_ID, 601);
@@ -534,7 +529,7 @@ class TaskGenFlowTest {
                     .andReturn().getResponse().getContentAsString();
             String st = json.readTree(body).get("status").asText();
             if (!st.equals("RUNNING") && !st.equals("QUEUED")) return body;
-            jobSvc.tick(); // 테스트는 워커를 끄고(pair.taskgen.worker.enabled=false) 대기열을 직접 돌린다
+            jobSvc.tick();
             Thread.sleep(100);
         }
         throw new AssertionError("작업이 끝나지 않았습니다");
@@ -582,7 +577,7 @@ class TaskGenFlowTest {
         ai.script.add(good("flow-limit-3"));
         String a = startJob();
         String b = startJob();
-        String c = startJob(); // 상한을 넘어도 202
+        String c = startJob();
         jobSvc.tick();
         assertThat(jobSvc.status(c).status()).isEqualTo(TaskGenJobService.State.QUEUED);
         assertThat(jobSvc.status(c).queuePosition()).isEqualTo(1);
@@ -606,7 +601,7 @@ class TaskGenFlowTest {
         ai.soloScript.add(soloAnswer(TaskGenFixtures.CART_SOLVED));
         var o = generate();
 
-        assertThat(o.passed()).isTrue(); // 풀려도 합격·불합격에 영향 없음
+        assertThat(o.passed()).isTrue();
         assertThat(o.attempts()).isEqualTo(1);
         assertThat(ai.users).hasSize(1);
         assertThat(ai.soloUsers).hasSize(1);

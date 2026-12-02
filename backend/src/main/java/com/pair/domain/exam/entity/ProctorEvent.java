@@ -98,7 +98,6 @@ public class ProctorEvent {
     @Column(precision = 4, scale = 3)
     private BigDecimal confidence;
 
-    /** 감지 세부 정보 JSON */
     @JdbcTypeCode(SqlTypes.JSON)
     @Column
     private String detail;
@@ -131,7 +130,6 @@ public class ProctorEvent {
     @Column(name = "review_note", columnDefinition = "text")
     private String reviewNote;
 
-    /** 판정한 회원 ID (users 외래 키) */
     @Column(name = "reviewed_by")
     private Long reviewedBy;
 
@@ -157,6 +155,11 @@ public class ProctorEvent {
     /** 진행 중이던 구간 이벤트(감독 중단)가 끝났을 때 지속 시간을 확정한다. 줄어들지는 않는다 */
     public void extendDurationTo(int durationMs) {
         if (durationMs > this.durationMs) this.durationMs = durationMs;
+    }
+
+    /** 추론 서버의 마무리(final) 이벤트가 구간 전체 정보로 detail 을 바꾼다 */
+    public void replaceDetail(String detail) {
+        this.detail = detail;
     }
 
     public void assignClientId(String clientId) {

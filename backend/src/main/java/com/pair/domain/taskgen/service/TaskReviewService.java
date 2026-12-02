@@ -14,21 +14,20 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 관문 검사(AI)의 모델 호출과 입력 만들기(설계 4장). 점검마다 필요한 입력만 받고 질문 하나만 한다. 프롬프트는 resources/taskgen/review/ 아래 파일이다.
- * 관문(통과·실패를 정함): 답 노출(두 모델이 따로), 정답 키(BIZ), 테스트 근거(DEV), 다른 풀이 실행(DEV). 일관성과 Q 는 경고만 한다.
- * 점검이 내는 위반 중 맡은 항목(Check.ids)과 Q(경고) 밖의 것은 버린다. 고치는 일은 하지 않는다: 실패하면 만든 단계를 다시 돌린다.
+ * 관문 검사(AI)의 모델 호출과 입력 만들기(설계 4장).
+ * 점검마다 필요한 입력만 받고 질문 하나만 한다.
  */
 final class TaskReviewService {
 
     /** 점검 목록. ids: 이 점검이 낼 수 있는 항목 번호. gate 는 실패하면 단계를 다시 돌리는 관문, 아니면 경고만 */
     enum Check {
-        LEAK("leak-dev", true, true, Set.of("M5"), true), // 답 노출: 응시자에게 보이는 글 전부 + 숨은 결함. 프롬프트는 직군별 leak-dev.md / leak-biz.md (run 에서 고름)
-        BACKING("backing", true, false, Set.of("M2"), true), // 테스트 근거(DEV): 숨은 테스트 단정 + 보이는 자료
-        ANSWER_KEY("answer-key", false, true, Set.of("M2"), true), // 정답 키(BIZ): 문항·보기·인정 답 + 사례·판단 지점
-        ALT("alt-solution", true, false, Set.of("M2"), true), // 다른 풀이 실행(DEV): 풀이를 쓰게 하고 숨은 테스트로 돌림
-        CONSISTENCY("consistency", true, true, Set.of("C1", "C2", "C3"), false), // 일관성: 경고만
-        FILLER("filler-leak", true, true, Set.of("M6", "M5"), true), // 관련 적은 자료(E6·M6): 답·결함 근거·판단 근거가 없는지. 생성(terra)과 다른 회사 모델이 본다
-        BLUEPRINT("blueprint-leak", true, true, Set.of("M5", "M4"), true); // 설계도 문장 점검(관문 아님): 글에 그대로 들어갈 사실·근거·예가 규칙·절차를 말하거나 판단 지점을 못 박는지
+        LEAK("leak-dev", true, true, Set.of("M5"), true),
+        BACKING("backing", true, false, Set.of("M2"), true),
+        ANSWER_KEY("answer-key", false, true, Set.of("M2"), true),
+        ALT("alt-solution", true, false, Set.of("M2"), true),
+        CONSISTENCY("consistency", true, true, Set.of("C1", "C2", "C3"), false),
+        FILLER("filler-leak", true, true, Set.of("M6", "M5"), true),
+        BLUEPRINT("blueprint-leak", true, true, Set.of("M5", "M4"), true);
 
         final String resource;
         final boolean dev, biz, gate;
@@ -83,9 +82,9 @@ final class TaskReviewService {
                 : check.resource;
         ReviewResultDto r = calls.call(stage, check.name(), TaskPromptService.check(resource) + OUTPUT, input, ReviewResultDto.class);
         List<Violation> kept = nz(r.violations()).stream().filter(v -> v != null && v.item() != null && (isQ(v) || check.ids.contains(v.item().strip().toUpperCase())))
-                .filter(v -> !(check == Check.LEAK && biz && recordedDefinition(v))) // g9: 검수 모델이 허용 규칙을 어기고 회사 정의 기록을 걸어 BIZ 8/10이 떨어짐
-                .filter(v -> !(check == Check.LEAK && biz && onChoice(v))) // g24: 보기는 코드가 설계도 후보로 넣어 다시 써도 못 고친다
-                .filter(v -> !(biz && selfDenied(v))).toList(); // g24: 정답 키 검수가 "위반이 아닙니다"라고 쓰고 위반으로 냄
+                .filter(v -> !(check == Check.LEAK && biz && recordedDefinition(v)))
+                .filter(v -> !(check == Check.LEAK && biz && onChoice(v)))
+                .filter(v -> !(biz && selfDenied(v))).toList();
         return new Findings(check, kept, nz(r.violations()).size() - kept.size());
     }
 
@@ -166,8 +165,6 @@ final class TaskReviewService {
         return !v.mustFix();
     }
 
-    // ── 점검별 입력 ─────────────────────────────
-
     /** check 가 이 직군에 안 맞으면 null */
     static String devInput(Check check, TaskGenRequest form, BlueprintDto bp, DevDraftDto d) {
         if (!check.dev) return null;
@@ -206,16 +203,17 @@ final class TaskReviewService {
 
     static String bizInput(Check check, TaskGenRequest form, BlueprintDto bp, BizDraftDto d) {
         if (!check.biz) return null;
-        d = FillerService.withoutFillers(d, bp); // 관련 적은 자료는 FILLER 관문이 따로 본다(입력 약 1/3 로)
+        d = FillerService.withoutFillers(d, bp);
         StringBuilder sb = new StringBuilder("직군: BIZ, 제한 시간: ").append(form.minutes()).append("분\n");
         switch (check) {
             case LEAK -> {
                 sb.append("[숨은 결함(출제자만 아는 정보)]\n").append(flaws(bp));
                 if (bp != null && bp.conclusion() != null) sb.append("정답 결론: ").append(bp.conclusion().correct()).append(" / 함정에 빠진 결론: ").append(bp.conclusion().wrong()).append('\n');
-                sb.append(intendedFacts(bp)); // g16 03: 설계도가 근거로 넣은 사실 문장(함정 근거)을 점검이 답 노출로 걸었다
+                sb.append(intendedFacts(bp));
                 sb.append(visibleBiz(d, true)).append(answers(d));
             }
             case ANSWER_KEY -> {
+                sb.append("[함정(설계도, 출제자만 아는 정보. 아래 \"함정 예외\" 참고)]\n").append(flawsDetailed(bp));
                 sb.append("[판단 지점(설계도)]\n").append(StageCallService.json(bp == null ? List.of() : bp.judgments())).append('\n');
                 sb.append("[설계도 사례(기대 결과)]\n").append(StageCallService.json(bp == null ? List.of() : bp.cases())).append('\n');
                 sb.append(questions(d, true));
@@ -253,13 +251,28 @@ final class TaskReviewService {
         return sb.toString();
     }
 
-    // ── 조각 ─────────────────────────────
-
     /** 사례의 근거 문장이 요구사항 예(입력 → 기대 출력)이면 "예", 아니면 "사실" */
     static String basisKind(BlueprintDto bp, BlueprintDto.Case c) {
         var e = ExampleLineService.basisExample(bp, c);
         if (e == null) return "사실";
         return ExampleLineService.shown(bp, e) ? "예(요구사항 줄: " + ExampleLineService.line(e) + ")" : "예(기존 메서드라 요구사항에 안 나오고 공개 테스트에만 있음)";
+    }
+
+    /**
+     * 함정을 근거 문장과 기대 오답까지 적은 것(일관성·정답 키 점검용). 함정 때문에 생기는 숫자·표기 차이를 자료 불일치로 보거나
+     * 함정 근거가 간접 근거뿐이라고 결함으로 보는 오탐을 막는다
+     */
+    static String flawsDetailed(BlueprintDto bp) {
+        if (bp == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (var f : bp.flaws()) {
+            sb.append("- ").append(f.what()).append(" (위치: ").append(f.where()).append(')');
+            if (f.evidence() != null && !f.evidence().isBlank()) sb.append(" | 근거 문장: ").append(f.evidence());
+            if (f.wrongAnswer() != null && !f.wrongAnswer().isBlank()) sb.append(" | 함정에 빠진 기대 오답: ").append(f.wrongAnswer());
+            if (f.caughtBy() != null && !f.caughtBy().isBlank()) sb.append(" | 확인 문항: ").append(f.caughtBy());
+            sb.append('\n');
+        }
+        return sb.toString();
     }
 
     private static String flaws(BlueprintDto bp) {
@@ -287,7 +300,7 @@ final class TaskReviewService {
 
     /** 일관성 경고용: 출제자가 일부러 넣은 것(모순으로 보지 않게 알린다) */
     private static String intended(BlueprintDto bp) {
-        StringBuilder sb = new StringBuilder("[의도한 결함(모순으로 보지 않음)]\n").append(flaws(bp)).append("[판단 지점(의도한 모호함)]\n");
+        StringBuilder sb = new StringBuilder("[의도한 결함(모순으로 보지 않음)]\n").append(flawsDetailed(bp)).append("[판단 지점(의도한 모호함)]\n");
         for (var j : bp.judgments()) sb.append("- ").append(j.question()).append('\n');
         return sb.toString();
     }

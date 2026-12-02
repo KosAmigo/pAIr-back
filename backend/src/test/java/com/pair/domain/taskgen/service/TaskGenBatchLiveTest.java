@@ -47,7 +47,7 @@ import com.pair.infra.storage.TaskFileStorage;
 @Slf4j
 class TaskGenBatchLiveTest {
 
-    static final int CONCURRENT = Integer.parseInt(System.getenv().getOrDefault("PAIR_TASKGEN_PARALLEL", "10")); // 라이브 배치만: 한 번에 도는 작업 수(운영 max-concurrent 와 무관)
+    static final int CONCURRENT = Integer.parseInt(System.getenv().getOrDefault("PAIR_TASKGEN_PARALLEL", "10"));
     static final long ADMIN_ID = 1L;
     /** 과제마다 report 의 timing(모델 호출 초, 단계별 초, 코드 실행 대기·실행 초). summary 의 평균 한 줄에 쓴다 */
     static final List<JsonNode> TIMINGS = java.util.Collections.synchronizedList(new ArrayList<>());
@@ -59,7 +59,7 @@ class TaskGenBatchLiveTest {
         r.add("pair.taskgen.file-storage", () -> "local");
         r.add("pair.taskgen.max-concurrent", () -> String.valueOf(CONCURRENT));
         // 테스트 공통 설정(application-examtest.yml)은 대기열 워커를 끈다. 워커가 꺼지면 tick() 도 아무것도 안 해서
-        // 작업이 QUEUED 에서 영영 안 움직인다(2026-11-27 g14 첫 실행이 1시간 멈춤). 실제 생성을 돌리는 이 테스트만 켠다
+        // 작업이 QUEUED 에서 영영 안 움직인다. 실제 생성을 돌리는 이 테스트만 켠다
         r.add("pair.taskgen.worker.enabled", () -> "true");
         r.add("spring.ai.openai.api-key", () -> "${OPENAI_API_KEY:}");
         r.add("spring.ai.anthropic.api-key", () -> "${ANTHROPIC_API_KEY:}");
@@ -107,7 +107,7 @@ class TaskGenBatchLiveTest {
                 try {
                     res = suggestions.suggest(new TaskSuggestionService.Request(track, "", exclude), ADMIN_ID);
                 } catch (com.pair.infra.ai.AiUnavailableException cut) {
-                    continue; // 추천 한 번이 출력 한도에서 끊겨도(g5 첫 실행) 배치 전체를 멈추지 않고 다시 묻는다
+                    continue;
                 }
                 for (var sg : res.suggestions()) if (picked.size() < need) picked.add(sg);
             }
@@ -133,8 +133,8 @@ class TaskGenBatchLiveTest {
             return interleaved();
         } else {
             if (MINUTES_ENV != null && !MINUTES_ENV.isBlank()) minutes = java.util.Arrays.stream(MINUTES_ENV.trim().split("\\s*,\\s*")).mapToInt(Integer::parseInt).toArray();
-            per = minutes.length; // 직군마다 시간마다 1개
-            if (MINUTES_ENV == null || MINUTES_ENV.isBlank()) { // PAIR_TASKGEN_TRACKS=DEV 만 주면 그 직군만 COUNT 개, 시간은 20·40·60 순환
+            per = minutes.length;
+            if (MINUTES_ENV == null || MINUTES_ENV.isBlank()) {
                 if (COUNT < 1 || COUNT > 10) throw new IllegalArgumentException("count 는 1~10 이어야 합니다(생성 동시 상한이 10): " + COUNT);
                 per = Math.max(1, COUNT / tracks.size());
             }
@@ -148,7 +148,7 @@ class TaskGenBatchLiveTest {
                 try {
                     res = suggestions.suggest(new TaskSuggestionService.Request(track, "", exclude), ADMIN_ID);
                 } catch (com.pair.infra.ai.AiUnavailableException cut) {
-                    continue; // 추천 한 번이 끊겨도 배치를 멈추지 않는다
+                    continue;
                 }
                 for (var sg : res.suggestions()) if (picked.size() < per) picked.add(sg);
             }
@@ -168,7 +168,6 @@ class TaskGenBatchLiveTest {
         clean(OUT); // 이전 실행·시도의 파일(옛 숨은 테스트, 안 쓰는 PDF·CSV)이 폴더에 섞이지 않게 비운다
         Files.createDirectories(OUT);
         long total = System.nanoTime();
-        // 실제 서비스 경로(TaskGenJobService.start → status 폴링). 자리(max-concurrent=3)가 나야 다음 작업을 넣는다
         String[] lines = new String[forms.size()];
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             List<Future<?>> futures = new ArrayList<>();
@@ -225,8 +224,8 @@ class TaskGenBatchLiveTest {
             String st = m.find() ? m.group(1) : "";
             if (st.equals("missed")) missed++;
             else if (st.equals("caught")) caught++;
-            else if (st.equals("invalid")) invalid++; // 컴파일 실패·결함과 상관없는 테스트 실패: 분모에서 뺀다
-            else if (l != null && l.contains("| passed=")) notRun++; // 건너뜀·확인 못 함·알 수 없음
+            else if (st.equals("invalid")) invalid++;
+            else if (l != null && l.contains("| passed=")) notRun++;
         }
         int ran = missed + caught;
         return String.format(java.util.Locale.ROOT, "\nAI 단독 풀이 놓침 %d/%d (%s), 무효(컴파일 실패 등) %d개, 안 돌았거나 확인 못 함 %d개 (목표 50%% 이상, 참고)", missed, ran,
@@ -255,18 +254,18 @@ class TaskGenBatchLiveTest {
     }
 
     /** 한 과제를 만든다. 한 과제가 실패해도 예외를 밖으로 내보내지 않고 summary 한 줄로 남긴다 */
-    @SuppressWarnings("BusyWait") // 작업이 끝날 때까지 2초 간격으로 상태를 확인한다
+    @SuppressWarnings("BusyWait")
     private String runOne(int i, TaskGenRequest form) {
         String nn = String.format("%02d", i + 1);
         long t = System.nanoTime();
         String code = null;
         try {
             String jobId = startWhenFree(form);
-            t = System.nanoTime(); // 자리가 나서 실제로 시작한 때부터 잰다
+            t = System.nanoTime();
             TaskGenJobService.JobStatus st;
             String lastStep = "";
             while ((st = jobs.status(jobId)).status() == TaskGenJobService.State.RUNNING || st.status() == TaskGenJobService.State.QUEUED) {
-                jobs.tick(); // 워커가 꺼진 테스트 설정에서도 대기 작업을 줍는다
+                jobs.tick();
                 if (!st.step().equals(lastStep)) {
                     lastStep = st.step();
                     System.out.println("[batch " + nn + "] " + lastStep);
@@ -327,7 +326,7 @@ class TaskGenBatchLiveTest {
     }
 
     private void export(Path dir, TaskGenRequest form, String code) throws Exception {
-        clean(dir); // 같은 코드로 다시 내보낼 때 옛 파일이 남지 않게
+        clean(dir);
         Files.createDirectories(dir);
         var pretty = json.writerWithDefaultPrettyPrinter();
         Files.writeString(dir.resolve("request.json"), pretty.writeValueAsString(form), StandardCharsets.UTF_8);

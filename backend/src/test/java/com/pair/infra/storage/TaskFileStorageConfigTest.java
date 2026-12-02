@@ -33,7 +33,6 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
-/** 과제 PDF 저장소 설정 해석, 공용 DB 안전장치, S3 저장소(가짜 클라이언트) 확인. 실제 AI·S3 호출 없음 */
 class TaskFileStorageConfigTest {
 
     /** 진짜 application.yml 을 읽고, 환경 변수 자리에 env 를 넣어 file-storage 값을 구한다 */
@@ -90,7 +89,7 @@ class TaskFileStorageConfigTest {
             assertThat(new TaskFileStorageGuard(c[0], c[1]).isRisky()).as(c[0] + " " + c[1]).isFalse();
         }
         assertThat(new TaskFileStorageGuard("local", REMOTE).isRisky()).isTrue();
-        new TaskFileStorageGuard("s3", REMOTE).requireSafe("BIZ"); // 예외 없음
+        new TaskFileStorageGuard("s3", REMOTE).requireSafe("BIZ");
     }
 
     @Test

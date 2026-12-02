@@ -27,7 +27,7 @@ public interface ProctorEventFrameRepository extends JpaRepository<ProctorEventF
             """)
     long countClippedEventsOf(@Param("participantId") Long participantId);
 
-    @SuppressWarnings("unused") // 스프링 데이터가 구현하는 조회 결과 인터페이스
+    @SuppressWarnings("unused")
     interface EventCount {
         Long getEventId();
         long getCount();

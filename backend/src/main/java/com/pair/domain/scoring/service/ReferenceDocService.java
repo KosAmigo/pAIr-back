@@ -25,7 +25,6 @@ import com.pair.domain.task.repository.MemoryDocumentChunkRepository;
 import com.pair.infra.ai.EmbeddingClient;
 
 /**
- * 비개발 채점에 넣을 "제공 자료" 부분을 만든다.
  * full: 자료를 통째로. rag: 제출물에서 숫자가 들어간 문장마다 가까운 조각 3개를 찾아 그 조각만 넣는다.
  * 숫자 표(CSV)는 조각으로 나누면 행끼리 구분이 안 돼 검색이 부정확하므로 항상 통째로 넣는다(pAIr-docs 설계/erd/sample 실험).
  * 조각은 쪽 단위("--- N쪽 ---" 줄로 구분), 쪽 표시가 없으면 "## " 제목 단위다(pAIr-docs 기획/기술검증_보고서_정현.md 13번).
@@ -55,7 +54,6 @@ public class ReferenceDocService {
 
     record Chunk(String path, String label, String text) {}
 
-    /** 파일 안 순서(chunkNo)와 내용 해시가 붙은 조각 */
     record Entry(long fileId, int chunkNo, Chunk chunk, String hash) {}
 
     /** 조각을 DB 에 맞춰 둔 결과. searchRepo 는 검색에 쓸 저장소(DB 에 못 썼을 때는 이번 채점용 메모리 저장소) */
@@ -108,7 +106,7 @@ public class ReferenceDocService {
         StringBuilder sb = new StringBuilder();
         for (Chunk t : tables) append(sb, t);
         int used = 0;
-        for (Entry e : entries) { // 원래 순서대로
+        for (Entry e : entries) {
             if (picked.contains(e.fileId() + ":" + e.chunkNo())) {
                 append(sb, e.chunk());
                 used++;
@@ -118,7 +116,7 @@ public class ReferenceDocService {
                 chunkTokens + queryTokens, source, queryTokens, chunkTokens, embedMs, searchMs);
     }
 
-    /** 공개할 때 미리 채우기용: 이 자료 파일들(CSV 아님)의 조각을 DB 에 맞춰 둔다 */
+    /** 공개할 때 미리 채우기용(CSV 제외). */
     public Prepared prepare(List<MaterialFileDto> docs) {
         return ensure(entries(docs));
     }

@@ -11,7 +11,6 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 단답형 인정 답안 (ERD short_answer_keys) */
 @Entity
 @Table(name = "short_answer_keys")
 @Getter

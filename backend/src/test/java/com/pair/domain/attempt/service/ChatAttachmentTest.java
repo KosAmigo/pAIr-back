@@ -46,9 +46,7 @@ import com.pair.domain.task.TestTasks;
 import com.pair.domain.auth.service.AuthService;
 import com.pair.domain.auth.AuthTestSupport;
 
-// 팀원 munhee777 테스트(ChatAttachmentContextLimitTest)를 합침: 별도 프로퍼티로 한도를 줄이던 것을, 기본 한도를 넘는 큰 파일로 같은 검증을 하도록 바꿈
 /** 채팅 첨부: 검증, AI 요청 조립(같은 파일은 최신 하나), 저장, 크레딧(10 + 5/파일), 롤백 복사 (H2 메모리 DB) */
-// 테스트 속도: 컨텍스트를 같이 쓰려고 공통 설정(BearerIntegrationTest)을 상속하도록 바꿈. 설정만 옮겼고 테스트 내용은 그대로
 class ChatAttachmentTest extends BearerIntegrationTest {
 
     static final String PDF = "자료/요금 안내.pdf";
@@ -300,7 +298,7 @@ class ChatAttachmentTest extends BearerIntegrationTest {
         assertThat(store.readReport(devId).get("transcript").get(0).has("attachments")).isFalse();
     }
 
-    /** 응시 전체의 첨부 본문 합계가 한도(기본 100000자)를 넘으면 오래된 첨부부터 한 줄 표지로 줄이고, 이번 첨부는 항상 본문으로 간다 (옛 ChatAttachmentContextLimitTest) */
+    /** 응시 전체의 첨부 본문 합계가 한도(기본 100000자)를 넘으면 오래된 첨부부터 한 줄 표지로 줄이고, 이번 첨부는 항상 본문으로 간다 */
     @Test
     void 한도를_넘으면_오래된_첨부는_표지로_줄고_이번_첨부는_항상_본문으로_간다() {
         // 파일 하나당 29000자(파일당 상한 30000 안쪽)로 4개 = 116000자 > 100000자

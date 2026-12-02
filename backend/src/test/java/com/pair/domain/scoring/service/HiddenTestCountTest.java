@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Test;
 import com.pair.domain.scoring.service.ScoringService.HiddenCount;
 import com.pair.infra.sandbox.CodeRunner.TestCase;
 
-/** 숨은 테스트 집계(D1, D2): 표시(required_, optional_)가 있으면 기존 규칙, 없으면 비율로 감점 */
 class HiddenTestCountTest {
 
     /** 이름 없는 표시 없는 테스트 total 개 중 앞의 failed 개가 실패 */

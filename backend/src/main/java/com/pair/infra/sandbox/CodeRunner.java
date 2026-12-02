@@ -32,10 +32,8 @@ public interface CodeRunner {
      */
     RunResult run(Map<String, String> sources);
 
-    /** 컴파일만 한다 (빌드 버튼). 테스트는 돌리지 않는다. */
     BuildResult build(Map<String, String> sources);
 
-    /** 결과를 화면/로그용으로 요약. */
     static Map<String, Object> summary(RunResult r) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("compiled", r.compiled());

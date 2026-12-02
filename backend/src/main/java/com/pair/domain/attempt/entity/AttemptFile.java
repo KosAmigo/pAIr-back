@@ -14,7 +14,7 @@ import lombok.Getter;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
-/** 응시 작업 파일 (ERD attempt_files). 경로마다 최신 내용 한 행 */
+/** 경로마다 최신 내용 한 행 */
 @Entity
 @Table(name = "attempt_files", uniqueConstraints = @UniqueConstraint(columnNames = {"attempt_id", "path"}))
 @Getter
