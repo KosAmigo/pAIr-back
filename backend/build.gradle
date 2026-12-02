@@ -189,6 +189,16 @@ tasks.register('bootRunSandbox', org.springframework.boot.gradle.tasks.run.BootR
     workingDir = rootProject.projectDir.parentFile
 }
 
+// 로컬 DB 의 생성 과제를 공용 RDS·S3 로 옮긴다. 사용법은 TaskTransferService 주석: ./gradlew transferTasks --args="--admin-id 1 --dry-run 과제코드"
+tasks.register('transferTasks', JavaExec) {
+    description = '로컬 DB 의 생성 과제를 공용 RDS 와 S3 로 옮긴다 (관리자용)'
+    group = 'application'
+    dependsOn tasks.named('classes')
+    mainClass = 'com.pair.domain.taskgen.service.TaskTransferService'
+    classpath = sourceSets.main.runtimeClasspath
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8'
+}
+
 tasks.named('bootRun') {
     dependsOn archTest
     // 응시 데이터는 저장소 루트의 pilot-data/ 에 쌓는다 (.gitignore 처리됨)
