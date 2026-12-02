@@ -56,6 +56,12 @@ public record DevDraftDto(
                 competencies, trapKeywords, wrongFixes, taskFollowUp, altSolutions, judgmentPoints, hiddenFlaws, list, caseList);
     }
 
+    /** 파일은 그대로 두고 출력 비교형 칸(명령 목록, 사례)만 바꾼 사본 */
+    public DevDraftDto withOutputFields(CommandListDto list, List<OutputCaseDto> caseList) {
+        return new DevDraftDto(title, summary, code, category, description, requirements, answer, files, hiddenTests, solution, difficulty,
+                competencies, trapKeywords, wrongFixes, taskFollowUp, altSolutions, judgmentPoints, hiddenFlaws, list, caseList);
+    }
+
     /** 판단 지점·숨은 결함(E2, E3) 없이 만든다(옛 형식 호환: 없으면 검사가 경고만 한다) */
     public DevDraftDto(String title, String summary, String code, String category, List<String> description,
             List<String> requirements, String answer, List<FileDraft> files, List<FileDraft> hiddenTests,

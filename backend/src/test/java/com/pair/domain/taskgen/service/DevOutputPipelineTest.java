@@ -209,13 +209,13 @@ class DevOutputPipelineTest {
     }
 
     @Test
-    @DisplayName("설정이 꺼져 있으면 테스트형 Run 과 기존 진행 단계 계획 그대로")
+    @DisplayName("설정이 꺼져 있으면 테스트형 Run 과 기존 진행 단계 계획 그대로, 켜면 사례 단계가 더해지고 단독 풀이·번역도 돈다")
     void offKeepsTestTypePath() {
         var off = new DevPipelineService(ai(), PROPS);
         assertThat(off.outputMode()).isFalse();
         assertThat(off.start(OutputTaskFixtures.FORM)).isNotInstanceOf(DevOutputRunService.class);
         assertThat(GenStep.plan("DEV", false)).isEqualTo(GenStep.plan("DEV")).doesNotContain(GenStep.CASES).contains(GenStep.SOLO, GenStep.TRANSLATE);
-        assertThat(GenStep.plan("DEV", true)).contains(GenStep.CASES).doesNotContain(GenStep.SOLO, GenStep.TRANSLATE);
+        assertThat(GenStep.plan("DEV", true)).containsSubsequence(GenStep.ANSWER, GenStep.CASES, GenStep.GATE, GenStep.SOLO, GenStep.TRANSLATE, GenStep.SAVE);
         assertThat(GenStep.plan("BIZ", true)).isEqualTo(GenStep.plan("BIZ"));
     }
 }

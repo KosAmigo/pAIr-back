@@ -46,7 +46,6 @@ final class OutputCaseService {
     static final String REPRO_CHECK = "기대 출력이 실행마다 같음";
     static final String START_COMPILE_CHECK = "시작 코드가 Main 과 함께 컴파일됨";
     static final String PLAN_CHECK = "계획한 기대 결과와 실제 출력";
-    static final String PENDING_CHECK = "출력 비교형 실행 검사";
 
     private static final Pattern SAMPLE_NAME = Pattern.compile("sample_\\d+");
     private static final Pattern HIDDEN_NAME = Pattern.compile("(required|optional)_[a-z][a-z0-9_]*_\\d+");
@@ -365,10 +364,16 @@ final class OutputCaseService {
      * 실행기는 입력마다 TestCase(이름, 정상 종료, 표준 출력)를 준다(OutputCases)
      */
     static Outputs run(CodeRunner runner, List<FileDraft> classes, List<FileDraft> overlay, String main, List<OutputCaseDto> cases) {
-        Map<String, String> sources = new LinkedHashMap<>();
-        for (var f : classes) sources.put(f.path(), f.content());
-        for (var f : overlay) sources.put(f.path(), f.content());
-        sources.put(JAVA_MAIN, main);
+        Map<String, String> program = new LinkedHashMap<>();
+        for (var f : classes) program.put(f.path(), f.content());
+        for (var f : overlay) program.put(f.path(), f.content());
+        program.put(JAVA_MAIN, main);
+        return run(runner, program, cases);
+    }
+
+    /** 프로그램(클래스와 그 언어의 Main, 어느 언어든)에 사례 입력을 붙여 한 번 돌린다. 기대 출력(.out)은 보내지 않는다 */
+    static Outputs run(CodeRunner runner, Map<String, String> program, List<OutputCaseDto> cases) {
+        Map<String, String> sources = new LinkedHashMap<>(program);
         for (var c : cases) sources.put(CASES_DIR + c.name() + ".in", c.input());
         CodeRunner.RunResult r = runner.run(sources);
         if (!r.compiled()) return new Outputs(false, DevRunService.problem(r), Map.of(), Map.of());

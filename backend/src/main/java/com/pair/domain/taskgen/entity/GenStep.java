@@ -21,8 +21,8 @@ public enum GenStep {
     public enum Group { BUILD, CHECK, SAVE }
 
     private static final List<GenStep> DEV = List.of(BLUEPRINT, WRITING, CODE, ANSWER, FILLER, CODE_CHECK, GATE, SOLO, TRANSLATE, SAVE);
-    /** 출력 비교형 DEV: 사례 단계가 더해지고, 단독 풀이·번역은 아직 출력 비교형을 지원하지 않아 돌지 않는다 */
-    private static final List<GenStep> DEV_OUTPUT = List.of(BLUEPRINT, WRITING, CODE, ANSWER, CASES, FILLER, CODE_CHECK, GATE, SAVE);
+    /** 출력 비교형 DEV: 사례 단계가 더해진다 */
+    private static final List<GenStep> DEV_OUTPUT = List.of(BLUEPRINT, WRITING, CODE, ANSWER, CASES, FILLER, CODE_CHECK, GATE, SOLO, TRANSLATE, SAVE);
     private static final List<GenStep> BIZ = List.of(BLUEPRINT, FILLER, WRITING, QUESTIONS, ANSWER, CODE_CHECK, GATE, SOLO, SAVE);
 
     private final String label;

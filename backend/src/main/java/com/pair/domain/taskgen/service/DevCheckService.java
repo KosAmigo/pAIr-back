@@ -160,15 +160,13 @@ final class DevCheckService {
     }
 
     /**
-     * 출력 비교형 Draft 의 검사 목록. 실행 검사(시작 코드 sample 일치, 결함 사례 불일치, 정답·오답·다른 풀이, 상수 바꾸기)는 아직 테스트형만 있어
-     * 출력 비교형 검사로 바꿀 때까지 돌리지 않고 경고 하나로 남긴다(정답 실행으로 기대 출력 만들기·입력 읽기·재현성은 사례 단계가 본다).
-     * 글·분량·후속 질문·판단 지점처럼 실행 없이 보는 검사는 그대로 쓴다
+     * 출력 비교형 Draft 의 검사 목록: 실행 없이 보는 글·분량·후속 질문·판단 지점 검사 + 출력 비교형 실행 검사(OutputCheckService, 규칙 문서 6절).
+     * 테스트형의 실행 검사(공개·숨은 테스트)는 쓰지 않는다
      */
-    static List<GenCheckService<DevDraftDto>> forOutputDraft(DevDraftDto draft, TaskGenRequest form) {
+    static List<GenCheckService<DevDraftDto>> forOutputDraft(CodeRunner runner, DevDraftDto draft, TaskGenRequest form) {
         java.util.Set<String> keep = java.util.Set.of(NO_HINT, AMOUNT, FOLLOW_UP, JUDGMENT);
         List<GenCheckService<DevDraftDto>> out = new ArrayList<>(forDraft(null, draft, form, null).stream().filter(c -> keep.contains(c.name())).toList());
-        out.add(checkOwnLevel(OutputCaseService.PENDING_CHECK, d -> warnResult("출력 비교형의 실행 검사(시작 코드가 공개 예시와 일치, 결함 사례에서 불일치, "
-                + "오답이 숨은 사례에서 불일치, 다른 풀이가 전 사례 일치, 추가 메서드를 상수로 바꾼 코드가 불일치)는 아직 돌리지 않았습니다.")));
+        out.addAll(OutputCheckService.checks(runner, draft));
         return out;
     }
 
@@ -412,7 +410,9 @@ final class DevCheckService {
         String q = d.taskFollowUp();
         if (q == null || q.isBlank()) return fail("이 과제의 함정에 맞춘 후속 질문(taskFollowUp)이 비어 있습니다.");
         List<String> all = new ArrayList<>(GenTextService.hits(d.trapKeywords(), q));
-        List<String> names = GenTextService.testNames(d.hiddenTests()).stream().filter(n -> n.length() >= MIN_FOLLOW_UP_TEST_NAME).toList();
+        List<String> hidden = d.outputTask() ? nz(d.cases()).stream().filter(c -> c != null && c.name() != null && !c.sample()).map(com.pair.domain.taskgen.dto.OutputCaseDto::name).toList()
+                : GenTextService.testNames(d.hiddenTests());
+        List<String> names = hidden.stream().filter(n -> n.length() >= MIN_FOLLOW_UP_TEST_NAME).toList();
         all.addAll(GenTextService.hits(names, q));
         if (!all.isEmpty()) {
             return fail("후속 질문에 정답을 드러내는 말이 있습니다: " + all.stream().map(h -> "'" + h + "'").toList()
@@ -430,7 +430,7 @@ final class DevCheckService {
     }
 
     /** 결과마다 등급이 다른 검사(body 가 돌려준 결과의 level 을 그대로 쓴다). 예외로 실패하면 fail */
-    private static GenCheckService<DevDraftDto> checkOwnLevel(String name, Function<DevDraftDto, GenCheckResultDto> body) {
+    static GenCheckService<DevDraftDto> checkOwnLevel(String name, Function<DevDraftDto, GenCheckResultDto> body) {
         return new GenCheckService<>() {
             @Override
             public String name() {
@@ -445,7 +445,7 @@ final class DevCheckService {
         };
     }
 
-    private static GenCheckService<DevDraftDto> check(String name, Function<DevDraftDto, GenCheckResultDto> body) {
+    static GenCheckService<DevDraftDto> check(String name, Function<DevDraftDto, GenCheckResultDto> body) {
         return new GenCheckService<>() {
             @Override
             public String name() {

@@ -79,7 +79,10 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             case OutputCaseService.CASE_INPUT_CHECK -> EnumSet.of(Stage.CASES);
             case OutputCaseService.ANSWER_RUN_CHECK, OutputCaseService.REPRO_CHECK -> EnumSet.of(Stage.ANSWER);
             case OutputCaseService.START_COMPILE_CHECK -> EnumSet.of(Stage.CODE);
-            default -> DevPipelineService.owners(c, fillers);
+            case OutputCheckService.FAKE -> EnumSet.of(Stage.BLUEPRINT);
+            default -> OutputCheckService.CODE_OWNED.contains(c.name()) ? EnumSet.of(Stage.CODE)
+                    : OutputCheckService.ANSWER_OWNED.contains(c.name()) ? EnumSet.of(Stage.ANSWER)
+                    : DevPipelineService.owners(c, fillers);
         });
         // 기대 출력은 시작 코드·정답에서 나오므로 둘 중 하나를 다시 만들면 사례 단계(기대 출력 다시 만들기)도 계획에 넣는다(진행 표시가 실제와 같게)
         if (s.contains(Stage.CODE) || s.contains(Stage.ANSWER)) s.add(Stage.CASES);
@@ -151,6 +154,11 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         List<String> problems = new ArrayList<>(OutputCaseService.blueprintProblems(plan, b, form.minutes()));
         if (e6) problems.addAll(BlueprintService.materialProblems(b, false, form.minutes()));
         return problems;
+    }
+
+    @Override
+    List<String> blueprintReview(BlueprintDto b) {
+        return new TaskReviewService(calls).outputBlueprintProblems(b, samplePlans());
     }
 
     private CommandListDto commands() {

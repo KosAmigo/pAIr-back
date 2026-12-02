@@ -127,10 +127,15 @@ abstract class StagedRunService<D> implements Run<D> {
 
     private List<String> earlyReview(BlueprintDto b) {
         try {
-            return new TaskReviewService(calls).blueprintProblems(b);
+            return blueprintReview(b);
         } catch (RuntimeException e) {
             return List.of(); // 이 점검이 실패해도 과제를 버리지 않는다(관문이 다시 본다)
         }
+    }
+
+    /** 설계도 조기 점검(AI) 한 번. 출력 비교형은 공개 예시 계획을 함께 보는 점검으로 바꾼다 */
+    List<String> blueprintReview(BlueprintDto b) {
+        return new TaskReviewService(calls).blueprintProblems(b);
     }
 
     @Override

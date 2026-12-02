@@ -107,6 +107,9 @@ final class OutputTaskFixtures {
 
     static final String CHECKOUT_FIXED = CHECKOUT.replace("throw new UnsupportedOperationException(\"TODO\");", "return total() - usedPoints;");
 
+    /** 오답 2: 합계에서 한 번 10원 단위로 버린다(상품별이 아님) */
+    static final String POLICY_TOTAL_FLOOR = POLICY.replace("return Math.round(total * 0.01);", "return total / 1000 * 10;");
+
     /** 모델이 시작 코드 단계에서 테스트·Main 까지 써도 클래스만 남는지 보려고 섞어 둔다 */
     static DevCodeDto code() {
         return new DevCodeDto(List.of(new FileDraft("src/order/OrderCheckout.java", CHECKOUT), new FileDraft("src/order/RewardPolicy.java", POLICY),
@@ -117,7 +120,9 @@ final class OutputTaskFixtures {
         List<FileDraft> solution = List.of(new FileDraft("src/order/OrderCheckout.java", CHECKOUT_FIXED), new FileDraft("src/order/RewardPolicy.java", POLICY_FIXED));
         return new DevOutputAnswerDto("# 정답\n적립금은 상품별로 1%를 10원 단위로 버린다.", solution,
                 List.of(new AltSolution("상품마다 적립금을 미리 계산해 둔다", solution)),
-                List.of(new WrongFix("합계에서 반올림한다", List.of(new FileDraft("src/order/OrderCheckout.java", CHECKOUT_FIXED)))));
+                List.of(new WrongFix("합계에서 반올림한다", List.of(new FileDraft("src/order/OrderCheckout.java", CHECKOUT_FIXED))),
+                        new WrongFix("합계에서 한 번 10원 단위로 버린다", List.of(new FileDraft("src/order/OrderCheckout.java", CHECKOUT_FIXED),
+                                new FileDraft("src/order/RewardPolicy.java", POLICY_TOTAL_FLOOR)))));
     }
 
     static final Map<String, String> INPUTS = inputs();
@@ -143,8 +148,8 @@ final class OutputTaskFixtures {
     }
 
     /**
-     * 가짜 실행기: 보낸 RewardPolicy 가 정답(10원 단위 버림)인지 보고 명령을 직접 계산해 사례마다 출력을 준다(OutputCases 실행기 응답 모양).
-     * 기대 출력(.out)을 받으면 기록해 둔다(보내면 안 된다)
+     * 가짜 실행기: 보낸 코드(어느 언어든)에 정답 표지(상품별 10원 단위 버림 "/ 10 * 10", 합계 버림 "/ 1000 * 10", 결제액 "total() - used")가 있는지 보고
+     * 명령을 직접 계산해 사례마다 출력을 준다(OutputCases 실행기 응답 모양). 코드에 COMPILE_ERROR 가 있으면 컴파일 실패
      */
     static class FakeRunner implements CodeRunner {
         final List<Map<String, String>> calls = new ArrayList<>();
@@ -156,15 +161,17 @@ final class OutputTaskFixtures {
         public synchronized RunResult run(Map<String, String> sources) {
             calls.add(sources);
             runs++;
-            if (compileFails) return new RunResult(false, List.of("[ERROR] src/order/OrderCheckout.java:3: error: cannot find symbol"), 0, 1, List.of(), List.of(), 10);
-            String policy = sources.getOrDefault("src/order/RewardPolicy.java", "");
-            boolean fixed = policy.contains("/ 10 * 10");
-            boolean payable = sources.getOrDefault("src/order/OrderCheckout.java", "").contains("return total() - usedPoints;");
+            if (compileFails || sources.values().stream().anyMatch(v -> v.contains("COMPILE_ERROR"))) {
+                return new RunResult(false, List.of("[ERROR] src/order/OrderCheckout.java:3: error: cannot find symbol"), 0, 1, List.of(), List.of(), 10);
+            }
+            boolean fixed = sources.values().stream().anyMatch(v -> v.contains("/ 10 * 10"));
+            boolean floor = sources.values().stream().anyMatch(v -> v.contains("/ 1000 * 10"));
+            boolean payable = sources.values().stream().anyMatch(v -> v.contains("total() - used"));
             List<TestCase> tests = new ArrayList<>();
             sources.forEach((path, input) -> {
                 if (!OutputCases.isInput(path)) return;
                 String name = path.substring("cases/".length(), path.length() - ".in".length());
-                tests.add(new TestCase(name, true, simulate(input, fixed, payable) + (flaky && runs % 2 == 0 ? "1\n" : ""), 0, ""));
+                tests.add(new TestCase(name, true, simulate(input, fixed, floor, payable) + (flaky && runs % 2 == 0 ? "1\n" : ""), 0, ""));
             });
             return new RunResult(true, List.of(), tests.size(), 0, tests, List.of(), 10);
         }
@@ -174,7 +181,7 @@ final class OutputTaskFixtures {
             return new BuildResult(true, List.of(), List.of(), 1);
         }
 
-        private static String simulate(String input, boolean fixed, boolean payable) {
+        private static String simulate(String input, boolean fixed, boolean floor, boolean payable) {
             StringBuilder out = new StringBuilder();
             List<long[]> items = new ArrayList<>();
             for (String line : input.split("\n")) {
@@ -188,7 +195,7 @@ final class OutputTaskFixtures {
                             total += i[0] * i[1];
                             points += i[0] * i[1] / 100 / 10 * 10;
                         }
-                        out.append(fixed ? points : Math.round(total * 0.01)).append('\n');
+                        out.append(fixed ? points : floor ? total / 1000 * 10 : Math.round(total * 0.01)).append('\n');
                     }
                     case "PAYABLE" -> {
                         long total = 0;

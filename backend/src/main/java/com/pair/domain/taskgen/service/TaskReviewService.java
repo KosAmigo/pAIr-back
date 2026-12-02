@@ -67,6 +67,10 @@ final class TaskReviewService {
 
     /** 테스트 근거 입력에 설계도 사례(cases)가 있을 때만 붙는 머리글 */
     static final String CASES_MARK = "[사례별 근거와 테스트]";
+    /** 출력 비교형 개발 과제 입력의 첫 줄 머리(점검 프롬프트를 출력 비교형 것으로 고른다) */
+    static final String OUTPUT_MODE = "직군: DEV, 출제 방식: 출력 비교형";
+    /** 출력 비교형 근거 점검 입력의 사례 머리글 */
+    static final String OUTPUT_CASES_MARK = "[사례별 근거와 입력·기대 출력]";
 
     private final StageCallService calls;
 
@@ -77,7 +81,8 @@ final class TaskReviewService {
     Findings run(Check check, Stage stage, String input) {
         // 테스트 근거: 설계도 사례가 있으면 사례별 점검 프롬프트, 없으면 단정별 점검 프롬프트(사례 없는 과제에서 오탐이 많았다)
         boolean biz = input.startsWith("직군: BIZ");
-        String resource = check == Check.BACKING && input.contains(CASES_MARK) ? "backing-cases"
+        String resource = input.startsWith(OUTPUT_MODE) ? outputResource(check)
+                : check == Check.BACKING && input.contains(CASES_MARK) ? "backing-cases"
                 : check == Check.LEAK && biz ? "leak-biz" // 답 노출은 직군별 프롬프트(BIZ 만 바꿀 때 DEV 가 흔들리지 않게)
                 : check.resource;
         ReviewResultDto r = calls.call(stage, check.name(), TaskPromptService.check(resource) + OUTPUT, input, ReviewResultDto.class);
@@ -86,6 +91,17 @@ final class TaskReviewService {
                 .filter(v -> !(check == Check.LEAK && biz && onChoice(v)))
                 .filter(v -> !(biz && selfDenied(v))).toList();
         return new Findings(check, kept, nz(r.violations()).size() - kept.size());
+    }
+
+    /** 출력 비교형 과제의 점검 프롬프트: 숨은 테스트 대신 숨은 사례의 입력과 기대 출력을 본다. 일관성·관련 적은 자료 점검은 공용 */
+    static String outputResource(Check check) {
+        return switch (check) {
+            case LEAK -> "leak-dev-output";
+            case BACKING -> "backing-output";
+            case ALT -> "alt-solution-output";
+            case BLUEPRINT -> "blueprint-leak-output";
+            default -> check.resource;
+        };
     }
 
     private static final java.util.regex.Pattern NOT_VIOLATION = java.util.regex.Pattern.compile("위반이?\\s*(아닙니다|아니다|아님|아니므로)");
@@ -138,9 +154,30 @@ final class TaskReviewService {
                 .map(v -> v.item() + " [" + v.location() + "] " + v.quote() + " → " + v.fix()).toList();
     }
 
+    /**
+     * 출력 비교형 설계도의 조기 점검: 숨은 사례와 함께 공개 예시(sample, 응시자에게 입력과 출력이 그대로 보임) 계획을 준다.
+     * 테스트형의 예(요구사항 줄) 칸은 없다
+     */
+    List<String> outputBlueprintProblems(BlueprintDto bp, List<com.pair.domain.taskgen.dto.DevOutputBlueprintDto.CasePlan> samples) {
+        StringBuilder sb = new StringBuilder(OUTPUT_MODE).append('\n').append("[숨은 결함(출제자만 아는 정보)]\n").append(flaws(bp)).append("[응시자 글에 그대로 들어갈 사실]\n");
+        bp.facts().forEach(f -> sb.append("- ").append(f.text()).append('\n'));
+        sb.append("[판단 지점]\n");
+        bp.judgments().forEach(j -> {
+            sb.append("- 질문: ").append(j.question()).append(" | 근거: ").append(j.basis()).append('\n');
+            j.options().forEach(o -> sb.append("  선택지: ").append(o.text()).append(" | 근거 문장: ").append(o.fact()).append('\n'));
+        });
+        sb.append("[공개 예시 사례(응시자에게 입력과 출력이 그대로 보임)]\n");
+        samples.forEach(c -> sb.append("- ").append(c.name()).append(" | ").append(c.situation()).append(" → ").append(c.expected()).append('\n'));
+        sb.append("[숨은 사례]\n");
+        bp.cases().forEach(c -> sb.append("- ").append(c.name()).append(" | ").append(c.situation()).append(" → ").append(c.expected()).append(" | 근거: ").append(c.basis()).append('\n'));
+        return run(Check.BLUEPRINT, Stage.REVIEW, sb.toString()).violations().stream().filter(Violation::mustFix)
+                .map(v -> v.item() + " [" + v.location() + "] " + v.quote() + " → " + v.fix()).toList();
+    }
+
     /** ALT 점검: 검수자가 다른 풀이를 쓴다(실행은 호출하는 쪽이 한다) */
     List<DevDraftDto.FileDraft> alternative(String input) {
-        AltSolutionDto r = calls.call(Stage.REVIEW, Check.ALT.name(), TaskPromptService.check(Check.ALT.resource), input, AltSolutionDto.class);
+        String resource = input.startsWith(OUTPUT_MODE) ? outputResource(Check.ALT) : Check.ALT.resource;
+        AltSolutionDto r = calls.call(Stage.REVIEW, Check.ALT.name(), TaskPromptService.check(resource), input, AltSolutionDto.class);
         return nz(r.files());
     }
 
@@ -168,13 +205,14 @@ final class TaskReviewService {
     /** check 가 이 직군에 안 맞으면 null */
     static String devInput(Check check, TaskGenRequest form, BlueprintDto bp, DevDraftDto d) {
         if (!check.dev) return null;
+        if (d.outputTask()) return outputDevInput(check, form, bp, d);
         StringBuilder sb = new StringBuilder("직군: DEV, 제한 시간: ").append(form.minutes()).append("분\n");
         switch (check) {
             case LEAK -> sb.append("[숨은 결함(출제자만 아는 정보)]\n").append(flaws(bp)).append(visibleDev(d));
             case BACKING -> {
                 // 사례마다 한 묶음: 기대 결과, 그것을 정한다는 근거 문장, 그 사례의 테스트 본문. 질문은 "이 문장이 이 사례의 기대 결과를 실제로 정하는가"
                 if (bp != null && bp.cases() != null && !bp.cases().isEmpty()) {
-                    var bodies = d.outputTask() ? OutputCaseService.caseBodies(d.cases()) : GenTextService.testBodies(d.hiddenTests()); // 출력 비교형은 사례의 입력과 기대 출력
+                    var bodies = GenTextService.testBodies(d.hiddenTests());
                     sb.append(CASES_MARK).append('\n');
                     for (var c : bp.cases()) {
                         sb.append("사례 ").append(c.name()).append(" | 기대 결과: ").append(c.expected()).append(" | 근거 문장: ").append(c.basis())
@@ -192,6 +230,44 @@ final class TaskReviewService {
             }
             case ALT -> {
                 sb.append("[설계도 사례(cases)]\n").append(StageCallService.json(bp == null ? List.of() : bp.cases())).append('\n').append(visibleDev(d));
+                nz(d.solution()).forEach(f -> sb.append("\n[공식 정답 풀이 ").append(f.path()).append("]\n").append(f.content()).append('\n'));
+            }
+            default -> {
+                return null;
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * 출력 비교형 개발 과제의 점검 입력: 숨은 테스트 대신 숨은 사례(입력과 정답으로 만든 기대 출력). 첫 줄 OUTPUT_MODE 로 출력 비교형 프롬프트를 고른다.
+     * 보이는 파일에는 서버가 만든 Main, 공개 예시(cases/sample_N), 빈 my_1.in 이 들어 있다
+     */
+    static String outputDevInput(Check check, TaskGenRequest form, BlueprintDto bp, DevDraftDto d) {
+        StringBuilder sb = new StringBuilder(OUTPUT_MODE).append(", 제한 시간: ").append(form.minutes()).append("분\n");
+        switch (check) {
+            case LEAK -> sb.append("[숨은 결함(출제자만 아는 정보)]\n").append(flaws(bp)).append(visibleDev(d));
+            case BACKING -> {
+                var bodies = OutputCaseService.caseBodies(d.cases());
+                sb.append(OUTPUT_CASES_MARK).append('\n');
+                if (bp != null && bp.cases() != null && !bp.cases().isEmpty()) {
+                    for (var c : bp.cases()) {
+                        sb.append("사례 ").append(c.name()).append(" | 계획한 기대 결과: ").append(c.expected()).append(" | 근거 문장: ").append(c.basis()).append('\n')
+                                .append(bodies.getOrDefault(c.name(), "(이 이름의 사례 없음)")).append('\n');
+                    }
+                } else { // 설계도가 없으면(이미 만든 과제) 숨은 사례 전체
+                    nz(d.cases()).stream().filter(c -> !c.sample()).forEach(c -> sb.append("사례 ").append(c.name()).append('\n').append(bodies.getOrDefault(c.name(), "")).append('\n'));
+                }
+                sb.append(visibleDev(d));
+            }
+            case CONSISTENCY -> {
+                if (bp != null) sb.append("[상황] ").append(bp.scenario()).append('\n').append(intended(bp));
+                sb.append(visibleDev(d));
+            }
+            case ALT -> {
+                sb.append("[숨은 사례(입력과 기대 출력)]\n");
+                OutputCaseService.caseBodies(nz(d.cases()).stream().filter(c -> !c.sample()).toList()).forEach((name, body) -> sb.append("사례 ").append(name).append('\n').append(body).append('\n'));
+                sb.append(visibleDev(d));
                 nz(d.solution()).forEach(f -> sb.append("\n[공식 정답 풀이 ").append(f.path()).append("]\n").append(f.content()).append('\n'));
             }
             default -> {
