@@ -11,7 +11,9 @@ import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.GenStepDto;
 import com.pair.domain.taskgen.entity.GenStep;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
+import com.pair.global.config.TaskGenDevProperties;
 import com.pair.global.config.TaskGenProperties;
+import com.pair.infra.sandbox.CodeRunner;
 import java.util.Objects;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -20,7 +22,6 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.pair.domain.taskgen.service.TaskPipelineService.Stage;
@@ -30,7 +31,6 @@ import com.pair.domain.taskgen.service.TaskPipelineService.Stage;
  * 실행 검사가 실패하면 그 검사를 낸 단계부터 다시 돌린다(설계 3·4장).
  */
 @Component
-@RequiredArgsConstructor
 public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
 
     private static final Set<Stage> ALL = EnumSet.of(Stage.BLUEPRINT, Stage.WRITING, Stage.CODE, Stage.ANSWER);
@@ -39,10 +39,39 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
 
     private final TaskGenAiService ai;
     private final TaskGenProperties props;
+    /** 출력 비교형으로 만드는가(pair.taskgen.dev.output-mode). 켜져 있으면 runner·mains 로 Main 을 만들고 기대 출력을 실행해서 만든다 */
+    private final boolean outputMode;
+    private final CodeRunner runner;
+    private final OutputMainService mains;
+
+    /** 테스트형으로만 만든다(테스트용) */
+    public DevPipelineService(TaskGenAiService ai, TaskGenProperties props) {
+        this(ai, props, false, null, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public DevPipelineService(TaskGenAiService ai, TaskGenProperties props, TaskGenDevProperties dev, TaskGenRunService run, OutputMainService mains) {
+        this(ai, props, dev.outputMode(), run.runner(), mains);
+    }
+
+    DevPipelineService(TaskGenAiService ai, TaskGenProperties props, boolean outputMode, CodeRunner runner, OutputMainService mains) {
+        this.ai = ai;
+        this.props = props;
+        this.outputMode = outputMode;
+        this.runner = runner;
+        this.mains = mains;
+    }
+
+    /** 개발 과제를 출력 비교형으로 만드는가 */
+    public boolean outputMode() {
+        return outputMode;
+    }
 
     @Override
     public Run<DevDraftDto> start(TaskGenRequest form) {
-        return new DevRun(form, new StageCallService(ai, props, true), props.materialGate());
+        StageCallService calls = new StageCallService(ai, props, true);
+        if (outputMode) return new DevOutputRunService(form, calls, props.materialGate(), runner, mains);
+        return new DevRun(form, calls, props.materialGate());
     }
 
     /** 검사 이름 → 다시 돌릴 단계. 모르면 빈 집합 */
@@ -180,7 +209,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
         private BlueprintDto blueprint(String feedback) {
             String system = TaskPromptService.blueprint(false, form.minutes(), TaskPromptService.stageDepth(false, form.minutes(), e6), e6);
             String user = blueprintInput(form, notesFormat, feedback) + LanguageRuleService.blueprintLine();
-            return blueprintWithRetries(system, user, com.pair.domain.taskgen.dto.DevBlueprintDto.class, com.pair.domain.taskgen.dto.DevBlueprintDto::toBlueprint, false);
+            return blueprintWithRetries(system, user, com.pair.domain.taskgen.dto.DevBlueprintDto.class, java.util.function.UnaryOperator.identity(), com.pair.domain.taskgen.dto.DevBlueprintDto::toBlueprint, false);
         }
 
         /** 설계도 코드 검사 + (E6·M6 켜짐) 필요한 묶음·관련 적은 자료 목록 검사 */

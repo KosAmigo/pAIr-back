@@ -11,10 +11,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.pair.domain.task.entity.Task;
 import com.pair.domain.task.repository.DocumentChunkRepository;
+import com.pair.domain.task.repository.TaskRepository;
 import com.pair.global.error.ConflictException;
 import com.pair.infra.storage.TaskFileStorage;
 
-/** 공개 중이거나 응시 기록·회차·복사본이 있으면 못 지운다(409). 딸린 행은 한 트랜잭션에서 지우고 저장소의 PDF 는 커밋 뒤에 지운다(실패해도 삭제는 성공, 경고 로그만). 생성 작업(task_gen_jobs)은 기록이라 행은 두고 task_code 만 비운다. */
+/** 기준 과제를 지우면 언어판도 같이 지운다(하나라도 못 지우면 전부 취소). 공개 중이거나 응시 기록·회차·복사본이 있으면 못 지운다(409). 딸린 행은 한 트랜잭션에서 지우고 저장소의 PDF 는 커밋 뒤에 지운다(실패해도 삭제는 성공, 경고 로그만). 생성 작업(task_gen_jobs)은 기록이라 행은 두고 task_code 만 비운다. */
 @Service
 @Slf4j
 @RequiredArgsConstructor
@@ -27,9 +28,16 @@ public class TaskDeleteService {
     private final JdbcTemplate jdbc;
     private final TaskFileStorage storage;
     private final DocumentChunkRepository chunks;
+    private final TaskRepository tasks;
 
     @Transactional
     public void delete(String code) {
+        Task t = catalog.require(code);
+        if (t.getBaseTaskId() == null) tasks.findByBaseTaskId(t.getId()).forEach(v -> deleteOne(v.getCode()));
+        deleteOne(code);
+    }
+
+    private void deleteOne(String code) {
         Task t = catalog.require(code);
         long id = t.getId();
         if (t.getStatus() != Task.Status.HIDDEN) {
@@ -43,10 +51,6 @@ public class TaskDeleteService {
         }
         if (count("select count(*) from tasks where parent_task_id = ?", id) > 0) {
             throw new ConflictException("이 과제를 원본으로 만든 복사본이 있어서 지울 수 없어요.");
-        }
-
-        if (count("select count(*) from tasks where base_task_id = ?", id) > 0) {
-            throw new ConflictException("다른 언어판이 있는 과제는 지울 수 없어요. 언어판을 먼저 지우세요.");
         }
 
         List<String> keys = jdbc.queryForList("select storage_key from task_files where task_id = ? and storage_key is not null", String.class, id);

@@ -47,7 +47,13 @@ public class BatchCallService {
 
     /** 맡길 호출 하나. review: 관문·점검 단계(대기 상한이 짧다) */
     public record Request(String jobId, String stage, String label, String hash, int nth, String model, String system, String user,
-            Class<?> type, int maxTokens, String effort, boolean review) {}
+            Class<?> type, int maxTokens, String effort, boolean review, String cacheKey) {
+
+        public Request(String jobId, String stage, String label, String hash, int nth, String model, String system, String user,
+                Class<?> type, int maxTokens, String effort, boolean review) {
+            this(jobId, stage, label, hash, nth, model, system, user, type, maxTokens, effort, review, null);
+        }
+    }
 
     /** 결과: fallback 이 null 이면 value 가 답. 아니면 바로 호출로 바꿔야 하는 이유(토큰은 버려진 배치 호출 몫) */
     public record Reply(Object value, long inputTokens, long outputTokens, long cachedInputTokens, long cacheWriteTokens, long waitedMs, String fallback) {
@@ -250,7 +256,7 @@ public class BatchCallService {
             for (Entry e : g) {
                 try {
                     Request r = e.req;
-                    reqs.add(client.generateReq(e.id, r.model(), r.system(), r.user(), r.type(), r.maxTokens(), r.effort()));
+                    reqs.add(client.generateReq(e.id, r.model(), r.system(), r.user(), r.type(), r.maxTokens(), r.effort(), props.promptCacheKey() ? r.cacheKey() : null));
                     ok.add(e);
                 } catch (RuntimeException ex) {
                     log.warn("배치 요청 본문을 만들지 못해 바로 호출로 바꿉니다: {}", ex.getMessage());

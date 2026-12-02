@@ -14,6 +14,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * costCaps: 직군·제한시간별 상한(키 dev, biz-20, biz-40, biz-60; 파이프라인 문서 5장). 키가 없으면 costCap.
  * nowCostMultiplier: 즉시(NOW) 모드는 단가가 배치의 2배라 같은 상한이면 다시 만들 기회가 절반이다. 즉시 모드로 도는 작업의 상한에 곱한다(기본 2.0, 배치는 1).
  * pricing: 모델별 $/1M 토큰. 비우면 코드 기본값(application.yml 의 pair.pricing 과 같은 값).
+ * sameFailStop: 다시 만든 뒤에도 같은 검사가 같은 이유로 실패하고 실패 검사가 줄지 않은 시도가 이만큼 연달아 나오면(첫 실패 포함) 남은 시도를 쓰지 않고 멈춘다(기본 2, 0 이면 끔).
  * materialGate: E6·M6(필요한 묶음만 첨부하면 풀리고 자료 전체는 맥락 한도를 넘음)를 단계별 생성에 켠다. 켜면 설계도가 필요한 묶음·관련 적은 자료 목록을 내고,
  * 단계 4'(stages.*.filler, 기본 gpt-6.1-terra)가 관련 적은 자료를 만들며, M6 관문(분량 검사, stages.*.filler-review 가 다른 회사 모델로 답 노출 검사)이 돈다. 비우면 꺼짐(옛 동작).
  */
@@ -22,7 +23,17 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
         String suggestModel, Integer suggestMaxTokens, String suggestEffort,
         Boolean soloEnabled, String soloModel, Integer soloAttempts,
         String pipeline, Stages stages, String solverEffort, Double costCap, java.util.Map<String, Price> pricing, Boolean materialGate,
-        java.util.Map<String, Double> costCaps, Double nowCostMultiplier) {
+        java.util.Map<String, Double> costCaps, Double nowCostMultiplier, Integer sameFailStop) {
+
+    /** 같은 실패 반복 멈춤 기준 없이(기본값) 만든다 */
+    public TaskGenProperties(String model, Integer maxConcurrent, String effort, Integer maxTokens, String solverModel,
+            String suggestModel, Integer suggestMaxTokens, String suggestEffort,
+            Boolean soloEnabled, String soloModel, Integer soloAttempts,
+            String pipeline, Stages stages, String solverEffort, Double costCap, java.util.Map<String, Price> pricing, Boolean materialGate,
+            java.util.Map<String, Double> costCaps, Double nowCostMultiplier) {
+        this(model, maxConcurrent, effort, maxTokens, solverModel, suggestModel, suggestMaxTokens, suggestEffort, soloEnabled, soloModel, soloAttempts,
+                pipeline, stages, solverEffort, costCap, pricing, materialGate, costCaps, nowCostMultiplier, null);
+    }
 
     /** 즉시 모드 상한 배수 없이(기본값) 만든다 */
     public TaskGenProperties(String model, Integer maxConcurrent, String effort, Integer maxTokens, String solverModel,
@@ -185,6 +196,7 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
         if (costCap == null || costCap <= 0) costCap = 0.6;
         if (materialGate == null) materialGate = false;
         if (nowCostMultiplier == null || nowCostMultiplier < 1) nowCostMultiplier = 2.0;
+        if (sameFailStop == null || sameFailStop < 0 || sameFailStop == 1) sameFailStop = 2; // 1 이면 첫 실패에 바로 멈추므로 받지 않는다
         pricing = pricing == null || pricing.isEmpty() ? DEFAULT_PRICES : pricing;
         Stages s = stages == null ? new Stages(null, null) : stages;
         final String sonnet = "claude-sonnet-5-5", sol = "gpt-6.1-sol", terra = "gpt-6.1-terra";

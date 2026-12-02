@@ -227,6 +227,8 @@ public abstract class TaskGeneratorService<D> {
 
     /** 다시 만들기 예산(글·테스트·설계도부터 횟수와 상한)과 비용 어림은 {@link RegenBudgetService} */
     static final String COST_CAP_CHECK = "비용 상한";
+    /** 다시 만들어도 같은 이유로 실패해 남은 시도를 쓰지 않고 멈춤(RegenBudgetService.sameFailureAgain) */
+    static final String SAME_FAIL_CHECK = "같은 실패 반복";
     static final String STEP_REVIEW = "관문 검사 중";
     public static final String STEP_SOLO = "AI 단독 풀이 중";
     static final String GATE_SKIPPED = "관문 검사 호출 실패";
@@ -273,7 +275,16 @@ public abstract class TaskGeneratorService<D> {
         } finally {
             EXTRA_USAGE.remove();
             RUN_TALLY.remove();
+            LATER_BUDGET.remove();
         }
+    }
+
+    private static final ThreadLocal<LanguageVariantService.Budget> LATER_BUDGET = new ThreadLocal<>();
+
+    /** afterChecks 안에서 쓸 수 있는 남은 예산(이 작업의 비용 상한 - 지금까지 쓴 비용)과 호출 비용 계산. generate 밖(테스트)에서 부르면 제한 없음 */
+    protected static LanguageVariantService.Budget laterBudget() {
+        LanguageVariantService.Budget b = LATER_BUDGET.get();
+        return b == null ? LanguageVariantService.Budget.UNLIMITED : b;
     }
 
     /** 코드 실행 1번의 기록(생성기 전용 실행 장치가 부른다): 줄 서서 기다린 밀리초와 실제 실행 밀리초. 이 생성 작업의 report timing 에 합쳐진다 */
@@ -371,6 +382,7 @@ public abstract class TaskGeneratorService<D> {
             java.util.Set<String> kinds = staged ? run.kinds(failed) : java.util.Set.of("test");
             RegenBudgetService.Redo how = budget.decide(staged, natural, kinds);
             if (how == RegenBudgetService.Redo.STOP) break;
+            if (budget.sameFailureAgain(failed)) break; // 남은 시도가 있을 때만 본다(남은 시도가 없으면 원래대로 끝난다)
             List<GenCheckResultDto> redoArg = failed;
             if (how == RegenBudgetService.Redo.RESTART && staged && !natural) {
                 redoArg = List.of(new GenCheckResultDto(RESTART_CHECK, false, failed.stream().map(c -> c.name() + ": " + c.detail()).collect(Collectors.joining(" / "))));
@@ -403,9 +415,12 @@ public abstract class TaskGeneratorService<D> {
         List<GenCheckResultDto> finalChecks = new ArrayList<>(results);
         gates.forEach(g -> finalChecks.add(g.result()));
         if (budget.capStopped()) finalChecks.add(new GenCheckResultDto(COST_CAP_CHECK, false, budget.capDetail()));
+        if (budget.sameFailDetail() != null) finalChecks.add(new GenCheckResultDto(SAME_FAIL_CHECK, false, budget.sameFailDetail()));
         if (gateSkipped) finalChecks.add(new GenCheckResultDto(GATE_SKIPPED, false, "관문 검사를 하지 못했어요(" + retryError + ")", GenCheckResultDto.WARN));
         Map<String, Object> warnLog = new LinkedHashMap<>();
         if (gated && !gateSkipped && allPassed(finalChecks)) warnLog = addWarnings(reviewer, form, run, draft, gates, finalChecks);
+        // 번역(afterChecks)도 이 작업의 비용 상한 안에서 한다. 남은 돈 = 상한 - 지금까지 쓴 비용(afterChecks 안의 AI 단독 풀이는 luna 라 몇 센트 미만이어서 빼지 않았다)
+        LATER_BUDGET.set(new LanguageVariantService.Budget(budget.cap() - spent(run, reviewCalls), u -> StageCallService.cost(props, u)));
         Extra extra = afterChecks(form, draft, finalChecks, onStep);
         finalChecks.addAll(extra.checks());
         results = finalChecks;
@@ -415,7 +430,7 @@ public abstract class TaskGeneratorService<D> {
         usage.addAll(EXTRA_USAGE.get());
         Map<String, Object> detail = GenReportService.details(new GenReportService.Input(props, staged, details(draft), extra, usage, RUN_TALLY.get(), results,
                 attempts, budget.cap(), budget.capStopped(), budget.costEstimates(), gateRounds, regenerations, budget.budgetRecord(), warnLog, outputLimitLog,
-                run.blueprintRetries(), run.redone(), budget.capBasis()));
+                run.blueprintRetries(), run.blueprintFixes(), run.redone(), budget.capBasis()));
         long in = usage.stream().mapToLong(StageUsageDto::inputTokens).sum();
         long out = usage.stream().mapToLong(StageUsageDto::outputTokens).sum();
 

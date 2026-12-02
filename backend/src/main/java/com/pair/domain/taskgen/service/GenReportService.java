@@ -24,13 +24,13 @@ final class GenReportService {
     /**
      * report details 를 만드는 데 필요한 값 전부.
      * draftDetails: 하위 클래스가 더 남기는 내용(details(draft)). usage: 단계 호출 + 관문 호출 + 검사 안의 모델 호출을 합친 것.
-     * runTally: 코드 실행 기록 {횟수, 대기ms, 실행ms}(없으면 null). runBlueprintRetries·runRedone: run 에서 얻는 값
+     * runTally: 코드 실행 기록 {횟수, 대기ms, 실행ms}(없으면 null). runBlueprintRetries·runBlueprintFixes·runRedone: run 에서 얻는 값
      */
     record Input(TaskGenProperties props, boolean staged, Map<String, Object> draftDetails, Extra extra, List<StageUsageDto> usage,
             long[] runTally, List<GenCheckResultDto> results, int attempts, double cap, boolean capStopped,
             List<Map<String, Object>> costEstimates, List<Map<String, Object>> gateRounds, List<Map<String, Object>> regenerations,
             Map<String, Object> budget, Map<String, Object> warnLog, List<Map<String, Object>> outputLimitLog,
-            List<List<String>> runBlueprintRetries, List<String> runRedone, Map<String, Object> capBasis) {}
+            List<List<String>> runBlueprintRetries, List<String> runBlueprintFixes, List<String> runRedone, Map<String, Object> capBasis) {}
 
     static Map<String, Object> details(Input in) {
         TaskGenProperties props = in.props();
@@ -53,6 +53,7 @@ final class GenReportService {
             JobCallService batchJob = JobCallService.current();
             if (batchJob != null && batchJob.window() != null) detail.put("batch", batchSummary(usage, batchJob.deadlineAt()));
             detail.put("blueprintRetries", in.runBlueprintRetries());
+            if (!in.runBlueprintFixes().isEmpty()) detail.put("blueprintFixes", in.runBlueprintFixes());
             Map<String, Object> cost = new LinkedHashMap<>();
             Map<String, Double> byStageCost = new LinkedHashMap<>();
             for (StageUsageDto u : usage) byStageCost.merge(u.stage(), round4(StageCallService.cost(props, u)), Double::sum);

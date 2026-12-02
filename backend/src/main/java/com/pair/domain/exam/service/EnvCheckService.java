@@ -102,16 +102,16 @@ public class EnvCheckService {
         return out;
     }
 
-    /** 점검 JSON ({ pc: { items }, phone: { items } | null }) 에서 status 가 fail 인 항목. 모양이 달라도 있는 것만 읽는다 */
+    /** 점검 JSON ({ pc: { items }, phone: { items } | null }) 에서 status 가 fail 인 항목. 웹캠(pc)·휴대폰(phone) 채널을 항목마다 붙인다. 모양이 달라도 있는 것만 읽는다 */
     private static List<EnvCheckFailureResponse.Item> failedItems(JsonNode report) {
         List<EnvCheckFailureResponse.Item> failed = new ArrayList<>();
-        for (String channel : List.of("pc", "phone")) {
-            JsonNode items = report.path(channel).path("items");
+        for (EnvCheckFailureResponse.Channel channel : EnvCheckFailureResponse.Channel.values()) {
+            JsonNode items = report.path(channel.reportKey()).path("items");
             if (!items.isArray()) continue;
             for (JsonNode item : items) {
                 String id = item.path("id").asText("");
                 if (id.isEmpty() || !"fail".equals(item.path("status").asText(""))) continue;
-                failed.add(new EnvCheckFailureResponse.Item(id, item.path("label").asText(id), item.path("detail").asText("")));
+                failed.add(new EnvCheckFailureResponse.Item(id, item.path("label").asText(id), item.path("detail").asText(""), channel));
             }
         }
         return failed;

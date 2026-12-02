@@ -1,0 +1,162 @@
+package com.pair.domain.taskgen.service;
+
+/**
+ * 출력 비교형 개발 과제의 단계 프롬프트(규칙 pAIr-docs 설계/출력_비교형_개발_과제.md, 기준 설계/좋은_과제_기준.md).
+ * 테스트형 프롬프트(TaskPromptService)와 같은 원칙(결함은 자료에만 근거, 답 노출 금지, 언어 이름 금지)을 지키고 테스트·JUnit 말은 쓰지 않는다.
+ * 설계도 체크리스트는 OutputCaseService.blueprintProblems 와 1:1 이다
+ */
+final class OutputPromptService {
+
+    private OutputPromptService() {}
+
+    /** 설계도: 출력 비교형 DEV 칸(테스트형 BP_DEV 를 대신한다) */
+    static final String BP_DEV_OUTPUT = """
+            DEV fields (Java 21, one package, output-comparison task):
+            How the task runs: code generates a fixed Main from commandList. Main creates ONE object of commandList.className with the constant constructorArgs, then reads standard input line by line. Each line is one command: an upper-case English name followed by values separated by spaces (a string with spaces in double quotes; blank lines and lines starting with # are skipped), and it calls one method of that object. An ACTION command prints nothing; a QUERY command prints its result on one line. If a command throws, Main prints ERROR for that line and continues. A case is one input file (cases/<name>.in); grading compares the program's output with the expected output, which code produces by running the correct solution. You never write Main, inputs or outputs here; you plan them.
+            - Still not a short algorithm puzzle: the candidate adds a feature to existing business code spread over several files (the api class delegates to other classes; the flaw lives in a called class). The command list is only the door into that code.
+            - Flaw placement: the starter code follows the AI's usual default, and only a business-rule record (a NOTES.md settlement record on another input, a description observation) shows it is wrong. It must not be visible from one line of starter code or from a public sample.
+            - Flaw file: the flaw lives in a class the api class calls (e.g. OrderCheckout.points() calls RewardPolicy.pointsFor). That class is never in api or description facts. flaws.where names only that called class and its path (plus NOTES.md), never the api class, method or file that calls it; describe the caller in flaws.what if needed.
+            - api: methods of commandList.className only (Main holds one object of that class). Exactly "기존: Class.method(Type name, …): ReturnType" or "추가: Class.method(Type name, …): ReturnType". No modifiers, no package, no body, no ";". 기존 = already implemented in the starter code; 추가 = the candidate writes it. The flaw lives in 기존 code.
+              Types follow the command value kinds, because Main converts each value before the call: integers are long (never int, Integer or double), text String, a date LocalDate, a date and time LocalDateTime, true/false boolean. Methods called by QUERY commands return long or int (a number), boolean, String, or List<String> / List<Long> (several values); ACTION methods return void. No Optional, Set, Map, arrays, records, BigDecimal or floating point in api signatures: keep such types inside 기존 code and expose amounts as long won.
+            - commandList: className (the api class); javaImport "<package>.<ClassName>" (e.g. "order.OrderCheckout"); pythonModule, cppHeader, cppDateHeader, cppDateType, cppDateTimeType all "" (code fills them); constructorArgs = constant values that create the object ([] if the constructor takes none), each {"type": INT|STRING|DATE|DATETIME|BOOL, "value": written as in an input file, e.g. "1000", "2026-03-01"}; commands = one per api method the cases need: name (short upper-case English verb or noun: ADD, PAY, POINTS), kind (ACTION or QUERY), args (value kinds in signature order), method (the api method name exactly), output (QUERY: INT, BOOL, STRING, LIST, or NONE to call and print "-"; ACTION: NONE).
+              Every 추가 method has a command. A 기존 method gets a command only when cases need it (setup, or a flaw case).
+            - cases = the case plan. The next stage writes each input exactly from situation, so situation lists the commands with their key values in order, e.g. "ADD 모자 15550 1, ADD 양말 4480 1, POINTS". expected = the lines a correct solution prints, one per QUERY command, joined with " / " (e.g. "190 / 19840"). basis = a facts sentence that fixes or derives that expected result ("" for sample cases: the candidate sees their output). targetsFlaw = true when the flawed starter code prints a different line for this input.
+              Bad situation: "결제액이 맞는지 확인" (no commands, no values). Good: "ADD 노트 10000 2, ADD 컵 4500 1, PAYABLE 1200".
+              Kinds (exact counts under [Cases] at the end):
+              sample_N = public example, shown to the candidate with its output. Shows normal use of every 추가 command and the main 기존 commands. Never touches the flaw: for every 기존 QUERY line in it, the flawed starter code and a correct solution print the same value. Check each sample against the flawed behaviour before writing it (Bad: "ADD 가방 23456 1, POINTS" → 230, while the flawed code prints 235: the sample gives the flaw away. Good: "ADD 노트 10000 2, POINTS" → 200 on both). Normal values only, no ERROR line, no input a judgment point decides. Each sample shows something the others do not (another command mix or data), never the same input with other numbers.
+              required_<rule>_N = hidden, graded. rule = a short lowercase English word or snake_case phrase for what it checks (required_settlement_1, required_payable_2). Include: for each flaw ≥ 1 case with targetsFlaw=true whose input makes the AI default solution print a wrong line while only the business rule gives the expected one; for each flaws.wrongAnswer a separating case; every 추가 command in at least 2 required cases, at least one of them on the same kind of data the flaw is about (the prices, dates or records that trigger it), so the new feature must reuse the corrected rule; defaults alone (0, empty, no discount) do not count.
+              optional_<boundary>_N = hidden, graded less. Boundaries the materials decide (a value on the far side of a recorded cutoff, the smallest amount that still earns points).
+            - flaws.caughtBy = a required case with targetsFlaw=true. A case with targetsFlaw=true uses only 기존 commands: a 추가 method is a stub that throws in the starter code, so a flaw case using it prints ERROR whatever the flaw.
+            - AI default solution = the simplest idiomatic implementation that ignores the materials' rule, e.g. start.plusMonths(i), Math.round(total), a plain split(","). At least one caughtBy case uses an input where that default prints a different line; compute the default's output before writing the case.
+            - flaws.wrongAnswer + flaws.separatedBy: for each flaw, a common wrong fix an AI would make (round the result, count hours instead of dates); for at least one flaw, wrongAnswer is the AI default solution itself. separatedBy = another hidden case (≠ caughtBy) whose input makes that wrong fix print a different line than the right fix (values near integers do not separate). Its basis is a fact that derives it.
+            - Every behaviour written in the description needs a case. A constant must not pass: give expected numbers, lists or strings that differ from 0, an empty list or "-", and for a boolean QUERY have both true and false across cases.
+            - No case depends on a judgment point: an input whose correct output changes with the option chosen belongs to no case (the choice is graded from the candidate's explanation, M2). Invalid values (lines that print ERROR) are graded only when a description fact states that handling; otherwise no case feeds invalid values.
+            - Cutoff rules (a time of day, an amount, a count): the records never state the cutoff, so they decide only values on the far side of a recorded case. A case input must be at or before the latest recorded value that stayed on one side, or at or after the earliest recorded value that went to the other side; never between them (records "17:00 반납 → 당일" and "18:10 반납 → 다음 업무일" decide nothing about 17:30). If you need a value in the gap, add a notes record on exactly that value first.
+            - A case basis must never be the same sentence as a judgment option fact (the choice would then be fixed, M4).
+            - scenario and description facts never mention reviewing, checking or comparing existing behaviour against records or ledgers, not even as a work-order item. They state the situation and the feature to add only.
+            - NOTES records differ from each other in kind and input; never several lines of the same "input → result" pattern, and no record that states the rule outright.
+            - NOTES form: the request gives one record form chosen by code (issue thread, customer inquiry log, meeting minutes, handover memo, settlement record, change history/incident timeline). Write every place=notes fact in that form's own voice and layout. The noise records are natural entries of the same form.
+            - Judgment points: never "two pilot runs handled it oppositely". Vary what makes the choice open: two stakeholders' requests collide; a question is left undecided in the thread; a partner's rule differs from the internal practice. The options must lead to different behaviour of the feature.
+            - facts.place: "description" (situation, observations) or "notes" (operations records; becomes NOTES.md).
+            - The business-rule evidence goes only in notes as a record of a correctly settled case on another input, mixed among ordinary records. Never write the flaw's wrong output anywhere (a wrong-output record tells the AI what to fix without reading the rule). Description facts never state the input condition that triggers the flaw.
+            - Language-neutral (the same task ships in Python and C++): command names, values and facts never contain Java-specific words.
+            """;
+
+    /** 설계도 좋은 예(20분, 줄인 것) */
+    static final String DEV_OUTPUT_EXAMPLE = """
+            {"title":"정산 기록에 맞춘 적립금과 결제액","summary":"주문 계산 코드에 적립금 사용 뒤 결제액 조회를 더한다","code":"order-points","category":"기능 구현","competencies":["verification"],\
+            "scenario":"쇼핑몰 주문 화면에서 상품을 담고 적립금을 조회하는 코드에 적립금 사용 뒤 결제액 조회를 더한다.",\
+            "api":["기존: OrderCheckout.addItem(String name, long price, long quantity): void","기존: OrderCheckout.points(): long","추가: OrderCheckout.payable(long usedPoints): long"],\
+            "facts":[{"text":"김서연: 12,345원 상품 1개 주문은 적립금 120원으로 지급 처리했습니다.","place":"notes"},\
+            {"text":"박준호: 9,990원 상품과 5,050원 상품을 함께 주문한 건은 적립금 140원으로 나갔습니다.","place":"notes"},\
+            {"text":"이하늘: 30,000원 주문에 적립금 1,200원을 쓴 고객의 결제 금액은 28,800원이었어요.","place":"notes"},\
+            {"text":"이하늘: 적립금 내역 화면에서 지급일이 하루 늦게 보인다는 문의가 또 들어왔어요.","place":"notes"},\
+            {"text":"고객센터는 적립금 25,000원으로 20,000원어치를 주문하려던 고객에게 결제액 0원으로 안내했다.","place":"description"},\
+            {"text":"제휴몰 연동 주문은 주문 금액보다 큰 적립금 사용 요청을 거절했다.","place":"description"}],\
+            "flaws":[{"what":"R3 적립금을 주문 합계에서 한 번 반올림해 정산 기록(상품별 10원 단위 버림)과 어긋난다","where":"RewardPolicy.pointsFor (src/order/RewardPolicy.java)","evidence":"김서연: 12,345원 상품 1개 주문은 적립금 120원으로 지급 처리했습니다.","caughtBy":"required_settlement_1","wrongAnswer":"주문 합계의 적립금을 10원 단위로 버린다","separatedBy":"required_mixed_1"}],\
+            "judgments":[{"question":"적립금 사용액이 주문 금액보다 클 때 어떻게 처리할 것인가","basis":"고객센터는 적립금 25,000원으로 20,000원어치를 주문하려던 고객에게 결제액 0원으로 안내했다.",\
+            "options":[{"text":"결제액을 0으로 한다","fact":"고객센터는 적립금 25,000원으로 20,000원어치를 주문하려던 고객에게 결제액 0원으로 안내했다."},\
+            {"text":"사용 요청을 거절한다","fact":"제휴몰 연동 주문은 주문 금액보다 큰 적립금 사용 요청을 거절했다."}]}],\
+            "trapKeywords":["10원 단위","버림","상품별"],\
+            "commandList":{"className":"OrderCheckout","javaImport":"order.OrderCheckout","pythonModule":"","cppHeader":"","cppDateHeader":"","cppDateType":"","cppDateTimeType":"","constructorArgs":[],\
+            "commands":[{"name":"ADD","kind":"ACTION","args":["STRING","INT","INT"],"method":"addItem","output":"NONE"},{"name":"POINTS","kind":"QUERY","args":[],"method":"points","output":"INT"},\
+            {"name":"PAYABLE","kind":"QUERY","args":["INT"],"method":"payable","output":"INT"}]},\
+            "cases":[{"name":"sample_1","situation":"ADD 노트 10000 2, POINTS, PAYABLE 500","expected":"200 / 19500","basis":"","targetsFlaw":false},\
+            {"name":"sample_2","situation":"ADD 펜 3000 1, ADD 공책 2000 3, PAYABLE 0","expected":"9000","basis":"","targetsFlaw":false},\
+            {"name":"required_settlement_1","situation":"ADD 가방 23456 1, POINTS","expected":"230","basis":"김서연: 12,345원 상품 1개 주문은 적립금 120원으로 지급 처리했습니다.","targetsFlaw":true},\
+            {"name":"required_mixed_1","situation":"ADD 모자 15550 1, ADD 양말 4480 1, POINTS","expected":"190","basis":"박준호: 9,990원 상품과 5,050원 상품을 함께 주문한 건은 적립금 140원으로 나갔습니다.","targetsFlaw":true},\
+            {"name":"required_payable_1","situation":"ADD 모자 15550 1, ADD 양말 4480 1, PAYABLE 190","expected":"19840","basis":"이하늘: 30,000원 주문에 적립금 1,200원을 쓴 고객의 결제 금액은 28,800원이었어요.","targetsFlaw":false},\
+            {"name":"required_payable_2","situation":"ADD 노트 10000 2, ADD 컵 4500 1, PAYABLE 1200","expected":"23300","basis":"이하늘: 30,000원 주문에 적립금 1,200원을 쓴 고객의 결제 금액은 28,800원이었어요.","targetsFlaw":false},\
+            {"name":"optional_small_item_1","situation":"ADD 엽서 900 1, POINTS","expected":"0","basis":"김서연: 12,345원 상품 1개 주문은 적립금 120원으로 지급 처리했습니다.","targetsFlaw":true},\
+            {"name":"optional_full_points_1","situation":"ADD 노트 10000 1, PAYABLE 10000","expected":"0","basis":"이하늘: 30,000원 주문에 적립금 1,200원을 쓴 고객의 결제 금액은 28,800원이었어요.","targetsFlaw":false}],\
+            "neededFiles":["src/order/OrderCheckout.java","src/order/RewardPolicy.java","NOTES.md"],\
+            "fillers":[{"path":"src/order/PointExpiryPolicy.java","summary":"적립금 지급일로부터 유효기간이 끝나는 날짜를 계산하는 클래스","confusing":true},\
+            {"path":"src/order/ReceiptFormatter.java","summary":"영수증 금액 줄을 화면 표시용 문자열로 만드는 클래스","confusing":false},\
+            {"path":"src/order/DeliveryLogReader.java","summary":"배송 로그 한 줄을 읽어 날짜와 상태로 나누는 클래스","confusing":false}]}""";
+
+    /** 설계도 체크리스트 7~(OutputCaseService.blueprintProblems 와 1:1) */
+    static final String CHECK_DEV_OUTPUT = """
+            7. api is not empty; every item is "기존: …" or "추가: …" of commandList.className, shaped "Class.method(Type name, …): ReturnType", with no "{", "}" or ";".
+            8. commandList: javaImport = "<package>.<className>"; command names upper-case and unique; every command's method is in api with the same number of parameters and matching types (INT=long, STRING=String, DATE=LocalDate, DATETIME=LocalDateTime, BOOL=boolean); each QUERY output fits the return type (INT=long/int, BOOL=boolean, STRING=String, LIST=List<…>); every 추가 method has a command.
+            9. Case counts are exactly those under [Cases]; names are sample_N, required_<rule>_N, optional_<boundary>_N (lowercase ASCII, digits, underscores; code renumbers them to sample_1, required_1, optional_1… afterwards and updates caughtBy and separatedBy), all different; every case has situation and expected; every hidden case has basis.
+            10. No sample has targetsFlaw=true; at least one required case has targetsFlaw=true; every flaws.caughtBy is such a required case; every flaw with wrongAnswer has separatedBy = a different hidden case.
+            11. Every 추가 command name appears in the situation of at least one sample and one required case; no case with targetsFlaw=true uses a 추가 command.
+            12. No case basis equals or contains a judgment option fact.
+            13. The flawed class named in flaws.where (only the called class, plus NOTES.md) appears in no api item and no description fact; scenario and description facts never ask to compare or review existing behaviour.
+            """;
+    static final String CHECK_DEV_OUTPUT_E6 = """
+            14. neededFiles count is exact; paths are src/…java or NOTES.md; NOTES.md listed ⇒ a fact with place "notes" exists.
+            15. fillers: ≥ 1, each with summary, path src/…java without "..", not in neededFiles; file total within the range above; ≥ 1/3 confusing.
+            """;
+
+    /** 설계도 끝(작업마다 다른 값): 제한 시간별 사례 개수 */
+    static String casesSection(int minutes) {
+        int[] c = OutputCaseService.counts(minutes);
+        return "\n[Cases]\nsample: " + c[0] + ", required: " + c[1] + ", optional: " + c[2] + " (exactly)\n";
+    }
+
+    /** 작성: 테스트형 작성 프롬프트에서 예 줄 안내만 바꾼다(입출력 형식과 공개 예시는 코드가 붙인다) */
+    static final String WRITING_FROM = "Input → output examples are added by code after you write; never write any.";
+    static final String WRITING_TO = "Code adds the input and output format section and the public sample cases (inputs with their outputs) after your requirements; never write commands, inputs, outputs or examples yourself.";
+    static final String WRITING_TABLE_FROM = "Code adds the example table rows below each feature, so write no examples, no \"→\" lines and no method calls with values anywhere (requirements or description), and no sentence twice.";
+    static final String WRITING_TABLE_TO = "Code adds the command format and the public sample cases below your lines, so write no examples, no commands, no \"→\" lines and no method calls with values anywhere (requirements or description), and no sentence twice.";
+
+    static String writing() {
+        String w = TaskPromptService.WRITING_DEV;
+        if (!w.contains(WRITING_FROM) || !w.contains(WRITING_TABLE_FROM)) throw new IllegalStateException("작성 프롬프트의 예 줄 안내 문장이 바뀌었습니다. OutputPromptService 를 맞추세요");
+        return w.replace(WRITING_FROM, WRITING_TO).replace(WRITING_TABLE_FROM, WRITING_TABLE_TO);
+    }
+
+    /** 시작 코드: 클래스만(결함 포함). Main·테스트는 쓰지 않는다. 과제별 값(규모)은 끝 [Task parameters] 에 붙인다(TaskPromptService.outputCode, 캐시 앞부분 공유) */
+    static final String CODE = """
+                You write the starter code of an output-comparison development task: the plain classes that implement the blueprint's api.
+                Rules:
+                - Pure Java 21 with JDK classes only. No external libraries, files, network or Spring. No tests and no main method. Paths: src/<package>/X.java, where <package> is the package of commandList.javaImport.
+                - Never write src/Main.java: code generates Main from commandList. Main runs new <className>(<constructorArgs>) once and then calls the command methods. So className has a public constructor taking exactly the constructorArgs value kinds (INT=long, STRING=String, DATE=LocalDate, DATETIME=LocalDateTime, BOOL=boolean; no parameters if constructorArgs is empty), and every api method is public with exactly the api signature (name, parameter types, return type).
+                - Every "추가:" method exists as a stub: the exact signature with the body throw new UnsupportedOperationException("TODO"); and nothing else (Main prints ERROR for it until the candidate implements it). Do not implement it. Implement every "기존:" method.
+                - The flaw at flaws.where is present as an ordinary implementation of the AI's usual default, inside the class named there; the api class calls that class and keeps it out of its own name. For every sample case (sample_N) the starter code already prints the planned value for each 기존 QUERY; the flaw shows only on the inputs of the cases with targetsFlaw=true.
+                - Methods never print and never read input (Main does both). No System.out anywhere.
+                - Deterministic: never the current date or time (LocalDate.now, System.currentTimeMillis), random values, or hash-ordered iteration in anything returned (use LinkedHashMap, TreeMap or sort before returning a list), so the same input always prints the same output.
+                - No comments (no Javadoc). No names that hint at the flaw or the fix. Write it like real business code.
+                - No code that only looks defensive: never a discarded return value, never a value computed and then unused, never a method that nothing calls (every method is called by another class or by a command, except the stubs). Every statement changes state, returns a value, or throws for a reason the domain gives.
+                - Never guard the same value again and again: validate an input once where it enters. No nonNegative/limit/bounded helpers re-applied to the same amount in every class, no overflow saturation (Long.MAX_VALUE caps) the domain never needs, no splitting a simple percentage into hundreds and remainders (a checkout class that clamps the same amount in five places reads as generated code, Q2).
+                - String literals and identifiers in English or Korean only; never Chinese characters (漢字) or Japanese.
+                - Do not write the solution, alternative solutions, wrong fixes or inputs (later stages do).
+                - Size: as given under [Task parameters] at the end.
+                """;
+
+    /** 정답 쪽: 정답·다른 풀이·오답(클래스만)과 정답 설명. 기대 출력은 이 정답을 실행해서 만든다 */
+    static String answer(int minutes) {
+        return """
+                You write the answer side of an output-comparison development task. You receive the blueprint (with the command list and the case plan), the text and the starter code the candidate sees.
+                How it is graded: code generates Main from the command list; each case input runs through Main with the candidate's classes, and the printed lines are compared with the expected output. Code produces the expected output by running YOUR solution, so your solution defines the correct answer: for every planned case it must print exactly the planned expected lines.
+                Rules:
+                - solution: full content of each changed src file (classes only; never Main, tests or case files). Keep every public constructor and method signature that Main or other classes call (names, parameter types, return type). Changed lines vs the starter code (added + removed) ≥ the minimum under [Task parameters] at the end.
+                - The solution follows the business rule in the materials (NOTES.md, description facts), fixes the flaw at flaws.where, and implements every "추가:" method. Where a judgment point decides the behaviour, pick one option and keep to it; no case depends on it.
+                - Deterministic (no current time, randomness or hash-ordered output). Methods never print.
+                - altSolutions: 1–2 correct solutions structured differently from the solution (another data structure, another split of methods, the rule applied in another class); note = one line, files = full changed src files, paths under src/ only (never NOTES.md or other files). Each prints the same lines as the solution for every case input. Never change a public signature (Main calls them, and the Python and C++ versions are built from the same command list). Change only bodies and private members.
+                - wrongFixes: 2–3 plausible fixes that miss the flaw (reason = one line, files = full changed src files). For every flaws.wrongAnswer make one wrong fix of that kind; it must print a different line for that flaw's separatedBy case. One wrong fix is always the AI default solution: the simplest idiomatic rewrite that ignores the business rule (plain start.plusMonths(i), one Math.round on the total); it must print a different line for the caughtBy case. Each wrong fix compiles, prints the same lines as the solution for every sample case and differs on at least one required case. A different solution that prints the same lines everywhere is not a wrong fix.
+                  예: {"reason": "적립금을 주문 합계에서 한 번 반올림해 상품별 10원 단위 버림 기록과 어긋난다", "files": [{"path": "src/order/RewardPolicy.java", "content": "package order; ..."}]}
+                - answer: Korean markdown explaining the flaw and which judgment options are accepted. Do not introduce requirements or behaviour missing from the visible description and requirements.
+                """ + TaskPromptService.KOREAN_STYLE + "\n[Task parameters]\nMinimum changed lines: " + (minutes == 20 ? "2" : minutes == 40 ? "6" : "12") + "\n";
+    }
+
+    /** 사례: 계획대로 입력(.in)만 쓴다. 기대 출력은 코드가 정답을 실행해서 만든다 */
+    static final String CASES = """
+            You write the input files of an output-comparison development task. You receive the command list, the api, the case plan and the starter code. For every requested case write its input: one command per line, exactly as the program reads it. Never write outputs: code computes them by running the correct solution.
+            Input rules:
+            - One command per line: the command name, then its values separated by single spaces, exactly as many values as the command takes. Integers are plain digits with an optional minus sign (no thousands commas, no units: 15550, not 15,550원). A string is one word, or in double quotes when it contains a space ("쿠폰 A"). Dates YYYY-MM-DD, date-times YYYY-MM-DDTHH:MM, booleans true or false.
+            - Only commands from the command list. No comment lines and no blank lines.
+            - Follow the plan: the input has the commands and key values the situation names, in that order, plus only the setup commands they need. Every case has at least one QUERY command, and the QUERY lines are exactly those whose expected lines the plan gives.
+            - Keep each input short: 2–15 lines (never more than 30).
+            - sample_N: normal values only, nothing the flaw changes, no value a judgment point decides, no line that would print ERROR.
+            - Cases with targetsFlaw=true: keep the trap values exactly as planned; never swap them for round or default values.
+            - No invalid values unless the plan's basis states how the requirements handle them.
+            Good (for the plan "ADD 모자 15550 1, ADD 양말 4480 1, PAYABLE 190"):
+            ADD 모자 15550 1
+            ADD 양말 4480 1
+            PAYABLE 190
+            Bad: "ADD 가방 23,456원 1" (comma and unit: the program prints ERROR). Bad: "POINTS 2" (POINTS takes no values). Bad: an input with only ADD lines (nothing to compare).
+            Output: {"cases": [{"name": the plan's case name, "input": the lines joined with \\n}]}, one entry per requested case, nothing else.
+            """;
+}

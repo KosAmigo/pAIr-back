@@ -124,6 +124,7 @@ public class AttemptController {
             m.put("taskType", task.type());
             m.put("startedAt", r.getStartedAt());
             m.put("status", r.getStatus());
+            if (r.getLanguage() != null) m.put("language", r.getLanguage());  // 개발 과제를 푼 언어(java|python|cpp), 없으면 기준 언어
             if (empty) m.put("empty", true);
             if (r.getStatus() == AttemptStateDto.Status.DONE) {
                 JsonNode rep = scores.get(id);
@@ -352,6 +353,7 @@ public class AttemptController {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("status", a.status());
         m.put("error", a.error());
+        m.put("taskCode", a.taskId());  // 푼 언어판의 과제 code(언어를 고르지 않았으면 기준 과제)
         JsonNode report = a.status() == AttemptStateDto.Status.DONE ? withAttachments(store.readReport(id), Long.parseLong(id)) : null;
         m.put("report", report);
         // 문항(객관식·단답형) 점수는 6개 역량 점수와 따로 보여 준다. 문항이 없으면 null. 정답은 제출 뒤 리포트에서만 나간다.

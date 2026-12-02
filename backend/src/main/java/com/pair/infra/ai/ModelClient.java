@@ -103,8 +103,25 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         }
     }
 
+    /**
+     * 프롬프트 캐시 힌트. key: OpenAI prompt_cache_key(같은 앞부분 요청을 같은 서버로 보낸다), off: Anthropic 캐시 표시를 달지 않는다(1회 호출).
+     * 힌트가 없는(null) 호출은 지금까지와 같다.
+     */
+    public record CacheHint(String key, boolean off) {
+
+        public static final CacheHint OFF = new CacheHint(null, true);
+
+        public static CacheHint key(String key) {
+            return has(key) ? new CacheHint(key, false) : null;
+        }
+    }
+
     interface Backend {
         <T> Result<T> json(String model, String system, String cachedPrefix, String user, Class<T> type, int maxTokens, String effort);
+
+        default <T> Result<T> json(String model, String system, String cachedPrefix, String user, Class<T> type, int maxTokens, String effort, CacheHint hint) {
+            return json(model, system, cachedPrefix, user, type, maxTokens, effort);
+        }
 
         TextResult text(String model, String system, String user, int maxTokens, String effort);
 
@@ -152,15 +169,19 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
 
     /** cachedPrefix: 바뀌지 않는 앞부분(과제, 정답 등). 프롬프트 캐시를 지원하는 회사에서는 재사용된다 */
     public <T> Result<T> json(String model, String system, String cachedPrefix, String user, Class<T> type, int maxTokens, String effort) {
+        return json(model, system, cachedPrefix, user, type, maxTokens, effort, null);
+    }
+
+    public <T> Result<T> json(String model, String system, String cachedPrefix, String user, Class<T> type, int maxTokens, String effort, CacheHint hint) {
         Backend b = backend(model);
         try {
-            return b.json(model, system, cachedPrefix, user, type, maxTokens, effort);
+            return b.json(model, system, cachedPrefix, user, type, maxTokens, effort, hint);
         } catch (OutputLimitException first) {
             // 생각 토큰이 한도를 다 써 빈 답이 오면 추론 강도를 한 단계 낮춰 한 번만 다시 부른다. 버린 토큰도 센다
             String lower = lowerEffort(effort);
             if (lower == null) throw first;
             try {
-                Result<T> r = b.json(model, system, cachedPrefix, user, type, maxTokens, lower);
+                Result<T> r = b.json(model, system, cachedPrefix, user, type, maxTokens, lower, hint);
                 return new Result<>(r.value(), r.inputTokens() + first.inputTokens(), r.outputTokens() + first.outputTokens(), r.cachedInputTokens(), r.cacheWriteTokens(), true);
             } catch (OutputLimitException second) {
                 throw new OutputLimitException(second.getMessage() + " (추론 강도 " + effort + "→" + lower + " 로 다시 불러도 끊김)",
@@ -206,7 +227,12 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
 
     @Override
     public <T> Output<T> generate(String model, String system, String user, Class<T> type, int maxTokens, String effort) {
-        Result<T> r = json(model, system, user, type, maxTokens, effort);
+        return generate(model, system, user, type, maxTokens, effort, null);
+    }
+
+    @Override
+    public <T> Output<T> generate(String model, String system, String user, Class<T> type, int maxTokens, String effort, String cacheKey) {
+        Result<T> r = json(model, system, null, user, type, maxTokens, effort, CacheHint.key(cacheKey));
         return new Output<>(r.value(), r.inputTokens(), r.outputTokens(), r.cachedInputTokens(), r.cacheWriteTokens(), r.effortLowered());
     }
 
@@ -289,12 +315,19 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         }
 
         @Override
-        @SuppressWarnings("ConstantValue")
         public <T> Result<T> json(String model, String system, String cachedPrefix, String user, Class<T> type, int maxTokens, String effort) {
+            return json(model, system, cachedPrefix, user, type, maxTokens, effort, null);
+        }
+
+        @Override
+        @SuppressWarnings("ConstantValue")
+        public <T> Result<T> json(String model, String system, String cachedPrefix, String user, Class<T> type, int maxTokens, String effort, CacheHint hint) {
             ChatModel chat = chatModel();
             BeanOutputConverter<T> converter = new BeanOutputConverter<>(type);
-            Prompt prompt = new Prompt(messages(system, cachedPrefix, user), options(model, maxTokens, effort)
-                    .responseFormat(new ResponseFormat(ResponseFormat.Type.JSON_SCHEMA, converter.getJsonSchema())).build());
+            OpenAiChatOptions.Builder options = options(model, maxTokens, effort)
+                    .responseFormat(new ResponseFormat(ResponseFormat.Type.JSON_SCHEMA, converter.getJsonSchema()));
+            if (hint != null && has(hint.key())) options.promptCacheKey(hint.key());
+            Prompt prompt = new Prompt(messages(system, cachedPrefix, user), options.build());
             ChatResponse res = SpringAi.call("OpenAI " + model, () -> chat.call(prompt));
             String text = SpringAi.text(res);
             if (text.isBlank()) {
@@ -530,14 +563,20 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
          */
         @Override
         public <T> Result<T> json(String model, String system, String cachedPrefix, String user, Class<T> type, int maxTokens, String effort) {
+            return json(model, system, cachedPrefix, user, type, maxTokens, effort, null);
+        }
+
+        @Override
+        public <T> Result<T> json(String model, String system, String cachedPrefix, String user, Class<T> type, int maxTokens, String effort, CacheHint hint) {
             ChatModel chat = chatModel(effort);
+            boolean cache = hint == null || !hint.off();
             BeanOutputConverter<T> converter = new BeanOutputConverter<>(type);
             boolean strict = converter.getJsonSchema().length() <= STRICT_MAX_SCHEMA_CHARS;
             long[] sum = new long[4];
             ParseFailure last = null;
             for (int attempt = 1; attempt <= 2; attempt++) {
                 try {
-                    return one(chat, model, system, cachedPrefix, user, converter, strict, maxTokens, sum);
+                    return one(chat, model, system, cachedPrefix, user, converter, strict, maxTokens, cache, sum);
                 } catch (ParseFailure e) {
                     last = e;
                 } catch (AiUnavailableException e) {
@@ -551,12 +590,12 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
 
         @SuppressWarnings("ConstantValue")
         private <T> Result<T> one(ChatModel chat, String model, String system, String cachedPrefix, String user, BeanOutputConverter<T> converter,
-                boolean strict, int maxTokens, long[] sum) {
+                boolean strict, int maxTokens, boolean cache, long[] sum) {
             AnthropicChatOptions.Builder options = AnthropicChatOptions.builder().model(model).maxTokens(maxTokens);
             String sys = system;
             if (strict) options.outputSchema(converter.getJsonSchema());
             else sys = (has(system) ? system + "\n\n" : "") + converter.getFormat();
-            if (has(sys) || has(cachedPrefix)) options.cacheOptions(AnthropicCacheOptions.builder().strategy(AnthropicCacheStrategy.SYSTEM_ONLY).build());
+            if (cache && (has(sys) || has(cachedPrefix))) options.cacheOptions(AnthropicCacheOptions.builder().strategy(AnthropicCacheStrategy.SYSTEM_ONLY).build());
             Prompt prompt = new Prompt(messages(sys, cachedPrefix, user), options.build());
             ChatResponse res = SpringAi.call("Claude " + model, () -> chat.call(prompt));
             long[] u = usageOf(res);

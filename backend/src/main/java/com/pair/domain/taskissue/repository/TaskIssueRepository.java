@@ -12,16 +12,17 @@ public interface TaskIssueRepository extends JpaRepository<TaskIssue, Long> {
     @EntityGraph(attributePaths = { "task", "submittedBy" })
     @Query(value = """
             select i from TaskIssue i
-            where (:taskCode is null or i.task.code = :taskCode)
+            where (:groupId is null or coalesce(i.task.baseTaskId, i.task.id) = :groupId)
               and (:category is null or i.category = :category)
               and (:status is null or i.status = :status)
             """,
             countQuery = """
             select count(i) from TaskIssue i
-            where (:taskCode is null or i.task.code = :taskCode)
+            where (:groupId is null or coalesce(i.task.baseTaskId, i.task.id) = :groupId)
               and (:category is null or i.category = :category)
               and (:status is null or i.status = :status)
             """)
-    Page<TaskIssue> search(@Param("taskCode") String taskCode, @Param("category") TaskIssue.Category category,
+    /** groupId: 기준 과제 id. 언어판에서 낸 건의도 기준 과제로 모아 찾는다 */
+    Page<TaskIssue> search(@Param("groupId") Long groupId, @Param("category") TaskIssue.Category category,
             @Param("status") TaskIssue.Status status, Pageable pageable);
 }

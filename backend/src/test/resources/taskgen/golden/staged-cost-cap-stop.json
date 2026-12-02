@@ -47,7 +47,8 @@
       "outputLimit" : "",
       "via" : "DIRECT",
       "directReason" : "",
-      "cachedInputTokens" : 0
+      "cachedInputTokens" : 0,
+      "cacheWriteTokens" : 0
     }, {
       "stage" : "REVIEW:LEAK",
       "model" : "gpt-6.1-sol",
@@ -57,7 +58,8 @@
       "outputLimit" : "",
       "via" : "DIRECT",
       "directReason" : "",
-      "cachedInputTokens" : 0
+      "cachedInputTokens" : 0,
+      "cacheWriteTokens" : 0
     } ],
     "outputLimit" : {
       "effortLowered" : 0,

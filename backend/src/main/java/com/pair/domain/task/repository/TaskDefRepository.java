@@ -175,7 +175,7 @@ public class TaskDefRepository {
     }
 
     /** 복사본이 아니고 settings 까지 채워진 행만 내용이 있는 과제로 본다 */
-    private static boolean hasContent(Task t) {
+    public static boolean hasContent(Task t) {
         return t.getParentTaskId() == null && t.getSettings() != null;
     }
 

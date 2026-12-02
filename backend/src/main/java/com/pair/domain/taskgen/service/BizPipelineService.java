@@ -292,7 +292,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         private BlueprintDto blueprint(String feedback) {
             String system = TaskPromptService.blueprint(true, form.minutes(), TaskPromptService.stageDepth(true, form.minutes(), e6), e6);
             String user = "제한 시간: " + form.minutes() + "분\n주제: " + form.topic() + "\n함정: " + form.trap() + (feedback.isEmpty() ? "" : "\n\n" + feedback);
-            return blueprintWithRetries(system, user, com.pair.domain.taskgen.dto.BizBlueprintDto.class, com.pair.domain.taskgen.dto.BizBlueprintDto::toBlueprint, true);
+            return blueprintWithRetries(system, user, com.pair.domain.taskgen.dto.BizBlueprintDto.class, java.util.function.UnaryOperator.identity(), com.pair.domain.taskgen.dto.BizBlueprintDto::toBlueprint, true);
         }
 
         /**

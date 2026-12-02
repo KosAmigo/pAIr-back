@@ -27,6 +27,12 @@ public final class OutputCases {
         return path.startsWith(DIR) && path.endsWith(IN);
     }
 
+    /** 출력 비교형 과제에서 응시자가 고치지 못하는 파일: 진입 파일(Main) 세 언어와 공개 사례. 응시자 확인용 입력(cases/my_…)은 고칠 수 있다 */
+    public static boolean isFixed(String path) {
+        if (path.equals("src/Main.java") || path.equals("src/main.py") || path.equals("src/main.cpp")) return true;
+        return path.startsWith(DIR) && !path.startsWith(DIR + "my_");
+    }
+
     public static boolean isOutputTask(Collection<String> paths) {
         return paths.stream().anyMatch(OutputCases::isInput);
     }

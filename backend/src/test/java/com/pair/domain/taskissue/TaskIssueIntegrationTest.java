@@ -65,4 +65,29 @@ class TaskIssueIntegrationTest extends BearerIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("IN_REVIEW"));
     }
+
+    @Test
+    void 언어판에서_낸_건의는_기준_과제로_모이고_언어가_표시된다() throws Exception {
+        String variant = TestTasks.SELF_DEV + "-py";
+        var v = new com.pair.domain.task.entity.Task(9301L, variant, "언어판", "DEV", 60, com.pair.domain.task.entity.Task.Usage.SELF,
+                com.pair.domain.task.entity.Task.Status.OPEN, null, 1L, java.time.Instant.now());
+        v.setContent("설명", "요구사항", "{}");
+        v.setBaseTaskId(1L);
+        tasks.save(v);
+        try {
+            mvc.perform(post("/api/task-issues").header("Authorization", "Bearer " + member.token())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(("{\"taskId\":\"%s\",\"category\":\"QUESTION_ERROR\",\"message\":\"Python 판 시작 코드가 이상합니다.\"}").formatted(variant)))
+                    .andExpect(status().isOk());
+            jdbc.update("update users set role = 'ADMIN' where user_id = ?", member.user().id());
+            mvc.perform(get("/api/admin/task-issues").header("Authorization", "Bearer " + member.token()).param("taskId", TestTasks.SELF_DEV))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements").value(1))
+                    .andExpect(jsonPath("$.items[0].taskId").value(TestTasks.SELF_DEV))
+                    .andExpect(jsonPath("$.items[0].language").isNotEmpty());
+        } finally {
+            jdbc.update("delete from task_issue_reports where task_id = 9301");
+            tasks.findByCode(variant).ifPresent(tasks::delete);
+        }
+    }
 }

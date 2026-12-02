@@ -3,6 +3,7 @@ package com.pair.domain.taskgen.repository;
 import com.pair.domain.task.dto.AiLimitsDto;
 import com.pair.domain.taskgen.dto.BizDraftDto;
 import com.pair.domain.taskgen.dto.DevDraftDto;
+import com.pair.domain.taskgen.dto.OutputCaseDto;
 import com.pair.domain.taskgen.dto.LanguageVariantDto;
 import com.pair.domain.taskgen.service.BizCheckService;
 import com.pair.domain.taskgen.service.PdfService;
@@ -49,6 +50,7 @@ import com.pair.domain.task.repository.TaskFileRepository;
 import com.pair.domain.task.entity.TaskQuestion;
 import com.pair.domain.task.repository.TaskQuestionRepository;
 import com.pair.domain.task.entity.Task;
+import com.pair.infra.sandbox.OutputCases;
 import com.pair.domain.task.repository.TaskRepository;
 
 /**
@@ -65,6 +67,8 @@ import com.pair.domain.task.repository.TaskRepository;
 public class GeneratedTaskRepository {
 
     public static final String REPORT_PATH = "_gen/report.json";
+    /** 출력 비교형 사례 계획(번호 이름 → 무엇을 보는지, 결함 겨냥, 근거, 모델이 지은 이름). 검수용 숨김. 사례 파일 이름은 번호만 쓴다 */
+    public static final String CASES_PATH = "_gen/cases.json";
     public static final String SOLUTION_DIR = "_gen/solution/";
 
     /** DEV 과제 공통 후속 질문 (order-deadlock 시드와 같은 문구) */
@@ -172,13 +176,18 @@ public class GeneratedTaskRepository {
         return code;
     }
 
-    /** 시작 코드·공개 테스트(보임), 숨은 테스트(앞의 test/ 를 뗌), 정답 설명, 정답 코드 */
+    /** 시작 코드·공개 테스트(보임), 숨은 테스트(앞의 test/ 를 뗌) 또는 숨은 사례(cases/…), 정답 설명, 정답 코드 */
     private List<TaskFile> devRows(long id, DevDraftDto d) {
         List<TaskFile> rows = new ArrayList<>();
-        for (var f : d.files()) rows.add(file(id, f.path(), f.content(), TaskFile.VISIBLE, false));
-        for (var f : d.hiddenTests()) rows.add(file(id, f.path().substring("test/".length()), f.content(), TaskFile.HIDDEN, true));
+        // 출력 비교형: Main 과 공개 사례는 읽기 전용, 숨은 사례(cases/required_…, optional_…)는 경로 그대로 HIDDEN. 테스트형: 숨은 테스트는 앞의 test/ 를 뗀다
+        for (var f : d.files()) rows.add(file(id, f.path(), f.content(), TaskFile.VISIBLE, d.outputTask() && OutputCases.isFixed(f.path())));
+        for (var f : d.hiddenTests()) rows.add(file(id, f.path().startsWith("test/") ? f.path().substring("test/".length()) : f.path(), f.content(), TaskFile.HIDDEN, true));
         rows.add(file(id, "answer.md", d.answer(), TaskFile.HIDDEN, true));
         for (var f : d.solution()) rows.add(file(id, SOLUTION_DIR + f.path() + ".txt", f.content(), TaskFile.HIDDEN, true));
+        if (d.outputTask()) {
+            rows.add(file(id, CASES_PATH, toJson(d.cases().stream().map(OutputCaseDto::planOnly).toList()),
+                    TaskFile.HIDDEN, true));
+        }
         return rows;
     }
 
@@ -440,7 +449,8 @@ public class GeneratedTaskRepository {
      * 파일은 피한다. 설명·요구사항이 이름을 대는 src 파일(호출하는 쪽)을 먼저, 없으면 결함과 상관없는 첫 src 파일, 그것도 없으면 첫 src 파일
      */
     static String openFile(DevDraftDto d) {
-        List<String> src = d.files().stream().map(DevDraftDto.FileDraft::path).filter(p -> p.startsWith("src/") && SourceLanguage.isAnySource(p)).toList();
+        List<String> src = d.files().stream().map(DevDraftDto.FileDraft::path)
+                .filter(p -> p.startsWith("src/") && SourceLanguage.isAnySource(p) && !(d.outputTask() && OutputCases.isFixed(p))).toList();
         String flaws = d.hiddenFlaws() == null ? "" : d.hiddenFlaws().stream().map(f -> f.description() + " " + f.verifyWith()).reduce("", String::concat);
         String text = String.join("\n", d.description() == null ? List.of() : d.description()) + "\n" + String.join("\n", d.requirements() == null ? List.of() : d.requirements());
         java.util.Optional<String> test = d.files().stream().map(DevDraftDto.FileDraft::path).filter(p -> p.startsWith("test/") && SourceLanguage.isAnySource(p) && !named(flaws, p)).findFirst();

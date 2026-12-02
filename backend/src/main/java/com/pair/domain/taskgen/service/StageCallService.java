@@ -54,6 +54,7 @@ final class StageCallService {
         String name = label == null ? stage.name() : stage.name() + ":" + label;
         String hash = null;
         int nth = 0;
+        String cacheKey = cacheKey(stage);
         if (saved != null) {
             hash = JobCallService.hash(cfg.model(), cfg.effort(), cfg.maxTokens(), system, user, type.getName());
             nth = saved.nextNth(hash);
@@ -79,7 +80,7 @@ final class StageCallService {
                 directReason = BatchCallService.DEADLINE;
             } else {
                 var reply = window.submit(new BatchCallService.Request(saved.jobId(), stage.name(), label, hash, nth, cfg.model(), system, user, type,
-                        cfg.maxTokens(), cfg.effort(), BatchCallService.isReview(stage)));
+                        cfg.maxTokens(), cfg.effort(), BatchCallService.isReview(stage), cacheKey));
                 if (reply.answered()) {
                     var u = new StageUsageDto(name, cfg.model(), cfg.effort(), reply.inputTokens(), reply.outputTokens(), Math.round(reply.waitedMs() / 1000.0), "",
                             StageUsageDto.BATCH, reply.waitedMs(), "", reply.cachedInputTokens(), reply.cacheWriteTokens());
@@ -100,7 +101,7 @@ final class StageCallService {
             }
         }
         try {
-            out = ai.generate(cfg.model(), system, user, type, cfg.maxTokens(), cfg.effort());
+            out = ai.generate(cfg.model(), system, user, type, cfg.maxTokens(), cfg.effort(), cacheKey);
         } catch (com.pair.infra.ai.OutputLimitException e) {
             // 추론 강도를 낮춰도 출력 한도에서 끊김: 버린 토큰도 비용으로 남기고, 생성 단계면 단계 실패로 넘겨 그 단계부터 다시 만들게 한다(관문 단계는 예전처럼)
             usage.add(new StageUsageDto(name, cfg.model(), cfg.effort(), e.inputTokens(), e.outputTokens(), Math.round((System.nanoTime() - started) / 1e9), OUTPUT_LIMIT_FAILED));
@@ -130,7 +131,8 @@ final class StageCallService {
 
     /** 출력 한도 끊김을 단계 실패로 넘기는 생성 단계(관문·점검 단계는 넘기지 않는다) */
     private static final java.util.Set<TaskPipelineService.Stage> GENERATION = java.util.EnumSet.of(TaskPipelineService.Stage.BLUEPRINT, TaskPipelineService.Stage.WRITING,
-            TaskPipelineService.Stage.CODE, TaskPipelineService.Stage.QUESTIONS, TaskPipelineService.Stage.ANSWER, TaskPipelineService.Stage.FILLER);
+            TaskPipelineService.Stage.CODE, TaskPipelineService.Stage.QUESTIONS, TaskPipelineService.Stage.ANSWER, TaskPipelineService.Stage.CASES,
+            TaskPipelineService.Stage.FILLER);
 
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
 
@@ -146,6 +148,15 @@ final class StageCallService {
     /** 지금까지 부른 호출의 비용($) */
     double cost() {
         return cost(props, usage);
+    }
+
+    /**
+     * OpenAI prompt_cache_key. 설계도는 모든 작업이 같은 시스템 앞부분을 쓰므로 직군별로 하나, 나머지는 같은 작업의 호출끼리 같은 서버로 가도록 작업마다 하나.
+     * 작업 정보가 없으면(저장 안 하는 호출) 키를 달지 않는다
+     */
+    private String cacheKey(TaskPipelineService.Stage stage) {
+        if (stage == TaskPipelineService.Stage.BLUEPRINT) return dev ? "bp-dev" : "bp-biz";
+        return saved == null ? null : saved.jobId();
     }
 
     static double cost(TaskGenProperties props, List<StageUsageDto> usage) {
