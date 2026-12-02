@@ -48,7 +48,7 @@ final class OutputCaseService {
     static final String PLAN_CHECK = "계획한 기대 결과와 실제 출력";
 
     private static final Pattern SAMPLE_NAME = Pattern.compile("sample_\\d+");
-    private static final Pattern HIDDEN_NAME = Pattern.compile("(required|optional)_[a-z][a-z0-9_]*_\\d+");
+    private static final Pattern HIDDEN_NAME = Pattern.compile("(required|optional)_\\d+");
     private static final Pattern API = Pattern.compile("^\\s*(기존|추가)\\s*:\\s*([A-Za-z_]\\w*)\\.([a-z]\\w*)\\s*\\((.*)\\)\\s*(?::\\s*(.+?))?\\s*$");
     private static final Pattern INT = Pattern.compile("-?\\d{1,18}");
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
@@ -228,7 +228,7 @@ final class OutputCaseService {
         for (var c : plans) {
             String n = c.name() == null ? "" : c.name();
             if (!SAMPLE_NAME.matcher(n).matches() && !HIDDEN_NAME.matcher(n).matches()) {
-                bad.add("사례 이름 " + n + " 은 sample_N, required_규칙_N, optional_경계_N 꼴(영문 소문자·숫자·밑줄)이어야 합니다");
+                bad.add("사례 이름 " + n + " 은 sample_, required_, optional_ 로 시작해야 합니다(번호는 코드가 붙인다)");
             }
             if (!names.add(n)) bad.add("사례 이름이 겹칩니다: " + n);
             if (blank(c.situation()) || blank(c.expected())) bad.add("사례 " + n + " 에 situation 과 expected 가 있어야 합니다");

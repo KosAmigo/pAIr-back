@@ -48,7 +48,7 @@ class OutputSoloAndGatesTest {
     void soloPromptForOutputTask() {
         String prompt = SoloSolveService.prompt(d);
         assertThat(prompt).contains(SoloSolveService.OUTPUT_REQUEST, "[파일 cases/sample_1.in]", "[파일 cases/my_1.in]", "[파일 src/Main.java]")
-                .doesNotContain("공개 테스트", "required_settlement_1");
+                .doesNotContain("공개 테스트", "required_1");
     }
 
     @Test
@@ -56,7 +56,7 @@ class OutputSoloAndGatesTest {
     void gateInputs() {
         var bp = BlueprintService.normalized(OutputTaskFixtures.blueprint().toBlueprint(), false);
         String backing = TaskReviewService.devInput(TaskReviewService.Check.BACKING, OutputTaskFixtures.FORM, bp, d);
-        assertThat(backing).startsWith(TaskReviewService.OUTPUT_MODE).contains(TaskReviewService.OUTPUT_CASES_MARK, "사례 required_settlement_1", "[입력]\nADD 가방 23456 1", "[기대 출력]\n230")
+        assertThat(backing).startsWith(TaskReviewService.OUTPUT_MODE).contains(TaskReviewService.OUTPUT_CASES_MARK, "사례 required_1", "[입력]\nADD 가방 23456 1", "[기대 출력]\n230")
                 .doesNotContain("테스트 본문", TaskReviewService.CASES_MARK);
         String alt = TaskReviewService.devInput(TaskReviewService.Check.ALT, OutputTaskFixtures.FORM, bp, d);
         assertThat(alt).startsWith(TaskReviewService.OUTPUT_MODE).contains("[숨은 사례(입력과 기대 출력)]", "[공식 정답 풀이 src/order/RewardPolicy.java]");
@@ -83,7 +83,7 @@ class OutputSoloAndGatesTest {
         var strict = gen.altRun(noSamples, List.of(new FileDraft("src/order/RewardPolicy.java", OutputTaskFixtures.POLICY_FIXED)));
         assertThat(strict.violations()).singleElement().satisfies(v -> {
             assertThat(v.item()).isEqualTo("M2");
-            assertThat(v.quote()).contains("required_payable_1", "기대 출력 `19840`", "검수자 풀이 출력 `ERROR`");
+            assertThat(v.quote()).contains("required_3", "기대 출력 `19840`", "검수자 풀이 출력 `ERROR`");
         });
     }
 }

@@ -71,7 +71,7 @@ class OutputCheckServiceTest {
         GenCheckResultDto r = of(run(draft(runner, fixedStart, OutputTaskFixtures.answer())), OutputCheckService.START_FLAW);
 
         assertThat(r.ok()).isFalse();
-        assertThat(r.detail()).contains("required_settlement_1", "시작 코드에서도 기대 출력과 같습니다", "`ADD 가방 23456 1`");
+        assertThat(r.detail()).contains("required_1", "시작 코드에서도 기대 출력과 같습니다", "`ADD 가방 23456 1`");
         assertThat(DevOutputRunService.owners(r, List.of())).isEqualTo(EnumSet.of(Stage.CODE, Stage.CASES));
     }
 
@@ -99,7 +99,7 @@ class OutputCheckServiceTest {
         GenCheckResultDto r = of(run(draft(runner, OutputTaskFixtures.code(), answerWith(wrongAlt, OutputTaskFixtures.answer().wrongFixes()))), OutputCheckService.ALT);
 
         assertThat(r.ok()).isFalse();
-        assertThat(r.detail()).contains("다른 풀이 1", "required_settlement_1", "기대 출력 `230`", "이 풀이 출력 `235`");
+        assertThat(r.detail()).contains("다른 풀이 1", "required_1", "기대 출력 `230`", "이 풀이 출력 `235`");
     }
 
     @Test
@@ -125,7 +125,7 @@ class OutputCheckServiceTest {
     void fakeImplementationMustBeCaught() {
         DevDraftDto d = draft(runner);
         // 결제액 사례를 모두 optional 로 바꾼 사례 목록: 상수 가짜를 required 가 못 잡는다
-        var cases = d.cases().stream().map(c -> c.name().startsWith("required_payable") ? new com.pair.domain.taskgen.dto.OutputCaseDto(c.name().replace("required_", "optional_"), c.target(),
+        var cases = d.cases().stream().map(c -> java.util.Set.of("required_3", "required_4").contains(c.name()) ? new com.pair.domain.taskgen.dto.OutputCaseDto(c.name().replace("required_", "optional_"), c.target(),
                 c.targetsFlaw(), c.basis(), c.input(), c.expected()) : c).toList();
         DevDraftDto weak = d.withOutputFields(d.commandList(), cases);
         GenCheckResultDto r = OutputCheckService.fake(runner, new OutputRunService(runner, weak));

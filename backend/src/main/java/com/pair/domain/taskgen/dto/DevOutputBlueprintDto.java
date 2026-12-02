@@ -26,7 +26,7 @@ public record DevOutputBlueprintDto(
         List<BlueprintDto.Filler> fillers) {
 
     /**
-     * 사례 계획 하나. name = sample_N / required_규칙_N / optional_경계_N, situation = 어떤 입력으로 무엇을 보는지(명령과 핵심 값),
+     * 사례 계획 하나. name = sample_N / required_규칙_N / optional_경계_N(받은 뒤 코드가 sample_N, required_N, optional_N 으로 번호만 다시 붙인다), situation = 어떤 입력으로 무엇을 보는지(명령과 핵심 값),
      * expected = 기대하는 출력(계획. 실제 .out 은 정답 실행으로 만든다), basis = 기대 결과를 정하는 사실 문장(sample 은 빈 값),
      * targetsFlaw = 결함을 겨누는가(시작 코드에서 출력이 달라야 함)
      */

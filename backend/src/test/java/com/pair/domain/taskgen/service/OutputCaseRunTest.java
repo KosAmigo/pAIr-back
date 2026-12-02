@@ -42,9 +42,9 @@ class OutputCaseRunTest {
         OutputCaseService.Outputs start = OutputCaseService.run(runner, code, List.of(), main, cases());
 
         assertThat(solved.compiled()).isTrue();
-        assertThat(solved.outputs()).containsEntry("sample_1", "200\n19500").containsEntry("required_settlement_1", "230")
-                .containsEntry("required_mixed_1", "190").containsEntry("required_payable_2", "23300").containsEntry("optional_small_item_1", "0");
-        assertThat(start.outputs()).containsEntry("sample_1", "200\nERROR").containsEntry("required_settlement_1", "235").containsEntry("optional_small_item_1", "9");
+        assertThat(solved.outputs()).containsEntry("sample_1", "200\n19500").containsEntry("required_1", "230")
+                .containsEntry("required_2", "190").containsEntry("required_4", "23300").containsEntry("optional_1", "0");
+        assertThat(start.outputs()).containsEntry("sample_1", "200\nERROR").containsEntry("required_1", "235").containsEntry("optional_1", "9");
     }
 
     @Test
@@ -56,7 +56,7 @@ class OutputCaseRunTest {
 
         DevDraftDto d = run.create(s -> {});
 
-        assertThat(d.cases()).extracting(c -> c.name() + "=" + c.expected()).contains("sample_2=9000\n", "required_payable_1=19840\n", "optional_full_points_1=0\n");
+        assertThat(d.cases()).extracting(c -> c.name() + "=" + c.expected()).contains("sample_2=9000\n", "required_3=19840\n", "optional_2=0\n");
         assertThat(run.checks()).filteredOn(c -> c.name().equals(OutputCaseService.REPRO_CHECK) || c.name().equals(OutputCaseService.START_COMPILE_CHECK)
                 || c.name().equals(OutputCaseService.CASE_INPUT_CHECK) || c.name().equals(OutputCaseService.PLAN_CHECK)).hasSize(4).allMatch(GenCheckResultDto::ok);
     }

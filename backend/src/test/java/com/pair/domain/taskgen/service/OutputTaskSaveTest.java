@@ -68,18 +68,25 @@ class OutputTaskSaveTest extends ExamIntegrationTest {
         assertThat(row(rows, "cases/my_1.in").isReadOnly()).isFalse();
         assertThat(row(rows, "cases/my_1.in").getContent()).isEmpty();
         assertThat(row(rows, "NOTES.md").isReadOnly()).isFalse();
-        assertThat(row(rows, "cases/required_settlement_1.in").getVisibility()).isEqualTo(TaskFile.HIDDEN);
-        assertThat(row(rows, "cases/required_settlement_1.out").getContent()).isEqualTo("230\n");
-        assertThat(row(rows, "cases/optional_small_item_1.out").getVisibility()).isEqualTo(TaskFile.HIDDEN);
+        assertThat(row(rows, "cases/required_1.in").getVisibility()).isEqualTo(TaskFile.HIDDEN);
+        assertThat(row(rows, "cases/required_1.out").getContent()).isEqualTo("230\n");
+        assertThat(row(rows, "cases/optional_1.out").getVisibility()).isEqualTo(TaskFile.HIDDEN);
         assertThat(rows).extracting(TaskFile::getPath).noneMatch(p -> p.startsWith("test/") || p.startsWith("order/"));
         assertThat(rows.stream().filter(f -> f.getPath().startsWith("cases/") && TaskFile.HIDDEN.equals(f.getVisibility()))).hasSize(12);
         assertThat(row(rows, GeneratedTaskRepository.SOLUTION_DIR + "src/order/RewardPolicy.java.txt").getVisibility()).isEqualTo(TaskFile.HIDDEN);
         assertThat(row(rows, "answer.md").getVisibility()).isEqualTo(TaskFile.HIDDEN);
+        // 사례 파일 이름은 번호만, 무엇을 보는지(계획)는 숨김 _gen/cases.json 에만
+        TaskFile plans = row(rows, GeneratedTaskRepository.CASES_PATH);
+        assertThat(plans.getVisibility()).isEqualTo(TaskFile.HIDDEN);
+        assertThat(plans.getContent()).contains("\"name\":\"required_1\"", "\"targetsFlaw\":true").doesNotContain("\"input\":\"");
     }
 
     @Test
     void restoredDraftEqualsSaved() {
-        DevDraftDto d = draft("out-roundtrip");
+        DevDraftDto base = draft("out-roundtrip");
+        var labeled = base.cases().stream().map(c -> new com.pair.domain.taskgen.dto.OutputCaseDto(c.name(), c.target(), c.targetsFlaw(), c.basis(), c.input(),
+                c.expected(), "계획-" + c.name())).toList();
+        DevDraftDto d = base.withOutputFields(base.commandList(), labeled);
         String code = save(d);
 
         DevDraftDto back = restore.restore(code).draft();

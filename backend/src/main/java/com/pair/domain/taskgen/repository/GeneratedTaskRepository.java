@@ -3,6 +3,7 @@ package com.pair.domain.taskgen.repository;
 import com.pair.domain.task.dto.AiLimitsDto;
 import com.pair.domain.taskgen.dto.BizDraftDto;
 import com.pair.domain.taskgen.dto.DevDraftDto;
+import com.pair.domain.taskgen.dto.OutputCaseDto;
 import com.pair.domain.taskgen.dto.LanguageVariantDto;
 import com.pair.domain.taskgen.service.BizCheckService;
 import com.pair.domain.taskgen.service.PdfService;
@@ -66,6 +67,8 @@ import com.pair.domain.task.repository.TaskRepository;
 public class GeneratedTaskRepository {
 
     public static final String REPORT_PATH = "_gen/report.json";
+    /** 출력 비교형 사례 계획(번호 이름 → 무엇을 보는지, 결함 겨냥, 근거, 모델이 지은 이름). 검수용 숨김. 사례 파일 이름은 번호만 쓴다 */
+    public static final String CASES_PATH = "_gen/cases.json";
     public static final String SOLUTION_DIR = "_gen/solution/";
 
     /** DEV 과제 공통 후속 질문 (order-deadlock 시드와 같은 문구) */
@@ -181,6 +184,10 @@ public class GeneratedTaskRepository {
         for (var f : d.hiddenTests()) rows.add(file(id, f.path().startsWith("test/") ? f.path().substring("test/".length()) : f.path(), f.content(), TaskFile.HIDDEN, true));
         rows.add(file(id, "answer.md", d.answer(), TaskFile.HIDDEN, true));
         for (var f : d.solution()) rows.add(file(id, SOLUTION_DIR + f.path() + ".txt", f.content(), TaskFile.HIDDEN, true));
+        if (d.outputTask()) {
+            rows.add(file(id, CASES_PATH, toJson(d.cases().stream().map(OutputCaseDto::planOnly).toList()),
+                    TaskFile.HIDDEN, true));
+        }
         return rows;
     }
 

@@ -27,7 +27,13 @@ final class OutputTaskFixtures {
 
     static final TaskGenRequest FORM = new TaskGenRequest("DEV", "주문 적립금", "반올림 단위", "SELF", 20);
 
+    /** 설계도 단계가 받은 뒤의 모양: 좋은 예에 기계적 수정(사례 이름 번호 등)을 한 것 */
     static DevOutputBlueprintDto blueprint() {
+        return OutputBlueprintFixService.fix(rawBlueprint(), FORM.minutes(), Map.of(), new java.util.ArrayList<>()).blueprint();
+    }
+
+    /** 프롬프트의 좋은 예 그대로(모델이 지은 사례 이름) */
+    static DevOutputBlueprintDto rawBlueprint() {
         try {
             return new ObjectMapper().readValue(OutputPromptService.DEV_OUTPUT_EXAMPLE, DevOutputBlueprintDto.class);
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
@@ -131,12 +137,12 @@ final class OutputTaskFixtures {
         Map<String, String> m = new LinkedHashMap<>();
         m.put("sample_1", "ADD 노트 10000 2\nPOINTS\nPAYABLE 500");
         m.put("sample_2", "ADD 펜 3000 1\nADD 공책 2000 3\nPAYABLE 0");
-        m.put("required_settlement_1", "ADD 가방 23456 1\nPOINTS");
-        m.put("required_mixed_1", "ADD 모자 15550 1\nADD 양말 4480 1\nPOINTS");
-        m.put("required_payable_1", "ADD 모자 15550 1\nADD 양말 4480 1\nPAYABLE 190");
-        m.put("required_payable_2", "ADD 노트 10000 2\nADD 컵 4500 1\nPAYABLE 1200");
-        m.put("optional_small_item_1", "ADD 엽서 900 1\nPOINTS");
-        m.put("optional_full_points_1", "ADD 노트 10000 1\nPAYABLE 10000");
+        m.put("required_1", "ADD 가방 23456 1\nPOINTS");
+        m.put("required_2", "ADD 모자 15550 1\nADD 양말 4480 1\nPOINTS");
+        m.put("required_3", "ADD 모자 15550 1\nADD 양말 4480 1\nPAYABLE 190");
+        m.put("required_4", "ADD 노트 10000 2\nADD 컵 4500 1\nPAYABLE 1200");
+        m.put("optional_1", "ADD 엽서 900 1\nPOINTS");
+        m.put("optional_2", "ADD 노트 10000 1\nPAYABLE 10000");
         return m;
     }
 

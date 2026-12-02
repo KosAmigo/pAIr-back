@@ -215,7 +215,7 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
         if (draft.wrongFixes() != null) m.put("wrongFixReasons", draft.wrongFixes().stream().map(DevDraftDto.WrongFix::reason).toList());
         if (draft.outputTask()) { // 복원(DevDraftRestoreService)이 다시 읽는다. 입력·기대 출력은 사례 파일에 있어 계획 정보만 둔다
             m.put("commandList", draft.commandList());
-            m.put("outputCases", draft.cases().stream().map(c -> new OutputCaseDto(c.name(), c.target(), c.targetsFlaw(), c.basis(), null, null)).toList());
+            m.put("outputCases", draft.cases().stream().map(OutputCaseDto::planOnly).toList());
         }
         return m;
     }

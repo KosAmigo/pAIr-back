@@ -109,6 +109,11 @@ public interface TaskPipelineService<D> {
             return List.of();
         }
 
+        /** 설계도 기계적 수정·부분 수정 기록(report blueprintFixes). 단계별 생성이 아니면 빈 목록 */
+        default List<String> blueprintFixes() {
+            return List.of();
+        }
+
         /** failed 로 redo 하면 설계도부터 다시 만드는가(설계도 문제이거나 어느 단계 탓인지 모를 때). 단계별 생성이 아니면 false */
         default boolean restartsFrom(List<GenCheckResultDto> failed) {
             return false;

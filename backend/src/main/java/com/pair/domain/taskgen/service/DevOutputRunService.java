@@ -48,6 +48,8 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
     private final String notesFormat = NotesFormatService.pick(new Random());
 
     private DevOutputBlueprintDto plan;
+    /** 번호 이름 → 설계도에서 모델이 지은 이름 */
+    private Map<String, String> planNames = Map.of();
     private DevWritingDto writing;
     private DevCodeDto code;
     private DevOutputAnswerDto answer;
@@ -139,7 +141,14 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
     private BlueprintDto blueprint(String feedback) {
         String system = TaskPromptService.devOutputBlueprint(form.minutes(), TaskPromptService.outputDepth(form.minutes(), e6), e6);
         String user = DevPipelineService.blueprintInput(form, notesFormat, feedback) + LanguageRuleService.blueprintLine();
-        return blueprintWithRetries(system, user, DevOutputBlueprintDto.class, this::received, false);
+        return blueprintWithRetries(system, user, DevOutputBlueprintDto.class, this::fixed, this::received, false);
+    }
+
+    /** 기계적 수정(사례 이름 번호, 핵심어, 명령 이름, javaImport). 모델이 지은 사례 이름은 planNames 에 기억해 숨김 _gen/ 에만 남긴다 */
+    private DevOutputBlueprintDto fixed(DevOutputBlueprintDto o) {
+        OutputBlueprintFixService.Fixed f = OutputBlueprintFixService.fix(o, form.minutes(), planNames, blueprintFixes);
+        planNames = f.planNames();
+        return f.blueprint();
     }
 
     /** 받은 설계도: 명령 목록의 빈 칸을 정리해 두고 공통 설계도로 바꾼다(재시도마다 마지막 것이 남는다) */
@@ -263,7 +272,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
 
     /** 계획에서 만든 빈 사례 목록(입력·기대 출력 없음) */
     private List<OutputCaseDto> planned() {
-        return plan.plans().stream().map(p -> new OutputCaseDto(p.name(), p.situation(), p.targetsFlaw(), p.basis(), null, null)).toList();
+        return plan.plans().stream().map(p -> new OutputCaseDto(p.name(), p.situation(), p.targetsFlaw(), p.basis(), null, null, planNames.get(p.name()))).toList();
     }
 
     private CaseInputDto writeInputs(List<OutputCaseDto> wanted, String feedback) {

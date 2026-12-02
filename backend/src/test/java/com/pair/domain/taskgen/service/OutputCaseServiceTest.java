@@ -74,7 +74,7 @@ class OutputCaseServiceTest {
     @Test
     @DisplayName("사례 개수가 제한 시간 기준과 다르면 걸린다")
     void countsChecked() {
-        assertThat(problems(withCases(casesReplacing("optional_full_points_1", null)))).anyMatch(p -> p.contains("optional 2개"));
+        assertThat(problems(withCases(casesReplacing("optional_2", null)))).anyMatch(p -> p.contains("optional 2개"));
         assertThat(OutputCaseService.counts(40)).containsExactly(2, 6, 3);
         assertThat(OutputCaseService.counts(60)).containsExactly(3, 8, 4);
     }
@@ -85,14 +85,14 @@ class OutputCaseServiceTest {
         var flawSample = new CasePlan("sample_2", "ADD 가방 23456 1, POINTS", "230", "", true);
         assertThat(problems(withCases(casesReplacing("sample_2", flawSample)))).anyMatch(p -> p.contains("sample_2") && p.contains("결함"));
 
-        var flawWithAdded = new CasePlan("required_payable_2", "ADD 가방 23456 1, PAYABLE 0", "23456", EXAMPLE.cases().get(4).basis(), true);
-        assertThat(problems(withCases(casesReplacing("required_payable_2", flawWithAdded)))).anyMatch(p -> p.contains("required_payable_2") && p.contains("PAYABLE"));
+        var flawWithAdded = new CasePlan("required_4", "ADD 가방 23456 1, PAYABLE 0", "23456", EXAMPLE.cases().get(4).basis(), true);
+        assertThat(problems(withCases(casesReplacing("required_4", flawWithAdded)))).anyMatch(p -> p.contains("required_4") && p.contains("PAYABLE"));
 
         List<CasePlan> noFlaw = EXAMPLE.cases().stream().map(c -> new CasePlan(c.name(), c.situation(), c.expected(), c.basis(), false)).toList();
         assertThat(problems(withCases(noFlaw))).anyMatch(p -> p.contains("targetsFlaw=true"));
 
         var badName = new CasePlan("Required-Payable", "ADD 노트 1000 1, PAYABLE 0", "1000", EXAMPLE.cases().get(4).basis(), false);
-        assertThat(problems(withCases(casesReplacing("required_payable_2", badName)))).anyMatch(p -> p.contains("Required-Payable"));
+        assertThat(problems(withCases(casesReplacing("required_4", badName)))).anyMatch(p -> p.contains("Required-Payable"));
     }
 
     @Test

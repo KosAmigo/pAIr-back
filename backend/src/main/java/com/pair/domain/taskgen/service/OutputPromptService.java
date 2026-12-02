@@ -78,7 +78,7 @@ final class OutputPromptService {
     static final String CHECK_DEV_OUTPUT = """
             7. api is not empty; every item is "기존: …" or "추가: …" of commandList.className, shaped "Class.method(Type name, …): ReturnType", with no "{", "}" or ";".
             8. commandList: javaImport = "<package>.<className>"; command names upper-case and unique; every command's method is in api with the same number of parameters and matching types (INT=long, STRING=String, DATE=LocalDate, DATETIME=LocalDateTime, BOOL=boolean); each QUERY output fits the return type (INT=long/int, BOOL=boolean, STRING=String, LIST=List<…>); every 추가 method has a command.
-            9. Case counts are exactly those under [Cases]; names are sample_N, required_<rule>_N, optional_<boundary>_N (lowercase ASCII, digits, underscores), all different; every case has situation and expected; every hidden case has basis.
+            9. Case counts are exactly those under [Cases]; names are sample_N, required_<rule>_N, optional_<boundary>_N (lowercase ASCII, digits, underscores; code renumbers them to sample_1, required_1, optional_1… afterwards and updates caughtBy and separatedBy), all different; every case has situation and expected; every hidden case has basis.
             10. No sample has targetsFlaw=true; at least one required case has targetsFlaw=true; every flaws.caughtBy is such a required case; every flaw with wrongAnswer has separatedBy = a different hidden case.
             11. Every 추가 command name appears in the situation of at least one sample and one required case; no case with targetsFlaw=true uses a 추가 command.
             12. No case basis equals or contains a judgment option fact.

@@ -209,7 +209,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
         private BlueprintDto blueprint(String feedback) {
             String system = TaskPromptService.blueprint(false, form.minutes(), TaskPromptService.stageDepth(false, form.minutes(), e6), e6);
             String user = blueprintInput(form, notesFormat, feedback) + LanguageRuleService.blueprintLine();
-            return blueprintWithRetries(system, user, com.pair.domain.taskgen.dto.DevBlueprintDto.class, com.pair.domain.taskgen.dto.DevBlueprintDto::toBlueprint, false);
+            return blueprintWithRetries(system, user, com.pair.domain.taskgen.dto.DevBlueprintDto.class, java.util.function.UnaryOperator.identity(), com.pair.domain.taskgen.dto.DevBlueprintDto::toBlueprint, false);
         }
 
         /** 설계도 코드 검사 + (E6·M6 켜짐) 필요한 묶음·관련 적은 자료 목록 검사 */

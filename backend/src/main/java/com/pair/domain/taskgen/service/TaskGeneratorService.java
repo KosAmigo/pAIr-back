@@ -419,7 +419,7 @@ public abstract class TaskGeneratorService<D> {
         usage.addAll(EXTRA_USAGE.get());
         Map<String, Object> detail = GenReportService.details(new GenReportService.Input(props, staged, details(draft), extra, usage, RUN_TALLY.get(), results,
                 attempts, budget.cap(), budget.capStopped(), budget.costEstimates(), gateRounds, regenerations, budget.budgetRecord(), warnLog, outputLimitLog,
-                run.blueprintRetries(), run.redone(), budget.capBasis()));
+                run.blueprintRetries(), run.blueprintFixes(), run.redone(), budget.capBasis()));
         long in = usage.stream().mapToLong(StageUsageDto::inputTokens).sum();
         long out = usage.stream().mapToLong(StageUsageDto::outputTokens).sum();
 

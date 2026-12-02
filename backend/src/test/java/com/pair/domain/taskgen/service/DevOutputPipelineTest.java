@@ -80,8 +80,8 @@ class DevOutputPipelineTest {
         assertThat(content(d.files(), "cases/sample_1.out")).isEqualTo("200\n19500\n");
         assertThat(content(d.files(), "cases/my_1.in")).isEmpty();
         assertThat(paths(d.hiddenTests())).hasSize(12).allMatch(p -> p.startsWith("cases/required_") || p.startsWith("cases/optional_"));
-        assertThat(content(d.hiddenTests(), "cases/required_settlement_1.out")).isEqualTo("230\n");
-        assertThat(content(d.hiddenTests(), "cases/required_mixed_1.out")).isEqualTo("190\n");
+        assertThat(content(d.hiddenTests(), "cases/required_1.out")).isEqualTo("230\n");
+        assertThat(content(d.hiddenTests(), "cases/required_2.out")).isEqualTo("190\n");
         assertThat(d.files().stream().map(FileDraft::path)).noneMatch(p -> p.startsWith("test/"));
         assertThat(d.solution()).extracting(FileDraft::path).containsExactly("src/order/OrderCheckout.java", "src/order/RewardPolicy.java");
         assertThat(d.cases()).hasSize(8).allMatch(c -> c.expected() != null && c.input() != null);
@@ -117,16 +117,16 @@ class DevOutputPipelineTest {
     @Test
     @DisplayName("읽히지 않는 입력은 그 사례만 이유와 함께 다시 쓰게 한다")
     void rewritesOnlyBadCase() {
-        StageAi ai = ai(OutputTaskFixtures.caseInputs(Map.of("sample_2", "ADD 펜 3,000원 1\nPAYABLE 0", "required_mixed_1", "ADD 모자 15550 1")),
+        StageAi ai = ai(OutputTaskFixtures.caseInputs(Map.of("sample_2", "ADD 펜 3,000원 1\nPAYABLE 0", "required_2", "ADD 모자 15550 1")),
                 new CaseInputDto(List.of(new CaseInputDto.Item("sample_2", OutputTaskFixtures.INPUTS.get("sample_2")),
-                        new CaseInputDto.Item("required_mixed_1", OutputTaskFixtures.INPUTS.get("required_mixed_1")))));
+                        new CaseInputDto.Item("required_2", OutputTaskFixtures.INPUTS.get("required_2")))));
         var run = run(ai, new FakeRunner());
 
         DevDraftDto d = run.create(s -> {});
 
         assertThat(ai.order.stream().filter(t -> t == CaseInputDto.class)).hasSize(2);
         String retry = ai.users.get(ai.order.lastIndexOf(CaseInputDto.class));
-        assertThat(retry).contains("sample_2", "INT 모양이 아닙니다", "required_mixed_1", "조회 명령이 없어").doesNotContain("required_settlement_1:");
+        assertThat(retry).contains("sample_2", "INT 모양이 아닙니다", "required_2", "조회 명령이 없어").doesNotContain("required_1:");
         assertThat(content(d.files(), "cases/sample_2.out")).isEqualTo("9000\n");
         assertThat(check(run, OutputCaseService.CASE_INPUT_CHECK).ok()).isTrue();
         assertThat(check(run, OutputCaseService.PLAN_CHECK).ok()).isTrue();

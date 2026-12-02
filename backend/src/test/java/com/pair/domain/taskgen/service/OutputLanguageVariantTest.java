@@ -96,7 +96,7 @@ class OutputLanguageVariantTest {
         assertThat(py.passed()).isTrue();
         assertThat(py.attempts()).isEqualTo(2);
         String retry = ai.inputs.stream().filter(i -> i.contains("Python 로 옮겨")).toList().get(1);
-        assertThat(retry).contains(EquivalenceCheckService.OUT_SOLVED, "required_settlement_1", "`ADD 가방 23456 1`", "기대 출력 `230`", "번역 출력 `235`");
+        assertThat(retry).contains(EquivalenceCheckService.OUT_SOLVED, "required_1", "`ADD 가방 23456 1`", "기대 출력 `230`", "번역 출력 `235`");
     }
 
     @Test
@@ -111,7 +111,7 @@ class OutputLanguageVariantTest {
         LanguageVariantDto py = of(service(ai).generate(OutputTaskFixtures.FORM, java, s -> {}), "PYTHON");
 
         assertThat(py.passed()).isFalse();
-        assertThat(String.join(" ", py.problems())).contains(EquivalenceCheckService.OUT_START, "required_settlement_1", "Java 시작 코드 출력 `235`");
+        assertThat(String.join(" ", py.problems())).contains(EquivalenceCheckService.OUT_START, "required_1", "Java 시작 코드 출력 `235`");
         assertThat(py.log().getLast()).containsKey("stoppedEarly");
     }
 
