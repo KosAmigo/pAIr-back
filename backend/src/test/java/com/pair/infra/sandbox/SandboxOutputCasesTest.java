@@ -90,4 +90,20 @@ class SandboxOutputCasesTest {
         assertThat(judged.failed()).isEqualTo(2);
         assertThat(judged.lines()).anyMatch(l -> l.contains("['sample_1.in', 'sample_2.in']"));
     }
+
+    @ParameterizedTest
+    @CsvSource({ "java", "python" })
+    void 오류로_끝난_사례는_표준_오류를_사례_아래에_서버_경로_없이_보여_준다(String language) {
+        Map<String, String> crash = new HashMap<>(language.equals("java")
+                ? Map.of("src/Main.java", "public class Main { public static void main(String[] a) { throw new IllegalStateException(\"boom\"); } }\n")
+                : Map.of("src/main.py", "raise ValueError('boom')\n"));
+        TASK.forEach((k, v) -> {
+            if (OutputCases.isInput(k)) crash.put(k, v);
+        });
+        var r = OutputCases.judge(runner.run(crash), TASK, crash, true);
+        String all = String.join("\n", r.lines());
+        assertThat(all).doesNotContain("/workspace").doesNotContain("(표준 오류)");
+        assertThat(r.lines()).containsSubsequence("── sample_1: 불일치 (실행 오류, 종료 코드 1)", "[실제 출력]", "[표준 오류]");
+        assertThat(all).contains("boom");
+    }
 }
