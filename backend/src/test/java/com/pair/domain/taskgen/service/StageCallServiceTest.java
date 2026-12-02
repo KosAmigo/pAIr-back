@@ -51,6 +51,16 @@ class StageCallServiceTest {
     }
 
     @Test
+    @DisplayName("캐시 쓰기 입력은 입력 가격의 1.25배로 센다: 입력 10000, 읽기 2000, 쓰기 3000 (Sonnet $2/$0.10/$10)")
+    void cacheWriteIsSurcharged() {
+        var offset = org.assertj.core.data.Offset.offset(1e-12);
+        double expected = (5000 * 2.0 + 2000 * 0.10 + 3000 * 2.0 * 1.25 + 200 * 10.0) / 1_000_000;
+        assertThat(PROPS.cost("claude-sonnet-5-5", 10000, 200, 2000, 3000)).isCloseTo(expected, offset);
+        var u = new com.pair.domain.taskgen.dto.StageUsageDto("REVIEW", "claude-sonnet-5-5", "low", 10000, 200, 1, "", "BATCH", 0, "", 2000, 3000);
+        assertThat(StageCallService.cost(PROPS, u)).isCloseTo(expected / 2, offset);
+    }
+
+    @Test
     @DisplayName("바로 호출의 캐시 토큰이 사용 기록에 실린다")
     void directCallRecordsCachedTokens() {
         var ai = new TaskGenAiService() {

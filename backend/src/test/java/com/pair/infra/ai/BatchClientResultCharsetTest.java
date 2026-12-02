@@ -20,6 +20,19 @@ class BatchClientResultCharsetTest {
     }
 
     @Test
+    @DisplayName("Anthropic 배치 결과: 캐시 쓰기 토큰을 따로 담고 입력에는 일반 + 읽기 + 쓰기를 더한다")
+    void anthropicAnswerCarriesCacheWrite() throws Exception {
+        var result = new com.fasterxml.jackson.databind.ObjectMapper().readTree("""
+                {"type":"succeeded","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"{}"}],
+                 "usage":{"input_tokens":1000,"output_tokens":50,"cache_read_input_tokens":2000,"cache_creation_input_tokens":3000}}}""");
+        var a = BatchClient.fromAnthropic(result);
+        assertThat(a.inputTokens()).isEqualTo(6000);
+        assertThat(a.cachedInputTokens()).isEqualTo(2000);
+        assertThat(a.cacheWriteTokens()).isEqualTo(3000);
+        assertThat(BatchClient.fromOpenai(null).cacheWriteTokens()).isZero();
+    }
+
+    @Test
     @DisplayName("본문이 없으면 빈 문자열")
     void nullBodyIsEmpty() {
         assertThat(BatchClient.utf8(null)).isEmpty();

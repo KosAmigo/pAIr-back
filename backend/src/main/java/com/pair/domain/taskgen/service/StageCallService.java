@@ -62,7 +62,7 @@ final class StageCallService {
                 var value = saved.read(stored.get(), type);
                 if (value.isPresent()) {
                     var c = stored.get();
-                    var u = new StageUsageDto(name, cfg.model(), cfg.effort(), c.getInputTokens(), c.getOutputTokens(), 0, "", c.getVia(), c.getWaitedMs(), "", c.getCachedInputTokens());
+                    var u = new StageUsageDto(name, cfg.model(), cfg.effort(), c.getInputTokens(), c.getOutputTokens(), 0, "", c.getVia(), c.getWaitedMs(), "", c.getCachedInputTokens(), c.getCacheWriteInputTokens());
                     usage.add(u);
                     saved.addCost(cost(props, u));
                     saved.markReused();
@@ -82,18 +82,18 @@ final class StageCallService {
                         cfg.maxTokens(), cfg.effort(), BatchCallService.isReview(stage)));
                 if (reply.answered()) {
                     var u = new StageUsageDto(name, cfg.model(), cfg.effort(), reply.inputTokens(), reply.outputTokens(), Math.round(reply.waitedMs() / 1000.0), "",
-                            StageUsageDto.BATCH, reply.waitedMs(), "", reply.cachedInputTokens());
+                            StageUsageDto.BATCH, reply.waitedMs(), "", reply.cachedInputTokens(), reply.cacheWriteTokens());
                     usage.add(u);
                     @SuppressWarnings("unchecked") T value = (T) reply.value();
                     saved.addCost(cost(props, u));
-                    saved.save(hash, nth, stage.name(), label, cfg.model(), value, reply.inputTokens(), reply.outputTokens(), reply.cachedInputTokens(), StageUsageDto.BATCH, reply.waitedMs());
+                    saved.save(hash, nth, stage.name(), label, cfg.model(), value, reply.inputTokens(), reply.outputTokens(), reply.cachedInputTokens(), reply.cacheWriteTokens(), StageUsageDto.BATCH, reply.waitedMs());
                     return value;
                 }
                 directReason = reply.fallback();
                 waitedMs = reply.waitedMs();
                 if (reply.inputTokens() + reply.outputTokens() > 0) { // 끊기거나 못 읽은 배치 호출도 돈이 들었다
                     var wasted = new StageUsageDto(name, cfg.model(), cfg.effort(), reply.inputTokens(), reply.outputTokens(), Math.round(reply.waitedMs() / 1000.0),
-                            "", StageUsageDto.BATCH, reply.waitedMs(), directReason, reply.cachedInputTokens());
+                            "", StageUsageDto.BATCH, reply.waitedMs(), directReason, reply.cachedInputTokens(), reply.cacheWriteTokens());
                     usage.add(wasted);
                     saved.addCost(cost(props, wasted));
                 }
@@ -115,11 +115,11 @@ final class StageCallService {
         }
         var direct = new StageUsageDto(name, cfg.model(), cfg.effort(), out.inputTokens(), out.outputTokens(),
                 Math.round((System.nanoTime() - started) / 1e9), out.effortLowered() ? OUTPUT_LIMIT_LOWERED : "", StageUsageDto.DIRECT, waitedMs, directReason,
-                out.cachedInputTokens());
+                out.cachedInputTokens(), out.cacheWriteTokens());
         usage.add(direct);
         if (saved != null) {
             saved.addCost(cost(props, direct));
-            saved.save(hash, nth, stage.name(), label, cfg.model(), out.value(), out.inputTokens(), out.outputTokens(), out.cachedInputTokens(), StageUsageDto.DIRECT, waitedMs);
+            saved.save(hash, nth, stage.name(), label, cfg.model(), out.value(), out.inputTokens(), out.outputTokens(), out.cachedInputTokens(), out.cacheWriteTokens(), StageUsageDto.DIRECT, waitedMs);
         }
         return out.value();
     }
@@ -152,9 +152,9 @@ final class StageCallService {
         return usage.stream().mapToDouble(u -> cost(props, u)).sum();
     }
 
-    /** 호출 1번의 실제 비용($): 토큰 × 가격(캐시에서 읽은 입력은 캐시 가격), 배치는 50%. Anthropic 캐시 쓰기(1.25배)는 따로 세지 않는다 */
+    /** 호출 1번의 실제 비용($): 토큰 × 가격(캐시에서 읽은 입력은 캐시 가격, 캐시에 쓴 입력은 1.25배), 배치는 50% */
     static double cost(TaskGenProperties props, StageUsageDto u) {
-        return props.cost(u.model(), u.inputTokens(), u.outputTokens(), u.cachedInputTokens()) * u.priceFactor();
+        return props.cost(u.model(), u.inputTokens(), u.outputTokens(), u.cachedInputTokens(), u.cacheWriteTokens()) * u.priceFactor();
     }
 
     List<StageUsageDto> usage() {
