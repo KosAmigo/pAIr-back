@@ -3,7 +3,10 @@ package com.pair.domain.taskgen.service;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
+import com.pair.domain.taskgen.dto.GenStepDto;
+import com.pair.domain.taskgen.dto.StepPlanDto;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
+import com.pair.domain.taskgen.entity.GenStep;
 import com.pair.domain.taskgen.entity.TaskGenJob;
 import com.pair.domain.taskgen.repository.TaskGenCallRepository;
 import com.pair.domain.taskgen.repository.TaskGenJobRepository;
@@ -48,18 +51,23 @@ public class TaskGenJobService {
     private static final Set<String> ENDED = Set.of(TaskGenJob.DONE, TaskGenJob.FAILED, TaskGenJob.CANCELED);
     private static final Set<Integer> DEADLINE_HOURS = Set.of(3, 6, 12, 24);
 
+    static final String WAITING_RESULT = "결과 기다리는 중";
+
     public enum State { QUEUED, RUNNING, DONE, FAILED, CANCELED }
 
     /**
      * 작업 응답(GET /api/admin/task-gen/{jobId}, jobs 목록의 한 줄). DONE 이어도 passed 가 false 면 확인에 실패한 채 검수 전으로 저장된 것.
      * queuePosition 은 QUEUED 일 때만(내 env 의 대기 순번, 1부터). topic·track·minutes·trap·usage 는 폼에서 꺼낸 값.
      * finishedAt: 끝난 시각(목록의 '3분 전'). seenAt: 관리자가 확인한 시각(확인 안 했으면 null).
+     * stepKey: 지금 단계 키(steps 의 key 중 하나, 옛 작업은 null). attempt: 몇 번째 시도(1부터). stepDetail: 단계 안의 세부(예: "C++ 2/3", 배치 결과를 기다리면 "결과 기다리는 중").
+     * redoKeys: 다시 만드는 중이면 다시 도는 만들기 단계 키들. steps: 이 직군의 단계 계획(실제 도는 순서, group 은 BUILD, CHECK, SAVE).
      * taskDeleted: 끝난(DONE) 작업인데 taskCode 가 비었으면 true(만든 과제를 관리자가 지움). waitingBatch: 배치 작업이 모델 호출을 배치에 맡기고 결과를 기다리는 중이면 true(프런트의 '배치 대기 중'). deadlineAt 은 배치 마감 시각
      */
     public record JobStatus(String jobId, State status, String step, String taskCode, Boolean passed,
             List<GenCheckResultDto> checks, String error, String mode, Instant deadlineAt, Integer queuePosition,
             String batchId, String topic, String track, Integer minutes, Double costUsd, Instant createdAt, Boolean waitingBatch,
-            String trap, String usage, boolean taskDeleted, Instant finishedAt, Instant seenAt) {}
+            String trap, String usage, boolean taskDeleted, Instant finishedAt, Instant seenAt,
+            String stepKey, Integer attempt, String stepDetail, List<String> redoKeys, List<StepPlanDto> steps) {}
 
     /** 자동 생성으로 한 번에 넣은 작업들 */
     public record Batch(String batchId, List<String> jobIds) {}
@@ -248,9 +256,10 @@ public class TaskGenJobService {
         }
     }
 
-    private void step(String jobId, String step, double costUsd) {
+    private void step(String jobId, GenStepDto step, double costUsd) {
         try {
-            jobs.updateStep(jobId, workerId, step, costUsd);
+            String redo = step.redo().isEmpty() ? null : step.redo().stream().map(Enum::name).collect(java.util.stream.Collectors.joining(","));
+            jobs.updateStep(jobId, workerId, step.text(), step.key() == null ? null : step.key().name(), step.attempt(), step.detail(), redo, costUsd);
         } catch (RuntimeException e) {
             log.warn("단계 기록 실패: {}", e.getMessage());
         }
@@ -260,11 +269,16 @@ public class TaskGenJobService {
         Integer position = TaskGenJob.QUEUED.equals(j.getStatus())
                 ? (int) jobs.countByEnvAndStatusAndCreatedAtBefore(j.getEnv(), TaskGenJob.QUEUED, j.getCreatedAt()) + 1 : null;
         TaskGenRequest form = readForm(json, j.getForm());
+        boolean waiting = waitingBatch(j);
+        String detail = waiting ? WAITING_RESULT : j.getStepDetail();
+        List<String> redo = j.getRedoKeys() == null || j.getRedoKeys().isBlank() ? List.of() : List.of(j.getRedoKeys().split(","));
+        List<StepPlanDto> plan = GenStep.plan(form == null ? null : form.track()).stream().map(StepPlanDto::of).toList();
         return new JobStatus(j.getId(), State.valueOf(j.getStatus()), j.getStep(), j.getTaskCode(), j.getPassed(), readChecks(j.getChecks()), j.getError(),
                 j.getMode(), j.getDeadlineAt(), position, j.getBatchId(), form == null ? null : form.topic(), form == null ? null : form.track(),
-                form == null ? null : form.minutes(), j.getCostUsd(), j.getCreatedAt(), waitingBatch(j),
+                form == null ? null : form.minutes(), j.getCostUsd(), j.getCreatedAt(), waiting,
                 form == null ? null : form.trap(), form == null ? null : form.usage(),
-                TaskGenJob.DONE.equals(j.getStatus()) && j.getTaskCode() == null, j.getFinishedAt(), j.getSeenAt());
+                TaskGenJob.DONE.equals(j.getStatus()) && j.getTaskCode() == null, j.getFinishedAt(), j.getSeenAt(),
+                j.getStepKey(), j.getAttempt(), detail, redo, plan);
     }
 
     /** 실행 중인 배치 작업이 배치에 맡긴 호출의 결과를 기다리는 중인가(task_gen_calls 에 PENDING 이 있음) */

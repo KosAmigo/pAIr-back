@@ -161,7 +161,7 @@ class TaskGenFlowTest {
     }
 
     private TaskGeneratorService.Outcome generate() {
-        return generator.generate(TaskGenFixtures.form(), 1L, steps::add);
+        return generator.generate(TaskGenFixtures.form(), 1L, s -> steps.add(s.text()));
     }
 
     @Test
@@ -174,7 +174,7 @@ class TaskGenFlowTest {
         assertThat(o.attempts()).isEqualTo(1);
         assertThat(o.taskCode()).isEqualTo("flow-pass");
         assertThat(ai.users).hasSize(1);
-        assertThat(steps).containsExactly("생성 중", "확인 중", "저장 중");
+        assertThat(steps).containsExactly("생성 중", "확인 중", "AI 단독 풀이 중", "저장 중");
 
         Task t = records.findByCode("flow-pass").orElseThrow();
         assertThat(t.getStatus()).isEqualTo(Task.Status.HIDDEN);
@@ -208,7 +208,7 @@ class TaskGenFlowTest {
         DevDraftDto g = good("flow-20min");
         ai.script.add(TaskGenFixtures.edit(g, TaskGenFixtures.Dev::hard));
         var form = new TaskGenRequest("DEV", "쿠폰 할인 계산", "쿠폰 중복 적용", "SELF", 20);
-        generator.generate(form, 1L, steps::add);
+        generator.generate(form, 1L, s -> steps.add(s.text()));
 
         Task t = records.findByCode("flow-20min").orElseThrow();
         assertThat(t.getTimeLimitMin()).isEqualTo(20);
@@ -229,7 +229,7 @@ class TaskGenFlowTest {
     @DisplayName("요청에 역량이 있으면 settings 와 확인 결과 form 에 그대로 저장하고, Draft 값은 쓰지 않는다")
     void requestCompetenciesSaved() throws Exception {
         ai.script.add(withCompetencies(good("flow-comp-req"), List.of("usage")));
-        generator.generate(TaskGenFixtures.form().withCompetencies(List.of("control", "delegation")), 1L, steps::add);
+        generator.generate(TaskGenFixtures.form().withCompetencies(List.of("control", "delegation")), 1L, s -> steps.add(s.text()));
 
         var settings = json.readTree(settingsOf("flow-comp-req"));
         assertThat(settings.get("competencies")).extracting(JsonNode::asText).containsExactly("control", "delegation");
@@ -243,17 +243,17 @@ class TaskGenFlowTest {
     @DisplayName("요청 역량이 비면 Draft 의 역량을 저장한다. 잘못된 key 는 버리고 2개까지만")
     void draftCompetenciesSaved() throws Exception {
         ai.script.add(withCompetencies(good("flow-comp-draft"), List.of("Potential", "nope", "potential", "usage", "control")));
-        generator.generate(TaskGenFixtures.form(), 1L, steps::add);
+        generator.generate(TaskGenFixtures.form(), 1L, s -> steps.add(s.text()));
         assertThat(json.readTree(settingsOf("flow-comp-draft")).get("competencies")).extracting(JsonNode::asText)
                 .containsExactly("potential", "usage");
         assertThat(ai.users.getFirst()).doesNotContain("competencies");
 
         ai.script.add(withCompetencies(good("flow-comp-none"), List.of("nope")));
-        generator.generate(TaskGenFixtures.form(), 1L, steps::add);
+        generator.generate(TaskGenFixtures.form(), 1L, s -> steps.add(s.text()));
         assertThat(json.readTree(settingsOf("flow-comp-none")).get("competencies")).isEmpty();
 
         ai.script.add(good("flow-comp-null"));
-        generator.generate(TaskGenFixtures.form(), 1L, steps::add);
+        generator.generate(TaskGenFixtures.form(), 1L, s -> steps.add(s.text()));
         assertThat(json.readTree(settingsOf("flow-comp-null")).get("competencies")).isEmpty();
     }
 
@@ -261,7 +261,7 @@ class TaskGenFlowTest {
     @DisplayName("과제 콘솔 목록에 competencies 가 나온다 (손으로 만든 과제는 [])")
     void consoleListCompetencies() throws Exception {
         ai.script.add(withCompetencies(good("flow-comp-list"), List.of("decomposition")));
-        generator.generate(TaskGenFixtures.form(), 1L, steps::add);
+        generator.generate(TaskGenFixtures.form(), 1L, s -> steps.add(s.text()));
         String body = mvc.perform(as(get("/api/console/tasks"), "ADMIN")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         for (var n : json.readTree(body)) {
             if (n.get("id").asText().equals("flow-comp-list")) assertThat(n.get("competencies")).extracting(JsonNode::asText).containsExactly("decomposition");
@@ -342,7 +342,7 @@ class TaskGenFlowTest {
         assertThat(ai.users).hasSize(2);
         assertThat(ai.users.get(1)).contains(DevCheckService.SOLVED_PASSES).contains("테스트");
         assertThat(ai.users.get(0)).doesNotContain(DevCheckService.SOLVED_PASSES);
-        assertThat(steps).containsExactly("생성 중", "확인 중", "다시 생성 중", "확인 중", "저장 중");
+        assertThat(steps).containsExactly("생성 중", "확인 중", "다시 생성 중", "확인 중", "AI 단독 풀이 중", "저장 중");
         assertThat(records.findByCode("flow-retry-1")).isEmpty();
         var report = json.readTree(writer.report("flow-retry-2"));
         assertThat(report.get("attempts").asInt()).isEqualTo(2);
@@ -372,7 +372,7 @@ class TaskGenFlowTest {
         ai.script.add(good("flow-clue-never"));
         ai.soloScript.add(soloAnswer(TaskGenFixtures.CART_SOLVED));
         var o = generator.generate(new com.pair.domain.taskgen.dto.TaskGenRequest("DEV", "쿠폰 할인 계산", "쿠폰 두 장을 겹치면 할인이 중복 적용", "LIVE", 60),
-                1L, steps::add);
+                1L, s -> steps.add(s.text()));
 
         assertThat(o.attempts()).isEqualTo(1);
         assertThat(o.passed()).isTrue();
@@ -414,7 +414,7 @@ class TaskGenFlowTest {
         assertThat(o.passed()).isTrue();
         assertThat(o.attempts()).isEqualTo(1);
         assertThat(ai.users).hasSize(1);
-        assertThat(steps).containsExactly("생성 중", "확인 중", "저장 중");
+        assertThat(steps).containsExactly("생성 중", "확인 중", "AI 단독 풀이 중", "저장 중");
         assertThat(o.checks()).filteredOn(c -> !c.ok()).extracting(GenCheckResultDto::name).containsExactly(DevCheckService.AMOUNT);
         assertThat(records.findByCode("flow-warn").orElseThrow().getStatus()).isEqualTo(Task.Status.HIDDEN);
 
@@ -626,14 +626,14 @@ class TaskGenFlowTest {
         var live = new com.pair.domain.taskgen.dto.TaskGenRequest("DEV", "쿠폰 할인 계산", "쿠폰 두 장을 겹치면 할인이 중복 적용", "LIVE", 60);
         ai.script.add(good("flow-live-1"));
         ai.soloScript.add(soloAnswer(TaskGenFixtures.CART_SOLVED));
-        var solved = generator.generate(live, 1L, steps::add);
+        var solved = generator.generate(live, 1L, s -> steps.add(s.text()));
         assertThat(solved.attempts()).isEqualTo(1);
         assertThat(solved.passed()).isTrue();
         assertThat(ai.users).hasSize(1);
 
         ai.script.add(good("flow-live-2"));
         ai.soloScript.add(soloAnswer(TaskGenFixtures.CART_START));
-        var missed = generator.generate(live, 1L, steps::add);
+        var missed = generator.generate(live, 1L, s -> steps.add(s.text()));
         assertThat(missed.attempts()).isEqualTo(1);
         assertThat(missed.passed()).isTrue();
         assertThat(missed.checks()).filteredOn(c -> c.name().equals(SoloSolveService.NAME)).singleElement()

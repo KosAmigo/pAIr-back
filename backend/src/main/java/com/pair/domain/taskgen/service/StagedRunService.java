@@ -3,6 +3,7 @@ package com.pair.domain.taskgen.service;
 import com.pair.domain.task.dto.AiLimitsDto;
 import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
+import com.pair.domain.taskgen.dto.GenStepDto;
 import com.pair.domain.taskgen.dto.StageUsageDto;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import com.pair.domain.taskgen.service.TaskPipelineService.Run;
@@ -51,10 +52,10 @@ abstract class StagedRunService<D> implements Run<D> {
     abstract List<String> blueprintProblems(BlueprintDto b);
 
     /** 단계 순서대로 부른다. plan 이 null 이면 처음부터 */
-    abstract D execute(StageRouteService.Plan plan, Consumer<String> onStep);
+    abstract D execute(StageRouteService.Plan plan, Consumer<GenStepDto> onStep);
 
     @Override
-    public D create(Consumer<String> onStep) {
+    public D create(Consumer<GenStepDto> onStep) {
         return execute(null, onStep);
     }
 
@@ -82,14 +83,14 @@ abstract class StagedRunService<D> implements Run<D> {
     }
 
     @Override
-    public D resumeFrom(Stage stage, Consumer<String> onStep) {
+    public D resumeFrom(Stage stage, Consumer<GenStepDto> onStep) {
         StageRouteService.Plan plan = StageRouteService.from(stage, allStages());
         redone = plan.stages().stream().map(Enum::name).toList();
         return execute(plan, onStep);
     }
 
     @Override
-    public D redo(List<GenCheckResultDto> failed, Consumer<String> onStep) {
+    public D redo(List<GenCheckResultDto> failed, Consumer<GenStepDto> onStep) {
         StageRouteService.Plan plan = plan(failed);
         redone = plan.stages().stream().map(Enum::name).toList();
         previous = failed;

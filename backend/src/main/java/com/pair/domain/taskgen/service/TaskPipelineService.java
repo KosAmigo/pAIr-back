@@ -1,6 +1,7 @@
 package com.pair.domain.taskgen.service;
 
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
+import com.pair.domain.taskgen.dto.GenStepDto;
 import com.pair.domain.taskgen.dto.StageUsageDto;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import java.util.List;
@@ -64,7 +65,7 @@ public interface TaskPipelineService<D> {
     interface Run<D> {
 
         /** 1단계부터 끝까지 만든다 */
-        D create(Consumer<String> onStep);
+        D create(Consumer<GenStepDto> onStep);
 
         /**
          * 실패한 검사들이 어느 종류의 문제인지: "text"(글 단계 WRITING·QUESTIONS 만 고치면 됨), "test"(정답 쪽·시작 코드 등). 다시 만들기 예산을 종류별로 센다.
@@ -75,12 +76,12 @@ public interface TaskPipelineService<D> {
         }
 
         /** 출력 한도 끊김(StageOutputLimitException)으로 stage 에서 멈췄을 때 그 단계부터 끝까지 이어 만든다. 단계별 생성이 아니면 지원하지 않는다 */
-        default D resumeFrom(Stage stage, Consumer<String> onStep) {
+        default D resumeFrom(Stage stage, Consumer<GenStepDto> onStep) {
             throw new UnsupportedOperationException("단계별 생성만 이어 만들 수 있습니다");
         }
 
         /** 실패한 검사를 낸 단계부터 다시 만든다. 단계를 정하지 못하면 설계도부터 처음부터 */
-        D redo(List<GenCheckResultDto> failed, Consumer<String> onStep);
+        D redo(List<GenCheckResultDto> failed, Consumer<GenStepDto> onStep);
 
         /** 지금 Draft 에 대해 코드가 단계 결과로 확인한 검사 결과 */
         List<GenCheckResultDto> checks();
