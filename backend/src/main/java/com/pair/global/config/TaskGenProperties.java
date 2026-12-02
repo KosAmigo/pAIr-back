@@ -61,6 +61,12 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
         return v == null || v <= 0 ? costCap : v;
     }
 
+    /** 번역 전용 추가 예산($): costCaps 의 translate. 모든 검사를 통과한 과제를 번역 비용 때문에 버리지 않도록 생성 상한과 따로 얹는다. 키가 없으면 0 */
+    public double translationAllowance() {
+        Double v = costCaps == null ? null : costCaps.get("translate");
+        return v == null || v < 0 ? 0 : v;
+    }
+
     /** 이 작업의 상한에 곱할 배수: 즉시 모드(배치 창구 없이 바로 호출)면 nowCostMultiplier, 배치면 1 */
     public double capMultiplier(boolean nowMode) {
         return nowMode ? nowCostMultiplier : 1.0;

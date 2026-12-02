@@ -245,12 +245,31 @@ final class TaskWritingService {
         return sb.toString();
     }
 
+    /** 서명 줄: 이름 + 직함 + 날짜만 있는 줄(문서마다 같은 결재자가 나와도 되풀이가 아니다) */
+    private static final Pattern SIGN_LINE = Pattern.compile("^\\s*[-*]?\\s*\\p{IsHangul}{2,4}\\s*(팀장|파트장|실장|본부장|센터장|부장|차장|과장|대리|주임|사원|책임|선임|매니저|담당|이사|상무|전무|대표|사장)?\\s*\\(?\\d{4}[-./]\\d{1,2}[-./]\\d{1,2}\\.?\\)?\\s*$");
+
+    /** 표 줄: 마크다운 표의 셀 줄("| a | b |")과 구분선. 칸 이름과 값이 문서마다 같아도 문장이 아니다 */
+    private static boolean isTableRow(String line) {
+        String t = line.strip();
+        return t.startsWith("|") && t.indexOf('|', 1) > 0;
+    }
+
+    /** 문장 되풀이를 셀 때 뺄 줄: 머리 줄, 표 줄, 서명 줄 */
+    static String withoutRepeatableLines(String text) {
+        if (text == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (String line : text.split(BS_R)) {
+            if (!HEADER_LINE.matcher(line).find() && !isTableRow(line) && !SIGN_LINE.matcher(line).matches()) sb.append(line).append('\n');
+        }
+        return sb.toString();
+    }
+
     /** 같은 문장(띄어쓰기·문장부호 무시)이 자료에 두 번 이상 나오면 실패: 사실은 가장 자연스러운 한 곳에 한 번만 둔다. 짧은 줄(제목 등)은 세지 않는다 */
     static GenCheckResultDto duplicateCheck(List<String> pages, String briefText, BlueprintDto bp) {
         Map<String, List<String>> seen = new LinkedHashMap<>();
         for (String page : pages) { // 문서끼리는 모든 문장을 센다. 쪽 제목(첫 줄)은 세지 않는다
             String[] lines = page.split(BS_R, 2);
-            String body = lines.length > 1 ? withoutHeaderLines(lines[1]) : "";
+            String body = lines.length > 1 ? withoutRepeatableLines(lines[1]) : "";
             for (String s : sentences(body)) {
                 String n = GenTextService.norm(s);
                 if (n.length() >= MIN_SENTENCE_CHARS) seen.computeIfAbsent(n, k -> new ArrayList<>()).add(s);

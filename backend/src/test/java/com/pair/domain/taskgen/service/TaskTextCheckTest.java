@@ -32,6 +32,17 @@ class TaskTextCheckTest {
     }
 
     @Test
+    @DisplayName("표 줄과 이름·직함·날짜만 있는 서명 줄은 문서끼리 같아도 되풀이가 아니지만, 사실 문장은 여전히 잡는다")
+    void duplicateIgnoresTableAndSignLines() {
+        String common = "| 항목 | 처리일 | 담당 |\n| --- | --- | --- |\n| 대조 업무 및 확인 | 07-03 | 이현우 |\n이현우 팀장 2026-07-03\n";
+        String page1 = "교육비 점검 메모\n" + common + "교육 예산은 분기별로 나누어 집행했다.";
+        String page2 = "교육비 정산 확인\n" + common + "외부 강사비는 별도 계정에서 처리했다.";
+        assertThat(TaskWritingService.duplicateCheck(List.of(page1, page2), "", null).ok()).isTrue();
+        String page3 = "교육비 정산 확인\n" + common + "교육 예산은 분기별로 나누어 집행했다.";
+        assertThat(TaskWritingService.duplicateCheck(List.of(page1, page3), "", null).ok()).isFalse();
+    }
+
+    @Test
     @DisplayName("한국어 글에 한자(중국어 글자)가 있으면 실패하고, 어느 단계의 글인지 표시가 남는다. 한글·영문·숫자만이면 통과")
     void ideographs() {
         Map<String, String> clean = new LinkedHashMap<>();

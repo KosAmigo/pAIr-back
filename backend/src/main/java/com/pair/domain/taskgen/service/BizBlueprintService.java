@@ -76,6 +76,12 @@ final class BizBlueprintService {
         nz(b.fillers()).forEach(f -> all.add(f.path()));
         all.addAll(planned);
         BlueprintService.fileCount(bad, b, all.size(), r[2], r[3], minutes, "자료 전체(문서·CSV·관련 적은 자료)");
+        // CSV 크기(M6)는 설계도 단계에서 미리 본다: 자료를 다 쓴 뒤 걸리면 설계도부터 다시 만들어야 해서 다시 만들기 예산을 쓴다
+        int csvMax = (int) (com.pair.domain.task.dto.AiLimitsDto.forMinutes(minutes).contextChars() * BizCheckService.CSV_SHARE_MAX);
+        int csvTotal = nz(b.tables()).stream().mapToInt(BizLengthService::csvChars).sum();
+        if (csvTotal > csvMax) {
+            bad.add("표(CSV) 전체가 약 " + csvTotal + "자로 맥락 한도의 20%(" + csvMax + "자)를 넘습니다. 문항에 필요한 행과 짧은 이름의 칸만 남기세요(머리글·쉼표·줄바꿈도 글자 수에 듭니다)");
+        }
         return bad;
     }
 

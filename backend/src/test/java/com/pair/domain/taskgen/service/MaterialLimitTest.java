@@ -296,6 +296,22 @@ class MaterialLimitTest {
                 .anyMatch(m -> m.contains("경로 형식"));
     }
 
+    @Test
+    @DisplayName("설계도: BIZ 표 전체가 맥락 한도의 20% 를 넘으면 설계도 단계에서 걸리고, 프롬프트에 글자 수 예산이 들어간다")
+    void blueprintCsvBudgetBiz() {
+        BlueprintDto b = TaskPipelineServiceTest.bizBlueprint();
+        var fillers = List.of(conf("자료/지난 회의록.pdf", "a"), conf("자료/타 캠페인 집행.csv", "b"));
+        BlueprintDto ok = b.withMaterials(List.of("자료/검토 안내.pdf", "자료/운영 메모.pdf"), fillers);
+        assertThat(BlueprintService.materialProblems(ok, true, 20)).noneMatch(m -> m.contains("20%"));
+        List<List<String>> rows = new java.util.ArrayList<>();
+        for (int i = 0; i < 200; i++) rows.add(List.of("새봄", i + "월", "10000", "400"));
+        BlueprintDto big = new BlueprintDto(ok.title(), ok.summary(), ok.code(), ok.category(), ok.competencies(), ok.scenario(), ok.api(), ok.facts(), ok.examples(), ok.flaws(),
+                ok.judgments(), ok.trapKeywords(), ok.conclusion(), List.of(new BlueprintDto.Table("자료/캠페인 실적.csv", List.of("캠페인", "월", "방문자 수", "전환 건수"), rows)),
+                ok.figures(), ok.docs(), ok.questionPlan(), ok.cases(), ok.neededFiles(), ok.fillers(), ok.exampleSetups(), ok.exampleNote());
+        assertThat(BlueprintService.materialProblems(big, true, 20)).anyMatch(m -> m.contains("1600자"));
+        assertThat(TaskPromptService.bizBlueprint(20, "", true)).contains("CSV budget: all tables together").contains("at most 1600 characters");
+    }
+
     private static FillerDto devFiller(int charsEach) {
         List<DevDraftDto.FileDraft> files = new java.util.ArrayList<>();
         for (int i = 1; i <= 4; i++) files.add(new DevDraftDto.FileDraft("src/shop/Filler" + i + ".java", "package shop;\nclass Filler" + i + " { String s = \"" + "x".repeat(charsEach) + "\"; }\n"));

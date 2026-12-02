@@ -176,7 +176,7 @@ final class BizLengthService {
     }
 
     /** 표 하나의 CSV 글자 수(머리글+행) */
-    private static int csvChars(BlueprintDto.Table t) {
+    static int csvChars(BlueprintDto.Table t) {
         int n = String.join(",", nz(t.columns())).length() + 1;
         for (var r : nz(t.rows())) n += String.join(",", r).length() + 1;
         return n;

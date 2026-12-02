@@ -51,6 +51,11 @@ class TaskGenG9Test {
         assertThat(p.costCap(false, 60)).isEqualTo(1.0);
         var old = new com.pair.global.config.TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.5, null, null);
         assertThat(old.costCap(false, 60)).isEqualTo(0.5);
+        assertThat(old.translationAllowance()).isZero();
+        var withTranslate = new com.pair.global.config.TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.5, null, null,
+                java.util.Map.of("dev", 0.8, "translate", 0.6));
+        assertThat(withTranslate.translationAllowance()).isEqualTo(0.6);
+        assertThat(withTranslate.costCap(true, 20)).isEqualTo(0.8);
     }
 
     @Test

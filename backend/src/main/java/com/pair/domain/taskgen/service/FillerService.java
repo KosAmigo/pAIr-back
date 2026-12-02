@@ -91,7 +91,14 @@ final class FillerService {
             for (String n : bp.neededFiles()) sb.append("- ").append(n).append('\n');
             for (var o : bp.fillers()) if (!o.path().equals(f.path())) sb.append("- ").append(o.path()).append('\n');
             int want = charsByPath.getOrDefault(f.path(), 800);
-            sb.append("\n[파일 하나의 분량] 한글·코드 합쳐 ").append(want).append("자 이상(모델은 보통 20% 짧게 쓴다: ").append(want + want / 10).append("자를 목표로 쓰고, 이보다 짧으면 다시 쓴다)\n");
+            DocKindService.Limit limit = f.path().endsWith(".pdf") ? DocKindService.limitOf(kindOf(bp, f.path())) : null;
+            int target = limit == null ? want + want / 10 : Math.min((int) (limit.chars() * 0.95), want + want / 5);
+            sb.append("\n[파일 하나의 분량] 한글·코드 합쳐 ").append(want).append("자 이상(모델은 보통 20% 짧게 쓴다: ").append(target).append("자를 목표로 쓰고, 이보다 짧으면 다시 쓴다)\n");
+            if (limit != null) {
+                sb.append("[이 파일의 상한: 넘으면 거절되어 모든 파일을 다시 쓴다] 본문 ").append(limit.chars()).append("자 이하, 목록 줄(번호 줄, 가나다 줄, - 줄) ")
+                        .append(Math.max(1, limit.items() - 2)).append("줄 이하(상한 ").append(limit.items()).append("줄에 딱 맞추지 말고 두 줄 여유), 문단과 목록 줄 하나는 300자 이하, 표 줄 전체(머리줄 포함) ")
+                        .append(DocKindService.MAX_TABLE_ROWS).append("줄 이하. 분량이 모자라면 목록 줄을 늘리지 말고 날짜가 든 표 행이나 문단을 늘린다.\n");
+            }
             if (feedback != null && !feedback.isBlank()) sb.append('\n').append(feedback);
             out.add(sb.toString());
         }
