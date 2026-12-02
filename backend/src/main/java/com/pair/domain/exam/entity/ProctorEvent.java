@@ -157,6 +157,11 @@ public class ProctorEvent {
         if (durationMs > this.durationMs) this.durationMs = durationMs;
     }
 
+    /** 추론 서버의 마무리(final) 이벤트가 구간 전체 정보로 detail 을 바꾼다 */
+    public void replaceDetail(String detail) {
+        this.detail = detail;
+    }
+
     public void assignClientId(String clientId) {
         this.clientId = clientId;
     }
