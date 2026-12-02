@@ -304,7 +304,10 @@ public abstract class TaskGeneratorService<D> {
         StageCallService reviewCalls = new StageCallService(ai, props, devTrack());
         TaskReviewService reviewer = new TaskReviewService(reviewCalls);
         boolean gated = staged && reviewable();
-        RegenBudgetService budget = new RegenBudgetService(props, props.costCap(devTrack(), form.minutes()));
+        JobCallService job = JobCallService.current();
+        boolean nowMode = job != null && job.window() == null; // 작업 없이 부른 테스트·배치 창구가 있는 배치 작업은 배수 없음
+        double baseCap = props.costCap(devTrack(), form.minutes());
+        RegenBudgetService budget = new RegenBudgetService(props, baseCap * props.capMultiplier(nowMode), baseCap, nowMode ? "NOW" : "BATCH");
 
         List<AttemptLog> attemptLog = new ArrayList<>();
         List<Map<String, Object>> gateRounds = new ArrayList<>();
@@ -403,7 +406,7 @@ public abstract class TaskGeneratorService<D> {
         usage.addAll(EXTRA_USAGE.get());
         Map<String, Object> detail = GenReportService.details(new GenReportService.Input(props, staged, details(draft), extra, usage, RUN_TALLY.get(), results,
                 attempts, budget.cap(), budget.capStopped(), budget.costEstimates(), gateRounds, regenerations, budget.budgetRecord(), warnLog, outputLimitLog,
-                run.blueprintRetries(), run.redone()));
+                run.blueprintRetries(), run.redone(), budget.capBasis()));
         long in = usage.stream().mapToLong(StageUsageDto::inputTokens).sum();
         long out = usage.stream().mapToLong(StageUsageDto::outputTokens).sum();
 
