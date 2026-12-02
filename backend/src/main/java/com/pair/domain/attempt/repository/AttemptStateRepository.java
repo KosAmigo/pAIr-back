@@ -34,6 +34,11 @@ public interface AttemptStateRepository {
     /** 이미 있는 작업 파일만 고칠 수 있다 */
     void writeWorkspaceFile(String id, String path, String content);
 
+    /** 언어를 바꾸며 작업 파일을 통째로 initial 로 바꾸고 응시의 언어를 기록한다(쓰던 파일은 버린다) */
+    default void replaceWorkspace(String id, String language, Map<String, String> initial) {
+        throw new UnsupportedOperationException("언어 전환은 DB 응시만 지원합니다.");
+    }
+
     /** AI 수정 제안으로 빈 새 파일을 만든다. 이미 있으면 그대로 둔다 */
     void createWorkspaceFile(String id, String path);
 

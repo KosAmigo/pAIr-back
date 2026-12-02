@@ -13,7 +13,8 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,prometheus
+        # livesessions: 배포 스크립트가 진행 중인 실전 회차를 확인한다(LiveSessionGateService). 관리 포트는 서버 밖으로 열지 않는다
+        include: health,prometheus,livesessions
   endpoint:
     health:
       # 채점 큐가 꺼져 있으면(기본·테스트) redis 점검 빈이 없어서, 아래 exclude: redis 가 "없는 점검"이라며 시작을 막는다. 검사를 끈다
@@ -400,10 +401,10 @@ pair:
 
   # 응시자 코드 테스트 실행
   run:
-    # local(기본) = 이 서버의 JVM 에서 바로 실행. 격리가 없어 개발용으로만 쓴다
-    # docker = 실행마다 격리 컨테이너(sh docker/sandbox/build.sh 로 pair-sandbox 이미지 필요). 앱과 샌드박스를 한 서버에 둘 때의 배포값
-    # remote = 별도 샌드박스 서버에 맡김(아래 remote-url, remote-token). 앱 서버에는 DB·API 키가 있고 샌드박스 서버에는 없다
-    mode: ${PAIR_RUN_MODE:local}
+    # docker(기본) = 실행마다 격리 컨테이너. 이 서버에 Docker 와 pair-sandbox 이미지가 필요하다(sh docker/sandbox/build.sh). Python·C++ 도 이 방식으로 돈다
+    # local = 이 서버의 JVM 에서 바로 실행. 격리가 없고 Java 만 되므로 Docker 없는 개발·테스트용(PAIR_RUN_MODE=local)
+    # remote = 운영값. 별도 샌드박스 서버에 맡김(아래 remote-url, remote-token). 앱 서버에는 DB·API 키가 있고 샌드박스 서버에는 없다
+    mode: ${PAIR_RUN_MODE:docker}
     timeout-seconds: 30
     docker-bin: docker
     docker-image: pair-sandbox

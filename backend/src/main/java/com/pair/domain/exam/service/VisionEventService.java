@@ -107,6 +107,14 @@ public class VisionEventService {
             ProctorEvent e = existing.get();
             boolean longer = parsed.durationMs() > e.getDurationMs();
             if (longer) e.extendDurationTo(parsed.durationMs());
+            // 마무리(final) 이벤트는 구간 전체 박스를 가진다: 먼저 온 이벤트의 박스를 덮어쓴다(나머지 detail 은 그대로)
+            if (Boolean.TRUE.equals(req.finalState()) && parsed.boxes()) {
+                e.replaceDetail(EventBoxService.withBoxesFrom(json, e.getDetail(), parsed.detailNode()));
+            }
+            // 웹캠 이벤트의 얼굴·어깨 좌표도 같다: 마무리 이벤트가 구간 전체를 가진다
+            if (Boolean.TRUE.equals(req.finalState()) && parsed.points()) {
+                e.replaceDetail(EventFaceService.withPointsFrom(json, e.getDetail(), parsed.detailNode()));
+            }
             return new Outcome(false, new VisionEventResponse(e.getId(), true, longer));
         }
         long startedMs = req.startedAtMs();
@@ -138,18 +146,30 @@ public class VisionEventService {
             if (req.confidence().isNaN() || req.confidence() < 0 || req.confidence() > 1) throw invalid("confidence 는 0~1 입니다.");
             confidence = BigDecimal.valueOf(req.confidence()).setScale(3, RoundingMode.HALF_UP);
         }
-        return new Parsed(type, req.durationMs(), confidence, detailOf(req));
+        ObjectNode detail = detailOf(req);
+        return new Parsed(type, req.durationMs(), confidence, stringify(detail), detail, detail.has(EventBoxService.FIELD),
+                EventFaceService.hasPoints(detail));
     }
 
-    /** detail 은 객체이며 직렬화 4,000자 이하. 규칙 버전은 기록용으로 detail 안에 함께 둔다 */
-    private String detailOf(VisionEventRequest req) {
+    /**
+     * detail 은 객체이며 정리한 뒤 직렬화 4,000자 이하. 규칙 버전은 기록용으로 detail 안에 함께 둔다.
+     * boxes 는 올바른 것만 최대 16개 남긴다(이상한 박스는 요청을 거절하지 않고 버린다).
+     * faces(최대 48)·shoulders(최대 16)도 같다. 이 둘은 상한으로 따로 묶여 있어서 길이 제한(4,000자)에서는 뺀다.
+     */
+    private ObjectNode detailOf(VisionEventRequest req) {
         JsonNode in = req.detail();
         if (in != null && !in.isNull() && !in.isObject()) throw invalid("detail 은 객체여야 합니다.");
+        ObjectNode out = in != null && in.isObject() ? ((ObjectNode) in).deepCopy() : json.createObjectNode();
+        EventBoxService.sanitize(out);
+        EventFaceService.sanitize(out);
+        out.put("rulesVersion", req.rulesVersion());
+        if (EventFaceService.sizeWithoutPoints(json, out) > MAX_DETAIL_CHARS) throw invalid("detail 이 너무 깁니다.");
+        return out;
+    }
+
+    private String stringify(ObjectNode node) {
         try {
-            if (in != null && !in.isNull() && json.writeValueAsString(in).length() > MAX_DETAIL_CHARS) throw invalid("detail 이 너무 깁니다.");
-            ObjectNode out = in != null && in.isObject() ? ((ObjectNode) in).deepCopy() : json.createObjectNode();
-            out.put("rulesVersion", req.rulesVersion());
-            return json.writeValueAsString(out);
+            return json.writeValueAsString(node);
         } catch (JsonProcessingException e) {
             throw invalid("detail 을 읽지 못했습니다.");
         }
@@ -175,5 +195,5 @@ public class VisionEventService {
         return new CodedException(HttpStatus.BAD_REQUEST, "INVALID_EVENT", message);
     }
 
-    private record Parsed(ProctorEvent.Type type, int durationMs, BigDecimal confidence, String detail) {}
+    private record Parsed(ProctorEvent.Type type, int durationMs, BigDecimal confidence, String detail, ObjectNode detailNode, boolean boxes, boolean points) {}
 }

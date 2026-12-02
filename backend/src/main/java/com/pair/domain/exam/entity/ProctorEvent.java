@@ -2,6 +2,7 @@ package com.pair.domain.exam.entity;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.regex.Pattern;
 
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -157,8 +158,21 @@ public class ProctorEvent {
         if (durationMs > this.durationMs) this.durationMs = durationMs;
     }
 
+    /** 추론 서버의 마무리(final) 이벤트가 구간 전체 정보로 detail 을 바꾼다 */
+    public void replaceDetail(String detail) {
+        this.detail = detail;
+    }
+
     public void assignClientId(String clientId) {
         this.clientId = clientId;
+    }
+
+    /** 추론 서버의 clientId 는 "v" + 소문자 16진수 32자다 (계약 §3-4). 브라우저가 만든 이벤트의 id 와 모양이 다르다 */
+    private static final Pattern VISION_CLIENT_ID = Pattern.compile("v[0-9a-f]{32}");
+
+    /** 추론 서버가 감지해 보낸 이벤트인가. 이런 이벤트는 브라우저 업로드 사진이 원래 없고 증거 구간 사진만 있다 */
+    public boolean isServerDetected() {
+        return clientId != null && VISION_CLIENT_ID.matcher(clientId).matches();
     }
 
     public void attachSnapshot(String key, int bytes) {
