@@ -85,6 +85,25 @@ class OutputLanguageVariantTest {
     }
 
     @Test
+    @DisplayName("번역 비용도 과제 비용 상한 안: 다음 번역 어림이 남은 예산을 넘으면 번역하지 않고 그 언어를 실패로 둔다(세 언어 필수라 건너뛰지 않음)")
+    void translationStopsAtCostCap() {
+        DevDraftDto java = OutputCheckServiceTest.draft(runner);
+        FakeOutputTranslator ai = new FakeOutputTranslator().reply("Python", OutputVariantFixtures.python()).reply("C++", OutputVariantFixtures.cpp());
+        // 남은 예산 $0.20, 번역 1번 실제 $0.12: Python 첫 번역(어림 $0.15)은 하고, C++ 는 $0.12 + 어림 $0.12 > $0.20 이라 하지 않는다
+        var budget = new LanguageVariantService.Budget(0.20, u -> 0.12);
+
+        var o = service(ai).generate(OutputTaskFixtures.FORM, java, s -> {}, budget);
+
+        assertThat(of(o, "PYTHON").passed()).isTrue();
+        LanguageVariantDto cpp = of(o, "CPP");
+        assertThat(cpp.passed()).isFalse();
+        assertThat(cpp.attempts()).isZero();
+        assertThat(cpp.problems()).singleElement().asString().startsWith(LanguageVariantService.CAP_PROBLEM).contains("$0.20");
+        assertThat(ai.inputs).hasSize(1);
+        assertThat(DevTaskGeneratorService.languageCheck(cpp).ok()).isFalse();
+    }
+
+    @Test
     @DisplayName("번역한 정답이 Java 와 다른 출력이면 사례별 Java·번역 출력을 알려 다시 번역하고, 고치면 통과")
     void retranslatesWithCaseDiff() {
         DevDraftDto java = OutputCheckServiceTest.draft(runner);

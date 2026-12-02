@@ -275,7 +275,16 @@ public abstract class TaskGeneratorService<D> {
         } finally {
             EXTRA_USAGE.remove();
             RUN_TALLY.remove();
+            LATER_BUDGET.remove();
         }
+    }
+
+    private static final ThreadLocal<LanguageVariantService.Budget> LATER_BUDGET = new ThreadLocal<>();
+
+    /** afterChecks 안에서 쓸 수 있는 남은 예산(이 작업의 비용 상한 - 지금까지 쓴 비용)과 호출 비용 계산. generate 밖(테스트)에서 부르면 제한 없음 */
+    protected static LanguageVariantService.Budget laterBudget() {
+        LanguageVariantService.Budget b = LATER_BUDGET.get();
+        return b == null ? LanguageVariantService.Budget.UNLIMITED : b;
     }
 
     /** 코드 실행 1번의 기록(생성기 전용 실행 장치가 부른다): 줄 서서 기다린 밀리초와 실제 실행 밀리초. 이 생성 작업의 report timing 에 합쳐진다 */
@@ -410,6 +419,8 @@ public abstract class TaskGeneratorService<D> {
         if (gateSkipped) finalChecks.add(new GenCheckResultDto(GATE_SKIPPED, false, "관문 검사를 하지 못했어요(" + retryError + ")", GenCheckResultDto.WARN));
         Map<String, Object> warnLog = new LinkedHashMap<>();
         if (gated && !gateSkipped && allPassed(finalChecks)) warnLog = addWarnings(reviewer, form, run, draft, gates, finalChecks);
+        // 번역(afterChecks)도 이 작업의 비용 상한 안에서 한다. 남은 돈 = 상한 - 지금까지 쓴 비용(afterChecks 안의 AI 단독 풀이는 luna 라 몇 센트 미만이어서 빼지 않았다)
+        LATER_BUDGET.set(new LanguageVariantService.Budget(budget.cap() - spent(run, reviewCalls), u -> StageCallService.cost(props, u)));
         Extra extra = afterChecks(form, draft, finalChecks, onStep);
         finalChecks.addAll(extra.checks());
         results = finalChecks;

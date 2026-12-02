@@ -310,6 +310,7 @@ pair:
       effort: medium
       max-tokens: 48000
       max-retries: 2            # 언어마다 다시 번역하는 최대 횟수. 넘으면 그 언어는 빼고 저장
+      attempt-usd: 0.15         # 첫 번역 1번의 비용 어림($). 번역 비용은 과제 비용 상한(cost-caps)에 들어가 번역 전마다 남은 예산을 본다. 모자라면 그 언어 실패(세 언어 필수)
       default-enabled: false
     # 개발 과제 형식: output-mode=true(기본) 면 출력 비교형(cases/*.in → Main 실행 → 출력 비교, pAIr-docs 설계/출력_비교형_개발_과제.md).
     # false 면 옛 테스트형(JUnit 숨은 테스트). 출력 비교형은 pair.run.mode 가 docker·remote 여야 한다(기대 출력을 Java 정답 실행으로 만든다)

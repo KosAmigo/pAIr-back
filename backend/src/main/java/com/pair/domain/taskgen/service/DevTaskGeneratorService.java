@@ -161,7 +161,9 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
             languages.put("skipped", "다른 검사가 실패해 번역하지 않음");
         } else {
             try {
-                LanguageVariantService.Outcome o = variants.generate(form, draft, onStep);
+                LanguageVariantService.Budget budget = laterBudget();
+                if (Double.isFinite(budget.remainingUsd())) languages.put("budgetUsd", GenReportService.round4(budget.remainingUsd()));
+                LanguageVariantService.Outcome o = variants.generate(form, draft, onStep, budget);
                 if (o.variants().stream().allMatch(LanguageVariantDto::passed)) VARIANTS.set(o.variants());
                 if (o.skipped() != null) {
                     languages.put("skipped", o.skipped());
