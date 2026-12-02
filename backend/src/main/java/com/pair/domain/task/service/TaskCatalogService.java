@@ -6,6 +6,7 @@ import com.pair.domain.rating.repository.TaskRatingRepository;
 import com.pair.domain.task.dto.TaskDefDto;
 import com.pair.domain.task.entity.Task;
 import com.pair.domain.task.repository.TaskRepository;
+import com.pair.domain.taskstar.service.TaskStarService;
 import com.pair.domain.task.repository.TaskDefRepository;
 import com.pair.infra.sandbox.SourceLanguage;
 import java.util.ArrayList;
@@ -31,6 +32,7 @@ public class TaskCatalogService {
     private final TaskDefRepository definitions;
 
     private final TaskRatingRepository ratings;
+    private final TaskStarService taskStars;
 
     @Transactional(readOnly = true)
     public Task require(String code) {
@@ -65,11 +67,12 @@ public class TaskCatalogService {
 
     /**
      * people: 응시하고 채점까지 받은 사람 수(사람마다 첫 응시 하나), averageScore: 그 평균 점수(0~100, 소수 한 자리, 없으면 null).
+     * averageStars: 응시자가 준 별점 평균(1~5, 소수 한 자리). 별점이 TaskStarService.MIN_COUNT_FOR_CARD 개 미만이면 null, starCount: 별점 수.
      * 과제 MMR 은 보여 주지 않는다.
      * variants: 언어를 골라 풀 수 있는 과제만 채운다(기준 과제 포함, 응시 가능한 것). 아니면 빈 목록.
      */
     public record Summary(String id, String type, String title, int minutes, Task.Status status, int people, Double averageScore,
-            List<Variant> variants) {}
+            Double averageStars, int starCount, List<Variant> variants) {}
 
     /** 언어판 하나. id 는 이 언어로 시작할 때 쓰는 과제 code, language 는 java | python | cpp */
     public record Variant(String id, String language) {}
@@ -90,11 +93,14 @@ public class TaskCatalogService {
         // 과제마다 조회하지 않고 한 번에 읽는다
         java.util.Map<Long, TaskRating> stats = new java.util.HashMap<>();
         ratings.findAllById(list.stream().map(Task::getId).toList()).forEach(r -> stats.put(r.getTaskId(), r));
+        Map<Long, TaskStarService.CardStars> starCards = taskStars.cards();
         return list.stream().map(t -> {
             TaskRating r = stats.get(t.getId());
+            TaskStarService.CardStars stars = starCards.get(t.getId());
             Double avg = r == null ? null : r.averageScore();
             return new Summary(t.getCode(), t.getTrack().toLowerCase(), t.getTitle(), t.getTimeLimitMin(), t.getStatus(),
                     r == null ? 0 : r.getScoredCount(), avg == null ? null : Math.round(avg * 10) / 10.0,
+                    stars == null ? null : stars.average(), stars == null ? 0 : stars.count(),
                     variants(t, others.getOrDefault(t.getId(), List.of())));
         }).toList();
     }
