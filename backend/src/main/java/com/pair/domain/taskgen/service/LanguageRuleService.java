@@ -49,10 +49,19 @@ final class LanguageRuleService {
             + "(round()·Math.round 금지: 언어마다 결과가 다릅니다). 소수, 음수의 나눗셈·나머지, 정수 넘침, 문자열 ==, null 이 결과를 가르는 결함은 만들지 않습니다.";
     private static final String CODE_LINE = "[세 언어 출제] 코드는 Java 로 쓰되 Python·C++ 로 그대로 옮길 수 있게 씁니다: long·int·String·boolean·LocalDate·LocalDateTime(시간대 없음)·List·Map·record 만 쓰고, "
             + "소수(float·double), null, 예외, Optional, 리플렉션, 외부 라이브러리는 쓰지 않습니다.";
-    private static final String WRITING_LINE = "[세 언어 출제] 설명·요구사항·NOTES.md 에 파일 확장자(.java 등)와 특정 언어의 말(LocalDate, long, record, JUnit 등)을 쓰지 않습니다. "
+    private static final String WRITING_LINE = "[세 언어 출제] 제목·요약에 프로그래밍 언어 이름(Java·Python·C++)을 쓰지 않습니다(같은 과제를 세 언어로 냅니다). 설명·요구사항·NOTES.md 에 파일 확장자(.java 등)와 특정 언어의 말(LocalDate, long, record, JUnit 등)을 쓰지 않습니다. "
             + "파일·클래스는 확장자 없이 이름만 말하고, 날짜 표시는 2026-03-01 처럼 언어 중립으로 씁니다.";
 
+    private static final Pattern LANGUAGE_NAME = Pattern.compile("(?<![A-Za-z])(?:java|python|c\\+\\+)(?![A-Za-z+])(?:으로|로)?\\s*|(?:자바(?!스크립트)|파이썬)(?:으로|로)?\\s*",
+            Pattern.CASE_INSENSITIVE);
+
     private LanguageRuleService() {}
+
+    /** 주제 문장에서 프로그래밍 언어 이름을 뺀다("배정하는 Java 기능을 구현한다" → "배정하는 기능을 구현한다"). 세 언어로 내므로 주제는 언어 중립이어야 한다 */
+    static String withoutLanguageName(String s) {
+        if (s == null || s.isEmpty()) return s;
+        return LANGUAGE_NAME.matcher(s).replaceAll("").replaceAll(" {2,}", " ").strip();
+    }
 
     /** 개발 과제는 항상 세 언어로 만들므로, 설계도 호출 입력 끝에 결함 제약(설계 5절)을 붙인다 */
     static String blueprintLine() {

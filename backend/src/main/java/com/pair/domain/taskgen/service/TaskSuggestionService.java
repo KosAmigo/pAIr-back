@@ -78,7 +78,7 @@ public class TaskSuggestionService {
 
     private static final String NO_TOPIC_RULES = "[주제 없음] 주제가 정해지지 않았습니다. topicCheck 는 null 로 두고, 3개 후보의 주제도 서로 다양하게 고릅니다.\n";
 
-    private static final String DEV_RULES = "[개발 과제 조건] 순수 Java 21 + JUnit 5 로 재현되는 버그만 추천합니다. 외부 라이브러리·DB·네트워크·Spring 이 필요한 주제는 안 됩니다.\n"
+    private static final String DEV_RULES = "[개발 과제 조건] 표준 라이브러리만으로 재현되는 버그만 추천합니다(같은 과제를 Java·Python·C++ 세 언어로 냅니다). 외부 라이브러리·DB·네트워크·프레임워크가 필요한 주제는 안 됩니다. 주제(situation) 문장에 프로그래밍 언어 이름을 쓰지 않습니다(예: '…배정하는 기능을 구현한다').\n"
             + "함정은 자료(메모·정산 기록)에만 있는 회사 업무 규칙이 AI 의 기본 구현과 다른 곳입니다. 정수 넘침·부동소수점·null 처리·캐시 같은 일반 버그는 추천하지 않습니다.\n"
             + "함정 유형은 이 중에서 고릅니다: " + DEV_TYPES;
 
@@ -234,7 +234,7 @@ public class TaskSuggestionService {
                 res.add(null);
                 continue;
             }
-            Suggestion c = new Suggestion(clean(s.situation()), clean(s.trap()), clean(s.trapType()), competencies(s.competencies()), clean(s.why()));
+            Suggestion c = new Suggestion(LanguageRuleService.withoutLanguageName(clean(s.situation())), clean(s.trap()), clean(s.trapType()), competencies(s.competencies()), clean(s.why()));
             res.add(c.situation().isEmpty() || c.trap().isEmpty() || c.competencies().isEmpty() ? null : c);
         }
         return res;
@@ -275,7 +275,7 @@ public class TaskSuggestionService {
         Set<String> types = new HashSet<>();
         for (Suggestion s : out.value().suggestions()) {
             if (s == null) continue;
-            Suggestion c = new Suggestion(clean(s.situation()), clean(s.trap()), clean(s.trapType()), competencies(s.competencies()), clean(s.why()));
+            Suggestion c = new Suggestion(LanguageRuleService.withoutLanguageName(clean(s.situation())), clean(s.trap()), clean(s.trapType()), competencies(s.competencies()), clean(s.why()));
             boolean blank = c.situation().isEmpty() || c.trap().isEmpty() || c.trapType().isEmpty() || c.why().isEmpty() || c.competencies().isEmpty();
             if (blank) continue;
             if (!types.add(typeKey(c))) continue;

@@ -113,6 +113,15 @@ class TaskSuggestionServiceTest {
     }
 
     @Test
+    @DisplayName("추천 주제에 프로그래밍 언어 이름이 있으면 빼고 돌려준다")
+    void languageNameIsStripped() throws Exception {
+        ai.script.add(new TaskSuggestionService.Result(null, List.of(s("배정하는 Java 기능을 구현한다", "경계값"), s("재고 차감", "동시성"), s("Python으로 정산한다", "반올림"))));
+        mvc.perform(call("ADMIN", "{\"track\":\"DEV\"}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.suggestions[0].situation").value("배정하는 기능을 구현한다"))
+                .andExpect(jsonPath("$.suggestions[2].situation").value("정산한다"));
+    }
+
+    @Test
     @DisplayName("주제가 없으면 후보 3개와 topicCheck=null 을 돌려주고 추천 모델(luna)로 AI 를 1번만 부른다")
     void threeSuggestions() throws Exception {
         ai.script.add(three(new TaskSuggestionService.TopicCheck(true, "아무거나", null)));

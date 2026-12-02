@@ -15,6 +15,17 @@ import org.junit.jupiter.api.Test;
 class LanguageRuleServiceTest {
 
     @Test
+    void languageNamesAreRemovedFromTopicSentences() {
+        assertEquals("배정하는 기능을 구현한다", LanguageRuleService.withoutLanguageName("배정하는 Java 기능을 구현한다"));
+        assertEquals("계산기를 만든다", LanguageRuleService.withoutLanguageName("Java로 계산기를 만든다"));
+        assertEquals("계산기를 만든다", LanguageRuleService.withoutLanguageName("파이썬으로 계산기를 만든다"));
+        assertEquals("정산", LanguageRuleService.withoutLanguageName("C++ 정산"));
+        assertEquals("JavaScript 정산", LanguageRuleService.withoutLanguageName("JavaScript 정산"));
+        assertEquals("자바스크립트 정산", LanguageRuleService.withoutLanguageName("자바스크립트 정산"));
+        assertEquals("쿠폰 할인을 계산한다", LanguageRuleService.withoutLanguageName("쿠폰 할인을 계산한다"));
+    }
+
+    @Test
     void testNameConventionsMapToTheSameName() {
         // pointsPerItem ↔ test_points_per_item ↔ TEST(…, PointsPerItem)
         String java = LanguageRuleService.canonical("shop.PriceTest.pointsPerItem()");
