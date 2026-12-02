@@ -25,4 +25,9 @@ public interface TaskGenAiService {
     default <T> Output<T> generate(String model, String system, String user, Class<T> type, int maxTokens, String effort) {
         return generate(model, system, user, type);
     }
+
+    /** cacheKey: OpenAI 가 같은 앞부분 요청을 같은 서버로 보내는 데 쓰는 이름(prompt_cache_key). 없으면 null */
+    default <T> Output<T> generate(String model, String system, String user, Class<T> type, int maxTokens, String effort, String cacheKey) {
+        return generate(model, system, user, type, maxTokens, effort);
+    }
 }

@@ -86,4 +86,12 @@ class BatchClientGenerateReqTest {
         assertThat(r.violations()).hasSize(1);
         assertThatThrownBy(() -> BatchClient.read(ReviewResultDto.class, "not json")).isInstanceOf(AiUnavailableException.class);
     }
+
+    @Test
+    @DisplayName("OpenAI 요청에는 prompt_cache_key 를 넣고, 키가 없거나 Anthropic 이면 넣지 않는다")
+    void putsPromptCacheKeyOnlyForOpenai() {
+        assertThat(client.generateReq("a", "gpt-6.1-sol", "SYS", "u", ReviewResultDto.class, 1000, "low", "job-1").body().path("prompt_cache_key").asText()).isEqualTo("job-1");
+        assertThat(client.generateReq("a", "gpt-6.1-sol", "SYS", "u", ReviewResultDto.class, 1000, "low", null).body().has("prompt_cache_key")).isFalse();
+        assertThat(client.generateReq("a", "claude-sonnet-5-5", "SYS", "u", ReviewResultDto.class, 1000, "low", "job-1").body().has("prompt_cache_key")).isFalse();
+    }
 }

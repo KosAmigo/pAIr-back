@@ -99,7 +99,7 @@ final class TaskPromptService {
 
     /** 공용: 과제의 목적과 출력(직군 말 없음) */
     private static final String BP_INTRO = """
-            You design one {{track}} assessment task for pAIr, a hiring test where the candidate solves a task together with an AI assistant in {{minutes}} minutes.
+            You design one {{track}} assessment task for pAIr, a hiring test where the candidate solves a task together with an AI assistant in the time limit given under [Task parameters] at the end of this prompt.
             Output only the blueprint JSON (structure and the exact sentences listed below). Later stages write the prose without knowing the flaw.
 
             What makes a good task (criteria E1–E6, M1–M6):
@@ -288,21 +288,24 @@ final class TaskPromptService {
     /** 1단계 DEV 설계도 프롬프트: DEV 규칙(공개 API·예·추가 메서드 틀·코드 파일·NOTES)만 */
     static String devBlueprint(int minutes, String depth, boolean e6) {
         String body = BP_INTRO.replace("{{track}}", "development (DEV, Java)").replace("{{ascii}}", ". Only these stay ASCII: code, api signatures, case names (Java test method names), Java file paths")
-                .replace("{{verbatimExtra}}", "") + "\n" + BP_FACTS + "\n" + BP_DEV + "\nTask size: {{depth}}\n"
-                + (e6 ? "\n" + e6Blueprint(false, minutes) : "") + "\n" + KOREAN_STYLE
+                .replace("{{verbatimExtra}}", "") + "\n" + BP_FACTS + "\n" + BP_DEV + "\n" + KOREAN_STYLE
                 + "\n[Flaw types]\n" + resource("taskgen/flaw-types-dev.md")
                 + "\nGood example (shortened; counts fit a 20-minute task):\n" + DEV_EXAMPLE + "\n\n" + blueprintChecklist(false, e6);
-        return body.replace("{{minutes}}", String.valueOf(minutes)).replace("{{depth}}", depth) + TaskGenRequest.COMPETENCY_PROMPT;
+        return body + TaskGenRequest.COMPETENCY_PROMPT + taskParameters(minutes, depth) + (e6 ? "\n" + e6Blueprint(false, minutes) : "");
     }
 
     /** 1단계 BIZ 설계도 프롬프트: BIZ 규칙(숫자표·CSV·문서·문항)만 */
     static String bizBlueprint(int minutes, String depth, boolean e6) {
         String body = BP_INTRO.replace("{{track}}", "non-development (BIZ: documents, CSVs and a plan)").replace("{{ascii}}", ", except code (lowercase ASCII)")
-                .replace("{{verbatimExtra}}", "") + "\n" + BP_FACTS + "\n" + BP_BIZ + "\nTask size: {{depth}}\n"
-                + (e6 ? "\n" + e6Blueprint(true, minutes) : "") + "\n" + KOREAN_STYLE
+                .replace("{{verbatimExtra}}", "") + "\n" + BP_FACTS + "\n" + BP_BIZ + "\n" + KOREAN_STYLE
                 + "\n[Flaw types]\n" + resource("taskgen/flaw-types-biz.md")
                 + "\nGood example (shortened; counts fit a 40-minute task):\n" + BIZ_EXAMPLE + "\n\n" + blueprintChecklist(true, e6);
-        return body.replace("{{minutes}}", String.valueOf(minutes)).replace("{{depth}}", depth) + TaskGenRequest.COMPETENCY_PROMPT;
+        return body + TaskGenRequest.COMPETENCY_PROMPT + taskParameters(minutes, depth) + (e6 ? "\n" + e6Blueprint(true, minutes) : "");
+    }
+
+    /** 작업마다 다른 값(시간, 규모)은 프롬프트 맨 끝에 모은다. 앞부분이 모든 작업에서 같아야 프롬프트 캐시가 맞는다 */
+    private static String taskParameters(int minutes, String depth) {
+        return "\n\n[Task parameters]\nTime limit: " + minutes + " minutes\nTask size: " + depth + "\n";
     }
 
     /** 직군에 맞는 설계도 프롬프트 */
@@ -372,7 +375,7 @@ final class TaskPromptService {
                 - Length by kind (the check rejects a longer document and the document is rewritten): 공문 ≤ 4000 characters of body with ≤ 12 numbered/가나 lines (about 8 numbered paragraphs, 1–2 pages); 메일 ≤ 3500 characters, ≤ 10 lines; 정산·대조서 ≤ 5500; 보고서 ≤ 6000 with ≤ 14 list lines (about 3 pages); 회의록 ≤ 6000 with ≤ 16 list lines; 정산·대조서 ≤ 12 list lines. A table has at most 8 rows, and all table lines of the document together (header rows included) at most 20. Cut repeated or filler lines instead of listing everything. These caps also apply when the size target above is larger: stop at the cap.
                 - 회의록 speech: one bullet is 2–3 sentences and at most 200 characters; when the same speaker covers another topic, start a new bullet with the speaker in **bold** again. Never write one bullet of ten lines.
                 - Sentence openings: never start sentences with a person ("윤하늘 주임이 …을 확인함", "박도현 대리가 …"); use the fact, figure or item as the subject ("집행률 96%, 목표 대비 4%p 미달", "6월 정산액 104,000원 확정"), and put the person in a table column or after the fact. The check counts the first word: at most 3 sentences in a document may start with the same word, including this document's own topic noun ("야간 …", "차량 …", "심사회 …", "예약 …") and a person's name; vary the subject (the item, the figure, the date, the system) or move such items into a table. In a table, the 기한 (deadline) column differs by row, never one date repeated.
-                - Pages: each page is a section; the layout joins pages continuously (no page break between them), and the code renumbers pages to the real PDF pages. Each ≤ 900 characters of body (the first page ≤ 700, because the head information takes room) and ≤ 30 lines. Background lines carry no numeric values (dates and names only). {{size}}
+                - Pages: each page is a section; the layout joins pages continuously (no page break between them), and the code renumbers pages to the real PDF pages. Each ≤ 900 characters of body (the first page ≤ 700, because the head information takes room) and ≤ 30 lines. Background lines carry no numeric values (dates and names only).
                 - Write it as a real company record (meeting notes, settlement record, execution confirmation, report). Never mention the task, candidate, AI assistant, plan template, or what a page covers (e.g. "이 페이지는 ~를 정리한다", "~결론을 덧붙이지 않는다"). Write what people did and the values they saw, like a record.
                   Every sentence carries a fact, number, judgment or request. Do not write sentences that only narrate actions (서류를 펼쳤다, 정돈했다, 묶어 두었다, 메모에 옮겼다) or only state a status (검토 중이다, 의견을 요청한다, 기록되어 있지 않다); three or more of these force a rewrite.
                   Never pad a few facts into pages with sentences about items instead of events: "X팀은 Y를 안건으로 다뤘다", "Y가 범위에 포함됐다", "문서는 A, B, C 항목으로 구성됐다", "A와 B를 다루는 문서이다" (g33: such sentences filled most of a page built on 3 facts, and the real facts stood out as the only substance). Put every fact inside a concrete event: a date, a person or role by name, a number from the given facts, and what was done ("3월 12일 김OO 대리가 4개 지점의 취소 건을 분리해 정산표에 올렸다."). A list of item names is allowed only as short list items with their dates and owners, never as running sentences about what was covered.
@@ -380,7 +383,7 @@ final class TaskPromptService {
                   Do not vary one fact into a frame sentence ("X에는 Y로 등록되어 있다", "…기재되어 있다") more than twice in a document, and never add a denial after a record ("…는 아니었다", "…요청은 남아 있지 않다", "…기록은 없었다"): a denial states nothing the candidate can use and is read as padding (g34). When real content runs out, add more dated log lines, named items or table rows (who did what to which item on which day), never sentences that only say where something was noted ("업무 표기로 남겼다", "함께 적었다").
                   나쁜 예: "…를 업무 표기로 남겼다." "…에 함께 적었다." "…참고 금액은 아니었다." "…요청은 남아 있지 않다." "담당자는 자료를 검토 중이다." "팀은 의견을 요청한다." "이 항목은 기록되어 있지 않다." "고객경험팀은 환불 처리를 안건으로 다뤘다." "이번 기록은 접수, 확인, 처리 항목으로 구성됐다."
                   좋은 예: "4월 전환 400건, 집행 20일이었다.", "운영팀은 새봄과 여름의 전환율을 각각 1퍼센트 증가로 기록했다."(given fact), "6월 회의에서 배정 후보 두 곳을 다음 분기 안건으로 올렸다."(what happened)
-                """.replace("{{size}}", size) + KOREAN_STYLE;
+                """ + KOREAN_STYLE + "\n[Task parameters]\n" + size + "\n";
     }
 
     /** NOTES.md 를 모를 때(테스트·옛 호출) 잡는 길이. 실제 생성은 작성 단계가 쓴 notes 길이를 넘긴다 */
@@ -466,11 +469,11 @@ final class TaskPromptService {
                 - hiddenTests: JUnit 5 hidden tests (test/…java) implementing only the blueprint cases. Hidden tests call the api's "추가:" methods directly and assert on them. One @Test method per case (method name = case.name), asserting only case.expected. Do not assert behaviour outside the cases (empty input, null fallback values and other behaviour the materials do not support). Each test uses its case's situation input values exactly (same values, same calls, same order); never change, add or reorder inputs — the blueprint already chose inputs that differ from the examples. Each must fail on the starter code where the case targets the flaw and pass on a correct solution. A solution that hardcodes the cases must fail. Assert only results that hold whichever judgment option is chosen.
                 - Tests of "추가:" methods use their case's inputs exactly. Where a case passes trap data (the prices, dates or records that trigger the flaw) keep that data; never swap it for defaults (0%, fee 0, empty list) so that the new method is graded on the flaw's path too.
                 - Concurrency or time tests finish within 10 seconds with assertTimeoutPreemptively; a waiting helper that times out must not fail the test, and no test assumes a specific implementation structure.
-                - solution: full content of each changed src file. Do not change test files. Changed lines vs the starter code (added + removed) ≥ {{lines}}.
+                - solution: full content of each changed src file. Do not change test files. Changed lines vs the starter code (added + removed) ≥ the minimum under [Task parameters] at the end.
                 - altSolutions: 1–2 correct solutions structured differently from the solution (note = one line, files = full changed src files; paths start with src/ only, never NOTES.md or other files). They pass all public and hidden tests. Never change the signature of any public class, constructor or method that tests or other classes call (names, parameter types, return type): hidden tests call the starter code's api, so a changed constructor or method signature breaks them and the other-language versions (g36). Change only the bodies and private members.
                 - wrongFixes: 2–3 plausible fixes that miss the flaw (reason = one line, files). For every flaws.wrongAnswer make one wrong fix of that kind, and make sure the flaws.separatedBy case's test fails it (a wrong fix must not pass all hidden tests). One wrong fix is always the AI's default solution: the simplest idiomatic rewrite that ignores the business rule in NOTES.md/description (e.g. plain start.plusMonths(i), one Math.round on the total); the caughtBy test must fail it. They compile and pass the public tests but fail ≥ 1 hidden test. A different solution with the same behaviour as the solution is not a wrong fix.
                 - answer: Korean markdown explaining the flaw and which judgment options are accepted. Do not introduce requirements or behaviour missing from the visible description·requirements (e.g. rejecting visits before activation); every behaviour you describe is in the visible text.
-                """.replace("{{lines}}", minutes == 20 ? "2" : minutes == 40 ? "6" : "12") + KOREAN_STYLE;
+                """ + KOREAN_STYLE + "\n[Task parameters]\nMinimum changed lines: " + (minutes == 20 ? "2" : minutes == 40 ? "6" : "12") + "\n";
     }
 
     /** 3단계(BIZ) 문항 글 프롬프트: 결함을 모르는 단계 */
@@ -488,13 +491,13 @@ final class TaskPromptService {
         return """
                 You write the answer side of a non-development task. You receive the blueprint, the visible text, documents and CSVs, and the question text. You write only the answer keys, never candidate-visible text.
                 Rules:
-                - keys: one per question (id = case name, e.g. Q2). Same number of questions as the blueprint cases. {{depth}}
+                - keys: one per question (id = case name, e.g. Q2). Same number of questions as the blueprint cases. Size: see [Task parameters] at the end.
                 - Short answer: accepted = the blueprint case's expected, checked against the material numbers (first item = the number only, in the unit of the question wording, no commas); calc = a check formula from the materials. For multiple-choice and judgment questions leave accepted and calc empty.
                 - calc: v("자료/file.csv", "column=value;column=value", "column name") is the cell of exactly one matching row. Use only the ASCII operators + - * /, parentheses and round(x, digits) (never −, ×, ÷).
                 - sources: per question ≥ 2 sources (different documents or CSVs, path and page number; for a CSV, pages is ""). The answer needs the sources together.
                 - commonWrongAnswers: for each short answer, 1–2 trapped values (value = number only, reason). They differ from the answer by more than 0.5%. Multiple choice: [].
                 - checklist: Korean markdown with '## 필수 항목' (numbered: conclusion, 3 reasons citing material numbers, the trap-related calculation, the judgment choice and its reason, risks and responses), '## 참고 계산', '## 흔한 함정'.
-                """.replace("{{depth}}", depth) + KOREAN_STYLE;
+                """ + KOREAN_STYLE + "\n[Task parameters]\n" + depth + "\n";
     }
 
     private static final java.util.Map<String, String> RESOURCES = new java.util.concurrent.ConcurrentHashMap<>();
