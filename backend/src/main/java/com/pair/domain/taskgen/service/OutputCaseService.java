@@ -1,0 +1,522 @@
+package com.pair.domain.taskgen.service;
+
+import static com.pair.domain.taskgen.service.GenTextService.blank;
+import static com.pair.domain.taskgen.service.GenTextService.nz;
+
+import com.pair.domain.taskgen.dto.BlueprintDto;
+import com.pair.domain.taskgen.dto.CommandListDto;
+import com.pair.domain.taskgen.dto.CommandListDto.ArgType;
+import com.pair.domain.taskgen.dto.CommandListDto.Command;
+import com.pair.domain.taskgen.dto.CommandListDto.Kind;
+import com.pair.domain.taskgen.dto.CommandListDto.Output;
+import com.pair.domain.taskgen.dto.DevDraftDto.FileDraft;
+import com.pair.domain.taskgen.dto.DevOutputBlueprintDto;
+import com.pair.domain.taskgen.dto.OutputCaseDto;
+import com.pair.infra.sandbox.CodeRunner;
+import java.time.DateTimeException;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 출력 비교형 개발 과제의 명령 목록·사례 규칙(pAIr-docs 설계/출력_비교형_개발_과제.md 2~4절)을 코드로 확인하고,
+ * 사례 파일·입출력 형식 글을 만든다. 기대 출력은 Java 정답 + 생성한 Main 을 실행기로 돌려 만든다. 모델을 부르지 않는다
+ */
+final class OutputCaseService {
+
+    private OutputCaseService() {}
+
+    static final String CASES_DIR = "cases/";
+    static final String MY_INPUT = CASES_DIR + "my_1.in";
+    static final String JAVA_MAIN = "src/Main.java";
+    /** 생성 Main 이 예외로 끝난 명령 대신 내는 줄 */
+    static final String ERROR = "ERROR";
+    /** 사례 하나의 입력 줄 상한(읽기 쉽게, 실행 시간 안에) */
+    static final int MAX_INPUT_LINES = 30;
+
+    /** 검사 이름 */
+    static final String CASE_INPUT_CHECK = "사례 입력이 Main 에서 읽힘";
+    static final String ANSWER_RUN_CHECK = "정답으로 기대 출력을 만듦";
+    static final String REPRO_CHECK = "기대 출력이 실행마다 같음";
+    static final String START_COMPILE_CHECK = "시작 코드가 Main 과 함께 컴파일됨";
+    static final String PLAN_CHECK = "계획한 기대 결과와 실제 출력";
+    static final String PENDING_CHECK = "출력 비교형 실행 검사";
+
+    private static final Pattern SAMPLE_NAME = Pattern.compile("sample_\\d+");
+    private static final Pattern HIDDEN_NAME = Pattern.compile("(required|optional)_[a-z][a-z0-9_]*_\\d+");
+    private static final Pattern API = Pattern.compile("^\\s*(기존|추가)\\s*:\\s*([A-Za-z_]\\w*)\\.([a-z]\\w*)\\s*\\((.*)\\)\\s*(?::\\s*(.+?))?\\s*$");
+    private static final Pattern INT = Pattern.compile("-?\\d{1,18}");
+    private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
+    private static final Pattern DATETIME = Pattern.compile("(\\d{4}-\\d{2}-\\d{2})T(\\d{2}):(\\d{2})");
+
+    /** 제한 시간별 사례 개수 {sample, required, optional} (규칙 문서 4절) */
+    static int[] counts(int minutes) {
+        if (minutes <= 30) return new int[] {2, 4, 2};
+        if (minutes <= 50) return new int[] {2, 6, 3};
+        return new int[] {3, 8, 4};
+    }
+
+    /** 공개 API 한 줄: 기존/추가, 클래스, 메서드, 매개변수 타입 목록, 반환형(없으면 "") */
+    record Signature(boolean added, String cls, String method, List<String> paramTypes, String returnType) {}
+
+    static Signature signature(String api) {
+        if (api == null) return null;
+        Matcher m = API.matcher(api);
+        if (!m.matches()) return null;
+        List<String> types = new ArrayList<>();
+        for (String p : splitTop(m.group(4))) {
+            String t = p.strip();
+            if (t.isEmpty()) continue;
+            int cut = t.lastIndexOf(' ');
+            types.add((cut < 0 ? t : t.substring(0, cut)).strip());
+        }
+        return new Signature(m.group(1).equals("추가"), m.group(2), m.group(3), types, m.group(5) == null ? "" : m.group(5).strip());
+    }
+
+    /** 제네릭 안의 쉼표는 나누지 않는다 */
+    private static List<String> splitTop(String s) {
+        List<String> out = new ArrayList<>();
+        int depth = 0, from = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '<') depth++;
+            else if (c == '>') depth--;
+            else if (c == ',' && depth == 0) {
+                out.add(s.substring(from, i));
+                from = i + 1;
+            }
+        }
+        out.add(s.substring(from));
+        return out;
+    }
+
+    /** 명령 인자 종류에 맞는 Java 매개변수 타입(Main 이 이 타입으로 바꿔 넘긴다) */
+    private static boolean argFits(ArgType a, String javaType) {
+        return switch (a) {
+            case INT -> javaType.equals("long");
+            case STRING -> javaType.equals("String");
+            case DATE -> javaType.equals("LocalDate");
+            case DATETIME -> javaType.equals("LocalDateTime");
+            case BOOL -> javaType.equals("boolean");
+        };
+    }
+
+    /** 조회 명령 출력 변환에 맞는 반환형(Main 이 그대로 글로 바꾼다. List 가 아닌 모음·Optional 은 모양이 언어마다 달라진다) */
+    private static boolean outputFits(Output o, String ret) {
+        return switch (o) {
+            case INT -> ret.equals("long") || ret.equals("int");
+            case BOOL -> ret.equals("boolean");
+            case STRING -> ret.equals("String");
+            case LIST -> ret.startsWith("List<");
+            case NONE -> true;
+        };
+    }
+
+    /** 명령 목록의 빈 문자열 칸을 null 로(모델은 구조화 출력에서 null 대신 "" 를 낸다). 날짜 인자가 있는데 C++ 날짜 헤더가 없으면 패키지 폴더의 date.h */
+    static CommandListDto normalized(CommandListDto l) {
+        if (l == null) return null;
+        String javaImport = orNull(l.javaImport());
+        boolean dates = nz(l.commands()).stream().anyMatch(c -> c != null && nz(c.args()).stream().anyMatch(a -> a == ArgType.DATE || a == ArgType.DATETIME))
+                || nz(l.constructorArgs()).stream().anyMatch(a -> a != null && (a.type() == ArgType.DATE || a.type() == ArgType.DATETIME));
+        String dateHeader = orNull(l.cppDateHeader());
+        if (dates && dateHeader == null && javaImport != null && javaImport.contains(".")) {
+            dateHeader = javaImport.substring(0, javaImport.lastIndexOf('.')).replace('.', '/') + "/date.h";
+        }
+        List<Command> commands = nz(l.commands()).stream().filter(java.util.Objects::nonNull)
+                .map(c -> new Command(c.name() == null ? null : c.name().strip(), c.kind(), c.args(), c.method() == null ? null : c.method().strip(),
+                        c.kind() == Kind.ACTION ? null : c.output())).toList();
+        return new CommandListDto(orNull(l.className()), javaImport, orNull(l.pythonModule()), orNull(l.cppHeader()), dateHeader,
+                orNull(l.cppDateType()), orNull(l.cppDateTimeType()), nz(l.constructorArgs()), commands);
+    }
+
+    private static String orNull(String s) {
+        return s == null || s.isBlank() ? null : s.strip();
+    }
+
+    /**
+     * 출력 비교형 설계도 형식 검사(프롬프트 체크리스트와 1:1): 공통 + 명령 목록 모양·API 와 맞음 + 사례 이름·개수 + sample 은 결함을 겨누지 않음 +
+     * required 에 결함 겨냥 1개 이상 + 결함 사례는 추가 명령을 부르지 않음 + 추가 명령마다 sample·required 사례. 테스트형의 예(examples) 검사는 하지 않는다
+     */
+    static List<String> blueprintProblems(DevOutputBlueprintDto o, BlueprintDto b, int minutes) {
+        List<String> bad = new ArrayList<>(BlueprintService.commonProblems(b));
+        bad.addAll(LanguageRuleService.languageNameProblems(b));
+        bad.addAll(DevBlueprintService.pinnedJudgments(b));
+        bad.addAll(DevBlueprintService.flawHidden(b));
+        if (TaskWritingService.comparesExisting(b.scenario())) bad.add("상황(scenario)이 기존 동작을 기록과 대조·검토하는 작업을 말합니다: " + b.scenario() + ". 상황은 추가할 기능과 업무 배경만 쓰세요");
+        for (var f : nz(b.facts())) {
+            if (BlueprintService.DESCRIPTION.equals(f.place()) && TaskWritingService.comparesExisting(f.text())) {
+                bad.add("설명 자리 사실이 기존 동작을 기록과 대조·검토하는 작업을 말합니다: " + f.text() + ". 이런 문장은 결함을 가리키니 빼세요");
+            }
+        }
+        if (nz(b.api()).isEmpty()) bad.add("공개 API(api)가 있어야 합니다");
+        bad.addAll(commandProblems(o.commandList(), b.api()));
+        bad.addAll(casePlanProblems(o, b, minutes));
+        return bad.stream().distinct().toList();
+    }
+
+    /** 명령 목록: Main 을 만들 수 있는 모양, javaImport = 패키지.클래스, api 는 모두 그 클래스의 메서드, 명령마다 api 메서드와 타입이 맞음, 추가 메서드마다 명령 */
+    static List<String> commandProblems(CommandListDto raw, List<String> api) {
+        List<String> bad = new ArrayList<>();
+        if (raw == null) return List.of("명령 목록(commandList)이 있어야 합니다");
+        CommandListDto list = normalized(raw);
+        try {
+            new OutputMainService().javaMain(list);
+        } catch (IllegalArgumentException e) {
+            bad.add("명령 목록을 Main 으로 만들 수 없습니다: " + e.getMessage());
+            return bad;
+        }
+        if (list.javaImport() == null || !list.javaImport().matches("[a-z][a-z0-9]*\\.[A-Z][A-Za-z0-9]*") || !list.javaImport().endsWith("." + list.className())) {
+            bad.add("commandList.javaImport 는 \"패키지.클래스\"(예: order.OrderCheckout)이고 클래스 이름이 className(" + list.className() + ")과 같아야 합니다");
+        }
+        Map<String, Signature> methods = new LinkedHashMap<>();
+        for (String a : nz(api)) {
+            Signature s = signature(a);
+            if (s == null) {
+                bad.add("api 항목 모양이 \"기존: Class.method(Type name, …): ReturnType\" 이 아닙니다: " + a);
+                continue;
+            }
+            if (!s.cls().equals(list.className())) {
+                bad.add("api 의 메서드는 모두 명령이 부르는 클래스 " + list.className() + " 의 것이어야 합니다(Main 은 객체 하나만 만든다): " + a);
+            }
+            methods.put(s.method(), s);
+        }
+        Set<String> commanded = new HashSet<>();
+        for (Command c : list.commands()) {
+            commanded.add(c.method());
+            Signature s = methods.get(c.method());
+            if (s == null) {
+                bad.add("명령 " + c.name() + " 이 부르는 메서드 " + c.method() + " 가 api 에 없습니다");
+                continue;
+            }
+            if (s.paramTypes().size() != c.args().size()) {
+                bad.add("명령 " + c.name() + " 의 인자 수(" + c.args().size() + ")가 api " + s.method() + " 의 매개변수 수(" + s.paramTypes().size() + ")와 다릅니다");
+                continue;
+            }
+            for (int i = 0; i < c.args().size(); i++) {
+                if (!argFits(c.args().get(i), s.paramTypes().get(i))) {
+                    bad.add("명령 " + c.name() + " 의 " + (i + 1) + "번째 인자 " + c.args().get(i) + " 와 api " + s.method() + " 의 매개변수 타입 " + s.paramTypes().get(i)
+                            + " 이 맞지 않습니다(INT=long, STRING=String, DATE=LocalDate, DATETIME=LocalDateTime, BOOL=boolean)");
+                }
+            }
+            if (c.kind() == Kind.QUERY && !outputFits(c.output(), s.returnType())) {
+                bad.add("조회 명령 " + c.name() + " 의 출력 변환 " + c.output() + " 와 api " + s.method() + " 의 반환형 \"" + s.returnType()
+                        + "\" 이 맞지 않습니다(INT=long·int, BOOL=boolean, STRING=String, LIST=List<…>, NONE=무엇이든)");
+            }
+        }
+        methods.values().stream().filter(Signature::added).filter(s -> !commanded.contains(s.method()))
+                .forEach(s -> bad.add("추가 메서드 " + s.method() + " 를 부르는 명령이 명령 목록에 없습니다(응시자가 만든 기능을 사례가 확인할 수 없음)"));
+        return bad;
+    }
+
+    private static List<String> casePlanProblems(DevOutputBlueprintDto o, BlueprintDto b, int minutes) {
+        List<String> bad = new ArrayList<>();
+        List<DevOutputBlueprintDto.CasePlan> plans = o.plans();
+        int[] want = counts(minutes);
+        long samples = plans.stream().filter(c -> c.name() != null && c.name().startsWith(OutputCaseDto.SAMPLE)).count();
+        long required = plans.stream().filter(c -> c.name() != null && c.name().startsWith(OutputCaseDto.REQUIRED)).count();
+        long optional = plans.stream().filter(c -> c.name() != null && c.name().startsWith(OutputCaseDto.OPTIONAL)).count();
+        if (samples != want[0] || required != want[1] || optional != want[2]) {
+            bad.add(minutes + "분 과제의 사례는 sample " + want[0] + "개, required " + want[1] + "개, optional " + want[2] + "개여야 합니다(지금 "
+                    + samples + ", " + required + ", " + optional + ")");
+        }
+        Set<String> names = new HashSet<>();
+        for (var c : plans) {
+            String n = c.name() == null ? "" : c.name();
+            if (!SAMPLE_NAME.matcher(n).matches() && !HIDDEN_NAME.matcher(n).matches()) {
+                bad.add("사례 이름 " + n + " 은 sample_N, required_규칙_N, optional_경계_N 꼴(영문 소문자·숫자·밑줄)이어야 합니다");
+            }
+            if (!names.add(n)) bad.add("사례 이름이 겹칩니다: " + n);
+            if (blank(c.situation()) || blank(c.expected())) bad.add("사례 " + n + " 에 situation 과 expected 가 있어야 합니다");
+            if (n.startsWith(OutputCaseDto.SAMPLE) && c.targetsFlaw()) bad.add("공개 예시 " + n + " 가 결함을 겨눕니다. sample 은 결함이 결과를 바꾸지 않는 입력만 씁니다");
+        }
+        if (plans.stream().noneMatch(c -> c.name() != null && c.name().startsWith(OutputCaseDto.REQUIRED) && c.targetsFlaw())) {
+            bad.add("결함을 겨누는 required 사례(targetsFlaw=true)가 1개 이상 있어야 합니다");
+        }
+        Map<String, DevOutputBlueprintDto.CasePlan> byName = new LinkedHashMap<>();
+        plans.forEach(c -> byName.put(c.name(), c));
+        for (var f : nz(b.flaws())) {
+            var caught = f.caughtBy() == null ? null : byName.get(f.caughtBy().strip());
+            if (caught == null || !caught.name().startsWith(OutputCaseDto.REQUIRED) || !caught.targetsFlaw()) {
+                bad.add("결함 '" + f.what() + "' 의 caughtBy 는 결함을 겨누는(targetsFlaw=true) required 사례 이름이어야 합니다");
+            }
+            if (!blank(f.wrongAnswer())) {
+                var sep = f.separatedBy() == null ? null : byName.get(f.separatedBy().strip());
+                if (sep == null || sep.name().startsWith(OutputCaseDto.SAMPLE) || sep.name().equals(f.caughtBy() == null ? "" : f.caughtBy().strip())) {
+                    bad.add("결함 '" + f.what() + "' 의 오답(" + f.wrongAnswer() + ")을 가르는 separatedBy 는 caughtBy 와 다른 숨은 사례(required·optional) 이름이어야 합니다");
+                }
+            }
+        }
+        CommandListDto list = o.commandList();
+        if (list != null && list.commands() != null) {
+            Map<String, Signature> methods = new LinkedHashMap<>();
+            nz(b.api()).stream().map(OutputCaseService::signature).filter(java.util.Objects::nonNull).forEach(s -> methods.put(s.method(), s));
+            for (Command c : list.commands()) {
+                Signature s = c == null ? null : methods.get(c.method());
+                if (s == null || !s.added()) continue;
+                Pattern word = Pattern.compile("(?<![A-Z0-9_])" + Pattern.quote(c.name()) + "(?![A-Z0-9_])");
+                if (plans.stream().noneMatch(p -> p.name() != null && p.name().startsWith(OutputCaseDto.SAMPLE) && p.situation() != null && word.matcher(p.situation()).find())) {
+                    bad.add("추가 기능 명령 " + c.name() + " 을 쓰는 sample 사례가 없습니다. 공개 예시가 새 기능의 입력과 출력을 보여 줘야 합니다(situation 에 명령 이름을 그대로)");
+                }
+                if (plans.stream().noneMatch(p -> p.name() != null && p.name().startsWith(OutputCaseDto.REQUIRED) && p.situation() != null && word.matcher(p.situation()).find())) {
+                    bad.add("추가 기능 명령 " + c.name() + " 을 쓰는 required 사례가 없습니다(새 기능을 채점하지 못함)");
+                }
+                for (var p : plans) {
+                    if (p.targetsFlaw() && p.situation() != null && word.matcher(p.situation()).find()) {
+                        bad.add("결함을 겨누는 사례 " + p.name() + " 가 추가 기능 명령 " + c.name() + " 을 씁니다. 시작 코드의 추가 기능은 항상 ERROR 라 결함과 상관없이 달라지니, 결함 사례는 기존 기능 명령만 씁니다");
+                    }
+                }
+            }
+        }
+        return bad;
+    }
+
+    /** 입력 파일 한 개가 생성 Main 의 규칙(2절)으로 읽히는지: 명령 이름, 인자 수, 인자 모양, 따옴표, 조회 명령 1개 이상, 줄 수 */
+    static List<String> inputProblems(CommandListDto list, String input) {
+        List<String> bad = new ArrayList<>();
+        if (input == null || input.isBlank()) return List.of("입력이 비었습니다");
+        Map<String, Command> byName = new LinkedHashMap<>();
+        list.commands().forEach(c -> byName.put(c.name(), c));
+        int lines = 0;
+        boolean query = false;
+        for (String raw : input.replace("\r\n", "\n").split("\n")) {
+            String s = raw.strip();
+            if (s.isEmpty() || s.startsWith("#")) continue;
+            lines++;
+            List<String> t = tokens(s);
+            if (t == null) {
+                bad.add("따옴표가 닫히지 않았습니다: " + s);
+                continue;
+            }
+            Command c = byName.get(t.getFirst());
+            if (c == null) {
+                bad.add("명령 목록에 없는 명령입니다: " + s);
+                continue;
+            }
+            if (c.kind() == Kind.QUERY) query = true;
+            if (t.size() - 1 != c.args().size()) {
+                bad.add(c.name() + " 는 값 " + c.args().size() + "개를 받습니다: " + s);
+                continue;
+            }
+            for (int i = 0; i < c.args().size(); i++) {
+                if (!valueOk(c.args().get(i), t.get(i + 1))) bad.add(c.name() + " 의 " + (i + 1) + "번째 값 '" + t.get(i + 1) + "' 이 " + c.args().get(i) + " 모양이 아닙니다: " + s);
+            }
+        }
+        if (lines > MAX_INPUT_LINES) bad.add("명령이 " + lines + "줄입니다. 사례 하나는 " + MAX_INPUT_LINES + "줄 이하로 씁니다");
+        if (!query) bad.add("조회 명령이 없어 출력이 없습니다");
+        return bad;
+    }
+
+    /** 생성 Main 과 같은 규칙으로 나눈다(공백·탭, 큰따옴표 문자열). 따옴표가 안 닫히면 null */
+    static List<String> tokens(String s) {
+        List<String> r = new ArrayList<>();
+        int i = 0, n = s.length();
+        while (i < n) {
+            char ch = s.charAt(i);
+            if (ch == ' ' || ch == '\t') {
+                i++;
+            } else if (ch == '"') {
+                int end = s.indexOf('"', i + 1);
+                if (end < 0) return null;
+                r.add(s.substring(i + 1, end));
+                i = end + 1;
+            } else {
+                int j = i;
+                while (j < n && s.charAt(j) != ' ' && s.charAt(j) != '\t') j++;
+                r.add(s.substring(i, j));
+                i = j;
+            }
+        }
+        return r;
+    }
+
+    private static boolean valueOk(ArgType type, String v) {
+        return switch (type) {
+            case INT -> INT.matcher(v).matches();
+            case STRING -> true;
+            case BOOL -> v.equals("true") || v.equals("false");
+            case DATE -> DATE.matcher(v).matches() && date(v);
+            case DATETIME -> {
+                Matcher m = DATETIME.matcher(v);
+                yield m.matches() && date(m.group(1)) && Integer.parseInt(m.group(2)) < 24 && Integer.parseInt(m.group(3)) < 60;
+            }
+        };
+    }
+
+    private static boolean date(String v) {
+        try {
+            LocalDate.parse(v);
+            return true;
+        } catch (DateTimeException e) {
+            return false;
+        }
+    }
+
+    /** 실행 결과 하나: 사례 이름 → 표준 출력(정상 종료한 사례만), 컴파일 여부, 끝나지 못한 사례 이름 → 이유 */
+    record Outputs(boolean compiled, String compileProblem, Map<String, String> outputs, Map<String, String> failed) {}
+
+    /**
+     * 클래스 파일(code) 위에 정답(solution)을 덮고 생성 Main 과 사례 입력을 붙여 한 번 돌린다. 기대 출력(.out)은 보내지 않는다.
+     * 실행기는 입력마다 TestCase(이름, 정상 종료, 표준 출력)를 준다(OutputCases)
+     */
+    static Outputs run(CodeRunner runner, List<FileDraft> classes, List<FileDraft> overlay, String main, List<OutputCaseDto> cases) {
+        Map<String, String> sources = new LinkedHashMap<>();
+        for (var f : classes) sources.put(f.path(), f.content());
+        for (var f : overlay) sources.put(f.path(), f.content());
+        sources.put(JAVA_MAIN, main);
+        for (var c : cases) sources.put(CASES_DIR + c.name() + ".in", c.input());
+        CodeRunner.RunResult r = runner.run(sources);
+        if (!r.compiled()) return new Outputs(false, DevRunService.problem(r), Map.of(), Map.of());
+        Map<String, String> out = new LinkedHashMap<>();
+        Map<String, String> failed = new LinkedHashMap<>();
+        Map<String, CodeRunner.TestCase> byName = new LinkedHashMap<>();
+        r.tests().forEach(t -> byName.put(t.name(), t));
+        for (var c : cases) {
+            CodeRunner.TestCase t = byName.get(c.name());
+            if (t != null && t.passed()) out.put(c.name(), normalize(t.message() == null ? "" : t.message()));
+            else failed.put(c.name(), t == null ? "실행 결과가 없습니다" : t.exitCode() != null && t.exitCode() == 124 ? "시간 초과" : "실행 오류" + (t.stderr() == null || t.stderr().isBlank() ? "" : ": " + clip(t.stderr())));
+        }
+        return new Outputs(true, null, out, failed);
+    }
+
+    /** OutputCases 비교 규칙과 같게: 줄 끝 공백, 마지막 빈 줄, CRLF 는 무시. 저장하는 .out 은 끝에 줄바꿈 하나 */
+    static String normalize(String s) {
+        return String.join("\n", s.replace("\r\n", "\n").lines().map(String::stripTrailing).toList()).stripTrailing();
+    }
+
+    /** 실행 결과로 다시 써야 하는 사례와 이유: 끝나지 못함, 출력이 ERROR 뿐, sample 에 ERROR 줄. (정답이 그 명령에서 예외를 던졌거나 입력이 규칙을 어김) */
+    static Map<String, String> runProblems(List<OutputCaseDto> cases, Outputs o) {
+        Map<String, String> bad = new LinkedHashMap<>(o.failed());
+        for (var c : cases) {
+            String out = o.outputs().get(c.name());
+            if (out == null) continue;
+            List<String> lines = out.lines().toList();
+            if (lines.isEmpty()) bad.put(c.name(), "출력이 없습니다(조회 명령이 없음)");
+            else if (lines.stream().allMatch(ERROR::equals)) bad.put(c.name(), "정답 코드에서도 모든 줄이 ERROR 입니다(값이 규칙에 안 맞거나 준비 명령이 빠짐)");
+            else if (c.sample() && lines.contains(ERROR)) bad.put(c.name(), "공개 예시인데 정답 코드에서 ERROR 줄이 나옵니다. 공개 예시는 정상 입력만 씁니다");
+        }
+        return bad;
+    }
+
+    /** 보이는 사례 파일: sample 의 .in·.out(읽기 전용) + 응시자 확인용 빈 my_1.in */
+    static List<FileDraft> visibleFiles(List<OutputCaseDto> cases) {
+        List<FileDraft> out = new ArrayList<>();
+        for (var c : cases) {
+            if (!c.sample()) continue;
+            out.add(new FileDraft(CASES_DIR + c.name() + ".in", text(fileText(c.input()))));
+            out.add(new FileDraft(CASES_DIR + c.name() + ".out", text(fileText(c.expected()))));
+        }
+        out.add(new FileDraft(MY_INPUT, ""));
+        return out;
+    }
+
+    /** 숨은 사례 파일: required·optional 의 .in·.out (저장 때 HIDDEN) */
+    static List<FileDraft> hiddenFiles(List<OutputCaseDto> cases) {
+        List<FileDraft> out = new ArrayList<>();
+        for (var c : cases) {
+            if (c.sample()) continue;
+            out.add(new FileDraft(CASES_DIR + c.name() + ".in", text(fileText(c.input()))));
+            out.add(new FileDraft(CASES_DIR + c.name() + ".out", text(fileText(c.expected()))));
+        }
+        return out;
+    }
+
+    /** 사례 파일에 저장하는 글: 비교 규칙대로 다듬고 끝에 줄바꿈 하나. 비었으면 빈 글, null 이면 null */
+    static String fileText(String s) {
+        if (s == null) return null;
+        String t = normalize(s);
+        return t.isEmpty() ? "" : t + "\n";
+    }
+
+    /** 응시자에게 읽기 전용으로 보이는 파일: 생성 Main(세 언어)과 공개 예시 사례. 응시자 확인용 입력(my_)은 고칠 수 있다 */
+    static boolean readOnly(String path) {
+        return com.pair.infra.sandbox.OutputCases.isFixed(path);
+    }
+
+    /**
+     * 요구사항 끝에 코드가 붙이는 입출력 형식 절과 공개 예시(모델이 쓰지 않는다). 명령마다 인자 이름은 api 시그니처에서 가져온다.
+     * 숨은 사례의 내용은 넣지 않는다
+     */
+    static List<String> ioLines(CommandListDto list, List<String> api, List<OutputCaseDto> cases) {
+        Map<String, String[]> params = new LinkedHashMap<>();
+        for (String a : nz(api)) {
+            Signature s = signature(a);
+            if (s == null) continue;
+            Matcher m = API.matcher(a);
+            if (!m.matches()) continue;
+            params.put(s.method(), splitTop(m.group(4)).stream().map(String::strip).filter(x -> !x.isEmpty())
+                    .map(x -> x.contains(" ") ? x.substring(x.lastIndexOf(' ') + 1) : x).toArray(String[]::new));
+        }
+        List<String> out = new ArrayList<>();
+        String ctor = String.join(", ", list.constructorArgs().stream().map(l -> l.type() == ArgType.STRING ? "\"" + l.value() + "\"" : l.value()).toList());
+        out.add("입력 형식: 프로그램은 처음에 `" + list.className() + "(" + ctor + ")` 객체를 하나 만들고, 표준 입력의 각 줄을 명령 하나로 읽어 차례로 실행합니다. "
+                + "명령 이름 뒤에 값을 공백으로 나눠 적고, 공백이 든 문자열은 큰따옴표로 감쌉니다. 빈 줄과 #으로 시작하는 줄은 건너뜁니다.");
+        for (Command c : list.commands()) {
+            String[] names = params.getOrDefault(c.method(), new String[0]);
+            StringBuilder usage = new StringBuilder(c.name());
+            for (int i = 0; i < c.args().size(); i++) usage.append(' ').append(i < names.length ? names[i] : "값" + (i + 1));
+            String call = c.method() + "(" + String.join(", ", java.util.Arrays.asList(names)) + ")";
+            String effect = c.kind() == Kind.ACTION ? "출력 없음"
+                    : c.output() == Output.NONE ? "부른 뒤 `-` 한 줄" : "결과를 " + outputWord(c.output()) + " 한 줄로 출력";
+            out.add("- `" + usage + "`: `" + call + "` 을 부릅니다. " + effect + (argWords(c).isEmpty() ? "" : " (값: " + argWords(c) + ")"));
+        }
+        out.add("출력 형식: 조회 명령마다 한 줄을 출력합니다. 정수는 그대로, 참거짓은 true 또는 false, 여러 값은 쉼표로 잇고(A,B,C), 값이 없으면 - 입니다. "
+                + "날짜는 YYYY-MM-DD, 날짜와 시각은 YYYY-MM-DDTHH:MM 입니다. 명령이 오류로 끝나거나 모르는 명령이면 그 줄에 ERROR 를 출력하고 다음 명령을 계속합니다.");
+        int n = 0;
+        for (var c : cases) {
+            if (!c.sample()) continue;
+            n++;
+            out.add("공개 예시 " + n + " (cases/" + c.name() + ".in, cases/" + c.name() + ".out)");
+            out.add("- 입력: " + joined(c.input()));
+            out.add("- 출력: " + joined(c.expected()));
+        }
+        return out;
+    }
+
+    private static String outputWord(Output o) {
+        return switch (o) {
+            case INT -> "정수";
+            case BOOL -> "참거짓";
+            case STRING -> "문자열";
+            case LIST -> "쉼표로 이은 목록";
+            case NONE -> "-";
+        };
+    }
+
+    private static String argWords(Command c) {
+        return String.join(", ", c.args().stream().map(a -> switch (a) {
+            case INT -> "정수";
+            case STRING -> "문자열";
+            case DATE -> "날짜 YYYY-MM-DD";
+            case DATETIME -> "날짜와 시각 YYYY-MM-DDTHH:MM";
+            case BOOL -> "true/false";
+        }).toList());
+    }
+
+    /** 여러 줄을 `줄` / `줄` 로 한 줄에 */
+    private static String joined(String text) {
+        List<String> lines = (text == null ? "" : text).lines().map(String::strip).filter(l -> !l.isEmpty()).toList();
+        return String.join(" / ", lines.stream().map(l -> "`" + l + "`").toList());
+    }
+
+    /** 관문(테스트 근거 점검)에 줄 사례별 본문: 사례 이름 → 입력과 기대 출력 */
+    static Map<String, String> caseBodies(List<OutputCaseDto> cases) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (var c : nz(cases)) out.put(c.name(), "[입력]\n" + text(c.input()) + "\n[기대 출력]\n" + text(c.expected()));
+        return out;
+    }
+
+    private static String text(String s) {
+        return s == null ? "" : s;
+    }
+
+    private static String clip(String s) {
+        String t = s.strip();
+        return t.length() > 200 ? t.substring(0, 200) + "…" : t;
+    }
+}

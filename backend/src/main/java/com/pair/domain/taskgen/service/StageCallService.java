@@ -131,7 +131,8 @@ final class StageCallService {
 
     /** 출력 한도 끊김을 단계 실패로 넘기는 생성 단계(관문·점검 단계는 넘기지 않는다) */
     private static final java.util.Set<TaskPipelineService.Stage> GENERATION = java.util.EnumSet.of(TaskPipelineService.Stage.BLUEPRINT, TaskPipelineService.Stage.WRITING,
-            TaskPipelineService.Stage.CODE, TaskPipelineService.Stage.QUESTIONS, TaskPipelineService.Stage.ANSWER, TaskPipelineService.Stage.FILLER);
+            TaskPipelineService.Stage.CODE, TaskPipelineService.Stage.QUESTIONS, TaskPipelineService.Stage.ANSWER, TaskPipelineService.Stage.CASES,
+            TaskPipelineService.Stage.FILLER);
 
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
 

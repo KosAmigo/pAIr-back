@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import com.pair.global.config.PairProperties;
 import com.pair.global.config.TaskGenRunProperties;
 import com.pair.infra.sandbox.CodeRunner;
+import com.pair.infra.sandbox.OutputCases;
 import com.pair.infra.sandbox.LocalJvmRunner;
 import com.pair.infra.sandbox.SourceLanguage;
 
@@ -59,7 +60,8 @@ public class TaskGenRunService {
         slots.acquireUninterruptibly();
         long start = System.nanoTime();
         try {
-            boolean other = sandbox != null && SourceLanguage.of(sources.keySet()) != SourceLanguage.JAVA;
+            // Python·C++ 과 출력 비교형(cases/*.in, Main 실행)은 서버 JVM 실행기가 못 돌려 응시용 실행기(docker·remote)로 보낸다
+            boolean other = sandbox != null && (SourceLanguage.of(sources.keySet()) != SourceLanguage.JAVA || OutputCases.isOutputTask(sources.keySet()));
             return (other ? sandbox : delegate).run(sources);
         } finally {
             slots.release();

@@ -1,0 +1,415 @@
+package com.pair.domain.taskgen.service;
+
+import static com.pair.domain.taskgen.service.GenTextService.nz;
+
+import com.pair.domain.taskgen.dto.BlueprintDto;
+import com.pair.domain.taskgen.dto.CaseInputDto;
+import com.pair.domain.taskgen.dto.CommandListDto;
+import com.pair.domain.taskgen.dto.DevAnswerDto;
+import com.pair.domain.taskgen.dto.DevCodeDto;
+import com.pair.domain.taskgen.dto.DevDraftDto;
+import com.pair.domain.taskgen.dto.DevDraftDto.FileDraft;
+import com.pair.domain.taskgen.dto.DevOutputAnswerDto;
+import com.pair.domain.taskgen.dto.DevOutputBlueprintDto;
+import com.pair.domain.taskgen.dto.DevWritingDto;
+import com.pair.domain.taskgen.dto.FillerDto;
+import com.pair.domain.taskgen.dto.GenCheckResultDto;
+import com.pair.domain.taskgen.dto.GenStepDto;
+import com.pair.domain.taskgen.dto.OutputCaseDto;
+import com.pair.domain.taskgen.dto.TaskGenRequest;
+import com.pair.domain.taskgen.entity.GenStep;
+import com.pair.domain.taskgen.service.TaskPipelineService.Stage;
+import com.pair.infra.sandbox.CodeRunner;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Random;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Function;
+
+/**
+ * 출력 비교형 개발 과제의 단계별 생성(pAIr-docs 설계/출력_비교형_개발_과제.md, 과제_생성_파이프라인.md):
+ * 설계도(명령 목록·사례 계획) → 글(입출력 형식·공개 예시는 코드가 붙임) → 시작 코드(클래스만, Main 은 코드가 만듦) → 정답 쪽(클래스만)
+ * → 사례(모델은 입력만, 기대 출력은 Java 정답 + 생성 Main 을 실행해서) → 관련 적은 자료. 스프링 빈이 아니다(Run 마다 새로 만든다)
+ */
+final class DevOutputRunService extends StagedRunService<DevDraftDto> {
+
+    private static final Set<Stage> ALL = EnumSet.of(Stage.BLUEPRINT, Stage.WRITING, Stage.CODE, Stage.ANSWER, Stage.CASES);
+    private static final Set<Stage> ALL_E6 = EnumSet.of(Stage.BLUEPRINT, Stage.WRITING, Stage.CODE, Stage.ANSWER, Stage.CASES, Stage.FILLER);
+    /** 실행 결과가 나쁜 사례만 다시 쓰는 횟수 */
+    static final int CASE_REWRITES = 2;
+
+    private final CodeRunner runner;
+    private final OutputMainService mains;
+    private final String notesFormat = NotesFormatService.pick(new Random());
+
+    private DevOutputBlueprintDto plan;
+    private DevWritingDto writing;
+    private DevCodeDto code;
+    private DevOutputAnswerDto answer;
+    private FillerDto filler;
+    private List<OutputCaseDto> cases;
+    private List<GenCheckResultDto> caseChecks = List.of();
+
+    DevOutputRunService(TaskGenRequest form, StageCallService calls, boolean e6, CodeRunner runner, OutputMainService mains) {
+        super(form, calls, e6);
+        this.runner = runner;
+        this.mains = mains;
+    }
+
+    @Override
+    Set<Stage> allStages() {
+        return e6 ? ALL_E6 : ALL;
+    }
+
+    @Override
+    Function<GenCheckResultDto, Set<Stage>> owners() {
+        List<String> fillers = FillerService.devFiles(filler).stream().map(FileDraft::path).toList();
+        return c -> owners(c, fillers);
+    }
+
+    /** 출력 비교형 검사 → 다시 돌릴 단계. 모르는 이름은 테스트형 규칙(DevPipelineService.owners)을 따른다 */
+    static Set<Stage> owners(GenCheckResultDto c, List<String> fillers) {
+        Set<Stage> s = EnumSet.noneOf(Stage.class);
+        s.addAll(switch (c.name()) {
+            case OutputCaseService.CASE_INPUT_CHECK -> EnumSet.of(Stage.CASES);
+            case OutputCaseService.ANSWER_RUN_CHECK, OutputCaseService.REPRO_CHECK -> EnumSet.of(Stage.ANSWER);
+            case OutputCaseService.START_COMPILE_CHECK -> EnumSet.of(Stage.CODE);
+            default -> DevPipelineService.owners(c, fillers);
+        });
+        // 기대 출력은 시작 코드·정답에서 나오므로 둘 중 하나를 다시 만들면 사례 단계(기대 출력 다시 만들기)도 계획에 넣는다(진행 표시가 실제와 같게)
+        if (s.contains(Stage.CODE) || s.contains(Stage.ANSWER)) s.add(Stage.CASES);
+        return s;
+    }
+
+    @Override
+    Stage answerFollows() {
+        return Stage.CODE;
+    }
+
+    @Override
+    DevDraftDto execute(StageRouteService.Plan p, Consumer<GenStepDto> onStep) {
+        Set<Stage> st = stagesOf(p);
+        boolean restart = restarts(p);
+        if (st.contains(Stage.BLUEPRINT)) {
+            onStep.accept(GenStepDto.of(GenStep.BLUEPRINT, TaskPipelineService.STEP_BLUEPRINT));
+            bp = blueprint(p == null ? "" : StageRouteService.feedback(p.all()));
+        }
+        if (st.contains(Stage.WRITING)) {
+            onStep.accept(GenStepDto.of(GenStep.WRITING, TaskPipelineService.STEP_WRITING));
+            writing = write(restart ? "" : TaskWritingService.writerFeedback(p.byStage().get(Stage.WRITING), modelText()));
+        }
+        if (st.contains(Stage.CODE)) {
+            onStep.accept(GenStepDto.of(GenStep.CODE, TaskPipelineService.STEP_CODE));
+            code = writeCode(restart ? "" : StageRouteService.feedback(p.byStage().get(Stage.CODE)));
+        }
+        if (st.contains(Stage.ANSWER)) {
+            onStep.accept(GenStepDto.of(GenStep.ANSWER, TaskPipelineService.STEP_ANSWER));
+            answer = answer(restart ? "" : StageRouteService.feedback(p.byStage().get(Stage.ANSWER)));
+        }
+        // 기대 출력은 정답·시작 코드·명령 목록에 달려 있어 그중 하나라도 다시 만들면 사례 단계도 다시 돈다(입력은 설계도·사례 단계가 다시 돌 때만 새로 쓴다)
+        if (st.contains(Stage.CASES) || st.contains(Stage.CODE) || st.contains(Stage.ANSWER) || cases == null) {
+            onStep.accept(GenStepDto.of(GenStep.CASES, TaskPipelineService.STEP_CASES));
+            List<GenCheckResultDto> inputFailed = p == null ? List.of() : p.byStage().getOrDefault(Stage.CASES, List.of()).stream()
+                    .filter(c -> c.name().equals(OutputCaseService.CASE_INPUT_CHECK)).toList();
+            boolean onlyCases = st.contains(Stage.CASES) && !st.contains(Stage.CODE) && !st.contains(Stage.ANSWER); // 사례 단계부터 이어 만들기 등
+            boolean rewrite = cases == null || st.contains(Stage.BLUEPRINT) || !inputFailed.isEmpty() || onlyCases;
+            cases(rewrite, restart || inputFailed.isEmpty() ? "" : StageRouteService.feedback(inputFailed));
+        }
+        if (e6 && st.contains(Stage.FILLER)) {
+            onStep.accept(GenStepDto.of(GenStep.FILLER, TaskPipelineService.STEP_FILLER));
+            filler = fill(restart ? "" : StageRouteService.feedback(p.byStage().get(Stage.FILLER)));
+        }
+        DevDraftDto draft = assemble(filler);
+        List<GenCheckResultDto> out = new ArrayList<>(preChecks(draft));
+        out.addAll(caseChecks);
+        checks = out;
+        return draft;
+    }
+
+    // ---- 1. 설계도 ----
+
+    private BlueprintDto blueprint(String feedback) {
+        String system = TaskPromptService.devOutputBlueprint(form.minutes(), TaskPromptService.outputDepth(form.minutes(), e6), e6);
+        String user = DevPipelineService.blueprintInput(form, notesFormat, feedback) + LanguageRuleService.blueprintLine();
+        return blueprintWithRetries(system, user, DevOutputBlueprintDto.class, this::received, false);
+    }
+
+    /** 받은 설계도: 명령 목록의 빈 칸을 정리해 두고 공통 설계도로 바꾼다(재시도마다 마지막 것이 남는다) */
+    private BlueprintDto received(DevOutputBlueprintDto o) {
+        plan = new DevOutputBlueprintDto(o.title(), o.summary(), o.code(), o.category(), o.competencies(), o.scenario(), o.api(), o.facts(), o.flaws(),
+                o.judgments(), o.trapKeywords(), OutputCaseService.normalized(o.commandList()), o.cases(), o.neededFiles(), o.fillers());
+        return plan.toBlueprint();
+    }
+
+    @Override
+    List<String> blueprintProblems(BlueprintDto b) {
+        List<String> problems = new ArrayList<>(OutputCaseService.blueprintProblems(plan, b, form.minutes()));
+        if (e6) problems.addAll(BlueprintService.materialProblems(b, false, form.minutes()));
+        return problems;
+    }
+
+    private CommandListDto commands() {
+        return plan.commandList();
+    }
+
+    // ---- 2. 글 ----
+
+    private DevWritingDto write(String feedback) {
+        DevWritingDto w = calls.call(Stage.WRITING, OutputPromptService.writing(),
+                DevPipelineService.writingInput(bp, form.minutes(), notesFormat, feedback) + LanguageRuleService.writingLine(), DevWritingDto.class);
+        // 모델이 쓴 예 줄(→)은 뺀다. 입출력 형식과 공개 예시는 조립 때 코드가 붙인다
+        List<String> requirements = ExampleLineService.withExamples(bp, nz(w.requirements()));
+        List<String> description = ExampleLineService.descriptionWithoutExamples(bp, TaskWritingService.withoutRequirementLines(nz(w.description()), requirements));
+        return new DevWritingDto(description, requirements, w.notes() == null ? "" : w.notes(), w.taskFollowUp() == null ? "" : w.taskFollowUp());
+    }
+
+    /** 모델이 쓴 글(코드가 붙인 입출력 형식 제외): 글 검사와 작성 단계 피드백에 쓴다 */
+    private String modelText() {
+        if (writing == null) return "";
+        return String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()) + "\n" + writing.notes();
+    }
+
+    // ---- 3. 시작 코드 ----
+
+    private DevCodeDto writeCode(String feedback) {
+        String user = StageCallService.json(bp) + "\n\n[명령 목록]\n" + StageCallService.json(commands()) + "\n\n[공개 예시 계획]\n" + StageCallService.json(samplePlans())
+                + (feedback.isEmpty() ? "" : "\n\n" + feedback) + LanguageRuleService.codeLine();
+        int notesChars = writing == null || writing.notes() == null ? TaskPromptService.ASSUMED_NOTES_CHARS : writing.notes().length();
+        DevCodeDto c = calls.call(Stage.CODE, TaskPromptService.outputCode(TaskPromptService.outputDepth(form.minutes(), e6), e6, form.minutes(), notesChars), user, DevCodeDto.class);
+        return new DevCodeDto(classesOnly(c.files()));
+    }
+
+    private List<DevOutputBlueprintDto.CasePlan> samplePlans() {
+        return plan.plans().stream().filter(c -> c.name() != null && c.name().startsWith(OutputCaseDto.SAMPLE)).toList();
+    }
+
+    /** 모델이 쓴 파일 중 클래스(src/…, Main 제외)만. Main 은 코드가 만들고 테스트·사례 파일은 없다 */
+    private static List<FileDraft> classesOnly(List<FileDraft> files) {
+        return nz(files).stream().filter(f -> f != null && f.path() != null && f.content() != null && f.path().startsWith("src/")
+                && !OutputCaseService.readOnly(f.path())).toList();
+    }
+
+    // ---- 4. 정답 쪽 ----
+
+    private DevOutputAnswerDto answer(String feedback) {
+        StringBuilder sb = new StringBuilder("설계도:\n").append(StageCallService.json(BlueprintService.withoutFacts(bp)));
+        sb.append("\n\n[명령 목록]\n").append(StageCallService.json(commands()));
+        sb.append("\n\n[사례 계획]\n").append(StageCallService.json(plan.plans()));
+        sb.append("\n\n[응시자에게 보이는 글]\n").append(modelText());
+        for (var f : code.files()) sb.append("\n[파일 ").append(f.path()).append("]\n").append(f.content()).append('\n');
+        if (!writing.notes().isBlank()) sb.append("\n[파일 NOTES.md]\n").append(writing.notes()).append('\n');
+        if (!feedback.isEmpty()) sb.append("\n\n").append(feedback);
+        DevOutputAnswerDto a = calls.call(Stage.ANSWER, OutputPromptService.answer(form.minutes()), sb.toString(), DevOutputAnswerDto.class);
+        List<DevDraftDto.AltSolution> alts = nz(a.altSolutions()).stream().filter(Objects::nonNull).map(x -> new DevDraftDto.AltSolution(x.note(), classesOnly(x.files()))).toList();
+        List<DevDraftDto.WrongFix> wrongs = nz(a.wrongFixes()).stream().filter(Objects::nonNull).map(x -> new DevDraftDto.WrongFix(x.reason(), classesOnly(x.files()))).toList();
+        return new DevOutputAnswerDto(a.answer(), classesOnly(a.solution()), alts, wrongs);
+    }
+
+    // ---- 5. 사례 ----
+
+    /**
+     * 사례 단계: (rewrite 면) 계획한 사례마다 입력을 받고, Java 정답 + 생성 Main 으로 돌려 기대 출력을 만든다.
+     * 형식이 틀리거나 정답에서도 ERROR 뿐인 사례는 그 사례만 이유를 알려 다시 쓰게 한다(최대 CASE_REWRITES 번). 끝에 한 번 더 돌려 출력이 같은지 본다
+     */
+    private void cases(boolean rewrite, String feedback) {
+        List<OutputCaseDto> current = rewrite ? planned() : cases.stream().map(c -> c.withInput(c.input())).toList();
+        if (rewrite) current = merge(current, writeInputs(current, feedback));
+        String main = mains.javaMain(commands());
+        List<GenCheckResultDto> found = new ArrayList<>();
+        OutputCaseService.Outputs run = null;
+        Map<String, String> bad = Map.of();
+        for (int round = 0; round <= CASE_REWRITES; round++) {
+            Map<String, String> problems = new LinkedHashMap<>(formatProblems(current));
+            List<OutputCaseDto> readable = current.stream().filter(c -> !problems.containsKey(c.name())).toList();
+            run = readable.isEmpty() ? new OutputCaseService.Outputs(true, null, Map.of(), Map.of())
+                    : OutputCaseService.run(runner, code.files(), answer.solution(), main, readable);
+            if (!run.compiled()) break;
+            problems.putAll(OutputCaseService.runProblems(readable, run));
+            bad = problems;
+            if (problems.isEmpty() || round == CASE_REWRITES) break;
+            List<OutputCaseDto> redo = current.stream().filter(c -> problems.containsKey(c.name())).toList();
+            current = merge(current, writeInputs(redo, rewriteFeedback(redo, problems)));
+        }
+        if (!run.compiled()) {
+            found.add(new GenCheckResultDto(OutputCaseService.ANSWER_RUN_CHECK, false, "정답 코드가 생성한 Main 과 함께 컴파일되지 않아 기대 출력을 만들지 못했습니다: " + run.compileProblem()
+                    + ". 정답은 명령 목록의 클래스 이름·생성자·메서드 시그니처를 그대로 지켜야 합니다."));
+            current = current.stream().map(c -> c.withExpected(null)).toList();
+        } else {
+            OutputCaseService.Outputs first = run;
+            current = current.stream().map(c -> c.withExpected(OutputCaseService.fileText(first.outputs().get(c.name())))).toList();
+            found.add(new GenCheckResultDto(OutputCaseService.ANSWER_RUN_CHECK, true, "정답 코드로 사례 " + first.outputs().size() + "개의 기대 출력을 만들었습니다."));
+            found.add(bad.isEmpty() ? new GenCheckResultDto(OutputCaseService.CASE_INPUT_CHECK, true, "모든 사례 입력이 Main 에서 정상으로 읽혔습니다.")
+                    : new GenCheckResultDto(OutputCaseService.CASE_INPUT_CHECK, false, describe(bad)));
+            found.add(reproducible(current, main, first));
+            found.add(planMatch(current));
+        }
+        found.add(startCompiles(main, current));
+        cases = current;
+        caseChecks = found;
+    }
+
+    /** 계획에서 만든 빈 사례 목록(입력·기대 출력 없음) */
+    private List<OutputCaseDto> planned() {
+        return plan.plans().stream().map(p -> new OutputCaseDto(p.name(), p.situation(), p.targetsFlaw(), p.basis(), null, null)).toList();
+    }
+
+    private CaseInputDto writeInputs(List<OutputCaseDto> wanted, String feedback) {
+        Map<String, DevOutputBlueprintDto.CasePlan> byName = new LinkedHashMap<>();
+        plan.plans().forEach(p -> byName.put(p.name(), p));
+        StringBuilder sb = new StringBuilder("[명령 목록]\n").append(StageCallService.json(commands()));
+        sb.append("\n\n[공개 API]\n").append(String.join("\n", nz(bp.api())));
+        sb.append("\n\n[쓸 사례]\n").append(StageCallService.json(wanted.stream().map(c -> byName.get(c.name())).filter(Objects::nonNull).toList()));
+        for (var f : code.files()) sb.append("\n[시작 코드 ").append(f.path()).append("]\n").append(f.content()).append('\n');
+        if (!feedback.isEmpty()) sb.append("\n\n").append(feedback);
+        return calls.call(Stage.CASES, OutputPromptService.CASES, sb.toString(), CaseInputDto.class);
+    }
+
+    /** 받은 입력을 이름으로 맞춰 넣는다(계획에 없는 이름은 버리고, 받지 못한 사례는 이전 입력을 둔다) */
+    private static List<OutputCaseDto> merge(List<OutputCaseDto> current, CaseInputDto got) {
+        Map<String, String> inputs = new LinkedHashMap<>();
+        if (got != null) nz(got.cases()).stream().filter(i -> i != null && i.name() != null && i.input() != null)
+                .forEach(i -> inputs.putIfAbsent(i.name().strip(), i.input()));
+        return current.stream().map(c -> inputs.containsKey(c.name()) ? c.withInput(OutputCaseService.fileText(inputs.get(c.name()))) : c).toList();
+    }
+
+    private Map<String, String> formatProblems(List<OutputCaseDto> list) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (var c : list) {
+            List<String> p = OutputCaseService.inputProblems(commands(), c.input());
+            if (!p.isEmpty()) out.put(c.name(), String.join(" / ", p));
+        }
+        return out;
+    }
+
+    private static String rewriteFeedback(List<OutputCaseDto> redo, Map<String, String> problems) {
+        StringBuilder sb = new StringBuilder("아래 사례의 입력이 문제로 걸렸습니다. 이 사례들만 계획대로 다시 쓰세요:");
+        for (var c : redo) sb.append("\n- ").append(c.name()).append(": ").append(problems.get(c.name())).append("\n  이전 입력:\n").append(c.input() == null ? "(없음)" : c.input().indent(4).stripTrailing());
+        return sb.toString();
+    }
+
+    private static String describe(Map<String, String> bad) {
+        List<String> parts = new ArrayList<>();
+        bad.forEach((name, why) -> parts.add(name + ": " + why));
+        return "다시 써도 읽히지 않거나 정답에서 ERROR 만 나오는 사례 입력: " + String.join(" / ", parts);
+    }
+
+    /** 같은 입력을 한 번 더 돌려 출력이 같은지(현재 시각·난수·순서 없는 모음이 출력에 섞이면 달라진다) */
+    private GenCheckResultDto reproducible(List<OutputCaseDto> list, String main, OutputCaseService.Outputs first) {
+        List<OutputCaseDto> ran = list.stream().filter(c -> first.outputs().containsKey(c.name())).toList();
+        if (ran.isEmpty()) return new GenCheckResultDto(OutputCaseService.REPRO_CHECK, true, "돌린 사례가 없어 확인하지 않았습니다.", GenCheckResultDto.WARN);
+        OutputCaseService.Outputs second = OutputCaseService.run(runner, code.files(), answer.solution(), main, ran);
+        List<String> differ = ran.stream().map(OutputCaseDto::name).filter(n -> !Objects.equals(first.outputs().get(n), second.outputs().get(n))).toList();
+        return differ.isEmpty() ? new GenCheckResultDto(OutputCaseService.REPRO_CHECK, true, "두 번 돌린 출력이 사례 " + ran.size() + "개 모두 같습니다.")
+                : new GenCheckResultDto(OutputCaseService.REPRO_CHECK, false, "두 번 돌린 출력이 다른 사례: " + differ
+                        + ". 정답이 현재 시각·난수·순서 없는 모음(HashMap·HashSet)의 순서를 출력에 쓰지 않게 하세요.");
+    }
+
+    /**
+     * 설계도가 계획한 기대 결과(expected, " / " 로 이은 줄)와 정답으로 만든 기대 출력을 비교한다. 경고만 한다:
+     * 다르면 계획 값이 틀렸거나 정답·입력이 계획과 다른 것이라 검수자가 본다(계획은 모델의 어림이고 기준은 정답 실행이다)
+     */
+    private GenCheckResultDto planMatch(List<OutputCaseDto> list) {
+        Map<String, String> planned = new LinkedHashMap<>();
+        plan.plans().forEach(p -> planned.put(p.name(), p.expected()));
+        List<String> differ = new ArrayList<>();
+        for (var c : list) {
+            String want = planned.get(c.name());
+            if (c.expected() == null || want == null || want.isBlank()) continue;
+            String wantLines = String.join("\n", java.util.Arrays.stream(want.split("\\s*/\\s*")).map(String::strip).toList());
+            if (!OutputCaseService.normalize(wantLines).equals(OutputCaseService.normalize(c.expected()))) {
+                differ.add(c.name() + " (계획 " + want + ", 실제 " + c.expected().replace("\n", " / ") + ")");
+            }
+        }
+        return differ.isEmpty() ? new GenCheckResultDto(OutputCaseService.PLAN_CHECK, true, "모든 사례의 기대 출력이 설계도 계획과 같습니다.")
+                : new GenCheckResultDto(OutputCaseService.PLAN_CHECK, false, "계획과 다른 사례: " + String.join("; ", differ), GenCheckResultDto.WARN);
+    }
+
+    /** 시작 코드(클래스)가 생성 Main 과 함께 컴파일되는지: 시그니처가 명령 목록과 어긋나면 응시자가 아무것도 실행하지 못한다 */
+    private GenCheckResultDto startCompiles(String main, List<OutputCaseDto> list) {
+        List<OutputCaseDto> samples = list.stream().filter(OutputCaseDto::sample).filter(c -> c.input() != null).toList();
+        OutputCaseService.Outputs r = OutputCaseService.run(runner, code.files(), List.of(), main, samples);
+        return r.compiled() ? new GenCheckResultDto(OutputCaseService.START_COMPILE_CHECK, true, "시작 코드가 생성한 Main 과 함께 컴파일됩니다.")
+                : new GenCheckResultDto(OutputCaseService.START_COMPILE_CHECK, false, "시작 코드가 생성한 Main 과 함께 컴파일되지 않습니다: " + r.compileProblem()
+                        + ". 명령 목록의 클래스 이름·생성자 인자·메서드 시그니처(정수는 long)를 그대로 두세요.");
+    }
+
+    // ---- 6. 관련 적은 자료 ----
+
+    private FillerDto fill(String feedback) {
+        if (bp.fillers().isEmpty()) return new FillerDto(List.of());
+        int neededChars = MaterialGateService.bundleChars(materials(assemble(null)), bp.neededFiles());
+        int per = MaterialGateService.perFillerChars(bp, neededChars, limits);
+        FillerDto raw = FillerService.merge(calls.callParallel(Stage.FILLER, TaskPromptService.filler(false), FillerService.inputs(bp, per, feedback), FillerDto.class));
+        return FillerService.sanitized(raw, bp);
+    }
+
+    private static Map<String, String> materials(DevDraftDto d) {
+        Map<String, String> m = new LinkedHashMap<>();
+        for (var f : d.files()) m.put(f.path(), f.content() == null ? "" : f.content());
+        return m;
+    }
+
+    // ---- 조립·검사 ----
+
+    /**
+     * 조립: 보이는 파일 = 클래스, Main(읽기 전용), NOTES.md, 관련 적은 자료, cases/sample_N.in·.out(읽기 전용), cases/my_1.in(빈 파일).
+     * 숨김 = required·optional 사례 파일(hiddenTests 자리), 정답·오답·다른 풀이, answer.md. 요구사항 끝에 코드가 입출력 형식과 공개 예시를 붙인다
+     */
+    private DevDraftDto assemble(FillerDto withFiller) {
+        DevAnswerDto a = new DevAnswerDto(answer.answer(), List.of(), answer.solution(), answer.altSolutions(), answer.wrongFixes());
+        List<String> requirements = new ArrayList<>(writing.requirements());
+        requirements.addAll(OutputCaseService.ioLines(commands(), bp.api(), cases));
+        DevWritingDto shown = new DevWritingDto(writing.description(), requirements, writing.notes(), writing.taskFollowUp());
+        DevDraftDto base = TaskAssemblyService.dev(form, bp, shown, code, a, withFiller);
+        List<FileDraft> visible = new ArrayList<>();
+        visible.add(new FileDraft(OutputCaseService.JAVA_MAIN, mains.javaMain(commands())));
+        visible.addAll(OutputCaseService.visibleFiles(cases));
+        return base.withOutput(commands(), cases, visible, OutputCaseService.hiddenFiles(cases));
+    }
+
+    /** 단계 결과를 코드가 확인하는 검사. 테스트에 기대던 검사(예 표, 숨은 테스트 이름·틀·호출)는 출력 비교형에 없어 뺐다(사례 검사가 대신한다) */
+    private List<GenCheckResultDto> preChecks(DevDraftDto draft) {
+        List<String> problems = blueprintProblems(bp);
+        List<GenCheckResultDto> out = new ArrayList<>();
+        out.add(problems.isEmpty() ? new GenCheckResultDto(TaskPipelineService.BLUEPRINT_CHECK, true, "설계도에 결함·판단 지점·사실·명령 목록·사례 계획이 모두 있습니다.")
+                : new GenCheckResultDto(TaskPipelineService.BLUEPRINT_CHECK, false, String.join(" / ", problems)));
+        String instructions = String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements());
+        out.add(TaskWritingService.factsCheck(bp, modelText(), String.join("\n", writing.requirements())));
+        out.add(TaskWritingService.basisCheck(bp, modelText()));
+        List<String> visible = new ArrayList<>(code.files().stream().map(FileDraft::path).toList());
+        if (!writing.notes().isBlank()) visible.add("NOTES.md");
+        out.add(TaskWritingService.mentionedFilesCheck(instructions, visible));
+        out.add(TaskWritingService.genMetaCheck(instructions + "\n" + writing.notes()));
+        out.add(TaskWritingService.flawPointerCheck(bp, writing.description(), writing.requirements()));
+        out.add(TaskWritingService.descriptionStyleCheck(writing.description()));
+        out.add(TaskWritingService.featureLinesCheck(bp, writing.requirements()));
+        Map<String, String> han = new LinkedHashMap<>();
+        han.put("[설계도]", StageCallService.json(plan));
+        han.put("[작성]", StageCallService.json(writing));
+        han.put("[코드]", StageCallService.json(code));
+        han.put("[정답]", StageCallService.json(answer));
+        han.put("[사례]", StageCallService.json(cases));
+        if (e6 && filler != null) han.put("[관련 적은 자료]", StageCallService.json(filler));
+        out.add(TaskWritingService.hanCheck(han));
+        out.add(FeatureCheckService.check(bp, instructions, code.files()));
+        if (e6) {
+            var mats = materials(draft);
+            out.add(MaterialGateService.needed(bp, mats, limits));
+            out.add(MaterialGateService.neededMin(bp, mats, limits));
+            out.add(MaterialGateService.evidence(bp));
+            out.add(MaterialGateService.confusing(bp));
+            out.add(MaterialGateService.total(bp, mats, limits));
+        }
+        return out;
+    }
+
+    /** 이 생성의 설계도 명령 목록·사례 계획(테스트에서 본다) */
+    DevOutputBlueprintDto plan() {
+        return plan;
+    }
+}

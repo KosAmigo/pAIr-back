@@ -1,5 +1,6 @@
 package com.pair.domain.taskgen.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.util.List;
 
 /**
@@ -24,7 +25,36 @@ public record DevDraftDto(
         String taskFollowUp,
         List<AltSolution> altSolutions,
         List<JudgmentPoint> judgmentPoints,
-        List<HiddenFlaw> hiddenFlaws) {
+        List<HiddenFlaw> hiddenFlaws,
+        @JsonIgnore CommandListDto commandList,
+        @JsonIgnore List<OutputCaseDto> cases) {
+
+    /**
+     * 테스트형(출력 비교형 칸 없이) 만든다. 출력 비교형이면 commandList(명령 목록)와 cases(사례 계획·입력·기대 출력)가 있고,
+     * 사례 파일은 files(sample, my_1)와 hiddenTests(required, optional 의 cases/….in·.out)에 들어 있다.
+     * 두 칸은 한 번에 과제를 쓰는 옛 방식의 출력 형식(JSON Schema)에 넣지 않는다(@JsonIgnore)
+     */
+    public DevDraftDto(String title, String summary, String code, String category, List<String> description,
+            List<String> requirements, String answer, List<FileDraft> files, List<FileDraft> hiddenTests,
+            List<FileDraft> solution, String difficulty, List<String> competencies, List<String> trapKeywords,
+            List<WrongFix> wrongFixes, String taskFollowUp, List<AltSolution> altSolutions, List<JudgmentPoint> judgmentPoints,
+            List<HiddenFlaw> hiddenFlaws) {
+        this(title, summary, code, category, description, requirements, answer, files, hiddenTests, solution, difficulty,
+                competencies, trapKeywords, wrongFixes, taskFollowUp, altSolutions, judgmentPoints, hiddenFlaws, null, null);
+    }
+
+    /** 출력 비교형 과제인가(명령 목록이 있다) */
+    public boolean outputTask() {
+        return commandList != null;
+    }
+
+    /** 출력 비교형 칸과 사례 파일을 붙인 사본: visible 은 files 뒤에 더하고, hidden 은 hiddenTests 를 대신한다 */
+    public DevDraftDto withOutput(CommandListDto list, List<OutputCaseDto> caseList, List<FileDraft> visible, List<FileDraft> hidden) {
+        List<FileDraft> all = new java.util.ArrayList<>(files == null ? List.of() : files);
+        all.addAll(visible);
+        return new DevDraftDto(title, summary, code, category, description, requirements, answer, all, hidden, solution, difficulty,
+                competencies, trapKeywords, wrongFixes, taskFollowUp, altSolutions, judgmentPoints, hiddenFlaws, list, caseList);
+    }
 
     /** 판단 지점·숨은 결함(E2, E3) 없이 만든다(옛 형식 호환: 없으면 검사가 경고만 한다) */
     public DevDraftDto(String title, String summary, String code, String category, List<String> description,
