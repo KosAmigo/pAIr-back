@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
 class SourceHygieneTest {
 
     /** 같은 import 가 두 번 있는 기존 파일(담당자가 고치면 지운다) */
-    private static final Set<String> DUPLICATE_IMPORT_ALLOWED = Set.of("src/test/java/com/pair/infra/sandbox/SandboxCleanupTest.java");
+    private static final Set<String> DUPLICATE_IMPORT_ALLOWED = Set.of();
 
     /** 필드 @Autowired 를 쓰는 기존 파일. 생성자 주입으로 바꾸면 지운다 */
     private static final Set<String> FIELD_INJECTION_ALLOWED = Set.of("src/main/java/com/pair/domain/scoring/service/ScoringService.java");
@@ -42,13 +42,8 @@ class SourceHygieneTest {
     void noDuplicateImports() throws IOException {
         List<String> bad = new ArrayList<>();
         for (Path f : javaFiles("src/main/java", "src/test/java")) {
-            Set<String> seen = new HashSet<>();
-            for (String line : Files.readAllLines(f)) {
-                if (line.startsWith("import ") && !seen.add(line.strip())) {
-                    bad.add(rel(f) + ": " + line.strip());
-                    break;
-                }
-            }
+            String dup = firstDuplicateImport(sourceLines(f));
+            if (dup != null) bad.add(rel(f) + ": " + dup);
         }
         bad.removeIf(b -> DUPLICATE_IMPORT_ALLOWED.stream().anyMatch(b::startsWith));
         assertThat(bad).as("중복 import. 한 줄만 남기세요 (병합 때 같은 줄이 두 번 들어오기 쉽습니다)").isEmpty();
@@ -59,7 +54,7 @@ class SourceHygieneTest {
     void noFieldInjection() throws IOException {
         List<String> bad = new ArrayList<>();
         for (Path f : javaFiles("src/main/java")) {
-            List<String> lines = Files.readAllLines(f);
+            List<String> lines = sourceLines(f);
             for (int i = 0; i + 1 < lines.size(); i++) {
                 if (lines.get(i).strip().equals("@Autowired") && lines.get(i + 1).strip().matches("private .*;")) {
                     bad.add(rel(f) + ":" + (i + 1));
@@ -90,7 +85,7 @@ class SourceHygieneTest {
         for (Path f : javaFiles("src/main/java", "src/test/java")) {
             String path = rel(f);
             if (UNUSED_IMPORT_ALLOWED.contains(path)) continue;
-            List<String> lines = Files.readAllLines(f);
+            List<String> lines = sourceLines(f);
             String body = String.join("\n", lines.stream().filter(l -> !l.startsWith("import ")).toList());
             for (String line : lines) {
                 if (!line.startsWith("import ") || line.endsWith(".*;")) continue;
@@ -101,6 +96,49 @@ class SourceHygieneTest {
             }
         }
         assertThat(bad).as("안 쓰는 import. 지우세요 (기능을 지울 때 import 가 남는 일이 반복됐습니다)").isEmpty();
+    }
+
+    @Test
+    @DisplayName("텍스트 블록 안의 import 는 세지 않고, 진짜 중복은 잡는다")
+    void textBlockImportsAreIgnored() {
+        List<String> inBlock = List.of(
+                "import a.B;",
+                "String code = \"\"\"",
+                "        import x.Y;",
+                "        import x.Y;",
+                "        \"\"\";");
+        assertThat(firstDuplicateImport(stripTextBlocks(inBlock))).isNull();
+
+        List<String> real = List.of("import a.B;", "import a.B;");
+        assertThat(firstDuplicateImport(stripTextBlocks(real))).isEqualTo("import a.B;");
+    }
+
+    private static String firstDuplicateImport(List<String> lines) {
+        Set<String> seen = new HashSet<>();
+        for (String line : lines) {
+            if (line.startsWith("import ") && !seen.add(line.strip())) return line.strip();
+        }
+        return null;
+    }
+
+    /** 파일 줄을 읽되 텍스트 블록(여는 줄과 닫는 줄 사이) 안의 줄은 빈 줄로 바꾼다. 줄 번호는 그대로 둔다. */
+    private static List<String> sourceLines(Path f) throws IOException {
+        return stripTextBlocks(Files.readAllLines(f));
+    }
+
+    private static List<String> stripTextBlocks(List<String> lines) {
+        List<String> out = new ArrayList<>(lines.size());
+        boolean inBlock = false;
+        for (String line : lines) {
+            int delimiters = line.split("\"\"\"", -1).length - 1;
+            if (inBlock && delimiters == 0) {
+                out.add("");
+                continue;
+            }
+            out.add(line);
+            if (delimiters % 2 == 1) inBlock = !inBlock;
+        }
+        return out;
     }
 
     private static List<Path> javaFiles(String... roots) throws IOException {
