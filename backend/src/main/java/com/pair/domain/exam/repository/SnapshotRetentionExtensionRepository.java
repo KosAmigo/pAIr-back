@@ -14,7 +14,7 @@ public interface SnapshotRetentionExtensionRepository extends JpaRepository<Snap
     List<SnapshotRetentionExtension> findBySessionIdOrderBySeqAsc(Long sessionId);
 
     /** 삭제 배치용: 여러 회차의 연장 횟수를 한 번에 */
-    @SuppressWarnings("unused") // 스프링 데이터가 구현하는 조회 결과 인터페이스
+    @SuppressWarnings("unused")
     interface SessionCount {
         Long getSessionId();
         long getCount();

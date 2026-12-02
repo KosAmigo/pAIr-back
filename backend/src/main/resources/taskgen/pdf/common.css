@@ -1,22 +1,37 @@
 * { box-sizing: border-box; }
-body { font-family: 'Pretendard'; font-weight: 400; font-size: 10pt; line-height: 1.6; color: #1f2933; margin: 0; }
+body { font-family: 'Pretendard'; font-weight: 400; font-size: 10pt; line-height: 1.6; color: #1f2933; margin: 0; padding-right: 1pt; }
 h1, h2, th, strong { font-weight: 700; }
-h1 { font-size: 17pt; margin: 0 0 8pt 0; }
+h1 { font-size: 17pt; margin: 0; text-align: left; }
 h2 { font-size: 12pt; margin: 14pt 0 5pt 0; padding-bottom: 2pt; border-bottom: 0.7pt solid #9aa5b1; }
 p { margin: 0 0 4pt 0; }
 ul { margin: 2pt 0 6pt 0; padding-left: 14pt; }
 li { margin: 0 0 2pt 0; }
-table { border-collapse: collapse; width: 100%; margin: 5pt 0 8pt 0; page-break-inside: avoid; }
+table { border-collapse: collapse; width: 100%; table-layout: fixed; margin: 5pt 0 8pt 0; page-break-inside: avoid; }
 thead { display: table-header-group; }
 tr { page-break-inside: avoid; }
-th, td { border: 0.7pt solid #52606d; padding: 3pt 5pt; text-align: left; vertical-align: top; }
+th, td { border: 0.7pt solid #52606d; padding: 3pt 5pt; text-align: left; vertical-align: top; word-wrap: break-word; overflow-wrap: break-word; }
 th { background-color: #e4e7eb; }
-td.num { text-align: right; }
 table.meta { width: 100%; margin: 4pt 0 8pt 0; }
 table.meta th { width: 15%; font-size: 9pt; }
 table.meta td { width: 35%; font-size: 9pt; }
-table.approval { width: auto; float: right; margin: 0 0 8pt 12pt; }
-table.approval th { width: 52pt; text-align: center; font-size: 9pt; }
-table.approval td { height: 32pt; }
-.pg.brk { page-break-before: always; }
-.title-row { overflow: hidden; }
+table.meta.mail th { width: 18%; }
+table.meta.mail td { width: 82%; }
+hr.sep { border: 0; border-top: 1px solid #999; margin: 14pt 0 10pt; }
+table.titlerow { border-collapse: collapse; margin: 0; page-break-inside: avoid; }
+table.titlerow td { border: none; padding: 0; vertical-align: middle; }
+table.titlerow td.ap { width: 180pt; padding: 0 0 6pt 10pt; }
+table.titlerow h1 { margin: 0; }
+table.approval { width: 100%; margin: 0; }
+table.approval th { text-align: center; font-size: 9pt; }
+table.titlerow table.approval td { border: 0.7pt solid #52606d; padding: 0; height: 32pt; text-align: center; vertical-align: middle; }
+table.titlerow { height: 56pt; border-bottom: 1.5pt solid #1f2933; margin-bottom: 8pt; }
+p.sub { margin-left: 16pt; }
+p.att { margin-top: 8pt; }
+p.end { margin-top: 10pt; text-align: left; font-weight: 700; }
+span.stamp { display: inline-block; border: 0.9pt solid #c0392b; color: #c0392b; font-size: 7pt; font-weight: 700; line-height: 1.25; text-align: center; padding: 1pt 3pt; margin: 2pt 0; }
+table.titlerow table.approval td.deleg { text-align: center; vertical-align: middle; font-size: 8pt; font-weight: 700; color: #c0392b; }
+div.closing { page-break-inside: avoid; margin-top: 18pt; }
+p.sender { text-align: center; margin: 0; }
+span.issuer { font-size: 15pt; font-weight: 700; letter-spacing: 2pt; vertical-align: middle; }
+span.seal { display: inline-block; width: 40pt; height: 40pt; border: 1.4pt solid #c0392b; border-radius: 20pt; color: #c0392b; font-size: 8pt; font-weight: 700; line-height: 1.2; text-align: center; padding-top: 9pt; margin-left: 10pt; vertical-align: middle; }
+p.enf { margin: 14pt 0 0 0; padding-top: 4pt; border-top: 0.5pt solid #9aa5b1; font-size: 9pt; }

@@ -36,8 +36,7 @@ import com.pair.domain.scoring.repository.ScoringBatchRepository;
 import com.pair.domain.scoring.repository.ScoringResultRepository;
 
 /**
- * 실전 배치 채점의 DB 부분을 운영과 같은 Flyway 스키마(PostgreSQL)에서 확인한다:
- * V44 마이그레이션과 엔티티 일치, 열린 작업은 응시마다 하나(부분 유니크 인덱스), 행 잠금(SKIP LOCKED)으로 두 서버가 같은 작업을 못 잡음.
+  * 실행(PostgreSQL 필요):
  *   docker run -d -p 55432:5432 -e POSTGRES_PASSWORD=verify -e POSTGRES_DB=pair pgvector/pgvector:pg16
  *   PAIR_PG_TEST_URL=jdbc:postgresql://localhost:55432/pair PAIR_PG_TEST_PASSWORD=verify sh gradlew test --tests '*PostgresTest'
  */
@@ -87,14 +86,13 @@ class ScoringBatchPostgresTest {
         ScoringBatch j = newJob();
         assertThatThrownBy(() -> jobs.save(new ScoringBatch(j.getAttemptId(), j.getScoringId(), Instant.now(), Instant.now().plusSeconds(600))))
                 .isInstanceOf(DataIntegrityViolationException.class);
-        // 끝난 작업이 있으면 같은 응시에 새로 열 수 있다
         TransactionTemplate tx = new TransactionTemplate(tm);
         tx.executeWithoutResult(s -> jobs.lockOpen(j.getId()).orElseThrow().done(Instant.now()));
         assertThat(jobs.save(new ScoringBatch(j.getAttemptId(), j.getScoringId(), Instant.now(), Instant.now().plusSeconds(600))).getId()).isNotNull();
     }
 
     @Test
-    @SuppressWarnings("ResultOfMethodCallIgnored") // 잡고 있는 쪽은 풀어 줄 때까지만 기다리면 되고, 시간 초과해도 결과는 같다
+    @SuppressWarnings("ResultOfMethodCallIgnored")
     void 다른_서버가_잡고_있는_작업은_건너뛴다() throws Exception {
         ScoringBatch j = newJob();
         TransactionTemplate tx = new TransactionTemplate(tm);
@@ -116,7 +114,6 @@ class ScoringBatchPostgresTest {
             assertThat(second.booleanValue()).as("잠긴 행은 건너뛰어 빈 값").isFalse();
             release.countDown();
             assertThat(first.get(10, TimeUnit.SECONDS).booleanValue()).isTrue();
-            // 잠금이 풀리면 다시 잡을 수 있다
             Boolean again = tx.execute(s -> jobs.lockOpen(j.getId()).isPresent());
             assertThat(again).isTrue();
         } finally {

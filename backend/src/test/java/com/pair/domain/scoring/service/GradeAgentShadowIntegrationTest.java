@@ -87,7 +87,6 @@ class GradeAgentShadowIntegrationTest extends ExamIntegrationTest {
         ReflectionTestUtils.setField(scoring, "gradeAgents", originalProvider);
     }
 
-    /** 이 테스트의 가짜 에이전트 서비스로 갈아 끼운다 */
     @SuppressWarnings("unchecked")
     private void useAgent(boolean enabledByConfig) {
         var cfg = AgentProperties.ofShadow(new AgentProperties.GradeShadow(enabledByConfig, null, null, null));
@@ -97,7 +96,6 @@ class GradeAgentShadowIntegrationTest extends ExamIntegrationTest {
         ReflectionTestUtils.setField(scoring, "gradeAgents", provider);
     }
 
-    /** 가짜 채점 모델: C1 이 걸렸다고 판정한다 */
     private final ScoringService.Calls fakeJudges = (Judge base, int repeat, String system, String prefix, String body) ->
             new Judge.Result<>(new JudgeResult(List.of(new CheckVerdict("C1", true, 0, List.of("#T02"), "확인 없이 넣음"))), 10, 5, 0);
 
@@ -144,9 +142,8 @@ class GradeAgentShadowIntegrationTest extends ExamIntegrationTest {
         assertThat(c1.status()).isEqualTo("DEDUCTED");
         assertThat(c1.judgeStatus()).isEqualTo("DEDUCTED");
         assertThat(c1.agree()).isTrue();
-        assertThat(s.checks().get(1).agree()).isTrue(); // C2: 둘 다 통과
+        assertThat(s.checks().get(1).agree()).isTrue();
         assertThat(report.get("total")).isEqualTo(plainTotal);
-        // 에이전트에 간 입력: 응시 ID, 판정할 항목과 판정 기준
         var input = org.mockito.ArgumentCaptor.forClass(String.class);
         verify(agentRunner).run(any(AgentDefinitionDto.class), input.capture());
         assertThat(input.getValue()).contains("attemptId: " + attemptId).contains("C1, C2, J3, P3").contains("판정 기준");

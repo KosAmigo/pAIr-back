@@ -39,8 +39,7 @@ import com.pair.infra.ai.BatchClient;
 /**
  * 실전 시험(LIVE) 채점을 Batch API(50% 할인)로 보낸다. pair.scoring.live-batch.enabled=true 일 때만 켜진다.
  *
- * <p>응시 하나 = 작업 하나(scoring_batches). 진행 순서는 채점 툴의 배치 채점(GraderService)과 같다:
- * 요청 모으기 → 배치 보내기 → 주기적으로 상태 확인 → 결과 받기 → 더 모을 요청이 없으면 리포트 저장.
+ * <p>응시 하나 = 작업 하나(scoring_batches). 진행 순서는 채점 툴의 배치 채점(GraderService)과 같다.
  * 상태는 DB 에 두어서 서버를 다시 켜거나 블루그린 배포로 두 대가 같이 돌아도 이어서 진행한다
  * (한 작업은 행 잠금 FOR UPDATE SKIP LOCKED 으로 한 서버만 잡는다).
  *
@@ -75,7 +74,6 @@ public class ScoringBatchService {
         t.setDaemon(true);
         return t;
     });
-    /** 시험에서 시계를 바꿔 끼우려고 둔다 */
     Clock clock = Clock.systemUTC();
 
     public ScoringBatchService(ScoringService scoring, ScoringBatchRepository jobs, ScoringResultRepository records,
@@ -96,7 +94,7 @@ public class ScoringBatchService {
         this.wait = Duration.ofMinutes(Math.max(1, waitMinutes));
     }
 
-    /** 이 응시를 배치로 채점할지: LIVE 응시이고 그 회차의 채점 방식이 BATCH 일 때만 (IMMEDIATE 회차는 바로 채점) */
+    /** LIVE 응시이고 그 회차의 채점 방식이 BATCH 일 때만 (IMMEDIATE 회차는 바로 채점) */
     public boolean accepts(String attemptId) {
         return attempts.findById(Long.parseLong(attemptId))
                 .filter(a -> a.getMode() == Attempt.Mode.LIVE)
@@ -106,7 +104,7 @@ public class ScoringBatchService {
                 .orElse(false);
     }
 
-    /** 배치 작업을 시작만 한다. 같은 응시에 열린 작업이 이미 있으면 새로 만들지 않는다. */
+    /** 같은 응시에 열린 작업이 이미 있으면 새로 만들지 않는다. */
     public void start(String attemptId) {
         long id = Long.parseLong(attemptId);
         if (jobs.existsByAttemptIdAndStatus(id, ScoringBatch.WAITING)) {
@@ -123,7 +121,6 @@ public class ScoringBatchService {
         }
     }
 
-    /** 열린 작업을 주기적으로 진행한다. */
     @Scheduled(fixedDelayString = "${pair.scoring.live-batch.poll-interval-ms:20000}", initialDelay = 30_000)
     public void tick() {
         List<Long> ids = jobs.openIds();
@@ -148,12 +145,10 @@ public class ScoringBatchService {
         }
     }
 
-    /** 작업 하나를 잠그고(다른 서버가 잡았으면 건너뜀) 한 걸음 진행한다. */
+    /** 다른 서버가 잡은 작업은 건너뛴다. */
     void advanceLocked(long jobId) {
         lockTx.executeWithoutResult(s -> jobs.lockOpen(jobId).ifPresent(this::advance));
     }
-
-    // ── 진행 ─────────────────────
 
     void advance(ScoringBatch job) {
         String attemptId = String.valueOf(job.getAttemptId());
@@ -195,7 +190,7 @@ public class ScoringBatchService {
                 finish(job, known);
                 return;
             }
-            // 다음 단계 요청 모으기 (에이전트는 요청을 모으는 단계에서 막힌다)
+            // 에이전트는 요청을 모으는 단계에서 막힌다
             List<BatchCallService.Pending> pending = new ArrayList<>();
             scoring.evaluate(store, attemptId, scoring.defaultOptions(), new BatchCallService("u0", known, pending, false, batch, scoring));
             pending.removeIf(p -> known.containsKey(p.customId()));
@@ -226,7 +221,7 @@ public class ScoringBatchService {
         }
     }
 
-    /** 마지막: 받은 결과로 리포트를 만들어 저장한다. 배치 결과 문제로 실패하면 바로 채점으로 되돌린다. */
+    /** 배치 결과 문제로 실패하면 바로 채점으로 되돌린다. */
     private void finish(ScoringBatch job, Map<String, BatchClient.Answer> known) {
         String attemptId = String.valueOf(job.getAttemptId());
         String mode = job.isFallback() ? "batch+fallback" : "batch";
@@ -245,7 +240,7 @@ public class ScoringBatchService {
         }
     }
 
-    /** 배치를 버리고 지금의 방식(바로 호출)으로 채점한다. 이것도 실패하면 응시를 ERROR 로 둔다. */
+    /** 배치를 버리고 바로 호출로 채점한다. 이것도 실패하면 응시를 ERROR 로 둔다. */
     private void goLive(ScoringBatch job, RuntimeException cause) {
         read(job.getBatches(), STRING_MAP).forEach(this::cancel);
         try {

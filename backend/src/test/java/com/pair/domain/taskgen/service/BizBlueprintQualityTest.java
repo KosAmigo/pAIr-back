@@ -10,7 +10,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 2026-11-30 설계도 감사: BIZ 설계도 품질 검사(기본 해석 답, 근거 숫자, CSV 옮김, 배경 사실, B5 배정, 문항 편중) */
+/** BIZ 설계도 품질 검사(기본 해석 답, 근거 숫자, CSV 옮김, 배경 사실, B5 배정, 문항 편중) */
 class BizBlueprintQualityTest {
 
     private static final ObjectMapper JSON = new ObjectMapper().configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);

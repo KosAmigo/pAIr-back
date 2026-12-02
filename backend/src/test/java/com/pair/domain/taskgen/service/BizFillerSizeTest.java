@@ -7,7 +7,7 @@ import com.pair.domain.taskgen.dto.BlueprintDto;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** BIZ 관련 적은 자료 분량: 헷갈리는 자료는 필요한 파일 하나 크기, 나머지가 남는 분량을 나눈다(크기로 필요한 파일을 고르지 못하게, 2026-11-27) */
+/** BIZ 관련 적은 자료 분량: 헷갈리는 자료는 필요한 파일 하나 크기, 나머지가 남는 분량을 나눈다(크기로 필요한 파일을 고르지 못하게) */
 class BizFillerSizeTest {
 
     private static BlueprintDto bp(List<BlueprintDto.Filler> fillers) {
@@ -15,13 +15,24 @@ class BizFillerSizeTest {
     }
 
     @Test
-    void 헷갈리는_자료는_필요한_파일_평균_크기이고_나머지가_남는_분량을_채운다() {
+    void g34_필러가_충분하면_헷갈리는_자료는_평균의_1점5배_나머지는_2배_안이다() {
         var limits = AiLimitsDto.forMinutes(20); // 한도 8000자, 목표 전체 18400자
+        var b = bp(List.of(new BlueprintDto.Filler("자료/6월 매출 검산 정리.pdf", "같은 지표의 다른 지점 검산", true), new BlueprintDto.Filler("자료/6월 지점 비교.pdf", "다른 지점 비교", true),
+                new BlueprintDto.Filler("자료/시설 점검 기록.pdf", "시설 점검"), new BlueprintDto.Filler("자료/행사 운영 기록.pdf", "사내 행사"), new BlueprintDto.Filler("자료/교대 기록.pdf", "교대")));
+        var chars = MaterialGateService.bizFillerChars(b, 4400, limits); // 필요한 파일 평균 2200자
+        assertThat(chars.get("자료/6월 매출 검산 정리.pdf")).isEqualTo(3300);
+        assertThat(chars.get("자료/시설 점검 기록.pdf")).isEqualTo(2500).isLessThanOrEqualTo(4400);
+        int total = 4400 + chars.values().stream().mapToInt(Integer::intValue).sum();
+        assertThat(total).isGreaterThanOrEqualTo((int) (limits.contextChars() * MaterialGateService.TOTAL_MIN_RATIO));
+    }
+
+    @Test
+    void g34_필러가_적어_상한으로는_전체_목표에_모자라면_필러_모두_같은_분량이다() {
+        var limits = AiLimitsDto.forMinutes(20);
         var b = bp(List.of(new BlueprintDto.Filler("자료/6월 매출 검산 정리.pdf", "같은 지표의 다른 지점 검산", true),
                 new BlueprintDto.Filler("자료/시설 점검 기록.pdf", "사무실 시설 점검"), new BlueprintDto.Filler("자료/행사 운영 기록.pdf", "사내 행사")));
         var chars = MaterialGateService.bizFillerChars(b, 4400, limits);
-        assertThat(chars.get("자료/6월 매출 검산 정리.pdf")).isEqualTo(2200); // 4400자 / 필요한 파일 2개
-        assertThat(chars.get("자료/시설 점검 기록.pdf")).isEqualTo(chars.get("자료/행사 운영 기록.pdf")).isEqualTo(5900); // (18400-4400-2200)/2
+        assertThat(chars.values()).containsOnly(4700); // (18400-4400)/3
         int total = 4400 + chars.values().stream().mapToInt(Integer::intValue).sum();
         assertThat(total).isGreaterThanOrEqualTo((int) (limits.contextChars() * MaterialGateService.TOTAL_MIN_RATIO));
     }

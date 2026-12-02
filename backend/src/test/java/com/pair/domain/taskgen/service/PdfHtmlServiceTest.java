@@ -11,7 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-/** 마크다운 → 회사 문서 PDF: 쪽 수, 표 안의 글, 머리말 제외, 옛 일반 글 호환 */
+/** 마크다운 → 회사 문서 PDF: 이어 쓰기, 표 안의 글, 머리말 제외, 옛 일반 글 호환 */
 @Tag("slow")
 class PdfHtmlServiceTest {
 
@@ -24,35 +24,36 @@ class PdfHtmlServiceTest {
     }
 
     @Test
-    @DisplayName("AI 한 쪽 = PDF 한 쪽, 표 안의 글이 pageTexts 에 들어가고 머리말·바닥글은 빠진다")
-    void tableAndPages() throws Exception {
+    @DisplayName("AI 가 쓴 두 쪽은 PDF 한 장에 이어 찍히고, 표 안의 글이 pageTexts 에 들어가고 머리말·바닥글은 빠진다")
+    void tableAndFlow() throws Exception {
         var r = maker.make("월간 보고", List.of(
                 HEAD + "## 1. 요약\n- **이탈률**은 6.8%로 올랐다\n\n| 항목 | 금액 |\n|---|---|\n| 광고비 | 1,200,000 |\n| 배송비 | 340,000 |",
                 "## 2. 후속\n둘째 쪽 본문입니다."));
-        assertThat(pages(r.bytes())).isEqualTo(2);
-        assertThat(r.pageTexts()).hasSize(2);
+        assertThat(pages(r.bytes())).isEqualTo(1);
+        assertThat(r.pageTexts()).hasSize(1);
+        assertThat(r.sectionPages()).containsExactly(List.of(1), List.of(1));
         String p1 = r.pageTexts().getFirst();
         assertThat(p1).contains("월간 보고").contains("광고비").contains("1,200,000").contains("이탈률").contains("경영기획팀")
-                .contains("| 항목 | 금액 |").contains("| 광고비 | 1,200,000 |").contains("문서번호: HB-2026-041").contains("1. 요약").contains("- 이탈률은");
-        assertThat(p1).doesNotContain("1 / 2").doesNotContain("**").doesNotContain("##").doesNotContain("|---");
-        assertThat(r.pageTexts().get(1)).contains("둘째 쪽 본문").doesNotContain("2 / 2");
+                .contains("| 항목 | 금액 |").contains("| 광고비 | 1,200,000 |").contains("문서번호: HB-2026-041").contains("1. 요약").contains("- 이탈률은").contains("둘째 쪽 본문");
+        assertThat(p1).doesNotContain("1 / 1").doesNotContain("**").doesNotContain("##").doesNotContain("|---");
     }
 
     @Test
-    @DisplayName("문서 종류별 틀 4가지가 모두 PDF 를 만든다")
-    void fourKinds() throws Exception {
-        for (String kind : List.of("회의록", "보고서", "정산서", "공문")) {
+    @DisplayName("문서 종류별 틀 5가지가 모두 PDF 를 만든다")
+    void fiveKinds() throws Exception {
+        for (String kind : List.of("회의록", "보고서", "정산서", "공문", "메일")) {
             var r = maker.make("t", List.of("문서 종류: " + kind + "\n문서번호: A-1\n\n## 내용\n본문 글", "## 둘째\n글"));
-            assertThat(pages(r.bytes())).as(kind).isEqualTo(2);
+            assertThat(pages(r.bytes())).as(kind).isEqualTo(1);
         }
     }
 
     @Test
-    @DisplayName("마크다운 없는 옛 글은 지금처럼 찍힌다")
+    @DisplayName("마크다운 없는 옛 글은 지금처럼 찍힌다(AI 한 쪽 = PDF 한 쪽)")
     void legacyPlain() throws Exception {
         var r = maker.make("옛 문서", List.of("그냥 글입니다.\n둘째 줄", "둘째 쪽"));
         assertThat(pages(r.bytes())).isEqualTo(2);
         assertThat(r.pageTexts().getFirst()).contains("둘째 줄");
+        assertThat(r.sectionPages()).containsExactly(List.of(1), List.of(2));
     }
 
     @Test
@@ -69,16 +70,29 @@ class PdfHtmlServiceTest {
     }
 
     @Test
-    @DisplayName("넘쳐서 쪽이 늘면 원문 줄을 실제 PDF 쪽에 나눠 담고, 표가 이어지면 머리 행을 다시 붙인다")
+    @DisplayName("긴 표는 쪽을 넘어가며 이어지고, 쪽별 글은 실제 PDF 쪽 경계에 나뉘고 이어진 표에는 머리 행이 다시 붙는다")
     void overflowSplit() throws Exception {
         String nl = String.valueOf((char) 10);
         StringBuilder rows = new StringBuilder("| 번호 | 내용 |" + nl + "|---|---|" + nl);
         for (int i = 1; i <= 70; i++) rows.append("| ").append(i).append(" | 행 ").append(i).append(" 내용 |").append(nl);
         var r = maker.make("긴 표", List.of("## 표" + nl + rows, "## 둘째" + nl + "글"));
         int pdfPages = pages(r.bytes());
-        assertThat(pdfPages).isGreaterThan(2).isEqualTo(r.pageTexts().size());
+        assertThat(pdfPages).isGreaterThan(1).isEqualTo(r.pageTexts().size());
         String all = String.join(nl, r.pageTexts());
         assertThat(all).contains("| 1 | 행 1 내용 |").contains("| 70 | 행 70 내용 |").contains("둘째");
         assertThat(r.pageTexts().get(1)).startsWith("| 번호 | 내용 |");
+        assertThat(r.sectionPages().getFirst().getFirst()).isEqualTo(1);
+        assertThat(r.sectionPages().get(1).getLast()).isEqualTo(pdfPages);
+    }
+
+    @Test
+    @DisplayName("문항 근거 쪽 번호(AI 쪽)를 실제 PDF 쪽으로 바꾼다")
+    void actualPages() {
+        var r = new PdfService.Result(new byte[0], List.of("a", "b", "c"), List.of(List.of(1), List.of(1, 2), List.of(3)));
+        assertThat(r.actualPages("2")).isEqualTo("1,2");
+        assertThat(r.actualPages("2,3")).isEqualTo("1,2,3");
+        assertThat(r.actualPages("1")).isEqualTo("1");
+        assertThat(r.actualPages("9")).isEqualTo("9");
+        assertThat(r.actualPages("")).isEmpty();
     }
 }

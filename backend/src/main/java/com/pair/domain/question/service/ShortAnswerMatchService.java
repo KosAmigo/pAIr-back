@@ -30,7 +30,7 @@ public final class ShortAnswerMatchService {
             if (NUMBER.matcher(k).matches()) {
                 BigDecimal want = toNumber(k);
                 if (got != null && got.subtract(want).abs().compareTo(TOLERANCE) <= 0) return true;
-                BigDecimal scaled = scaledByUnit(a, got); // "800만 원" = 8,000,000 (2026-12-01 g33: 인정 답안에 만 원 표기가 없어 맞게 써도 틀림)
+                BigDecimal scaled = scaledByUnit(a, got); // "800만 원" = 8,000,000
                 if (scaled != null && scaled.subtract(want).abs().compareTo(TOLERANCE) <= 0) return true;
             } else if (a.equalsIgnoreCase(k)) {
                 return true;

@@ -9,7 +9,6 @@ import java.nio.charset.StandardCharsets;
 
 import com.pair.infra.storage.TaskFileStorage;
 
-/** PDF 자료 테스트용 시드: 과제 2(비개발 자가진단)에 PDF 2개·숨은 PDF·텍스트 자료, 과제 1에 다른 과제 PDF */
 final class MaterialFixtures {
 
     static final String PDF_PATH = "자료/요금 안내.pdf";

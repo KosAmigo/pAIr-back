@@ -23,7 +23,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/** 과제 내용을 DB 에서 읽는지: 옛 폴더(task-fixtures)와 같은 결과, 실전 복사본 처리, 재시작 없이 새 과제 읽기 (H2 메모리 DB) */
 class TaskDefRepositoryTest extends ExamIntegrationTest {
 
     @Autowired TaskDefRepository tasks;
@@ -76,7 +75,6 @@ class TaskDefRepositoryTest extends ExamIntegrationTest {
         taskRecords.save(t);
         taskFiles.save(new TaskFile(50L, "a.txt", "안녕", "text/plain", "안녕".getBytes(StandardCharsets.UTF_8).length, TaskFile.VISIBLE, false));
         taskFiles.save(new TaskFile(50L, "t/hidden.txt", "정답", "text/plain", 6, TaskFile.HIDDEN, true));
-        // 바이너리(storage_key 만 있는 파일)는 건너뛴다
         taskFiles.save(new TaskFile(50L, "doc.pdf", null, "application/pdf", 10, TaskFile.VISIBLE, true));
         taskQuestions.save(new TaskQuestion(50L, TaskQuestion.FOLLOWUP, "ESSAY", 2, "둘째"));
         taskQuestions.save(new TaskQuestion(50L, TaskQuestion.FOLLOWUP, "ESSAY", 1, "첫째"));

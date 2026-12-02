@@ -23,7 +23,6 @@ import com.pair.domain.scoring.service.ScoringService.ItemResult;
 import com.pair.infra.ai.AiUnavailableException;
 import com.pair.infra.ai.ModelClient;
 
-/** 3줄 요약 서비스: 가짜 ModelClient 로 정상, 모델 실패, 형식 틀림, 꺼짐을 본다 (실제 AI 호출 없음) */
 class ReportSummaryServiceTest {
 
     final ModelClient models = mock(ModelClient.class);

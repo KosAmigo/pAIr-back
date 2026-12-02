@@ -29,7 +29,7 @@ import com.pair.domain.exam.dto.RetentionResponse;
 @RequiredArgsConstructor
 public class SnapshotRetentionService {
 
-    /** 서버 추론이 아닌 회차의 연장 규칙 (기존 동작) */
+    /** 서버 추론이 아닌 회차의 연장 규칙 */
     public static final int EXTENSION_DAYS = 7;
     public static final int MAX_EXTENSIONS = 2;
     /** 삭제 예정 시각의 이 시간 전부터 연장 버튼이 열린다 */

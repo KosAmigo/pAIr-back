@@ -59,7 +59,7 @@ public class ExamSession {
     @Column(name = "server_vision", nullable = false)
     private boolean serverVision;
 
-    @ColumnDefault("'BATCH'")  // 운영 V48 의 DEFAULT 와 맞춤 (테스트 H2 스키마에서 컬럼을 빼고 INSERT 해도 되게)
+    @ColumnDefault("'BATCH'")  // 운영 V48 DEFAULT 와 동일
     @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.STRING)
     @Column(name = "scoring_mode", nullable = false, length = 10)
     private ScoringMode scoringMode = ScoringMode.BATCH;
@@ -142,7 +142,6 @@ public class ExamSession {
         this.scoringMode = mode;
     }
 
-    /** 회차 과제의 tasks.task_id (순서대로) */
     public List<Long> getTaskIds() {
         return tasks.stream().sorted(Comparator.comparingInt(SessionTask::sortOrder)).map(SessionTask::taskId).toList();
     }

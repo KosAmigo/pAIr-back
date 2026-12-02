@@ -21,7 +21,6 @@ import com.pair.domain.attempt.repository.FileAttemptStateRepository;
 import com.pair.domain.task.repository.TaskDefRepository;
 import com.pair.global.config.PairProperties;
 
-/** 응시 도구는 attemptId 앞에 sample: 이 붙으면 채점 툴 샘플 응시(grader/samples 파일)를 읽는다 */
 class AttemptToolSampleTest {
 
     static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();

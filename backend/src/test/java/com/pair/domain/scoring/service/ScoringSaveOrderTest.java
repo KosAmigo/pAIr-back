@@ -54,7 +54,7 @@ class ScoringSaveOrderTest extends ExamIntegrationTest {
         store.create(new AttemptStateDto(id, TestTasks.SELF_DEV, "openai", "gpt-test", now, null, null, null,
                 AttemptStateDto.Status.SCORING, List.of(), null, null), Map.of("src/A.java", "class A {}"));
         store.save(store.load(id).withSubmitted(now.plusSeconds(1)));
-        store.save(store.load(id).withFollowUps(List.of("답"), List.of("질문"), now.plusSeconds(2))); // 채점 중(SCORING)
+        store.save(store.load(id).withFollowUps(List.of("답"), List.of("질문"), now.plusSeconds(2)));
     }
 
     private Map<String, Object> report(Object extra) {

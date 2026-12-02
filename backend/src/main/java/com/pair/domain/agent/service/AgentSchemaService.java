@@ -8,11 +8,7 @@ import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/**
- * 도구 입력과 판정(submit_verdict)을 JSON Schema 로 확인하는 작은 검사기.
- * 쓰는 부분만 지원한다: type(문자열 또는 목록), properties, required, additionalProperties:false, items, enum, minimum, maximum.
- * 틀린 곳을 영어 문장 목록으로 돌려줘서, 모델이 고쳐 다시 부를 수 있게 한다.
- */
+/** 지원 범위: type(문자열 또는 목록), properties, required, additionalProperties:false, items, enum, minimum, maximum. 틀린 곳은 영어 문장으로 돌려줘 모델이 고쳐 부르게 한다 */
 @Service
 public class AgentSchemaService {
 

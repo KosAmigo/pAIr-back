@@ -63,7 +63,7 @@ public class AttemptService {
     private final RunRateLimitService runRateLimit;
     private final ChatRateLimitService chatRateLimit;
 
-    /** 자가진단 시작: 공개한 자가진단(SELF) 과제만. 응시 행(DB)을 먼저 만들고 그 ID 로 파일을 만든다 */
+    /** 공개한 자가진단(SELF) 과제만. 응시 행(DB)을 먼저 만들고 그 ID 로 파일을 만든다 */
     @Transactional
     public AttemptStateDto startSelf(String taskCode, Long userId) {
         Task t = catalog.require(taskCode);
@@ -80,7 +80,7 @@ public class AttemptService {
         return createFiles(r, catalog.definitionCode(t));
     }
 
-    /** 실전 회차: 이미 만든 응시 행(DB)에 작업 파일을 만든다 */
+    /** 이미 만든 응시 행(DB)에 작업 파일을 만든다 */
     public AttemptStateDto createFiles(Attempt r, String definitionCode) {
         TaskDefDto task = tasks.get(definitionCode);
         String id = String.valueOf(r.getId());
@@ -91,7 +91,6 @@ public class AttemptService {
         return a;
     }
 
-    /** 응시 시작에 쓰는 어시스턴트 모델 이름 */
     public String assistantModel() {
         return props.assistant().model();
     }
@@ -100,7 +99,6 @@ public class AttemptService {
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
         requireWritable(id, path);
         store.writeWorkspaceFile(id, path, content);
-        // 저장할 때마다 내용을 함께 남긴다 (예전 snapshots/, D3·R2 분석용)
         store.appendEvent(id, "save", Map.of("path", path, "length", content.length(), "content", content));
         TaskDefDto task = tasks.get(a.taskId());
         if (!task.isDev() && path.equals(task.editableFile()) && content.length() >= 300
@@ -158,7 +156,6 @@ public class AttemptService {
         return userId != null ? "user:" + userId : "attempt:" + id;
     }
 
-    /** 빌드 버튼: 응시자 코드를 컴파일만 한다. */
     public CodeRunner.BuildResult build(String id) {
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
         checkRunRate(id);
@@ -242,7 +239,7 @@ public class AttemptService {
         Attempt record = registry.find(id).orElseThrow(() -> new java.util.NoSuchElementException("없는 응시입니다: " + id));
         // 첨부는 AI 를 부르기 전에 검증하고 글자를 읽는다. 틀리면 AI 도 크레딧도 건드리지 않는다
         Map<String, String> filesAtAsk = store.readFiles(id);
-        AiLimitsDto limits = tasks.get(a.taskId()).aiLimits(); // E6: 과제별 제한, 없으면 null(전역 설정)
+        AiLimitsDto limits = tasks.get(a.taskId()).aiLimits();
         List<Resolved> resolved = attachments.resolve(record.getId(), filesAtAsk, refs, limits);
         if (record.getUserId() != null) credits.checkChat(record.getUserId(), resolved.size());
         List<ChatTurnStateDto> history = store.turns(id);
@@ -287,8 +284,6 @@ public class AttemptService {
         return List.of(user, ai);
     }
 
-    // ── AI 수정 제안 ─────────────────────
-
     /** 어시스턴트에 알려 주는 파일 목록과 수정 제안 형식. 요청 원문(systemPrompt)에 함께 남는다. */
     static String editGuide(java.util.Collection<String> files) {
         return "\n\n" + EDIT_GUIDE + "\n응시자 작업 폴더의 파일: " + String.join(", ", files);
@@ -310,7 +305,6 @@ public class AttemptService {
     /** 화면에 보여 줄 수정 제안. status: PENDING(결정 전), APPLIED(적용), REJECTED(거절). applicable: 지금 파일에 적용할 수 있는지. */
     public record EditView(int index, String path, List<EditProposalService.Hunk> hunks, boolean newFile, String status, boolean applicable) {}
 
-    /** 턴 번호별 수정 제안 목록. */
     public Map<Integer, List<EditView>> edits(String id) {
         Map<String, String> files = store.readFiles(id);
         Map<String, String> decided = decisions(store.events(id));
@@ -422,10 +416,17 @@ public class AttemptService {
         return a;
     }
 
-    /** 필수 제목 아래에 내용이 한 줄 이상 있는지. */
+    /** 제목이 줄 맨 앞에서 시작하는 첫 위치. 본문 중간에 같은 글자가 먼저 나와도 건너뛴다. 없으면 -1 */
+    private static int headingLine(String doc, String heading) {
+        for (int at = doc.indexOf(heading); at >= 0; at = doc.indexOf(heading, at + 1)) {
+            if (at == 0 || doc.charAt(at - 1) == '\n') return at;
+        }
+        return -1;
+    }
+
     static boolean sectionsFilled(String doc, List<String> headings) {
         for (String h : headings) {
-            int at = doc.indexOf(h);
+            int at = headingLine(doc, h);
             if (at < 0) return false;
             int lineEnd = doc.indexOf('\n', at);
             if (lineEnd < 0) return false;

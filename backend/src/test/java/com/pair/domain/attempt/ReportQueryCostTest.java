@@ -41,7 +41,6 @@ import jakarta.persistence.EntityManagerFactory;
  * 대시보드·복기 화면이 응시마다 부르는 리포트 조회의 비용(쿼리 수, 읽는 첨부 원문)을 고정한다.
  * 원격 DB 에서는 쿼리 한 번이 왕복 한 번이고 읽는 글자가 곧 전송량이라, 화면이 응시 수만큼 이 조회를 부르면 그대로 느려진다.
  */
-// 테스트 속도: 컨텍스트를 같이 쓰려고 공통 설정(BearerIntegrationTest)을 상속하도록 바꿈. 설정만 옮겼고 테스트 내용은 그대로
 class ReportQueryCostTest extends BearerIntegrationTest {
 
     @Autowired AttemptService attempts;

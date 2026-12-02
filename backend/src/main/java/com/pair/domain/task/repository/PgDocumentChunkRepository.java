@@ -14,10 +14,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.pair.domain.task.dto.DocumentChunkDto;
 
-/**
- * PostgreSQL pgvector 구현. 과제 파일로 먼저 거른 뒤 정확 검색(<=>)을 한다. 벡터 인덱스는 없다(V42, 기술검증 14번).
- * 검색 문장이 여러 개여도 SQL 한 번으로 처리한다(문장마다 LATERAL 로 상위 k 개).
- */
+/** 과제 파일로 먼저 거른 뒤 정확 검색(<=>)을 한다. 벡터 인덱스는 없다(V42). 검색 문장이 여러 개여도 SQL 한 번(문장마다 LATERAL 로 상위 k 개). */
 public class PgDocumentChunkRepository implements DocumentChunkRepository {
 
     private final JdbcTemplate jdbc;
@@ -107,7 +104,6 @@ public class PgDocumentChunkRepository implements DocumentChunkRepository {
         return con.createArrayOf("bigint", ids.toArray());
     }
 
-    /** pgvector 입력 글: [0.1,0.2,...] */
     static String literal(float[] v) {
         StringBuilder sb = new StringBuilder("[");
         for (int i = 0; i < v.length; i++) {

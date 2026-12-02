@@ -13,7 +13,6 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3ClientBuilder;
 
 /**
- * S3 클라이언트를 만드는 공통 도우미(감독 사진·과제 PDF 저장소가 같이 쓴다).
  * access-key 와 secret-key 가 둘 다 있으면 그 키를 쓰고, 둘 다 비면 AWS 기본 방식(환경 변수, ~/.aws, IAM 역할)을 쓴다.
  * 키 값은 로그·오류 메시지에 절대 남기지 않는다.
  */

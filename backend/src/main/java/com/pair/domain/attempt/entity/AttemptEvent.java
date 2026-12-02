@@ -16,7 +16,7 @@ import lombok.Getter;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
-/** 작업 기록 (ERD attempt_events). type 은 START, SAVE, BUILD, RUN, CHAT, CHAT_EMPTY, AI_EDIT, SUBMIT, FOLLOWUPS, FIRST_VALID */
+/** type 은 START, SAVE, BUILD, RUN, CHAT, CHAT_EMPTY, AI_EDIT, SUBMIT, FOLLOWUPS, FIRST_VALID */
 @Entity
 @Table(name = "attempt_events")
 @Getter

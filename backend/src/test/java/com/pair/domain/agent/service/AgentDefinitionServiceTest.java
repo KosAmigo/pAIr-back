@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Test;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.domain.agent.exception.AgentDefinitionException;
 
-/** 에이전트 정의 파일(resources/agent/*.md) 읽기: 머리말·예산 기본값·시스템 글, 틀린 파일은 어디가 틀렸는지 알려 준다(스프링 없음) */
 class AgentDefinitionServiceTest {
 
     private final AgentDefinitionService service = new AgentDefinitionService(new ObjectMapper());

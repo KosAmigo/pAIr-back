@@ -29,7 +29,7 @@ public class EmbeddingClient {
 
     public record Result(List<float[]> vectors, long tokens) {}
 
-    @SuppressWarnings("ConstantValue") // Spring AI 응답의 null 검사는 외부 라이브러리 방어로 남긴다
+    @SuppressWarnings("ConstantValue")
     public Result embed(List<String> texts) {
         try {
             EmbeddingResponse res = model().call(new EmbeddingRequest(texts, null));

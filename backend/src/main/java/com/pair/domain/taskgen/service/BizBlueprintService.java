@@ -14,7 +14,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * BIZ 설계도 형식 검사(2026-11-26 g6: 직군별 설계도). 체크리스트는 TaskPromptService.bizBlueprint 끝의 목록과 1:1 이다.
+ * BIZ 설계도 형식 검사. 체크리스트는 TaskPromptService.bizBlueprint 끝의 목록과 1:1 이다.
  * 공통 검사는 BlueprintService.commonProblems. 모델을 부르지 않는다
  */
 final class BizBlueprintService {
@@ -25,7 +25,6 @@ final class BizBlueprintService {
     static List<String> problems(BlueprintDto b) {
         List<String> bad = new ArrayList<>(BlueprintService.commonProblems(b));
         List<String> caseNames = b.cases().stream().map(BlueprintDto.Case::name).toList();
-        // caughtBy 는 문항 번호나 "결론"(결론 문항)
         if (b.flaws().stream().anyMatch(f -> !blank(f.caughtBy()) && !f.caughtBy().contains("결론") && caseNames.stream().noneMatch(n -> n != null && f.caughtBy().contains(n)))) {
             bad.add("결함의 caughtBy 는 사례(cases)의 name 중 하나여야 합니다");
         }
@@ -49,11 +48,15 @@ final class BizBlueprintService {
             if (blank(c.ask())) bad.add("사례 " + c.name() + " 에 구할 값(ask)이 있어야 합니다");
             int n = nz(c.choices()).size();
             boolean judgment = BizQuestionService.isJudgment(b, c);
-            // 객관식은 보기 4개(BizCheckService 형식 검사와 같다, g6-biz 06: 3개라 형식에서 떨어짐)
             if (n > 0 && ((judgment ? n < 2 : n != 4) || (!judgment && BizQuestionService.correctIndex(nz(c.choices()), c.expected()) < 0))) {
                 bad.add("사례 " + c.name() + " 의 보기(choices)는 정확히 4개이고 정답(expected)과 같은 값이 하나 있어야 합니다(판단 지점은 2개 이상)");
             }
+            if (!judgment) {
+                String shape = BizQuestionService.choiceShapeProblem(c);
+                if (shape != null) bad.add(shape);
+            }
         }
+        bad.addAll(BizQuestionService.sameAnswerProblems(b));
         bad.addAll(BizNumbersService.blueprintProblems(b));
         bad.addAll(optionConflicts(b));
         return bad;
@@ -63,7 +66,7 @@ final class BizBlueprintService {
     static List<String> materialProblems(BlueprintDto b, int minutes) {
         List<String> bad = new ArrayList<>();
         int[] r = BlueprintService.materialRange(true, minutes);
-        List<String> planned = new ArrayList<>(); // 설계도가 이미 정한 파일(문서·표)
+        List<String> planned = new ArrayList<>();
         nz(b.docs()).forEach(d -> planned.add(d.path()));
         nz(b.tables()).forEach(t -> planned.add(t.path()));
         BlueprintService.neededCount(bad, b, r, minutes);
@@ -95,8 +98,6 @@ final class BizBlueprintService {
         return bad.stream().distinct().toList();
     }
 
-    // ── 품질 검사(2026-11-30 감사): 프롬프트 문장으로 못 막던 반복 결함을 코드로 막는다. 기준 문서 5장 BIZ ──
-
     private static final Pattern VALUE_NUM = Pattern.compile("(?<![\\d.,])\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|(?<![\\d.,])\\d+(?:\\.\\d+)?");
     private static final Pattern NOT_VALUE = Pattern.compile("^\\s*(월|일|년|분기|쪽|페이지|번째|차|시)");
     private static final Pattern TYPE_TAG = Pattern.compile("^\\s*\\[?([RB]\\d+)");
@@ -115,6 +116,7 @@ final class BizBlueprintService {
     static Set<String> valueNumbers(String text) {
         Set<String> out = new LinkedHashSet<>();
         if (text == null) return out;
+        text = BizNumbersService.maskDates(text);
         Matcher m = VALUE_NUM.matcher(text);
         while (m.find()) {
             if (NOT_VALUE.matcher(text.substring(m.end())).find()) continue;
@@ -126,7 +128,6 @@ final class BizBlueprintService {
     /** 함정이 AI 기본 해석과 같지 않은지, 한 자료로 풀리지 않는지, 군더더기 사실이 없는지 본다. formTrap 은 "[B8 적용 순서] …" 꼴 */
     static List<String> qualityProblems(BlueprintDto b, int minutes, String formTrap) {
         List<String> bad = new ArrayList<>();
-        // 1. 기본 해석 답: 정답과 달라야 하고 객관식이면 보기에 있어야 한다
         for (var f : nz(b.flaws())) {
             String ref = f.caughtBy() == null ? "" : f.caughtBy();
             if (blank(f.wrongAnswer())) {
@@ -175,7 +176,6 @@ final class BizBlueprintService {
         } else if (noNumber > MAX_BACKGROUND_WITHOUT_NUMBER) {
             bad.add("숫자가 없는 배경 사실이 " + noNumber + "개입니다(" + MAX_BACKGROUND_WITHOUT_NUMBER + "개까지). 기록 값·항목 이름이 있는 사실로 바꾸거나 줄이세요");
         }
-        // 5. 누계 대 월별 값(B5)은 배정된 과제에서만(2026-11-30: 거의 모든 과제가 같은 누계 문장 틀로 쏠림)
         String assigned = tag(formTrap);
         for (var f : nz(b.flaws())) {
             String code = tag(f.what());
@@ -191,10 +191,36 @@ final class BizBlueprintService {
         if (questions >= 4 && caught.size() >= questions) bad.add("모든 문항이 함정에 걸립니다. 함정과 상관없이 자료 두 곳을 읽어야 하는 문항을 하나 이상 두세요");
         bad.addAll(trapFactProblems(b));
         bad.addAll(repeatedTrapProblems(b));
+        bad.addAll(evidenceNamesRuleProblems(b));
         return bad;
     }
 
-    /** 함정 근거 사실(결함 근거 문장 + 문항 사례의 근거 문장) 3개 이상이 문서 한 곳에만 있으면 그 문서 하나만 붙여도 풀린다(2026-12-01 g33 popup-monthly-review) */
+    private static final Pattern EXCLUDE_VERB = Pattern.compile("제외|뺀|빼고|차감|제하|미포함|포함하지");
+    /** 열 이름에서 항목을 가리키지 않는 낱말 */
+    private static final Set<String> GENERIC_HEADER_WORDS = Set.of("건수", "금액", "합계", "수량", "비율", "평균", "전체", "합산", "누계", "총액");
+    /** 근거 문장이 제외하는 항목을 CSV 열 이름으로 직접 말하는 낱말 수(이 수 이상이면 규칙 문장) */
+    static final int EVIDENCE_COLUMN_WORDS = 3;
+
+    /**
+     * 함정 근거 문장이 제외·차감 동사와 함께 CSV 열 이름의 낱말을 여러 개 그대로 말하면 계산 규칙이 드러난다.
+     * 근거는 출처·시스템·기준 이름만 말하고 무엇을 뺐는지는 다른 자료와 대조해야 알 수 있어야 한다
+     */
+    static List<String> evidenceNamesRuleProblems(BlueprintDto b) {
+        List<String> bad = new ArrayList<>();
+        Set<String> words = new LinkedHashSet<>();
+        for (var t : nz(b.tables())) for (String col : nz(t.columns())) for (String w : col.split("[\\s_()\\-]+")) if (w.length() >= 2 && !GENERIC_HEADER_WORDS.contains(w)) words.add(w);
+        for (var f : nz(b.flaws())) {
+            String ev = f.evidence() == null ? "" : f.evidence().replaceAll("\\s+", "");
+            if (!EXCLUDE_VERB.matcher(ev).find()) continue;
+            List<String> named = words.stream().filter(w -> ev.contains(w)).toList();
+            if (named.size() >= EVIDENCE_COLUMN_WORDS) {
+                bad.add("함정 근거 문장이 제외할 항목을 열 이름 그대로 말합니다(" + named + "). 계산 규칙이 드러나니, 근거는 어떤 기준·시스템·목록을 썼다는 출처만 적고 무엇을 뺐는지는 다른 자료와 대조해야 알게 바꾸세요: " + shorten(f.evidence()));
+            }
+        }
+        return bad;
+    }
+
+    /** 함정 근거 사실(결함 근거 문장 + 문항 사례의 근거 문장) 3개 이상이 문서 한 곳에만 있으면 그 문서 하나만 붙여도 풀린다 */
     static final int TRAP_FACTS_SPLIT_MIN = 3;
 
     static List<String> trapFactProblems(BlueprintDto b) {
@@ -213,22 +239,38 @@ final class BizBlueprintService {
                 : List.of();
     }
 
-    /** 같은 함정을 묻는 단답은 2개까지, 다른 단답들의 합·차인 합산 문항 금지(g33: popup Q2·Q3·Q5, regional Q2·Q3) */
+    /** 같은 함정에서 나온 문항(단답과 객관식을 합쳐)은 2개까지, 다른 단답들의 합·차인 합산 문항 금지 */
     static final int MAX_SAME_TRAP_SHORTS = 2;
+
+    /** 함정이 답을 바꾸는 문항: 함정의 caughtBy 가 그 문항이거나, 근거 문장이 같거나, 객관식 보기에 함정에 빠진 답(wrongAnswer)이 있다 */
+    private static List<String> trapQuestionNames(BlueprintDto b, BlueprintDto.Flaw f) {
+        String ev = GenTextService.norm(f.evidence());
+        String wrong = GenTextService.norm(f.wrongAnswer());
+        List<String> names = new ArrayList<>();
+        for (var c : nz(b.cases())) {
+            if (c.judgment() || c.name() == null) continue;
+            boolean caught = f.caughtBy() != null && f.caughtBy().replace(" ", "").contains(c.name().replace(" ", ""));
+            boolean sameBasis = !ev.isEmpty() && ev.equals(GenTextService.norm(c.basis()));
+            boolean wrongChoice = !wrong.isEmpty() && nz(c.choices()).stream().anyMatch(ch -> GenTextService.norm(ch).equals(wrong));
+            if (caught || sameBasis || wrongChoice) names.add(c.name());
+        }
+        return names;
+    }
 
     static List<String> repeatedTrapProblems(BlueprintDto b) {
         List<String> bad = new ArrayList<>();
         List<BlueprintDto.Case> shorts = nz(b.cases()).stream().filter(c -> !c.judgment() && nz(c.choices()).isEmpty()).toList();
+        Set<String> all = new LinkedHashSet<>();
         for (var f : nz(b.flaws())) {
-            String ev = GenTextService.norm(f.evidence());
-            List<String> names = new ArrayList<>();
-            for (var c : shorts) {
-                boolean caught = f.caughtBy() != null && c.name() != null && f.caughtBy().replace(" ", "").contains(c.name().replace(" ", ""));
-                if (caught || (!ev.isEmpty() && ev.equals(GenTextService.norm(c.basis())))) names.add(c.name());
-            }
+            List<String> names = trapQuestionNames(b, f);
+            all.addAll(names);
             if (names.size() > MAX_SAME_TRAP_SHORTS) {
-                bad.add("같은 함정을 묻는 단답이 " + names.size() + "개입니다(" + names + "). " + MAX_SAME_TRAP_SHORTS + "개까지만 두고 나머지는 다른 계산이나 판단 문항으로 바꾸세요");
+                bad.add("같은 함정에서 나온 문항(단답·객관식)이 " + names.size() + "개입니다(" + names + "). " + MAX_SAME_TRAP_SHORTS + "개까지만 두고 나머지는 다른 계산이나 판단 문항으로 바꾸세요");
             }
+        }
+        int limit = MAX_SAME_TRAP_SHORTS + Math.max(0, nz(b.flaws()).size() - 1);
+        if (all.size() > limit && bad.isEmpty()) {
+            bad.add("함정에서 나온 문항(단답·객관식)이 " + all.size() + "개입니다(" + all + "). 함정 문항은 " + limit + "개까지, 나머지는 다른 계산이나 판단을 묻게 바꾸세요");
         }
         List<Double> values = shorts.stream().map(c -> BizTableService.num(c.expected())).toList();
         for (int i = 0; i < shorts.size(); i++) {

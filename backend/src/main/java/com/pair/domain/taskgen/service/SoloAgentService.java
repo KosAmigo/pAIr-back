@@ -29,6 +29,7 @@ import com.pair.global.config.PairProperties;
 import com.pair.infra.ai.ModelClient;
 import com.pair.infra.sandbox.CodeRunner;
 import com.pair.infra.sandbox.CodeRunner.RunResult;
+import com.pair.infra.sandbox.SourceLanguage;
 
 /**
  * "AI 단독 풀이" 에이전트(solo-solver, AI_에이전트_설계.md 4.2). 응시자처럼 AI 만 써서 푸는 흉내를 도구를 쓰는 에이전트로 낸다.
@@ -71,8 +72,6 @@ public class SoloAgentService {
         return props.soloSolverEnabled();
     }
 
-    // ── 비개발 ─────────────────────────────
-
     public BizSolve solveBiz(BizDraftDto d, AiLimitsDto limits) {
         AiLimitsDto lim = limits == null ? DEFAULT_LIMITS : limits;
         List<SoloLimitService.Material> files = BizSoloSolveService.materials(d);
@@ -92,8 +91,6 @@ public class SoloAgentService {
         }
     }
 
-    // ── 개발 ─────────────────────────────
-
     public DevSolve solveDev(DevDraftDto d, AiLimitsDto limits, CodeRunner code) {
         AiLimitsDto lim = limits == null ? DEFAULT_LIMITS : limits;
         List<SoloLimitService.Material> files = SoloSolveService.materials(d);
@@ -111,8 +108,6 @@ public class SoloAgentService {
             return new DevSolve(failedBy(e.toString(), tools), Map.of());
         }
     }
-
-    // ── 내부 ─────────────────────────────
 
     /** 모델·추론 강도·출력 한도를 응시 화면 AI 설정으로 바꾼다. 시스템 글은 정의 파일의 것 */
     private AgentDefinitionDto withAssistant(AgentDefinitionDto base, AgentBudgetDto budget) {
@@ -265,8 +260,9 @@ public class SoloAgentService {
             String path = AgentTextService.req(args, "path").strip();
             String content = args.path("content").asText(null);
             if (content == null) throw new AgentToolException("Missing required argument: content");
-            if (!DevRunService.PATH.matcher(path).matches() || !path.startsWith("src/") || path.contains("//")) {
-                throw new AgentToolException("Only Java files under src/ can be edited (for example src/main/Foo.java): " + path);
+            SourceLanguage lang = SourceLanguage.of(start.keySet());
+            if (!LanguageRuleService.path(lang).matcher(path).matches() || !path.startsWith("src/") || path.contains("//")) {
+                throw new AgentToolException("Only " + LanguageRuleService.label(lang) + " files under src/ can be edited (same kind as the starter files): " + path);
             }
             edits.put(path, content);
             return "saved " + path + " (" + content.length() + " chars)";

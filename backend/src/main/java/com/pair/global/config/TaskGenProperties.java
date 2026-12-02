@@ -8,10 +8,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * suggestModel/suggestMaxTokens/suggestEffort: 주제·함정 추천(싼 모델, 짧은 출력)용.
  * soloEnabled/soloModel/soloAttempts: 참고 지표 "AI 단독 풀이"(개발 과제, 기본 1회, 기록만). soloModel 이 비면 응시자 AI 모델(pair.assistant.model)과 같다.
  * solverEffort: 풀이 검사(solverModel)의 추론 강도(기본 medium).
- * pipeline: staged(기본, 설계 pAIr-docs 설계/과제_생성_파이프라인.md 의 단계별 생성) 또는 oneshot(옛 방식: 한 번에 과제 전체).
+ * pipeline: staged(기본, 설계 pAIr-docs 설계/과제_생성_파이프라인.md 의 단계별 생성) 또는 oneshot(한 번에 과제 전체).
  * stages: staged 단계별 모델·추론 강도·출력 한도. 직군마다 따로(stages.dev.*, stages.biz.*). 비우면 아래 기본값.
  * costCap: 과제 1개를 만드는 데 쓸 수 있는 비용 상한($, 기본 0.6). 다음 다시 만들기가 넘기면 멈추고 검수 전(HIDDEN)으로 저장한다.
- * costCaps: 직군·제한시간별 상한(키 dev, biz-20, biz-40, biz-60; 2026-11-26 사용자 결정, 파이프라인 문서 5장). 키가 없으면 costCap.
+ * costCaps: 직군·제한시간별 상한(키 dev, biz-20, biz-40, biz-60; 파이프라인 문서 5장). 키가 없으면 costCap.
  * pricing: 모델별 $/1M 토큰. 비우면 코드 기본값(application.yml 의 pair.pricing 과 같은 값).
  * materialGate: E6·M6(필요한 묶음만 첨부하면 풀리고 자료 전체는 맥락 한도를 넘음)를 단계별 생성에 켠다. 켜면 설계도가 필요한 묶음·관련 적은 자료 목록을 내고,
  * 단계 4'(stages.*.filler, 기본 gpt-6.1-terra)가 관련 적은 자료를 만들며, M6 관문(분량 검사, stages.*.filler-review 가 다른 회사 모델로 답 노출 검사)이 돈다. 비우면 꺼짐(옛 동작).
@@ -23,7 +23,7 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
         String pipeline, Stages stages, String solverEffort, Double costCap, java.util.Map<String, Price> pricing, Boolean materialGate,
         java.util.Map<String, Double> costCaps) {
 
-    /** 직군·제한시간별 상한 없이 만든다(테스트·옛 설정용): 모든 과제에 costCap */
+    /** 직군·제한시간별 상한 없이 만든다(테스트용): 모든 과제에 costCap */
     public TaskGenProperties(String model, Integer maxConcurrent, String effort, Integer maxTokens, String solverModel,
             String suggestModel, Integer suggestMaxTokens, String suggestEffort,
             Boolean soloEnabled, String soloModel, Integer soloAttempts,
@@ -47,12 +47,24 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
         }
     }
 
-    /** 모델 가격($/1M 토큰) */
-    public record Price(double input, double output) {}
+    /** 모델 가격($/1M 토큰). cachedInput: 캐시에서 읽은 입력 가격. 비우면 input 의 10% */
+    public record Price(double input, double output, Double cachedInput) {
+
+        @org.springframework.boot.context.properties.bind.ConstructorBinding
+        public Price {}
+
+        public Price(double input, double output) {
+            this(input, output, null);
+        }
+
+        double cachedInputPrice() {
+            return cachedInput == null ? input * 0.1 : cachedInput;
+        }
+    }
 
     private static final java.util.Map<String, Price> DEFAULT_PRICES = java.util.Map.of(
             "gpt-6-luna", new Price(0.10, 0.50), "gpt-6.1-terra", new Price(1.0, 5.0), "gpt-6.1-sol", new Price(2.0, 10.0),
-            "claude-haiku-5-5", new Price(0.10, 0.50), "claude-sonnet-5-5", new Price(2.0, 10.0));
+            "claude-haiku-5-5", new Price(0.10, 0.50, 0.01), "claude-sonnet-5-5", new Price(2.0, 10.0, 0.10));
 
     /**
      * 한 직군의 단계: 설계도(blueprint), 작성(writing), 시작 코드(code, DEV), 문항 글(questions, BIZ), 정답 쪽(answer),
@@ -63,7 +75,6 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
         @org.springframework.boot.context.properties.bind.ConstructorBinding
         public Track {}
 
-        /** 관련 적은 자료 단계 설정 없이 만든다(테스트용): 기본값을 쓴다 */
         public Track(Stage blueprint, Stage writing, Stage code, Stage questions, Stage answer, Stage review, Stage review2) {
             this(blueprint, writing, code, questions, answer, review, review2, null, null);
         }
@@ -71,12 +82,10 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
 
     public record Stages(Track dev, Track biz) {}
 
-    /** 새 방식(단계별 생성)을 쓰는가 */
     public boolean staged() {
         return !"oneshot".equalsIgnoreCase(pipeline);
     }
 
-    /** 직군(dev 면 DEV, 아니면 BIZ)과 단계 이름(BLUEPRINT, WRITING, CODE, ...)의 설정 */
     public Stage stage(boolean dev, String name) {
         Track t = dev ? stages.dev() : stages.biz();
         return switch (name) {
@@ -92,13 +101,18 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
         };
     }
 
-    /** 호출 1번의 비용($). 가격을 모르는 모델은 0 */
-    public double cost(String model, long inputTokens, long outputTokens) {
+    /** 호출 1번의 비용($). 가격을 모르는 모델은 0. cachedInputTokens 는 inputTokens 에 포함된 값(캐시 가격) */
+    public double cost(String model, long inputTokens, long outputTokens, long cachedInputTokens) {
         Price p = pricing.get(model);
-        return p == null ? 0 : (inputTokens * p.input() + outputTokens * p.output()) / 1_000_000.0;
+        if (p == null) return 0;
+        long cached = Math.clamp(cachedInputTokens, 0, inputTokens);
+        return ((inputTokens - cached) * p.input() + cached * p.cachedInputPrice() + outputTokens * p.output()) / 1_000_000.0;
     }
 
-    /** 단계 설정 없이 만든다(테스트용): 기본값을 쓴다 */
+    public double cost(String model, long inputTokens, long outputTokens) {
+        return cost(model, inputTokens, outputTokens, 0);
+    }
+
     public TaskGenProperties(String model, Integer maxConcurrent, String effort, Integer maxTokens, String solverModel,
             String suggestModel, Integer suggestMaxTokens, String suggestEffort,
             Boolean soloEnabled, String soloModel, Integer soloAttempts) {
@@ -106,12 +120,10 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
                 soloEnabled, soloModel, soloAttempts, null, null, null, null, null, null);
     }
 
-    /** 추천 설정 없이 만들 때(테스트용): 추천은 기본값을 쓴다 */
     public TaskGenProperties(String model, Integer maxConcurrent, String effort, Integer maxTokens, String solverModel) {
         this(model, maxConcurrent, effort, maxTokens, solverModel, null, null, null, null, null, null);
     }
 
-    /** 비용 설정 없이 만든다(테스트용) */
     public TaskGenProperties(String model, Integer maxConcurrent, String effort, Integer maxTokens, String solverModel,
             String suggestModel, Integer suggestMaxTokens, String suggestEffort,
             Boolean soloEnabled, String soloModel, Integer soloAttempts,
@@ -120,7 +132,6 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
                 soloEnabled, soloModel, soloAttempts, pipeline, stages, solverEffort, null, null, null);
     }
 
-    /** 관련 적은 자료 관문(materialGate) 없이 만든다(테스트용): 꺼짐 */
     public TaskGenProperties(String model, Integer maxConcurrent, String effort, Integer maxTokens, String solverModel,
             String suggestModel, Integer suggestMaxTokens, String suggestEffort,
             Boolean soloEnabled, String soloModel, Integer soloAttempts,

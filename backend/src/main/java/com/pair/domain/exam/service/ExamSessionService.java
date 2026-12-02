@@ -66,7 +66,7 @@ public class ExamSessionService {
 
     /**
      * createdBy: 만든 회원 (같은 회사 MANAGER 또는 관리자).
-     * 서버 추론 감독(serverVision)은 회차를 만드는 매니저가 고른다 (2026-11-30, 관리자 전용에서 변경)
+     * 서버 추론 감독(serverVision)은 회차를 만드는 매니저가 고른다
      */
     @Transactional
     public SessionSummaryResponse create(ExamSessionRequest req, Long createdBy) {
@@ -159,7 +159,7 @@ public class ExamSessionService {
         if (req.serverVision() != null && req.serverVision() != s.isServerVision()) {
             s.changeServerVision(req.serverVision());
         }
-        if (req.scoringMode() != null) s.changeScoringMode(parseScoringMode(req.scoringMode())); // 시작 전 회차만 여기까지 오므로 채점에 들어간 응시에는 영향이 없다
+        if (req.scoringMode() != null) s.changeScoringMode(parseScoringMode(req.scoringMode()));
         if (!s.getCompanyId().equals(req.companyId())) throw new IllegalArgumentException("다른 회사의 회차로 옮길 수 없습니다.");
         validateSchedule(req, now);
         List<Long> taskIds = liveTaskIds(req.taskIds());

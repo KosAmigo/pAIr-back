@@ -23,13 +23,10 @@ public interface AttemptStateRepository {
     /** 없는 응시면 NoSuchElementException */
     AttemptStateDto load(String id);
 
-    /** 채점 툴이 고를 수 있는 응시 ID 목록 */
     List<String> ids();
 
     /** 로그에 남길 응시 위치 (DB 행 / 파일 폴더) */
     String location(String id);
-
-    // ── 작업 파일 ─────────────────────
 
     /** 경로 → 내용 (경로 순) */
     Map<String, String> readFiles(String id);
@@ -40,8 +37,6 @@ public interface AttemptStateRepository {
     /** AI 수정 제안으로 빈 새 파일을 만든다. 이미 있으면 그대로 둔다 */
     void createWorkspaceFile(String id, String path);
 
-    // ── 대화, 작업 기록 ─────────────────
-
     void appendTurn(String id, ChatTurnStateDto turn);
 
     List<ChatTurnStateDto> turns(String id);
@@ -51,8 +46,6 @@ public interface AttemptStateRepository {
 
     /** 이벤트마다 {type, at, ...data} 모양 (기록 순) */
     List<JsonNode> events(String id);
-
-    // ── 리포트 ─────────────────────────
 
     void writeReport(String id, Object report);
 

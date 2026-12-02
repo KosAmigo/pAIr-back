@@ -115,7 +115,6 @@ class TaskSuggestionServiceTest {
     @Test
     @DisplayName("주제가 없으면 후보 3개와 topicCheck=null 을 돌려주고 추천 모델(luna)로 AI 를 1번만 부른다")
     void threeSuggestions() throws Exception {
-        // AI 가 topicCheck 를 채워 보내도 주제가 없으면 null
         ai.script.add(three(new TaskSuggestionService.TopicCheck(true, "아무거나", null)));
         mvc.perform(call("ADMIN", "{\"track\":\"DEV\"}")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.topicCheck").value(org.hamcrest.Matchers.nullValue()))

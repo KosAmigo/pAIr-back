@@ -12,7 +12,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 체크 항목 (ERD rubric_checks). track: ALL/DEV/BIZ, method: AUTO/JUDGE */
+/** track: ALL/DEV/BIZ, method: AUTO/JUDGE */
 @Entity
 @Table(name = "rubric_checks", uniqueConstraints = @UniqueConstraint(columnNames = {"code", "track"}))
 @Getter

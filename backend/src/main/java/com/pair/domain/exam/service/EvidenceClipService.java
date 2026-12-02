@@ -65,10 +65,11 @@ public class EvidenceClipService {
     private final VisionProperties vision;
     private final VisionPromotionService promotion;
     private final ExamSessionRepository sessions;
+    private final com.fasterxml.jackson.databind.ObjectMapper json;
 
     /** 응시자 PC 가 이벤트(clientId)에 증거 사진을 올린다. 같은 (출처, 시점)은 한 장만 있고 다시 보내면 건너뛴다 */
     @Transactional
-    @SuppressWarnings("ConstantValue") // 요청 DTO 의 @Min/@Max 와 같은 검사지만 서비스를 직접 부르는 곳도 막으려고 남긴다
+    @SuppressWarnings("ConstantValue")
     public void upload(String token, String clientId, ClipUploadRequest req) {
         ExamParticipant p = participants.requireByInviteToken(token);
         ExamSession s = p.getSession();
@@ -182,8 +183,13 @@ public class EvidenceClipService {
                 status = !now.isBefore(s.getEndsAt().plus(java.time.Duration.ofDays(vision.streamRetentionDays()))) ? "EXPIRED" : "NONE";
             }
         }
+        // 얼굴·어깨 좌표는 사진이 살아 있을 때만 내려준다(사진과 같은 보관 규칙)
+        boolean live = "READY".equals(status) && rows.stream().anyMatch(f -> f.getDeletedAt() == null);
         return new ClipResponse(eventId, status, availableAt, rows.stream()
-                .map(f -> new ClipFrameDto(f.getId(), f.getSource(), f.getOffsetMs(), f.getSizeBytes(), f.getDeletedAt() != null)).toList());
+                .map(f -> new ClipFrameDto(f.getId(), f.getSource(), f.getOffsetMs(), f.getSizeBytes(), f.getDeletedAt() != null)).toList(),
+                event.getStartedAt().toEpochMilli(), EventBoxService.read(json, event.getDetail()),
+                live ? EventFaceService.readFaces(json, event.getDetail()) : List.of(),
+                live ? EventFaceService.readShoulders(json, event.getDetail()) : List.of());
     }
 
     @Transactional(readOnly = true)

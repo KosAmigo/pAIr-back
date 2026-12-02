@@ -21,7 +21,7 @@ class XlsxRosterServiceTest {
             sh.createRow(headerRow).createCell(1).setCellValue("이름 *");
             sh.getRow(headerRow).createCell(2).setCellValue("이메일 *");
             for (int i = 0; i < rows.length; i++) {
-                if (rows[i] == null) continue; // 건너뛴 행
+                if (rows[i] == null) continue;
                 var r = sh.createRow(headerRow + 1 + i);
                 r.createCell(1).setCellValue(rows[i][0]);
                 r.createCell(2).setCellValue(rows[i][1]);
@@ -73,7 +73,7 @@ class XlsxRosterServiceTest {
     }
 
     @Test
-    @SuppressWarnings("ConstantValue") // null 입력을 막는지 확인하는 시험이라 일부러 null 을 넘긴다
+    @SuppressWarnings("ConstantValue")
     void isXlsxChecksZipMagic() {
         assertThat(XlsxRosterService.isXlsx(new byte[] {'P', 'K', 3})).isTrue();
         assertThat(XlsxRosterService.isXlsx("a,b".getBytes())).isFalse();

@@ -11,7 +11,7 @@ final class StageCallService {
     private final TaskGenAiService ai;
     private final TaskGenProperties props;
     private final boolean dev;
-    private final JobCallService saved = JobCallService.current(); // 작업이 이어 가기를 켰으면(작업 스레드에 묶여 있음) 호출을 저장·재사용한다
+    private final JobCallService saved = JobCallService.current();
     private final List<StageUsageDto> usage = java.util.Collections.synchronizedList(new ArrayList<>());
 
     /** dev: DEV 직군이면 true, BIZ 면 false (직군마다 단계 모델이 다르다) */
@@ -54,7 +54,7 @@ final class StageCallService {
         String name = label == null ? stage.name() : stage.name() + ":" + label;
         String hash = null;
         int nth = 0;
-        if (saved != null) { // 이어 가기: 같은 입력의 nth 번째 호출이 저장돼 있으면 모델을 부르지 않는다
+        if (saved != null) {
             hash = JobCallService.hash(cfg.model(), cfg.effort(), cfg.maxTokens(), system, user, type.getName());
             nth = saved.nextNth(hash);
             var stored = saved.find(hash, nth);
@@ -62,7 +62,7 @@ final class StageCallService {
                 var value = saved.read(stored.get(), type);
                 if (value.isPresent()) {
                     var c = stored.get();
-                    var u = new StageUsageDto(name, cfg.model(), cfg.effort(), c.getInputTokens(), c.getOutputTokens(), 0, "", c.getVia(), c.getWaitedMs(), "");
+                    var u = new StageUsageDto(name, cfg.model(), cfg.effort(), c.getInputTokens(), c.getOutputTokens(), 0, "", c.getVia(), c.getWaitedMs(), "", c.getCachedInputTokens());
                     usage.add(u);
                     saved.addCost(cost(props, u));
                     saved.markReused();
@@ -71,9 +71,9 @@ final class StageCallService {
             }
         }
         String directReason = "";
-        long waitedMs = 0; // 배치 창구에서 기다린 뒤 바로 호출로 바꾼 경우의 대기 시간
+        long waitedMs = 0;
         BatchCallService window = saved == null ? null : saved.window();
-        if (window != null) { // 배치(BATCH) 작업: 창구에 맡기고 기다린다. 마감이 모자라거나 창구가 바로 호출로 바꾸라고 하면 아래 바로 호출로 간다
+        if (window != null) {
             if (!saved.directForRest() && window.deadlineTight(saved.deadlineAt(), stage)) saved.goDirectForRest(BatchCallService.DEADLINE);
             if (saved.directForRest()) {
                 directReason = BatchCallService.DEADLINE;
@@ -82,18 +82,18 @@ final class StageCallService {
                         cfg.maxTokens(), cfg.effort(), BatchCallService.isReview(stage)));
                 if (reply.answered()) {
                     var u = new StageUsageDto(name, cfg.model(), cfg.effort(), reply.inputTokens(), reply.outputTokens(), Math.round(reply.waitedMs() / 1000.0), "",
-                            StageUsageDto.BATCH, reply.waitedMs(), "");
+                            StageUsageDto.BATCH, reply.waitedMs(), "", reply.cachedInputTokens());
                     usage.add(u);
                     @SuppressWarnings("unchecked") T value = (T) reply.value();
                     saved.addCost(cost(props, u));
-                    saved.save(hash, nth, stage.name(), label, cfg.model(), value, reply.inputTokens(), reply.outputTokens(), StageUsageDto.BATCH, reply.waitedMs());
+                    saved.save(hash, nth, stage.name(), label, cfg.model(), value, reply.inputTokens(), reply.outputTokens(), reply.cachedInputTokens(), StageUsageDto.BATCH, reply.waitedMs());
                     return value;
                 }
                 directReason = reply.fallback();
                 waitedMs = reply.waitedMs();
                 if (reply.inputTokens() + reply.outputTokens() > 0) { // 끊기거나 못 읽은 배치 호출도 돈이 들었다
                     var wasted = new StageUsageDto(name, cfg.model(), cfg.effort(), reply.inputTokens(), reply.outputTokens(), Math.round(reply.waitedMs() / 1000.0),
-                            "", StageUsageDto.BATCH, reply.waitedMs(), directReason);
+                            "", StageUsageDto.BATCH, reply.waitedMs(), directReason, reply.cachedInputTokens());
                     usage.add(wasted);
                     saved.addCost(cost(props, wasted));
                 }
@@ -108,18 +108,18 @@ final class StageCallService {
             if (GENERATION.contains(stage)) throw new com.pair.domain.taskgen.exception.StageOutputLimitException(stage.name(), msg, e);
             throw new com.pair.infra.ai.AiUnavailableException(msg);
         } catch (com.pair.infra.ai.AiUnavailableException e) {
-            // 어느 단계에서 났는지 남긴다(예: 응답이 한도에서 끊김)
             throw new com.pair.infra.ai.AiUnavailableException("[단계 " + name + ", " + cfg.model() + "] " + e.getMessage());
         } catch (IllegalStateException e) {
-            // 출력 한도 끊김(finish=length)도 어느 단계인지 남긴다(g4 02: 단계를 몰랐음)
             if (e.getMessage() == null || !e.getMessage().contains("finish=length")) throw e;
             throw new IllegalStateException("[단계 " + name + ", " + cfg.model() + ", 출력 한도 " + cfg.maxTokens() + "] " + e.getMessage(), e);
         }
-        usage.add(new StageUsageDto(name, cfg.model(), cfg.effort(), out.inputTokens(), out.outputTokens(),
-                Math.round((System.nanoTime() - started) / 1e9), out.effortLowered() ? OUTPUT_LIMIT_LOWERED : "", StageUsageDto.DIRECT, waitedMs, directReason));
+        var direct = new StageUsageDto(name, cfg.model(), cfg.effort(), out.inputTokens(), out.outputTokens(),
+                Math.round((System.nanoTime() - started) / 1e9), out.effortLowered() ? OUTPUT_LIMIT_LOWERED : "", StageUsageDto.DIRECT, waitedMs, directReason,
+                out.cachedInputTokens());
+        usage.add(direct);
         if (saved != null) {
-            saved.addCost(props.cost(cfg.model(), out.inputTokens(), out.outputTokens())); // 바로 호출은 전액
-            saved.save(hash, nth, stage.name(), label, cfg.model(), out.value(), out.inputTokens(), out.outputTokens(), StageUsageDto.DIRECT, waitedMs);
+            saved.addCost(cost(props, direct));
+            saved.save(hash, nth, stage.name(), label, cfg.model(), out.value(), out.inputTokens(), out.outputTokens(), out.cachedInputTokens(), StageUsageDto.DIRECT, waitedMs);
         }
         return out.value();
     }
@@ -152,9 +152,9 @@ final class StageCallService {
         return usage.stream().mapToDouble(u -> cost(props, u)).sum();
     }
 
-    /** 호출 1번의 실제 비용($): 토큰 × 가격, 배치는 50% */
+    /** 호출 1번의 실제 비용($): 토큰 × 가격(캐시에서 읽은 입력은 캐시 가격), 배치는 50%. Anthropic 캐시 쓰기(1.25배)는 따로 세지 않는다 */
     static double cost(TaskGenProperties props, StageUsageDto u) {
-        return props.cost(u.model(), u.inputTokens(), u.outputTokens()) * u.priceFactor();
+        return props.cost(u.model(), u.inputTokens(), u.outputTokens(), u.cachedInputTokens()) * u.priceFactor();
     }
 
     List<StageUsageDto> usage() {

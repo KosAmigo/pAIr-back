@@ -10,7 +10,7 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 출력 한도 끊김(finish=length, 빈 답): 추론 강도를 한 단계 낮춰 한 번만 다시 부르고, 버린 토큰도 센다(g5 08 WRITING) */
+/** 출력 한도 끊김(finish=length, 빈 답): 추론 강도를 한 단계 낮춰 한 번만 다시 부르고, 버린 토큰도 센다 */
 class ModelClientOutputLimitTest {
 
     private static final TaskGenProperties PROPS = new TaskGenProperties(null, null, "medium", 48000, null, null, null, null, null, null, null, null, null, "high");

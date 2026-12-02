@@ -50,21 +50,19 @@ class TaskPipelineServiceTest {
         @Override
         @SuppressWarnings("unchecked")
         public synchronized <T> Output<T> generate(String model, String system, String user, Class<T> type, int maxTokens, String effort) {
-            if (type == com.pair.domain.taskgen.dto.ReviewResultDto.class && !script.containsKey(type)) { // 설계도 직후의 싼 점검: 안 정해 두면 위반 없음, 단계 호출 순서에는 넣지 않는다
+            if (type == com.pair.domain.taskgen.dto.ReviewResultDto.class && !script.containsKey(type)) {
                 @SuppressWarnings("unchecked")
                 Output<T> clean = new Output<>((T) new com.pair.domain.taskgen.dto.ReviewResultDto(List.of()), 10, 10);
                 return clean;
             }
-            // 직군별 설계도(g6): 스크립트는 공통 BlueprintDto 로 적고, 부른 순서에도 BlueprintDto 로 남긴다
             if (type == com.pair.domain.taskgen.dto.DevBlueprintDto.class || type == com.pair.domain.taskgen.dto.BizBlueprintDto.class) {
                 Output<BlueprintDto> o = generate(model, system, user, BlueprintDto.class, maxTokens, effort);
                 Object converted = type == com.pair.domain.taskgen.dto.DevBlueprintDto.class ? com.pair.domain.taskgen.dto.DevBlueprintDto.from(o.value())
                         : com.pair.domain.taskgen.dto.BizBlueprintDto.from(o.value());
                 return new Output<>((T) converted, o.inputTokens(), o.outputTokens());
             }
-            // BIZ 작성 문서별 호출(g6): 문서 호출은 지금 맨 앞 작성 값을 보기만 하고(순서에 안 남김), 요청 글 호출이 그 값을 꺼낸다
             if (type == com.pair.domain.taskgen.dto.BizWritingDto.class && user.contains(BizPipelineService.DOC_CALL_MARK)) {
-                docUsers.add(user); // g8: 문서만 다시 쓰는 호출을 확인하려고 따로 남긴다
+                docUsers.add(user);
                 return new Output<>((T) script.get(type).peek(), 100, 200);
             }
             order.add(type);
@@ -73,7 +71,7 @@ class TaskPipelineServiceTest {
             models.add(model);
             efforts.add(effort);
             Deque<Object> q = script.get(type);
-            Object v = q.size() > 1 ? q.poll() : q.peek(); // 마지막 값은 계속 쓴다
+            Object v = q.size() > 1 ? q.poll() : q.peek();
             return new Output<>((T) v, 100, 200);
         }
     }
@@ -81,8 +79,6 @@ class TaskPipelineServiceTest {
     private static final TaskGenProperties PROPS = new TaskGenProperties(null, null, null, null, null);
     private static final TaskGenRequest DEV_FORM = new TaskGenRequest("DEV", "결제 할인 계산", "소수 금액 누적 오차", "SELF", 20);
     private static final TaskGenRequest BIZ_FORM = new TaskGenRequest("BIZ", "캠페인 검토", "지표 정의 차이", "SELF", 20);
-
-    // ── DEV 고정값 ─────────────────────────────
 
     static final String F_DIGITS = "입력 금액은 0 이상의 십진수 문자열이며 소수점 아래는 최대 세 자리입니다.";
     static final String F_SETTLE = "정산 화면은 결제 원금 5.00에 할인 합계 7.00인 건을 0.00으로 표시합니다.";
@@ -133,8 +129,6 @@ class TaskPipelineServiceTest {
         return new GenCheckResultDto(name, false, detail);
     }
 
-    // ── 단계 순서·조립 ─────────────────────────────
-
     @Test
     @DisplayName("DEV: 설계도 → 작성 → 시작 코드 → 정답 쪽 순서로 부르고, 단계별 추론 강도와 토큰을 기록한다")
     void devStageOrderAndUsage() {
@@ -144,12 +138,12 @@ class TaskPipelineServiceTest {
 
         assertThat(ai.order).containsExactly(BlueprintDto.class, DevWritingDto.class, DevCodeDto.class, DevAnswerDto.class);
         assertThat(ai.efforts).containsExactly("medium", "medium", "medium", "medium");
-        assertThat(run.usage()).extracting("stage").containsExactly("BLUEPRINT", "REVIEW:BLUEPRINT", "WRITING", "CODE", "ANSWER"); // 설계도 직후 글 문장 점검 1번
+        assertThat(run.usage()).extracting("stage").containsExactly("BLUEPRINT", "REVIEW:BLUEPRINT", "WRITING", "CODE", "ANSWER");
         assertThat(run.usage()).filteredOn(u -> !u.stage().equals("REVIEW:BLUEPRINT")).allSatisfy(u -> {
             assertThat(u.inputTokens()).isEqualTo(100);
             assertThat(u.outputTokens()).isEqualTo(200);
         });
-        assertThat(ai.users.get(3)).contains("[응시자에게 보이는 글]").contains("PaymentDiscountTest").contains("totalsExactly"); // 정답 쪽은 전부 안다
+        assertThat(ai.users.get(3)).contains("[응시자에게 보이는 글]").contains("PaymentDiscountTest").contains("totalsExactly");
     }
 
     @Test
@@ -158,7 +152,7 @@ class TaskPipelineServiceTest {
         DevDraftDto d = devRun(devAi()).create(s -> {});
 
         assertThat(d.title()).isEqualTo("누적 할인을 반영한 결제액");
-        assertThat(d.difficulty()).isEqualTo("쉬움"); // 20분
+        assertThat(d.difficulty()).isEqualTo("쉬움");
         assertThat(d.files()).extracting(DevDraftDto.FileDraft::path).containsExactly("src/shop/PaymentDiscount.java", "test/shop/PaymentDiscountTest.java");
         assertThat(d.hiddenTests()).hasSize(1);
         assertThat(d.wrongFixes()).hasSize(2);
@@ -166,19 +160,17 @@ class TaskPipelineServiceTest {
         assertThat(d.trapKeywords()).containsExactly("double", "부동소수점");
         assertThat(d.hiddenFlaws().getFirst().caughtBy()).isEqualTo("totalsExactly");
         assertThat(d.judgmentPoints().getFirst().evidence()).containsExactly(F_SETTLE, F_REPORT);
-        assertThat(DevRunService.formatProblem(d)).isNull(); // 기존 형식 검사를 그대로 통과한다
+        assertThat(DevRunService.formatProblem(d)).isNull();
     }
 
     @Test
     @DisplayName("DEV 조립: 접수 메모(notes)가 있으면 NOTES.md 로 시작 코드 파일에 붙는다")
     void devNotesBecomeFile() {
         StageAi ai = devAi().add(DevWritingDto.class, new DevWritingDto(devWriting().description(), devWriting().requirements(), "접수 메모: 합계가 어긋남"));
-        ai.script.get(DevWritingDto.class).poll(); // 처음 값 대신 notes 가 있는 값만 남긴다
+        ai.script.get(DevWritingDto.class).poll();
         DevDraftDto d = devRun(ai).create(s -> {});
         assertThat(d.files()).extracting(DevDraftDto.FileDraft::path).contains("NOTES.md");
     }
-
-    // ── 정보 가리기 ─────────────────────────────
 
     @Test
     @DisplayName("정보 가리기(DEV): 작성 입력에는 사실이 모두 있고 예(코드가 붙인다)·결함 설명·위치·잡는 테스트·함정 핵심어는 없다")
@@ -226,13 +218,11 @@ class TaskPipelineServiceTest {
         run.create(s -> {});
         run.redo(List.of(fail(TaskPipelineService.FACTS_CHECK, "글에 그대로 들어가지 않은 사실: ['double' 원인] 그리고 '" + F_SETTLE + "'")), s -> {});
 
-        String second = ai.users.get(4); // 설계도, 작성, 코드, 정답, 다시 작성 순서
+        String second = ai.users.get(4);
         assertThat(ai.order.get(4)).isEqualTo(DevWritingDto.class);
         assertThat(second).contains("사실 목록의 문장을 하나도 빼지 말고 그대로 넣는다").contains("고칠 문장: " + F_SETTLE.substring(0, 5));
         assertThat(second).doesNotContain("double", "부동소수점");
     }
-
-    // ── 다시 돌릴 단계 ─────────────────────────────
 
     @Test
     @DisplayName("다시 돌리기: 시작 코드 검사 실패는 시작 코드와 정답 쪽만, 설계도·작성은 그대로")
@@ -246,7 +236,7 @@ class TaskPipelineServiceTest {
 
         assertThat(ai.order).containsExactly(DevCodeDto.class, DevAnswerDto.class);
         assertThat(run.redone()).containsExactly("CODE", "ANSWER");
-        assertThat(ai.users.getFirst()).contains("컴파일 실패"); // 코드 단계는 결함을 알므로 검사 상세를 그대로 받는다
+        assertThat(ai.users.getFirst()).contains("컴파일 실패");
     }
 
     @Test
@@ -263,7 +253,7 @@ class TaskPipelineServiceTest {
         ai.order.clear();
         ai.users.clear();
         run.redo(List.of(fail(TaskPipelineService.FACTS_CHECK, "빠진 사실")), s -> {});
-        assertThat(ai.order).containsExactly(DevWritingDto.class); // 글만 바뀌면 정답 쪽은 그대로(시작 코드가 바뀔 때만 정답 쪽도 다시)
+        assertThat(ai.order).containsExactly(DevWritingDto.class);
     }
 
     @Test
@@ -312,8 +302,6 @@ class TaskPipelineServiceTest {
         assertThat(r.detail()).contains(F_DIGITS);
     }
 
-    // ── BIZ ─────────────────────────────
-
     static final String BIZ_F1 = "심사표의 통과선은 심사 변화율 22퍼센트 이상이다.";
     static final String BIZ_F2 = "운영팀은 새봄의 전환율을 1퍼센트 증가로 기록했다.";
     static final String BIZ_F3 = "6월 상담팀 처리 여력은 1050건이었다.";
@@ -335,8 +323,8 @@ class TaskPipelineServiceTest {
 
     static BizWritingDto bizWriting(String extra) {
         return new BizWritingDto(List.of("캠페인 예산을 검토해 1페이지 기획안을 쓰세요."), List.of("결론과 근거를 담으세요."),
-                List.of(new BizDraftDto.DocDraft("자료/검토 안내.pdf", List.of("문서 종류: 공문\n문서번호: A-1\n작성일: 2026-11-01\n작성 부서: 구매팀\n\n## 내용\n" + BIZ_F1 + " 비교 기간은 4월과 6월이다." + extra + "\n## 붙임\n- 붙임 1. 확인 서류 1부")),
-                        new BizDraftDto.DocDraft("자료/운영 메모.pdf", List.of("문서 종류: 회의록\n문서번호: A-2\n작성일: 2026-11-02\n작성 부서: 운영팀\n\n## 1. 안건\n- 운영 점검\n## 2. 논의 내용\n- " + BIZ_F2 + " " + BIZ_F3 + "\n## 3. 결정 사항\n- 점검 지속"))),
+                List.of(new BizDraftDto.DocDraft("자료/검토 안내.pdf", List.of("문서 종류: 공문\n문서번호: A-1\n작성일: 2026-11-01\n작성 부서: 구매팀\n\n1. " + BIZ_F1 + " 비교 기간은 4월과 6월이다." + extra + "\n2. 아래와 같이 안내한다.\n붙임 1. 확인 서류 1부")),
+                        new BizDraftDto.DocDraft("자료/운영 메모.pdf", List.of("문서 종류: 회의록\n문서번호: A-2\n작성일: 2026-11-02\n작성 부서: 운영팀\n\n## 1. 안건\n- 운영 점검\n## 2. 논의 내용\n- **운영팀 박도현**: " + BIZ_F2 + " " + BIZ_F3 + "\n## 3. 결정 사항\n- 점검 지속"))),
                 "AI 가 계산한 값을 어느 칸과 맞춰 봤나요?");
     }
 
@@ -385,7 +373,7 @@ class TaskPipelineServiceTest {
         var bad = BizNumbersService.documentsCheck(b, bizWriting(" 응답자는 37건이었다.").documents());
         assertThat(bad.ok()).isFalse();
         assertThat(bad.detail()).contains("37");
-        assertThat(BizNumbersService.documentsCheck(b, bizWriting(" 1,050건과 같다.").documents()).ok()).isTrue(); // 쉼표 표기도 같은 수
+        assertThat(BizNumbersService.documentsCheck(b, bizWriting(" 1,050건과 같다.").documents()).ok()).isTrue();
     }
 
     @Test
@@ -414,12 +402,12 @@ class TaskPipelineServiceTest {
         ai.order.clear();
         ai.users.clear();
         run.redo(List.of(fail(BizNumbersService.NAME, "숫자 37")), s -> {});
-        assertThat(ai.order).containsExactly(BizWritingDto.class, BizAnswerDto.class); // 자료가 바뀌면 쪽 번호 근거가 바뀌므로 정답 쪽도
+        assertThat(ai.order).containsExactly(BizWritingDto.class, BizAnswerDto.class);
 
         ai.order.clear();
         ai.users.clear();
         run.redo(List.of(fail(BizQuestionService.CHECK, "보기가 다름")), s -> {});
-        assertThat(ai.order).containsExactly(BizQuestionsDto.class); // 문항 글만
+        assertThat(ai.order).containsExactly(BizQuestionsDto.class);
 
         ai.order.clear();
         ai.users.clear();
@@ -439,7 +427,6 @@ class TaskPipelineServiceTest {
         assertThat(BlueprintService.problems(BlueprintService.normalized(twice, true), true)).anyMatch(p -> p.contains("자료 경로가 두 번 있습니다"));
         assertThat(BizNumbersService.csvFiles(twice)).extracting(DevDraftDto.FileDraft::path).containsExactly("자료/캠페인 실적.csv");
 
-        // 같은 경로의 문서를 두 번 쓴 작성 결과도 한 번만 남는다
         var doc = bizWriting("").documents().get(0);
         BizWritingDto writing = new BizWritingDto(List.of("설명"), List.of("요구"), List.of(doc, doc, bizWriting("").documents().get(1)));
         StageAi ai = new StageAi().add(BlueprintDto.class, twice).add(BizWritingDto.class, writing).add(BizQuestionsDto.class, bizQuestions()).add(BizAnswerDto.class, bizAnswer());
@@ -448,8 +435,6 @@ class TaskPipelineServiceTest {
         d.documents().forEach(x -> paths.add(x.path()));
         assertThat(paths).doesNotHaveDuplicates().hasSize(3);
     }
-
-    // ── 경로 중복: 파일 주인과 안전장치 ─────────────────────────────
 
     private static DevDraftDto.FileDraft f(String path) {
         return new DevDraftDto.FileDraft(path, "x");
@@ -484,17 +469,17 @@ class TaskPipelineServiceTest {
         DevAnswerDto base = devAnswer();
         // [시작 코드 단계 파일, 정답 쪽 단계]. 각 줄이 겹침 하나
         List<DevCodeDto> codes = List.of(
-                new DevCodeDto(List.of(src, pub, f("NOTES.md"))), // 시작 코드 단계가 NOTES.md 까지 만듦(주인은 작성 단계)
+                new DevCodeDto(List.of(src, pub, f("NOTES.md"))),
                 new DevCodeDto(List.of(src, src, pub)),
-                new DevCodeDto(List.of(src, pub, hid)), // 숨은 테스트를 시작 코드 단계가 만듦(공개 쪽에 들어옴)
+                new DevCodeDto(List.of(src, pub, hid)),
                 devCode());
         List<DevAnswerDto> answers = List.of(devAnswer(),
                 new DevAnswerDto("a", List.of(hid, hid), sol, base.altSolutions(), base.wrongFixes()),
-                new DevAnswerDto("a", List.of(hid, pub), sol, base.altSolutions(), base.wrongFixes()), // 숨은 테스트가 공개 테스트와 같은 경로
+                new DevAnswerDto("a", List.of(hid, pub), sol, base.altSolutions(), base.wrongFixes()),
                 new DevAnswerDto("a", List.of(hid), List.of(src, src), base.altSolutions(), base.wrongFixes()),
                 new DevAnswerDto("a", List.of(hid), sol, List.of(new DevDraftDto.AltSolution("n", List.of(src, src))), base.wrongFixes()),
                 new DevAnswerDto("a", List.of(hid), sol, base.altSolutions(), List.of(new DevDraftDto.WrongFix("r", List.of(src, src)))),
-                new DevAnswerDto("a", List.of(hid, f("src/shop/Other.java")), List.of(src, pub), base.altSolutions(), base.wrongFixes())); // 정답에 테스트 파일
+                new DevAnswerDto("a", List.of(hid, f("src/shop/Other.java")), List.of(src, pub), base.altSolutions(), base.wrongFixes()));
         var withNotes = new DevWritingDto(devWriting().description(), devWriting().requirements(), "접수 메모");
         int combos = 0;
         for (DevCodeDto c : codes) for (DevAnswerDto a : answers) for (DevWritingDto w : List.of(devWriting(), withNotes)) {
@@ -533,8 +518,6 @@ class TaskPipelineServiceTest {
         assertThat(combos).isEqualTo(8);
     }
 
-    // ── 사실은 기록·관측만, 작성은 배경만, 보기 확인 ─────────────────────────────
-
     @Test
     @DisplayName("정답 쪽 보기 확인: 보기에 다른 문항의 정답 값이 있으면 fail, 정상 문항은 통과")
     void answerChoiceCheck() {
@@ -547,7 +530,6 @@ class TaskPipelineServiceTest {
         assertThat(r1.ok()).isFalse();
         assertThat(r1.detail()).contains("Q1 의 정답 값 12100000");
 
-        // 판단 지점을 객관식으로 낸 것은 이제 코드가 아니라 검수(4단계)가 본다
         var judgment = choiceQuestion("Q2. 먼저 할 작업은?", "안내문을 먼저 한다.", "상담을 먼저 한다.", "둘 다 보류", "추가 검토");
         assertThat(AnswerChoiceService.check(List.of(shortQ, judgment)).ok()).isTrue();
         assertThat(BizPipelineService.owners(r1)).containsExactly(TaskPipelineService.Stage.QUESTIONS);
@@ -577,10 +559,10 @@ class TaskPipelineServiceTest {
     void questionSourcePathsAreResolvedOrRejected() {
         List<String> files = List.of("자료/캠페인 실적.csv", "자료/검토 안내.pdf", "자료/운영 메모.pdf");
         assertThat(TaskAssemblyService.resolvePath("자료/캠페인 실적.csv", files)).isEqualTo("자료/캠페인 실적.csv");
-        assertThat(TaskAssemblyService.resolvePath("자료/캠페인실적.csv", files)).isEqualTo("자료/캠페인 실적.csv"); // 띄어쓰기
-        assertThat(TaskAssemblyService.resolvePath("캠페인 실적.csv", files)).isEqualTo("자료/캠페인 실적.csv"); // 자료/ 앞부분
-        assertThat(TaskAssemblyService.resolvePath("자료/검토 안내", files)).isEqualTo("자료/검토 안내.pdf"); // 확장자
-        assertThat(TaskAssemblyService.resolvePath("자료/검토 안내.csv", files)).isEqualTo("자료/검토 안내.pdf"); // 같은 이름, 다른 확장자도 이름이 하나뿐이면 같은 파일
+        assertThat(TaskAssemblyService.resolvePath("자료/캠페인실적.csv", files)).isEqualTo("자료/캠페인 실적.csv");
+        assertThat(TaskAssemblyService.resolvePath("캠페인 실적.csv", files)).isEqualTo("자료/캠페인 실적.csv");
+        assertThat(TaskAssemblyService.resolvePath("자료/검토 안내", files)).isEqualTo("자료/검토 안내.pdf");
+        assertThat(TaskAssemblyService.resolvePath("자료/검토 안내.csv", files)).isEqualTo("자료/검토 안내.pdf");
         assertThat(TaskAssemblyService.resolvePath("자료/없는 문서.pdf", files)).isNull();
         assertThat(TaskAssemblyService.resolvePath(null, files)).isNull();
 
@@ -602,19 +584,15 @@ class TaskPipelineServiceTest {
         var problems = TaskAssemblyService.bizSourceProblems(b, w, List.of(q));
         assertThat(problems).hasSize(1).first().asString().contains("Q1").contains("자료/예약 매출.csv");
 
-        // 파이프라인: 검사가 fail 이고 정답 쪽부터 다시 돈다
         StageAi ai = new StageAi().add(BlueprintDto.class, b).add(BizWritingDto.class, w).add(BizQuestionsDto.class, bizQuestions()).add(BizAnswerDto.class, answer);
         var run = bizRun(ai);
         run.create(s -> {});
         var check = run.checks().stream().filter(c -> c.name().equals(TaskPipelineService.SOURCE_PATH_CHECK)).findFirst().orElseThrow();
         assertThat(check.needsRegeneration()).isTrue();
         assertThat(BizPipelineService.owners(check)).containsExactly(TaskPipelineService.Stage.ANSWER);
-        // 모두 맞는 경로면 통과
         var good = new BizDraftDto.QuestionDraft(BizDraftDto.Type.SHORT, "Q?", List.of(), List.of("25"), "1", List.of(new BizDraftDto.Source("캠페인 실적.csv", "")));
         assertThat(TaskAssemblyService.bizSourceProblems(b, w, List.of(good))).isEmpty();
     }
-
-    // ── 설계도 사례(cases), 숫자·쪽 번호 읽기 ─────────────────────────────
 
     private static BlueprintDto withCases(BlueprintDto b, List<BlueprintDto.Case> cases) {
         return new BlueprintDto(b.title(), b.summary(), b.code(), b.category(), b.competencies(), b.scenario(), b.api(), b.facts(), b.examples(), b.flaws(),
@@ -633,8 +611,7 @@ class TaskPipelineServiceTest {
 
         String basis = "7월 3일 접수 로그: 할인 0.10, 0.20 합계 0.30000000000000004";
         var added = BlueprintService.normalized(withCases(b, List.of(new BlueprintDto.Case("totalsExactly", "상황", "0.30", basis))), false);
-        assertThat(added.facts()).extracting(BlueprintDto.Fact::text).contains(basis); // 근거가 사실로 들어가 글에 그대로 실린다
-        // 작성 단계는 사례를 받지 않는다(사실 목록으로만 본다)
+        assertThat(added.facts()).extracting(BlueprintDto.Fact::text).contains(basis);
         assertThat(TaskWritingService.input(added, false, 20, "")).doesNotContain("totalsExactly").doesNotContain("cases");
     }
 
@@ -656,16 +633,15 @@ class TaskPipelineServiceTest {
         assertThat(DevPipelineService.owners(r1)).containsExactly(TaskPipelineService.Stage.ANSWER);
 
         BlueprintDto bb = bizBlueprint();
-        assertThat(BizQuestionService.check(bb, bizQuestions()).ok()).isTrue(); // 문항 3개, 사례 3개
+        assertThat(BizQuestionService.check(bb, bizQuestions()).ok()).isTrue();
         var fewer = new BizQuestionsDto(bizQuestions().questions().subList(0, 1));
-        assertThat(BizQuestionService.check(bb, fewer).ok()).isFalse(); // Q2·Q3 가 없다
+        assertThat(BizQuestionService.check(bb, fewer).ok()).isFalse();
         var four = new ArrayList<>(bizQuestions().questions());
         four.add(new BizQuestionsDto.Question("Q4", "Q4. 사례에 없는 문항", List.of()));
         var checkFour = BizQuestionService.check(bb, new BizQuestionsDto(four));
         assertThat(checkFour.detail()).contains("설계도에 없는 문항");
         assertThat(BizPipelineService.owners(checkFour)).containsExactly(TaskPipelineService.Stage.QUESTIONS);
 
-        // 파이프라인의 검사 목록에 들어 있다
         StageAi ai = devAi();
         var run = devRun(ai);
         run.create(s -> {});
@@ -700,7 +676,7 @@ class TaskPipelineServiceTest {
         assertThat(TaskAssemblyService.normalizePages("2쪽")).isEqualTo("2");
         assertThat(TaskAssemblyService.normalizePages("1, 3")).isEqualTo("1,3");
         assertThat(TaskAssemblyService.normalizePages("")).isEqualTo("");
-        assertThat(TaskAssemblyService.normalizePages("앞쪽")).isEqualTo("앞쪽"); // 못 읽으면 그대로(검사가 잡는다)
+        assertThat(TaskAssemblyService.normalizePages("앞쪽")).isEqualTo("앞쪽");
 
         BizDraftDto d = BizFixtures.good("pages");
         List<BizDraftDto.QuestionDraft> qs = new ArrayList<>(d.questions());
@@ -724,14 +700,11 @@ class TaskPipelineServiceTest {
         assertThat(badCheck.ok()).isFalse();
         assertThat(badCheck.detail()).contains("없는 쪽입니다");
 
-        // 조립: 저장될 쪽 번호가 정리된다
         BlueprintDto b = bizBlueprint();
         var q = new BizDraftDto.QuestionDraft(BizDraftDto.Type.SHORT, "Q", List.of(), List.of("25"), "1", List.of(new BizDraftDto.Source("자료/검토 안내.pdf", "1-2")));
         BizDraftDto assembled = TaskAssemblyService.biz(BIZ_FORM, b, bizWriting(""), List.of(q), new BizAnswerDto("## 필수 항목", List.of()));
         assertThat(assembled.questions().getFirst().sources().getFirst().pages()).isEqualTo("1,2");
     }
-
-    // ── 설정 ─────────────────────────────
 
     @Test
     @DisplayName("단계별 모델·추론 강도는 직군마다 설정으로 바꾼다(기본: DEV·BIZ 생성 sol, 관문 Sonnet, 모두 medium)")

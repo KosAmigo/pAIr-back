@@ -41,8 +41,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 
 /**
- * 채점 툴의 실험 채점. 응시 여러 개를 골라 프롬프트 버전과 설정으로 N번씩 채점하고,
- * 결과는 응시자 리포트와 따로 grader/runs/{runId}/ 에 저장한다. git 으로 팀원과 공유한다(2026-11-16).
+ * 응시를 골라 프롬프트 버전과 설정으로 N번씩 채점하고, 결과는 리포트와 따로 grader/runs/{runId}/ 에 저장한다.
  * 응시는 두 곳에서 고른다: 샘플(grader/samples, git 공유)과 내 응시(DB, 후속 질문까지 마친 응시).
  */
 @Service
@@ -70,7 +69,6 @@ public class GraderService {
     private final ObjectMapper pretty;
     private final Map<String, RunState> running = new ConcurrentHashMap<>();
     private final BatchClient batch;
-    /** 배치 채점 진행 상태 확인 (20초마다). */
     private final ScheduledExecutorService poller = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "batch-poll");
         t.setDaemon(true);
@@ -104,8 +102,6 @@ public class GraderService {
         poller.shutdownNow();
     }
 
-    // ── 응시 목록 ─────────────────────
-
     public record AttemptRef(String source, String id) {}
 
     /** label: 샘플 이름(샘플만). total: 지난 채점 총점. */
@@ -136,7 +132,7 @@ public class GraderService {
         AttemptStateRepository src = store(source);
         try {
             AttemptStateDto a = src.load(id);
-            if (a.followupsDoneAt() == null) return null; // 후속 질문까지 끝나야 채점할 수 있다
+            if (a.followupsDoneAt() == null) return null;
             TaskDefDto t = tasks.get(a.taskId());
             JsonNode rep = src.readReport(id);
             Integer total = rep != null && rep.path("version").asInt() >= 2 ? rep.path("total").asInt() : null;
@@ -158,7 +154,6 @@ public class GraderService {
         return m;
     }
 
-    /** 실험 기록 폴더(grader/runs) 아래 폴더 이름들 */
     private static List<String> ids(Path dir) {
         if (!Files.isDirectory(dir)) return List.of();
         try (Stream<Path> s = Files.list(dir)) {
@@ -174,8 +169,6 @@ public class GraderService {
         throw new IllegalArgumentException("응시 출처는 sample 또는 mine 입니다: " + source);
     }
 
-    // ── 예상 비용 ─────────────────────
-
     /* mode: api(바로 호출) 또는 batch(배치 API, 비용 절반, 결과는 몇 분~최대 24시간 뒤) */
     /** batchWaitMinutes: 배치 단계마다 기다릴 최대 시간(분). 넘으면 남은 요청을 일반 API 로 보낸다. */
     public record RunRequest(List<AttemptRef> attempts, String versionId, int count, int judgeRepeat, String mode,
@@ -185,7 +178,7 @@ public class GraderService {
         }
     }
 
-    /** 채점 에이전트 한 번의 비용 어림(예상 비용에 더함, 짐작). 실제 비용은 실행 뒤 리포트의 토큰으로 센다 */
+    /** 에이전트 한 번의 비용 어림. 실제 비용은 실행 뒤 리포트의 토큰으로 센다. */
     static final double AGENT_ESTIMATE_USD = 0.15;
 
     static final int DEFAULT_BATCH_WAIT = 10;
@@ -201,7 +194,6 @@ public class GraderService {
 
     /** 채점 설정은 실제 채점과 같게 고정한다(채점 모델 1번씩). 채점 툴에서는 반복 횟수만 바꾼다. */
     private RunRequest fixed(RunRequest req) {
-        // 채점 모델도 실제 채점처럼 1번씩 (평균은 반복 채점 결과를 보고 팀이 정함)
         return new RunRequest(req.attempts(), req.versionId(), req.count(), 1,
                 isBatch(req.mode()) ? "batch" : "api", req.batchWaitMinutes() <= 0 ? DEFAULT_BATCH_WAIT : req.batchWaitMinutes(),
                 req.agent(), req.agentModel() == null || req.agentModel().isBlank() ? null : req.agentModel());
@@ -238,7 +230,6 @@ public class GraderService {
         }
         double usd;
         if (rep == null) {
-            // 기본값: 채점 모델 입력 1.2만, 출력 3천 토큰씩
             usd = judgeRepeat * (props.judge().claude().callsOrOne() * cost(props.judge().claude().model(), 12000, 3000)
                     + props.judge().openai().callsOrOne() * cost(props.judge().openai().model(), 12000, 3000));
         } else {
@@ -248,7 +239,6 @@ public class GraderService {
         return new AttemptEstimate(ref.source(), ref.id(), round4(usd), basis);
     }
 
-    /** 지난 채점의 토큰을 새 설정에 맞게 늘리거나 줄여 비용을 계산한다. */
     private double scaledCost(JsonNode tokens, int judgeRepeat, JsonNode oldSettings) {
         int oldRepeat = Math.max(1, oldSettings.path("judgeRepeat").asInt(1));
         double usd = 0;
@@ -290,7 +280,6 @@ public class GraderService {
         return usd;
     }
 
-    /** 리포트의 채점 에이전트(그림자) 비용 */
     double agentCost(Map<String, Object> report) {
         return json.valueToTree(report).path("agentShadow").path("costUsd").asDouble(0);
     }
@@ -301,15 +290,12 @@ public class GraderService {
         return (in * p.input() + out * p.output()) / 1_000_000.0;
     }
 
-    // ── 실험 채점 실행 ─────────────────
-
     /** 실험 채점 한 번의 기록. status: RUNNING, DONE, CANCELLED, INTERRUPTED(서버가 꺼져 중단) */
     public record RunMeta(String id, Instant createdAt, Instant finishedAt, String versionId, String versionName,
                           List<AttemptRow> attempts, int count, int judgeRepeat, String status,
                           int done, int failed, int total, double estimateUsd, double actualUsd, List<String> errors,
                           String mode, String phase, boolean agent, String agentModel) {
 
-        /** 상태, 진행 수, 비용 같은 것만 바꾼 사본. */
         RunMeta with(String status, int done, int failed, double actualUsd, List<String> errors, Instant finishedAt, String phase) {
             return new RunMeta(id, createdAt, finishedAt, versionId, versionName, attempts, count, judgeRepeat,
                     status, done, failed, total, estimateUsd, actualUsd, errors, mode, phase, agent, agentModel);
@@ -353,7 +339,7 @@ public class GraderService {
                     null, req.batchWaitMinutes(), false);
             writeBatch(id, bs);
             String runId = id;
-            scoring.submit(() -> advanceBatch(runId)); // 1단계 요청을 만들어 보낸다
+            scoring.submit(() -> advanceBatch(runId));
             log.info("배치 실험 채점 시작: {} (응시 {}개 × {}번, 버전 {})", id, rows.size(), req.count(), version.id());
             return meta;
         }
@@ -434,10 +420,6 @@ public class GraderService {
         return s.meta;
     }
 
-    // ── 배치 채점 ─────────────────────
-    // 채점 코드를 그대로 돌리면서 필요한 모델 호출을 배치 요청으로 모은다(BatchCallService).
-    // 단계마다: 요청 모으기 → 배치 보내기 → 20초마다 상태 확인 → 결과 받기 → 다음 단계.
-    // 판정(Claude, OpenAI) 요청을 보내고, 결과를 받은 뒤 더 모을 요청이 없으면 리포트를 만든다.
     // 배치 ID 와 받은 결과는 batch.json 에 저장해서 서버를 다시 켜도 이어서 진행한다.
 
     /* units: 채점 단위(응시 × 회차). batches: 배치 이름(claude 또는 openai:모델) → 배치 ID. known: custom_id → 받은 결과 */
@@ -468,7 +450,6 @@ public class GraderService {
         }
     }
 
-    /** 보낸 배치가 끝났는지 보고, 끝났으면 결과를 받아 다음 단계로 간다. */
     private void advanceBatch(String runId) {
         RunState s = running.get(runId);
         if (s == null || s.cancelled) return;
@@ -522,7 +503,6 @@ public class GraderService {
                 bs = new BatchState(bs.round(), bs.units(), new LinkedHashMap<>(), known, bs.errors(), bs.roundStartedAt(), bs.waitMinutes(), bs.fallback());
                 writeBatch(runId, bs);
             }
-            // 다음 단계 요청 모으기
             setPhase(s, "배치 요청을 만드는 중 (" + (bs.round() + 1) + "단계)");
             ScoringService.Options opt = new ScoringService.Options(prompts.get(s.meta.versionId()), s.meta.judgeRepeat());
             List<BatchCallService.Pending> pending = new ArrayList<>();
@@ -534,7 +514,6 @@ public class GraderService {
                     log.warn("배치 요청 만들기 실패: {} {}", u.id(), e.getMessage());
                 }
             }
-            // 이미 받은 결과는 다시 보내지 않는다
             Map<String, BatchClient.Answer> knownNow = bs.known();
             pending.removeIf(p -> knownNow.containsKey(p.customId()));
             if (pending.isEmpty()) {
@@ -560,7 +539,7 @@ public class GraderService {
         }
     }
 
-    /** 모든 결과를 받았으니 리포트를 만든다. fallback 이면 결과가 없는 호출은 일반 API 로 바로 부른다. */
+    /** fallback 이면 결과가 없는 호출은 일반 API 로 바로 부른다. */
     private void finishBatch(String runId, RunState s, BatchState bs, ScoringService.Options opt) {
         if (!bs.fallback()) setPhase(s, "리포트 만드는 중");
         for (int i = 0; i < bs.units().size(); i++) {
@@ -605,8 +584,6 @@ public class GraderService {
         write(runDir(runId).resolve("batch.json"), bs);
     }
 
-    // ── 결과 조회 ─────────────────────
-
     public List<RunMeta> runs() {
         List<RunMeta> out = new ArrayList<>();
         for (String id : ids(runsDir)) {
@@ -630,7 +607,7 @@ public class GraderService {
         }
     }
 
-    /** 결과 요약: 회차마다 총점, 항목 점수, 체크별 감점과 판정. 화면에서 분포, 흔들림, 버전 비교를 계산한다. */
+    /** 회차마다 총점, 항목 점수, 체크별 감점과 판정. */
     public record ResultSummary(String file, String source, String attemptId, int n, int total, Map<String, Integer> items,
                                 List<CheckSummary> checks) {}
 
@@ -666,7 +643,6 @@ public class GraderService {
         return out;
     }
 
-    /** 회차 하나의 전체 리포트 (리포트 화면과 같은 형식). */
     public JsonNode result(String runId, String file) {
         if (!file.matches("[a-z]+__[a-z0-9-]+__\\d+\\.json")) throw new IllegalArgumentException("잘못된 파일 이름: " + file);
         Path p = resultsDir(runId).resolve(file);
@@ -678,14 +654,14 @@ public class GraderService {
         }
     }
 
-    /** 내보내기: 실험 정보와 회차별 전체 리포트를 JSON 하나로. */
+    /** 실험 정보와 회차별 전체 리포트를 JSON 하나로. */
     public Map<String, Object> export(String runId) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("run", meta(runId));
         try {
             m.put("version", prompts.get(meta(runId).versionId()));
         } catch (RuntimeException e) {
-            m.put("version", null); // 버전 파일이 지워졌거나 아직 pull 받지 않은 경우
+            m.put("version", null);
         }
         List<JsonNode> reports = new ArrayList<>();
         for (ResultSummary r : results(runId)) reports.add(result(runId, r.file()));
@@ -693,10 +669,7 @@ public class GraderService {
         return m;
     }
 
-    // ── 채점 에이전트 비교 ─────────────────
-
     /**
-     * 항목 하나의 비교.
      * compared: 에이전트가 판정한 회차 수, agree: 기존 판정(합친 결과)과 감점 여부가 같은 회차 수.
      * attempts: 응시 수, agentStable·judgeStable: 같은 응시를 여러 번 채점했을 때 감점 여부가 매번 같았던 응시 수(흔들림이 없는 응시, 회차가 2번 이상인 응시만).
      * humanN: 사람 정답(grader/samples/expected.json)이 있는 회차 수, agentHumanOk·judgeHumanOk: 그중 정답과 같은 회차 수.
@@ -809,8 +782,6 @@ public class GraderService {
         return out;
     }
 
-    // ── 내부 ───────────────────────────
-
     private void validate(RunRequest req, boolean full) {
         if (req.attempts() == null || req.attempts().isEmpty()) throw new IllegalArgumentException("채점할 응시를 하나 이상 고르세요.");
         if (req.count() < 1 || req.count() > 20) throw new IllegalArgumentException("채점 횟수는 1~20번입니다.");
@@ -822,7 +793,6 @@ public class GraderService {
         for (AttemptRef r : req.attempts()) store(r.source()).load(r.id());
     }
 
-    /** 서버가 꺼져서 끝나지 못한 실험은 다시 켤 때 '중단됨'으로 표시한다. */
     private void markInterruptedRuns() {
         for (String id : ids(runsDir)) {
             try {

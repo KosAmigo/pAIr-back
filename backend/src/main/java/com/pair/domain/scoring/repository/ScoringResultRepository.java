@@ -27,7 +27,6 @@ import com.pair.domain.scoring.entity.JudgeCall;
 import com.pair.domain.scoring.entity.JudgeVerdict;
 import com.pair.domain.scoring.entity.Scoring;
 
-/** 실제 응시 채점 결과를 채점 테이블(scorings, judge_calls, check_results, judge_verdicts)에 남긴다. */
 @Component
 @RequiredArgsConstructor
 public class ScoringResultRepository {
@@ -44,10 +43,7 @@ public class ScoringResultRepository {
     private final AttemptRepository attempts;
     private final ScoringBatchRepository batches;
 
-    /**
-     * 채점을 시작했다고 남기고 scoring_id 를 돌려준다.
-     * 트랜잭션을 걸지 않는다. 버전 등록(별도 트랜잭션)을 먼저 끝내고 scorings 행만 짧게 넣어, 채점 1건이 DB 연결을 둘 잡지 않게 한다.
-     */
+    /** 트랜잭션을 걸지 않는다. 버전 등록(별도 트랜잭션)을 먼저 끝내고 scorings 행만 짧게 넣어, 채점 1건이 DB 연결을 둘 잡지 않게 한다. */
     public long start(long attemptId, PromptVersionStateDto v) {
         long versionId = catalog.versionId(v);
         return scorings.save(new Scoring(attemptId, versionId, Instant.now())).getId();
@@ -85,7 +81,6 @@ public class ScoringResultRepository {
         return scorings.heartbeat(workerId, Instant.now());
     }
 
-    /** 체크 결과와 모델별 판정을 저장하고 채점을 DONE 으로 바꾼다. */
     @Transactional
     public void finish(long scoringId, boolean dev, List<ScoringService.ItemResult> items, List<ScoringService.JudgeUsage> judgeCalls) {
         Map<String, Long> callIds = new HashMap<>();
@@ -102,7 +97,7 @@ public class ScoringResultRepository {
                 CheckResult saved = results.save(new CheckResult(scoringId, checkId, r.deducted(), r.status(), r.reason()));
                 for (ScoringService.JudgeView view : r.judges()) {
                     Long callId = callIds.get(view.judge());
-                    if (callId == null) continue; // 호출 기록이 없는 판정은 연결할 수 없어 건너뜀
+                    if (callId == null) continue;
                     Set<String> refs = new LinkedHashSet<>();
                     if (view.evidence() != null) {
                         for (String ref : view.evidence()) {
@@ -116,7 +111,7 @@ public class ScoringResultRepository {
         scorings.findById(scoringId).orElseThrow().done(Instant.now());
     }
 
-    /** 채점 실패를 남긴다. 바깥 트랜잭션이 롤백돼도 남도록 따로 커밋한다. */
+    /** 바깥 트랜잭션이 롤백돼도 남도록 따로 커밋한다. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void fail(long scoringId, String error) {
         scorings.findById(scoringId).ifPresent(s -> s.fail(error == null ? "알 수 없는 오류" : error, Instant.now()));

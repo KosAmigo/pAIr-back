@@ -34,7 +34,7 @@ public final class CalcParserService {
         return finite(v);
     }
 
-    /** 따옴표 밖의 수학 기호(−, ×, ÷)를 -, *, / 로 바꾼다(g5 04·10: 모델이 − ÷ 를 써 검산식을 읽지 못함) */
+    /** 따옴표 밖의 수학 기호(−, ×, ÷)를 -, *, / 로 바꾼다 */
     static String asciiOperators(String expr) {
         StringBuilder sb = new StringBuilder(expr.length());
         boolean quoted = false;

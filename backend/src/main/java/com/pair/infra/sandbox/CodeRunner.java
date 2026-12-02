@@ -6,7 +6,8 @@ import java.util.Map;
 
 /**
  * 응시자 코드를 컴파일하고 테스트를 돌리는 방법. 구현은 설정으로 바꿀 수 있다.
- * 지금은 서버의 별도 JVM 에서 실행하는 {@link LocalJvmRunner} 하나다.
+ * 구현은 서버의 별도 JVM 에서 도는 {@link LocalJvmRunner}(기본), Docker 컨테이너에서 도는 {@link SandboxRunner},
+ * 별도 샌드박스 서버에 맡기는 {@link RemoteDockerRunner} 셋이고 {@code pair.run.mode} 로 고른다.
  * 응시 서비스와 채점은 이 인터페이스만 알고, 코드가 어디서 도는지는 모른다.
  */
 public interface CodeRunner {
@@ -32,10 +33,8 @@ public interface CodeRunner {
      */
     RunResult run(Map<String, String> sources);
 
-    /** 컴파일만 한다 (빌드 버튼). 테스트는 돌리지 않는다. */
     BuildResult build(Map<String, String> sources);
 
-    /** 결과를 화면/로그용으로 요약. */
     static Map<String, Object> summary(RunResult r) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("compiled", r.compiled());

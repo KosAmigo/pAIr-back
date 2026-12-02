@@ -39,7 +39,6 @@ import com.pair.domain.task.repository.TaskFileRepository;
 import com.pair.domain.task.repository.TaskQuestionRepository;
 import com.pair.domain.task.repository.TaskRepository;
 
-/** 읽기 전용 도구 묶음 3개(응시·과제·계산)가 고정 데이터에서 맞는 값을 돌려주는지, 틀린 입력은 오류 메시지로 알리는지 확인한다(스프링 없음) */
 class AgentToolServiceTest {
 
     static final ObjectMapper JSON = new ObjectMapper();
@@ -56,8 +55,6 @@ class AgentToolServiceTest {
         AgentToolDto t = svc.tools().stream().filter(x -> x.name().equals(tool)).findFirst().orElseThrow();
         return t.handler().apply(args(argsJson));
     }
-
-    // ── 응시 ─────────────────────────────
 
     DbAttemptStateRepository attempts;
     TaskDefRepository defs;
@@ -158,7 +155,6 @@ class AgentToolServiceTest {
 
         String same = call(attemptTools, "diff_files", "{\"attemptId\":\"7\",\"path\":\"src/A.java\",\"fromEventIndex\":3}");
         assertThat(same).contains("(no differences)");
-        // 저장이 없는 시점은 오류
         assertThatThrownBy(() -> call(attemptTools, "diff_files", "{\"attemptId\":\"7\",\"path\":\"src/A.java\",\"fromEventIndex\":0}")).isInstanceOf(AgentToolException.class).hasMessageContaining("No content");
     }
 
@@ -168,8 +164,6 @@ class AgentToolServiceTest {
         assertThat(AttemptToolService.lineDiff("a\nb\nc", "a\nB\nc\nd")).isEqualTo("-2 b\n+2 B\n+4 d");
         assertThat(AttemptToolService.lineDiff("same", "same")).isEmpty();
     }
-
-    // ── 과제 ─────────────────────────────
 
     TaskRepository taskRepo;
     TaskFileRepository files;
@@ -247,8 +241,6 @@ class AgentToolServiceTest {
         assertThat(key).contains("Q2 [SHORT] 10월 A 매출은?").contains("accepted answers: 100 | 100만원");
         assertThat(key).contains("함정: 환불 규정 예외");
     }
-
-    // ── 계산 ─────────────────────────────
 
     @Test
     @DisplayName("query_csv: 조건에 맞는 행과 열 값·합계, 없는 열·없는 파일은 쓸 수 있는 이름을 알려 준다")

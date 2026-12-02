@@ -22,7 +22,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * 응시 기록을 JSON 파일로 읽고 쓴다. 채점 툴 실험용 샘플 응시(grader/samples)에만 쓴다. 실제 응시는 DbAttemptStateRepository.
+ * 채점 툴 샘플 응시(grader/samples)에만 쓴다.
  * {root}/{id}/ 아래에 attempt.json, turns.jsonl, events.jsonl, workspace/, snapshots/, report.json
  */
 public class FileAttemptStateRepository implements AttemptStateRepository {
@@ -93,8 +93,6 @@ public class FileAttemptStateRepository implements AttemptStateRepository {
         }
     }
 
-    // ── 파일 ─────────────────────────────
-
     @Override
     public Map<String, String> readFiles(String id) {
         Path ws = workspace(id);
@@ -118,7 +116,6 @@ public class FileAttemptStateRepository implements AttemptStateRepository {
                 throw new IllegalArgumentException("수정할 수 없는 파일입니다: " + rel);
             }
             Files.writeString(target, content, StandardCharsets.UTF_8);
-            // 저장할 때마다 스냅샷을 남긴다 (D3, R2 분석용)
             Path snap = dir(id).resolve("snapshots").resolve(Instant.now().toEpochMilli() + "_" + rel.replace("/", "__"));
             Files.createDirectories(snap.getParent());
             Files.writeString(snap, content, StandardCharsets.UTF_8);
@@ -149,8 +146,6 @@ public class FileAttemptStateRepository implements AttemptStateRepository {
         Files.writeString(target, content, StandardCharsets.UTF_8);
     }
 
-    // ── 대화 턴, 이벤트 ─────────────────
-
     @Override
     public synchronized void appendTurn(String id, ChatTurnStateDto turn) {
         appendLine(dir(id).resolve("turns.jsonl"), toJson(turn));
@@ -174,8 +169,6 @@ public class FileAttemptStateRepository implements AttemptStateRepository {
         return readLines(dir(id).resolve("events.jsonl"), JsonNode.class);
     }
 
-    // ── 리포트 ─────────────────────────
-
     @Override
     public void writeReport(String id, Object report) {
         writeJson(dir(id).resolve("report.json"), report);
@@ -191,8 +184,6 @@ public class FileAttemptStateRepository implements AttemptStateRepository {
             throw new UncheckedIOException(e);
         }
     }
-
-    // ── 내부 ───────────────────────────
 
     private void writeJson(Path p, Object v) {
         try {

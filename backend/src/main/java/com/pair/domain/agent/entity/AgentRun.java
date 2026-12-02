@@ -15,7 +15,6 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 에이전트 실행 한 번의 기록 (agent_runs). 판정을 냈든 못 냈든 모두 남긴다 */
 @Entity
 @Table(name = "agent_runs")
 @Getter
@@ -43,11 +42,9 @@ public class AgentRun {
     @Column(nullable = false, length = 20)
     private Status status;
 
-    /** 판정 도구로 낸 JSON (못 냈으면 null) */
     @Column(columnDefinition = "text")
     private String verdict;
 
-    /** 판정을 못 한 이유 */
     @Column(columnDefinition = "text")
     private String reason;
 
@@ -80,7 +77,6 @@ public class AgentRun {
         this.startedAt = startedAt;
     }
 
-    /** 지금까지의 사용량을 맞춰 둔다(실행 중 확인용) */
     public void progress(int steps, int toolCalls, long inputTokens, long outputTokens, long cachedInputTokens) {
         this.stepCount = steps;
         this.toolCallCount = toolCalls;

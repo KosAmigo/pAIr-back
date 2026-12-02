@@ -11,7 +11,6 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 객관식 보기 (ERD question_choices) */
 @Entity
 @Table(name = "question_choices")
 @Getter

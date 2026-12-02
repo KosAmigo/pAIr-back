@@ -32,7 +32,7 @@ public class GraderController {
     private final GraderService grader;
     private final PairProperties props;
 
-    /** 체크 항목 정보 (편집 화면용). key 로 버전의 checks 와 연결한다. */
+    /** key 로 버전의 checks 와 연결한다. */
     public record CheckInfo(String key, String code, String item, String itemName, String track, String method, String label,
                             int defaultPoints, String defaultHint, boolean pointsEditable) {}
 
@@ -81,7 +81,7 @@ public class GraderController {
         return grader.estimate(req);
     }
 
-    /** agent: 채점 에이전트(그림자)를 함께 돌려 기존 판정과 비교, agentModel: 에이전트 모델(비면 설정 값) */
+    /** agent: 그림자 채점 에이전트도 함께 실행, agentModel: 비면 설정 값 */
     public record StartRequest(List<GraderService.AttemptRef> attempts, String versionId, int count, int judgeRepeat, String mode,
                                int batchWaitMinutes, boolean agent, String agentModel) {}
 
@@ -101,7 +101,7 @@ public class GraderController {
         return Map.of("meta", grader.meta(id), "results", grader.results(id));
     }
 
-    /** 채점 에이전트 비교: 항목별 기존 판정·사람 정답과의 일치, 반복 흔들림, 응시당 비용·시간 */
+    /** 항목별 기존 판정·사람 정답 일치, 반복 흔들림, 응시당 비용·시간 */
     @GetMapping("/runs/{id}/agent-summary")
     public GraderService.AgentSummary agentSummary(@PathVariable String id) {
         return grader.agentSummary(id);

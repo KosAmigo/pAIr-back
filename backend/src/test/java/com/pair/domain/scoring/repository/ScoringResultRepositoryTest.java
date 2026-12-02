@@ -31,7 +31,6 @@ import com.pair.domain.scoring.entity.Scoring;
 import com.pair.domain.task.repository.TaskRepository;
 import com.pair.domain.task.TestTasks;
 
-/** 실제 응시 채점 결과가 채점 테이블에 저장되는지 (H2, 채점 모델 호출 없음) */
 class ScoringResultRepositoryTest extends ExamIntegrationTest {
 
     @Autowired ScoringResultRepository records;
@@ -62,7 +61,7 @@ class ScoringResultRepositoryTest extends ExamIntegrationTest {
     @Test
     void 채점_기준표가_DB에_맞춰진다() {
         catalog.syncRubric();
-        catalog.syncRubric(); // 두 번 해도 늘지 않는다
+        catalog.syncRubric();
         assertThat(items.count()).isEqualTo(6);
         assertThat(checks.count()).isEqualTo(RubricService.CHECKS.size());
         assertThat(checks.findByCodeAndTrack("D1", "DEV")).isPresent();
@@ -78,7 +77,7 @@ class ScoringResultRepositoryTest extends ExamIntegrationTest {
         long before = versions.count();
         assertThatThrownBy(() -> catalog.versionId(new PromptVersionStateDto("없는-버전", "x", null, now, null, "규칙", Map.of())))
                 .isInstanceOf(IllegalStateException.class);
-        assertThat(versions.count()).isEqualTo(before); // 없는 버전을 새로 넣지 않는다
+        assertThat(versions.count()).isEqualTo(before);
     }
 
     @Test

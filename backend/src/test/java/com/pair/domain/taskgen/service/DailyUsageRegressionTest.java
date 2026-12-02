@@ -34,8 +34,6 @@ class DailyUsageRegressionTest {
 
     private static final TaskGenRequest FORM = new TaskGenRequest("DEV", "일별 이용량 집계 버그", "하루를 항상 24시간으로 계산", "SELF", 40);
 
-    // ── 시작 코드(버그가 있음): 하루 끝을 시작 + 24시간으로 계산한다 ─────────────────
-
     private static final String EVENT = "package shop;\nimport java.time.Instant;\npublic record UsageEvent(Instant at, int amount) {}\n";
 
     private static String window(String body) {
@@ -158,7 +156,7 @@ class DailyUsageRegressionTest {
         var results = run(fixed());
         assertThat(results.stream().filter(GenCheckResultDto::needsRegeneration).map(GenCheckResultDto::name)).containsExactly(DevCheckService.AMOUNT);
         assertThat(results.stream().filter(r -> !r.ok()).map(GenCheckResultDto::name))
-                .containsExactly(DevCheckService.AMOUNT, DevCheckService.ALT_SOLUTIONS, DevCheckService.JUDGMENT, DevCheckService.HIDDEN_FLAW); // 이 옛 Draft 에는 다른 풀이·판단 지점·숨은 결함이 없어 모두 warn
+                .containsExactly(DevCheckService.AMOUNT, DevCheckService.ALT_SOLUTIONS, DevCheckService.JUDGMENT, DevCheckService.HIDDEN_FLAW);
         assertThat(named(results, DevCheckService.WRONG_FIXES).detail()).contains("오답 2개 모두");
     }
 }

@@ -21,7 +21,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import com.pair.global.security.HeaderCurrentUserResolver;
 
 /** 과제 공개 상태: 관리자만 공개·숨김, 매니저는 공개 과제만 보고, 숨긴 과제는 회차에 못 건다 */
-// 테스트 속도: 컨텍스트를 같이 쓰려고 공통 설정(ExamIntegrationTest)을 상속하도록 바꿈. 설정만 옮겼고 테스트 내용은 그대로
 class TaskConsoleIntegrationTest extends ExamIntegrationTest {
 
     @Autowired MockMvc mvc;

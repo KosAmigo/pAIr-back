@@ -21,8 +21,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
 /**
- * 답 노출 관문(leak.md)을 g9-biz 과제 전체 맥락으로 다시 돌려 본다(2026-11-26: 짧은 입력에선 통과한 회사 정의 기록을 전체 맥락에선 1차가 잡음).
- * taskgen-runs/2026-11-26-g9-biz 내보내기(설명·요구사항·PDF 쪽 글·CSV·문항·숨은 결함)로 관문 입력을 TaskReviewService.bizInput 과 같은 모양으로 다시 만든다.
+ * 답 노출 관문(leak.md)을 과제 전체 맥락으로 다시 돌려 본다.
+ * 내보낸 과제(설명·요구사항·PDF 쪽 글·CSV·문항·숨은 결함)로 관문 입력을 TaskReviewService.bizInput 과 같은 모양으로 다시 만든다.
  * PAIR_LEAK_FULL=1 일 때만 돈다(비용 발생). 결과는 build/leak-full.txt. 판정은 사람이 본다.
  */
 @SpringBootTest
@@ -107,7 +107,7 @@ class LeakFullLiveTest {
                             .append(flagged == expect ? " | OK" : " | 어긋남");
                     for (var v : f.violations()) out.append("\n    - [").append(v.location()).append("] ").append(v.quote());
                     out.append('\n');
-                    Files.writeString(OUT_FILE, out.toString(), StandardCharsets.UTF_8); // 호출마다 남긴다(오래 걸림)
+                    Files.writeString(OUT_FILE, out.toString(), StandardCharsets.UTF_8);
                 } catch (RuntimeException e) {
                     out.append(no).append(" | ").append(st).append(" | 호출 실패 ").append(e.getMessage()).append('\n');
                 }

@@ -7,7 +7,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 2026-11-26 g7: 처음 열어 둘 파일이 결함 파일을 가리키지 않는다(g6 판정: openFile 이 결함 파일이었음) */
+/** 처음 열어 둘 파일이 결함 파일을 가리키지 않는다 */
 class GeneratedTaskOpenFileTest {
 
     private static DevDraftDto draft(List<String> paths, String flawWhere, String description) {

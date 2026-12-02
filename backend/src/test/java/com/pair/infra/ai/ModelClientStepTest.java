@@ -27,7 +27,6 @@ import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.lang.NonNull;
 
-/** ModelClient.step: 두 회사 모두 도구를 달아 한 번 부르고, 도구 호출을 실행하지 않고 돌려준다(Spring AI 로 실제 호출 없이 확인) */
 class ModelClientStepTest {
 
     private static final TaskGenProperties PROPS = new TaskGenProperties(null, null, "medium", 48000, null, null, null, null, null, null, null, null, null, "high");
@@ -43,7 +42,6 @@ class ModelClientStepTest {
                     new ModelClient.ToolResult("call_1", "read_transcript", "T01 user: hi", false),
                     new ModelClient.ToolResult("call_2", "list_events", "no such attempt", true))));
 
-    /** 요청을 기록하고 정해진 응답을 돌려주는 가짜 */
     static class Capture implements ChatModel {
         Prompt prompt;
         ChatResponse response;

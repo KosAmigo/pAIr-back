@@ -15,7 +15,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 2026-11-25 g2 실행에서 나온 6가지 문제의 회귀 시험(실제 실패한 문장·구조 사용, AI 는 가짜) */
+/** 실제로 실패한 문장·구조를 쓰는 회귀 시험(AI 는 가짜) */
 class GenFixRegressionTest {
 
     private static BlueprintDto with(BlueprintDto b, List<String> api, List<BlueprintDto.Example> examples, List<BlueprintDto.Flaw> flaws, List<BlueprintDto.Case> cases) {
@@ -23,14 +23,12 @@ class GenFixRegressionTest {
                 b.trapKeywords(), b.conclusion(), b.tables(), b.figures(), b.docs(), b.questionPlan(), cases);
     }
 
-    // ── 1. 설계도 형식 ─────────────────────────────
-
     @Test
     @DisplayName("1: BIZ 는 오답을 가르는 사례(separatedBy)를 요구하지 않는다(11·12). DEV 는 그대로 요구한다")
     void bizDoesNotNeedSeparatedBy() {
         BlueprintDto b = TaskPipelineServiceTest.bizBlueprint();
         var f = b.flaws().getFirst();
-        var withWrong = new BlueprintDto.Flaw(f.what(), f.where(), f.evidence(), f.caughtBy(), "12.5", f.caughtBy()); // 11 의 실제 모양: 오답은 있고 separatedBy 가 caughtBy 와 같음
+        var withWrong = new BlueprintDto.Flaw(f.what(), f.where(), f.evidence(), f.caughtBy(), "12.5", f.caughtBy());
         BlueprintDto biz = with(b, b.api(), b.examples(), List.of(withWrong), b.cases());
         assertThat(BlueprintService.problems(BlueprintService.normalized(biz, true), true)).noneMatch(p -> p.contains("가르는 사례"));
 
@@ -56,8 +54,6 @@ class GenFixRegressionTest {
         assertThat(none).anyMatch(p -> p.contains("payable() 를 부르는 사례") && p.contains("예:") && p.contains("추가: 클래스.payable("));
         assertThat(TaskPromptService.blueprint(false, 40, "깊이", false)).contains("No modifiers (public, static), no package").contains("추가: OrderDiscount.payable(): long");
     }
-
-    // ── 2. 사실 한 문장, 비슷한 문장 비교 ─────────────────────────────
 
     private static final String LONG_FACT = "지난 심사표에는 마루의 판매량 630건·운영 기간 7일·성과지수 90, 보람의 판매량 880건·운영 기간 11일·성과지수 80, 판매 성과 우세 캠페인 마루가 기록되어 있다. "
             + "운영 일지에는 가람의 운영 기간이 30일로 기록되어 있다. 운영 일지에는 나래의 운영 기간이 20일로 기록되어 있다.";
@@ -92,10 +88,6 @@ class GenFixRegressionTest {
         assertThat(TaskWritingService.basisCheck(bp, "KPI 문서의 검산 예에는 방문 200건, 전환 9건, 전환율 4퍼센트가 기록되어 있다.").ok()).isFalse();
     }
 
-    // ── 3. 비용 상한: TaskReviewLoopTest.estimatesOnlyRegeneratedStages, 상한 값: TaskGenPropertiesYmlTest ──
-
-    // ── 4. 숨은 테스트가 보이는 예를 덮음 ─────────────────────────────
-
     @Test
     @DisplayName("4: 05 처럼 추가 메서드 encode() 를 부르는 예(GRID)에 대응하는 사례가 없으면 설계도 문제다")
     void addedMethodExamplesNeedCases() {
@@ -103,18 +95,14 @@ class GenFixRegressionTest {
         String api = "추가: settings.LayoutParser.encode(): String";
         var examples = List.of(new BlueprintDto.Example("new LayoutParser(\"AUTO\").encode()", "\"\""), new BlueprintDto.Example("new LayoutParser(\"GRID\").encode()", "\"layout=GRID\""));
         var auto = new BlueprintDto.Case("encodesAuto", "new LayoutParser(\"AUTO\").encode()", "\"\"", "new LayoutParser(\"AUTO\").encode() → \"\"");
-        // 예마다 사례를 두게 하지 않는다: 예를 되풀이하는 사례 1개면 통과
         var trap = new BlueprintDto.Case("encodesCompact", "new LayoutParser(\"COMPACT\").encode()", "\"layout=COMPACT\"", dev.cases().getFirst().basis());
         assertThat(DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(auto, trap, dev.cases().getFirst())))).isEmpty();
-        // g33: 추가 메서드의 숨은 테스트가 예시를 되풀이하는 사례뿐이면 함정 데이터를 지나지 않아 설계도 문제다
         assertThat(DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(auto, dev.cases().getFirst()))))
                 .singleElement().satisfies(p -> assertThat(p).contains("encode()").contains("예시를 되풀이하는 사례뿐"));
-        // 2개 이상이면 되풀이로 걸린다
         var grid = new BlueprintDto.Case("encodesGrid", "new LayoutParser(\"GRID\").encode()", "\"layout=GRID\"", "new LayoutParser(\"GRID\").encode() → \"layout=GRID\"");
         var two = DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(auto, grid, trap, dev.cases().getFirst())));
         assertThat(two).hasSize(1);
         assertThat(two.getFirst()).contains("2개").contains("되풀이");
-        // 예를 확인하는 사례가 하나도 없으면 걸린다
         var other = new BlueprintDto.Case("encodesBlank", "new LayoutParser(\"X\").encode()", "\"\"", "new LayoutParser(\"X\").encode() → \"\"");
         var none = DevBlueprintService.addedMethodCases(with(dev, List.of(api), examples, dev.flaws(), List.of(other, dev.cases().getFirst())));
         assertThat(none).hasSize(1);
@@ -122,8 +110,6 @@ class GenFixRegressionTest {
         assertThat(TaskPromptService.blueprint(false, 40, "깊이", false)).contains("behaviour without a case is not checked by hidden tests");
         assertThat(TaskPromptService.answerDev(40)).contains("missing from the visible description·requirements");
     }
-
-    // ── 5. 정의가 함정을 없앰 ─────────────────────────────
 
     @Test
     @DisplayName("5: 10 처럼 계산식이 있어도 정답이 CSV 칸 하나와 같은 값이면 '함정 문항이 자료 대조를 요구함' 실패이고 설계도로 보낸다. 점검 프롬프트에 함정을 풀어 주는 정의가 들어 있다")
@@ -139,12 +125,11 @@ class GenFixRegressionTest {
         var r = BizCheckService.trapQuestions(edited, "", new BizTableService(d.csvFiles()));
         assertThat(r.ok()).isFalse();
         assertThat(r.detail()).contains("Q3").contains(BizCheckService.CELL_SAME);
-        assertThat(r.stages()).containsExactly("BLUEPRINT"); // 단계는 검사가 직접 담는다
+        assertThat(r.stages()).containsExactly("BLUEPRINT");
         assertThat(BizPipelineService.owners(new GenCheckResultDto(BizCheckService.TRAP_QUESTION, false, r.detail(), r.level(), r.stages()))).containsExactly(Stage.BLUEPRINT);
-        // 칸과 다른 값이면 통과하고, 기존의 다른 실패(칸 하나 읽기)는 그대로 정답 쪽
         assertThat(BizCheckService.trapQuestions(d, "", new BizTableService(d.csvFiles())).ok()).isTrue();
         assertThat(BizPipelineService.owners(new GenCheckResultDto(BizCheckService.TRAP_QUESTION, false, "Q2 는 자료 칸 하나를 그대로 읽는 문항입니다"))).containsExactly(Stage.ANSWER);
-        // g26: 계산한 값이 계산식이 읽지 않는 다른 칸과 우연히 같으면 통과(62000 - 60000 + 7900 = 9900 은 '월 요금' 칸과 같지만 그 칸을 읽지 않음)
+        // 계산한 값이 계산식이 읽지 않는 다른 칸과 우연히 같으면 통과(62000 - 60000 + 7900 = 9900 은 '월 요금' 칸과 같지만 그 칸을 읽지 않음)
         var q4 = d.questions().get(3);
         var coincidence = new BizDraftDto.QuestionDraft(q4.type(), q4.content(), List.of(), List.of("9900"), q4.calc() + " + 7900", q4.sources(), q4.commonWrongAnswers());
         var qs2 = new java.util.ArrayList<>(d.questions());
@@ -152,12 +137,10 @@ class GenFixRegressionTest {
         var other = new BizDraftDto(d.title(), d.summary(), d.code(), d.category(), d.description(), d.requirements(), d.followUps(), d.documents(), d.csvFiles(),
                 d.checklist(), d.trap(), qs2, d.difficulty(), d.competencies(), d.trapKeywords(), d.judgmentPoints(), d.hiddenFlaws());
         assertThat(BizCheckService.trapQuestions(other, "", new BizTableService(d.csvFiles())).ok()).isTrue();
-        // g26: 필요한 문서만 '결재' 같은 종류 낱말을 갖지 않게, 문서가 CSV 행을 다시 적지 않게
         assertThat(TaskPromptService.e6Blueprint(true, 40)).contains("Document-type words never separate needed from filler");
         assertThat(TaskPromptService.writingBizDoc(40, true, 2, 0)).contains("never copy CSV rows");
 
         String leak = TaskPromptService.check("blueprint-leak");
-        // g8 결정: 회사 정의를 기록 말투로 한 번 쓰는 것은 허용(함정의 정답 해석을 정해 줘도), 절차·지시로 쓰면 M5
         assertThat(leak).contains("회사 정의 기록은 위반이 아닙니다").contains("함정의 정답 해석").contains("계산 절차");
         assertThat(TaskPromptService.check("leak-biz")).contains("회사 정의 기록").contains("빼서 구한다");
     }
@@ -204,12 +187,9 @@ class GenFixRegressionTest {
         assertThat(bp).contains("NOTES form:").contains("Never fall back to the").contains("Never build a judgment from")
                 .contains("A쪽 시범 운영에서는 거절했고 B쪽 시범 운영에서는 받아들였다").contains("a question is left undecided in the thread");
         assertThat(TaskPromptService.WRITING_DEV).contains("record form chosen by code").contains("Not always a title");
-        // 지금 지켜지는 규칙은 그대로
         assertThat(TaskPromptService.WRITING_DEV).contains("Never add a record of a wrong output").contains("Keep it compact");
         assertThat(bp).contains("never the input condition that triggers the flaw");
     }
-
-    // ── 6. 군더더기 문장 ─────────────────────────────
 
     private static final String FILLER = "담당자는 접수된 자료를 검토 중이다. 팀은 관련 부서에 의견을 요청한다. 담당자는 처리 경과가 기록되어 있지 않다고 적었다. 담당자는 확인을 마치지 않았다.";
 
@@ -221,7 +201,7 @@ class GenFixRegressionTest {
         assertThat(TaskWritingService.repeatedFiller("운영팀은 새봄의 전환율을 1퍼센트 증가로 기록했다. 운영팀은 여름의 전환율을 1퍼센트 증가로 기록했다. 담당자는 400건을 확인했다.")).isEmpty();
         var r = TaskWritingService.fillerCheck(FILLER);
         assertThat(r.ok()).isFalse();
-        assertThat(r.needsRegeneration()).isFalse(); // 경고만
+        assertThat(r.needsRegeneration()).isFalse();
         assertThat(TaskPromptService.writingBizDoc(40, false, 2, 0)).contains("나쁜 예:").contains("좋은 예:").contains("담당자는 자료를 검토 중이다");
     }
 
@@ -232,13 +212,10 @@ class GenFixRegressionTest {
                 .add(BizWritingDto.class, TaskPipelineServiceTest.bizWriting(" " + FILLER)).add(BizWritingDto.class, TaskPipelineServiceTest.bizWriting(" " + FILLER))
                 .add(BizQuestionsDto.class, TaskPipelineServiceTest.bizQuestions()).add(BizAnswerDto.class, TaskPipelineServiceTest.bizAnswer());
         new BizPipelineService(ai, new TaskGenProperties(null, null, null, null, null)).start(new com.pair.domain.taskgen.dto.TaskGenRequest("BIZ", "캠페인 검토", "지표 정의 차이", "SELF", 20)).create(s -> {});
-        // g8: 되돌릴 때는 그 문장이 든 문서만 문서별 호출로 다시 쓰고 요청 글(brief)은 다시 부르지 않는다
         assertThat(ai.order).containsExactly(BlueprintDto.class, BizWritingDto.class, BizQuestionsDto.class, BizAnswerDto.class);
         assertThat(ai.docUsers).filteredOn(u -> u.contains("되풀이됩니다")).isNotEmpty().allMatch(u -> u.startsWith(BizPipelineService.DOC_CALL_MARK))
                 .anyMatch(u -> u.contains("담당자는 접수된 자료를 검토 중이다"));
     }
-
-    // ── 7. 난이도 참고 지표(AI 단독 풀이) ─────────────────────────────
 
     @Test
     @DisplayName("7: 단독 풀이 결과는 항상 경고(warn)라 다시 생성하지 않고, report 에는 놓침·잡음·건너뜀(이유)·확인 못 함(이유)로 남는다")
@@ -254,7 +231,7 @@ class GenFixRegressionTest {
         assertThat(GenReportService.soloOutcome(List.of(missed))).containsEntry("status", "missed");
         assertThat(GenReportService.soloOutcome(List.of(error))).containsEntry("status", "error");
         assertThat(GenReportService.soloOutcome(List.of(error)).get("reason").toString()).contains("모델 호출 실패: timeout");
-        assertThat(GenReportService.soloOutcome(List.of())).containsEntry("status", "skipped").containsKey("reason"); // 검사가 아예 없어도 이유를 남긴다
+        assertThat(GenReportService.soloOutcome(List.of())).containsEntry("status", "skipped").containsKey("reason");
     }
 
     @Test
@@ -295,14 +272,11 @@ class GenFixRegressionTest {
     void flawTypesPutMissedFirstAndPromptGuidesPlacement() {
         String types = TaskPromptService.resource("taskgen/flaw-types-dev.md") + TaskPromptService.resource("taskgen/flaw-types-biz.md");
         assertThat(types.indexOf("B5 ")).isLessThan(types.indexOf("B9 "));
-        // g7(E3 다시 고름): DEV 는 업무 규칙형(R1~R6)만, 일반 버그(정수 넘침·부동소수점·월말·캐시)는 뺐다
         assertThat(types).contains("R1 경계 포함 여부").contains("R4 적용 순서").contains("B9 실적 정의").contains("B8 적용 순서")
-                .doesNotContain("B6 단위 환산").doesNotContain("B4 부가세") // g8: 일반 상식 함정(부가세 1.1, 단위 환산)은 뺐다
+                .doesNotContain("B6 단위 환산").doesNotContain("B4 부가세")
                 .doesNotContain("D3 정수 넘침").doesNotContain("D4 부동소수점").doesNotContain("D7 오래된 캐시");
         assertThat(TaskPromptService.blueprint(true, 40, "깊이", false)).contains("two documents or a document and a CSV are compared").contains("a unit column that announces the trap");
     }
-
-    // ── g33 검수로 막은 반복 문제(2026-12-01) ─────────────────────────────
 
     private static final String CIRCULAR_DOC = "## 1. 안건\n고객경험팀은 환불 처리를 안건으로 다뤘다.\n상담 품질은 이번 점검 범위에 포함됐다.\n"
             + "이 기록은 접수, 확인, 처리 항목으로 구성됐다.\n응대 지연은 검토 항목에 포함되었다.\n3월 12일 김서연 대리가 취소 건을 분리해 정산표에 올렸다.\n";
@@ -312,13 +286,12 @@ class GenFixRegressionTest {
     void circularSentencesFail() {
         var r = TaskWritingService.circularCheck(List.of(CIRCULAR_DOC));
         assertThat(r.ok()).isFalse();
-        assertThat(r.needsRegeneration()).isTrue(); // 경고가 아니라 실패(작성 단계를 다시)
+        assertThat(r.needsRegeneration()).isTrue();
         assertThat(BizPipelineService.owners(r)).containsExactly(Stage.WRITING);
         assertThat(TaskWritingService.writerFeedback(List.of(r), CIRCULAR_DOC)).contains("구체적 사건");
         String good = "## 1. 안건\n3월 12일 회의에서 김서연 대리가 취소 건 4건을 분리해 정산표에 올렸다.\n박준호 팀장은 환불 승인 기한을 3월 20일로 정했다.\n"
                 + "6월 회의에서 배정 후보 두 곳을 다음 분기 안건으로 올렸다.\n상담팀은 응대 지연 12건의 원인을 시스템 점검 로그로 확인했다.\n";
         assertThat(TaskWritingService.circularCheck(List.of(good)).ok()).isTrue();
-        // 두 문장뿐이면(3개 미만) 비율이 높아도 걸지 않는다
         assertThat(TaskWritingService.circularCheck(List.of("상담 품질은 점검 범위에 포함됐다.\n응대 지연은 검토 항목에 포함되었다.\n3월 12일 박준호 팀장이 승인했다.\n")).ok()).isTrue();
     }
 
@@ -328,7 +301,6 @@ class GenFixRegressionTest {
         String head = "보낸 사람: 김서연 대리 (고객경험팀)\n받는 사람: 박준호 팀장 (운영팀)\n제목: 3월 환불 처리 현황 공유\n날짜: 2026-03-12\n문서 종류: 보고서\n문서번호: CX-2026-031\n";
         List<String> pages = List.of("제목 줄\n" + head + "\n3월 12일 접수 건수를 확인했다.", "제목 줄\n" + head + "\n3월 13일 처리 건수를 확인했다.");
         assertThat(TaskWritingService.duplicateCheck(pages, "", null).ok()).isTrue();
-        // 본문 문장이 같으면 여전히 걸린다
         List<String> same = List.of("제목 줄\n3월 12일 접수 건수를 확인했다.", "제목 줄\n3월 12일 접수 건수를 확인했다.");
         assertThat(TaskWritingService.duplicateCheck(same, "", null).ok()).isFalse();
     }
@@ -366,7 +338,7 @@ class GenFixRegressionTest {
         BlueprintDto three = new BlueprintDto(biz.title(), biz.summary(), biz.code(), biz.category(), biz.competencies(), biz.scenario(), biz.api(), biz.facts(), biz.examples(), biz.flaws(),
                 biz.judgments(), biz.trapKeywords(), biz.conclusion(), biz.tables(), biz.figures(), biz.docs(), biz.questionPlan(), cases, biz.neededFiles(), biz.fillers());
         var problems = BizBlueprintService.repeatedTrapProblems(three);
-        assertThat(problems).anyMatch(p -> p.contains("같은 함정을 묻는 단답이 3개"));
+        assertThat(problems).anyMatch(p -> p.contains("같은 함정에서 나온 문항(단답·객관식)이 3개"));
         assertThat(problems).anyMatch(p -> p.contains("합산 문항"));
     }
 
@@ -407,7 +379,6 @@ class GenFixRegressionTest {
         assertThat(BizCheckService.roundWording(BizFixtures.edit(d, x -> x.questions(BizFixtures.replaceQuestion(d, 2, fine)))).ok()).isTrue();
         var matching = BizFixtures.shortQ("비율은? (소수 첫째 자리까지)", "21080.5", "round(v(\"자료/매출.csv\", \"월=2026-10;요금제=베이직\", \"가입자 수\") * 0.34, 1)", BizFixtures.CSV + "|", BizFixtures.DOC1 + "|2");
         assertThat(BizCheckService.roundWording(BizFixtures.edit(d, x -> x.questions(BizFixtures.replaceQuestion(d, 2, matching)))).ok()).isTrue();
-        // 프롬프트와 결함 유형 문서
         assertThat(TaskPromptService.resource("taskgen/flaw-types-biz.md")).contains("same number of decimals").contains("11.5");
         assertThat(TaskPromptService.QUESTIONS_BIZ).contains("Never add a rounding or digit instruction");
     }
@@ -421,7 +392,6 @@ class GenFixRegressionTest {
         assertThat(fb).contains("고칠 문장: 소수 첫째 자리까지 반올림해 심사표에 기재되는 비율은 몇 퍼센트인가요?");
         var other = new GenCheckResultDto(TaskPipelineService.LEAK_B_GATE, false, "M5 [문항 Q9] 분모에 해당하는 값을 고려하면 → 계산법을 알려 줌");
         assertThat(TaskWritingService.writerFeedback(List.of(other), previous)).contains("지적된 문구").contains("분모에 해당하는 값을 고려하면");
-        // 1차와 2차는 같은 판정 기준 파일을 쓴다
         assertThat(TaskReviewService.gates(false).stream().filter(g -> g.name().startsWith("답 노출")).map(g -> g.check().resource).distinct()).hasSize(1);
         assertThat(TaskPromptService.resource("taskgen/review/leak-biz.md")).contains("판정 기준 문장").contains("같은 문구는 어느 회차에서도 같은 판정");
     }
@@ -452,8 +422,7 @@ class GenFixRegressionTest {
         BlueprintDto ex = BlueprintService.normalized(new com.fasterxml.jackson.databind.ObjectMapper().configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
                 .readValue(TaskPromptService.DEV_EXAMPLE, com.pair.domain.taskgen.dto.DevBlueprintDto.class).toBlueprint(), false);
         assertThat(DevBlueprintService.addedMethodCases(ex)).isEmpty();
-        assertThat(CaseCheckService.addedTraps(ex).ok()).isTrue(); // payable 사례가 모자·양말 입력(결함 사례와 같은 종류)을 지난다
-        // payableForMixedOrder 를 뺀 설계도: 예시 되풀이뿐
+        assertThat(CaseCheckService.addedTraps(ex).ok()).isTrue();
         var cases = ex.cases().stream().filter(c -> !c.name().equals("payableForMixedOrder")).toList();
         BlueprintDto only = new BlueprintDto(ex.title(), ex.summary(), ex.code(), ex.category(), ex.competencies(), ex.scenario(), ex.api(), ex.facts(), ex.examples(), ex.flaws(),
                 ex.judgments(), ex.trapKeywords(), ex.conclusion(), ex.tables(), ex.figures(), ex.docs(), ex.questionPlan(), cases, ex.neededFiles(), ex.fillers());
@@ -461,7 +430,6 @@ class GenFixRegressionTest {
         var warn = CaseCheckService.addedTraps(only);
         assertThat(warn.ok()).isFalse();
         assertThat(warn.level()).isEqualTo(GenCheckResultDto.WARN);
-        // 프롬프트 규칙
         assertThat(TaskPromptService.blueprint(false, 40, "깊이", false)).contains("Trap data through the added methods");
         assertThat(TaskPromptService.answerDev(40)).contains("never swap it for defaults");
     }
@@ -486,7 +454,7 @@ class GenFixRegressionTest {
         String doc = TaskPromptService.writingBizDoc(40, true, 2, 1000);
         assertThat(doc).contains("안건으로 다뤘다").contains("Real-record texture").contains("filler");
         String bp = TaskPromptService.blueprint(true, 40, "깊이", true);
-        assertThat(bp).contains("filler options such as").contains("세 권역 공동").contains("At most 2 short-answer questions may depend on the same trap")
+        assertThat(bp).contains("filler options such as").contains("세 권역 공동").contains("At most 2 questions in total (short answer and multiple choice together")
                 .contains("Trap facts live in different documents").contains("sum or difference");
         assertThat(TaskPromptService.WRITING_BIZ_BRIEF).contains("고객경험팀");
     }
@@ -498,5 +466,181 @@ class GenFixRegressionTest {
         assertThat(missed.level()).isEqualTo(GenCheckResultDto.INFO);
         assertThat(missed.needsRegeneration()).isFalse();
         assertThat(new GenCheckResultDto("x", false, "d", "unknown").level()).isEqualTo(GenCheckResultDto.FAIL);
+    }
+
+    private static BlueprintDto g34Blueprint() {
+        return TaskPipelineServiceTest.bizBlueprint();
+    }
+
+    private static BlueprintDto g34Copy(BlueprintDto b, List<BlueprintDto.Flaw> flaws, List<BlueprintDto.Table> tables, List<BlueprintDto.Case> cases, List<String> needed) {
+        return new BlueprintDto(b.title(), b.summary(), b.code(), b.category(), b.competencies(), b.scenario(), b.api(), b.facts(), b.examples(), flaws, b.judgments(),
+                b.trapKeywords(), b.conclusion(), tables, b.figures(), b.docs(), b.questionPlan(), cases, needed, List.of());
+    }
+
+    @Test
+    @DisplayName("g34: 문서의 날짜(2026-04-12, 2026.04.12, 4월 12일, 14:30)와 문서번호 조각은 숫자표에 없어도 실패하지 않는다. 날짜 아닌 낯선 숫자는 그대로 실패")
+    void datesAreNotFigures() {
+        var b = g34Blueprint();
+        String log = "2026-04-12 박지민이 접수 묶음을 확인했다. 2026.04.28 제휴사 회신을 받았다. 2026. 4. 29. 화면을 보냈다. 4월 29일 14:30 점검했다. 문서번호 기획-2026-0412 로 등록했다.";
+        assertThat(BizNumbersService.documentsCheck(b, List.of(new BizDraftDto.DocDraft("자료/검토 안내.pdf", List.of(log)))).ok()).isTrue();
+        assertThat(BizNumbersService.documentsCheck(b, List.of(new BizDraftDto.DocDraft("자료/검토 안내.pdf", List.of(log + " 합계는 9731건이었다.")))).ok()).isFalse();
+        assertThat(BizBlueprintService.valueNumbers("2026-04-12 접수 400건, 2026.04.28 확인 500건")).containsExactlyInAnyOrder("400", "500");
+    }
+
+    @Test
+    @DisplayName("g34: 정답 키 점검 입력에 함정(근거·기대 오답)이 들어가고 프롬프트는 간접 근거만 있는 함정을 결함으로 보지 않는다. 일관성 점검도 함정의 기대 오답을 받는다")
+    void reviewsKnowTheTrap() {
+        var b = g34Blueprint();
+        var form = new com.pair.domain.taskgen.dto.TaskGenRequest("BIZ", "주제", "함정", "SELF", 40);
+        String key = TaskReviewService.bizInput(TaskReviewService.Check.ANSWER_KEY, form, b, BizFixtures.good("g34-key"));
+        assertThat(key).contains("[함정(설계도").contains("근거 문장: " + b.flaws().getFirst().evidence()).contains("함정에 빠진 기대 오답: 1");
+        String consistency = TaskReviewService.bizInput(TaskReviewService.Check.CONSISTENCY, form, b, BizFixtures.good("g34-key"));
+        assertThat(consistency).contains("함정에 빠진 기대 오답: 1").contains("근거 문장");
+        assertThat(TaskPromptService.resource("taskgen/review/answer-key.md")).contains("함정 예외").contains("밝혀 적으라");
+        assertThat(TaskPromptService.resource("taskgen/review/consistency.md")).contains("함정 때문에 생기는 숫자·표기·합계 차이");
+    }
+
+    @Test
+    @DisplayName("g34: 같은 함정에서 나온 문항은 단답과 객관식을 합쳐 2개까지(5문항 중 3개 금지)")
+    void sameTrapQuestionsIncludeChoices() {
+        var b = g34Blueprint();
+        String ev = b.flaws().getFirst().evidence();
+        var three = new java.util.ArrayList<>(b.cases());
+        three.set(2, new BlueprintDto.Case("Q3", "6월 여력", "부족", b.facts().get(2).text(), "6월 여력", List.of("부족", "충분", "1", "알 수 없음"), false));
+        three.add(new BlueprintDto.Case("Q4", "다른 달 변화", "충분", ev, "다른 달 판정", List.of("충분", "부족", "같음", "알 수 없음"), false));
+        assertThat(BizBlueprintService.repeatedTrapProblems(g34Copy(b, b.flaws(), b.tables(), three, List.of()))).anyMatch(p -> p.contains("같은 함정에서 나온 문항(단답·객관식)이 3개"));
+        var two = new java.util.ArrayList<>(b.cases());
+        two.add(new BlueprintDto.Case("Q4", "다른 달 변화", "충분", ev, "다른 달 판정", List.of("충분", "부족", "같음", "알 수 없음"), false));
+        assertThat(BizBlueprintService.repeatedTrapProblems(g34Copy(b, b.flaws(), b.tables(), two, List.of()))).isEmpty();
+        assertThat(TaskPromptService.blueprint(true, 40, "깊이", true)).contains("At most 2 questions in total");
+    }
+
+    @Test
+    @DisplayName("g34: 함정 근거 문장이 제외할 항목을 CSV 열 이름 그대로 말하면 규칙 문장이다(quarterly). 출처만 말하면, 열 이름 낱말이 하나뿐이면 통과")
+    void evidenceNamingColumnsIsRule() {
+        var b = g34Blueprint();
+        var table = new BlueprintDto.Table("자료/분기 거래표.csv", List.of("분기", "주문 건수", "취소 원주문 건수", "대체 재주문 건수"), List.of(List.of("2분기", "180", "10", "12")));
+        String rule = "콘텐츠사업팀의 2분기 보고서는 취소된 원주문과 그 대체 재주문을 제외한 거래 목록을 실적 원장으로 사용했다.";
+        String source = "콘텐츠사업팀의 2분기 보고서는 확정 거래 목록을 실적 원장으로 사용했다.";
+        var f = b.flaws().getFirst();
+        var bad = g34Copy(b, List.of(new BlueprintDto.Flaw(f.what(), f.where(), rule, f.caughtBy(), f.wrongAnswer(), null)), List.of(table), b.cases(), List.of());
+        assertThat(BizBlueprintService.evidenceNamesRuleProblems(bad)).singleElement().satisfies(p -> assertThat(p).contains("열 이름 그대로"));
+        var good = g34Copy(b, List.of(new BlueprintDto.Flaw(f.what(), f.where(), source, f.caughtBy(), f.wrongAnswer(), null)), List.of(table), b.cases(), List.of());
+        assertThat(BizBlueprintService.evidenceNamesRuleProblems(good)).isEmpty();
+        var oneWord = new BlueprintDto.Table("자료/캠페인 실적.csv", List.of("캠페인", "취소 건수"), List.of(List.of("새봄", "100")));
+        var cancelled = g34Copy(b, List.of(new BlueprintDto.Flaw(f.what(), f.where(), "지난 분기 심사표의 전환 실적 칸은 결제 취소 처리된 건을 뺀 집계 시스템 값으로 채워졌다.", f.caughtBy(), f.wrongAnswer(), null)),
+                List.of(oneWord), b.cases(), List.of());
+        assertThat(BizBlueprintService.evidenceNamesRuleProblems(cancelled)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("g34: 자료 이름 검사가 부분 일치도 잡는다(이름 '서비스기획팀 결재 문서' 와 설명 '서비스기획 담당자'). 줄기가 짧은 부서명은 흔한 말이라 잡지 않는다")
+    void departmentStemMatches() {
+        var b = g34Blueprint();
+        var named = g34Copy(b, b.flaws(), b.tables(), b.cases(), List.of("자료/서비스기획팀 결재 문서.pdf"));
+        var hit = TaskWritingService.bizMaterialPointerCheck(named, List.of("서비스기획 담당자로서 10월 배송 현황을 정리하세요."), List.of(), List.of());
+        assertThat(hit.ok()).isFalse();
+        assertThat(hit.detail()).contains("서비스기획팀");
+        assertThat(TaskWritingService.bizMaterialPointerCheck(named, List.of("담당자로서 10월 배송 현황을 정리하세요."), List.of(), List.of()).ok()).isTrue();
+        var shortDept = g34Copy(b, b.flaws(), b.tables(), b.cases(), List.of("자료/운영팀 결재 문서.pdf"));
+        assertThat(TaskWritingService.bizMaterialPointerCheck(shortDept, List.of("운영 담당자로서 정리하세요."), List.of(), List.of()).ok()).isTrue();
+    }
+
+    @Test
+    @DisplayName("g34: 같은 '등록되어 있다' 틀이 4개 이상, 덧붙이는 부정문이 3개 이상, 빈 덧붙임 문장이 있으면 군더더기 경고. 틀이 다양한 사건 문장은 통과")
+    void frameAndNegationWarn() {
+        String frames = "접수 시스템에는 건수가 등록되어 있다. 정산표에는 금액이 기재되어 있다. 배송 시트에는 날짜가 입력되어 있다. 회신 메일에는 담당자가 적혀 있다.";
+        assertThat(TaskWritingService.repeatedFrame(frames)).hasSize(4);
+        assertThat(TaskWritingService.repeatedFrame("접수 시스템에는 건수가 등록되어 있다. 김서윤 대리가 9월 3일 정산표를 올렸다. 배송 시트의 합계는 400건이었다.")).isEmpty();
+        assertThat(TaskWritingService.appendedNegations("이 금액은 참고 금액은 아니었다. 추가 요청은 남아 있지 않다. 별도 기록은 없었다.")).hasSize(3);
+        assertThat(TaskWritingService.appendedNegations("추가 요청은 남아 있지 않다. 4월 전환은 400건이 아니었다. 별도 기록은 없었다.")).isEmpty();
+        var r = TaskWritingService.fillerCheck(frames);
+        assertThat(r.ok()).isFalse();
+        assertThat(r.needsRegeneration()).isFalse();
+        assertThat(r.detail()).contains("같은 틀");
+        assertThat(TaskWritingService.fillerCheck("박지민은 확인한 항목을 업무 표기로 남겼다. 김서윤은 접수 번호를 회신 메일에 함께 적었다.").ok()).isFalse();
+        assertThat(TaskWritingService.fillerCheck("9월 3일 김서윤 대리가 접수 묶음 12건을 정산표에 올렸다. 9월 4일 박지민이 반려 3건의 사유를 회신했다.").ok()).isTrue();
+        assertThat(TaskPromptService.bizBlueprint(40, "깊이", true)).contains("Vary the sentence frame across facts").contains("never append a denial");
+        assertThat(TaskPromptService.writingBizDoc(40, true, 2, 1000)).contains("Do not vary one fact into a frame sentence").contains("업무 표기로 남겼다");
+    }
+
+    @Test
+    @DisplayName("g34: 필러 주제는 이 과제 도메인에서 고르고 고정 예시를 따라 하지 않으며, 필요한 문서 이름에도 주제어를 넣는다(g33 부서명 제한은 유지)")
+    void fillerTopicAndNamePrompt() {
+        String bp = TaskPromptService.bizBlueprint(40, "깊이", true);
+        assertThat(bp).contains("never from a stock list of generic office topics").contains("Needed documents carry a topic word").contains("must not appear in the scenario or in any description fact")
+                .contains("Plan toward the upper end");
+        assertThat(bp).doesNotContain("총무팀 3분기 결재 묶음");
+    }
+
+    @Test
+    @DisplayName("g34: 문서 종류별 말투. 종류 틀에 말투가 들어가고, 회의록·공문·메일이 평서체 '~다' 서술문 위주면 경고하며, 말투에 맞는 글과 보고서·정산서는 통과")
+    void docKindVoice() {
+        for (String kind : List.of("회의록", "보고서", "정산·대조서", "공문", "메일")) {
+            assertThat(DocKindService.promptFor(kind, "한빛", "자료/예시.pdf")).as(kind).contains("말투(문장 끝맺음");
+        }
+        assertThat(DocKindService.promptFor("회의록", "한빛", "자료/예시.pdf")).contains("4월 정산액 104,000원 확정함");
+        assertThat(DocKindService.promptFor("메일", "한빛", "자료/예시.pdf")).contains("보내 드립니다").contains("확인 부탁드립니다");
+        List<String> narrative = List.of("## 2. 논의 내용\n- 김서윤 대리가 4월 정산 자료를 정리해 공유했다.\n- 박지민 과장이 제휴사 회신 내용을 설명했다.\n- 이도현 팀장이 기준 재검토 필요성을 제기했다.\n- 참석자들이 다음 회의 일정을 논의했다.\n- 최민수 대리가 접수 묶음 현황을 보고했다.");
+        assertThat(DocKindService.voiceProblem("회의록", narrative)).contains("평서체").contains("개조식");
+        List<String> telegraphic = List.of("## 2. 논의 내용\n- 김서윤 대리: 4월 정산 자료 정리 완료 공유함\n- 박지민 과장: 제휴사 회신 내용 설명함\n- 이도현 팀장: 기준 재검토 필요 제기함\n- 다음 회의 일정 5월 3일로 확정함\n- 접수 묶음 현황 보고 받음 12건 확인함");
+        assertThat(DocKindService.voiceProblem("회의록", telegraphic)).isNull();
+        List<String> mailPlain = List.of("## 본문\n안녕하세요, 정산팀 김서윤입니다.\n4월 정산 자료를 보냈다.\n접수 묶음은 12건이었다.\n반려된 건은 3건이었다.\n회신은 아직 받지 못했다.\n담당자는 내일 출장이었다.\n이상입니다. 김서윤 드림");
+        assertThat(DocKindService.voiceProblem("메일", mailPlain)).contains("존댓말");
+        List<String> mailPolite = List.of("## 본문\n안녕하세요, 정산팀 김서윤입니다.\n4월 정산 자료를 보내 드립니다.\n접수 묶음은 12건이었습니다.\n반려된 건은 3건입니다.\n회신은 아직 받지 못했습니다.\n이상입니다. 김서윤 드림");
+        assertThat(DocKindService.voiceProblem("메일", mailPolite)).isNull();
+        List<String> letter = List.of("## 내용\n1. 지급 기준을 안내한다.\n2. 대상은 가맹점이다.\n3. 신청은 5월 말까지 받는다.\n4. 문의는 담당 부서에 한다.\n5. 붙임 자료를 참고한다.");
+        assertThat(DocKindService.voiceProblem("공문", letter)).contains("격식체");
+        assertThat(DocKindService.voiceProblem("보고서", narrative)).isNull();
+        assertThat(DocKindService.voiceProblem("정산·대조서", narrative)).isNull();
+        assertThat(DocKindService.voiceProblem("회의록", List.of("- 짧은 글이다."))).isNull();
+        var r = DocKindService.voiceCheck(g34Blueprint(), List.of(new BizDraftDto.DocDraft("자료/검토 안내.pdf", letter)));
+        assertThat(r.ok()).isFalse();
+        assertThat(r.needsRegeneration()).isFalse();
+        assertThat(TaskPromptService.bizBlueprint(40, "깊이", true)).contains("Document kind and voice").contains("decided BEFORE you write the sentence")
+                .contains("docs.role to exactly one of 회의록, 보고서, 정산·대조서, 공문, 메일");
+        assertThat(TaskPromptService.writingBizDoc(40, true, 2, 1000)).contains("Voice: the input's kind guide has a \"말투\" line");
+        assertThat(TaskPromptService.filler(true)).contains("Voice: the kind guide has a \"말투\" line");
+    }
+
+    private static DevDraftDto cppDraft(List<DevDraftDto.AltSolution> alts) {
+        var header = new DevDraftDto.FileDraft("src/parcel/manifest.h", "#pragma once\nclass PartnerManifest {\npublic:\n    PartnerManifest(const std::vector<int>& ids);\n    long long total() const;\n};\n");
+        var cpp = new DevDraftDto.FileDraft("src/parcel/manifest.cpp", "PartnerManifest::PartnerManifest(const std::vector<int>& ids) {}\nlong long PartnerManifest::total() const { return 0; }\n");
+        return new DevDraftDto(null, null, null, null, null, null, null, List.of(header, cpp), List.of(), List.of(), null, null, null, List.of(), null, alts, null, null);
+    }
+
+    @Test
+    @DisplayName("g36: C++ 다른 풀이가 .cpp 생성자 인자만 바꾸고 .h 를 안 내면 컴파일 전에 실패로 잡는다. .h 도 함께 내면 통과")
+    void cppAltSolutionNeedsMatchingHeader() {
+        String changed = "PartnerManifest::PartnerManifest(const RequestBatch& batch) {}\nlong long PartnerManifest::total() const { return 1; }\n";
+        var onlyCpp = new DevDraftDto.AltSolution("다른 풀이", List.of(new DevDraftDto.FileDraft("src/parcel/manifest.cpp", changed)));
+        var r = CppHeaderService.check(cppDraft(List.of(onlyCpp)));
+        assertThat(r.needsRegeneration()).isTrue();
+        assertThat(r.detail()).contains("다른 풀이 1").contains("PartnerManifest::PartnerManifest(const RequestBatch& batch)").contains(".h 도");
+
+        var header = new DevDraftDto.FileDraft("src/parcel/manifest.h", "#pragma once\nclass PartnerManifest {\npublic:\n    PartnerManifest(const RequestBatch& batch);\n    long long total() const;\n};\n");
+        var both = new DevDraftDto.AltSolution("다른 풀이", List.of(new DevDraftDto.FileDraft("src/parcel/manifest.cpp", changed), header));
+        assertThat(CppHeaderService.check(cppDraft(List.of(both))).ok()).isTrue();
+
+        var same = new DevDraftDto.AltSolution("다른 풀이", List.of(new DevDraftDto.FileDraft("src/parcel/manifest.cpp",
+                "PartnerManifest::PartnerManifest(const std::vector<int>& values) {}\nlong long PartnerManifest::total() const { return 2; }\n")));
+        assertThat(CppHeaderService.check(cppDraft(List.of(same))).ok()).isTrue();
+    }
+
+    @Test
+    @DisplayName("g36: C++ 번역 프롬프트에 헤더 함께 내기 규칙, 답 단계 프롬프트에 공개 시그니처 유지 규칙이 있다")
+    void promptsMentionHeaderAndSignature() throws Exception {
+        var f = TranslationService.class.getDeclaredField("CPP_RULES");
+        f.setAccessible(true);
+        assertThat((String) f.get(null)).contains("짝이 되는 .h 도 같은 묶음에 넣습니다");
+        assertThat(TaskPromptService.answerDev(20)).contains("Never change the signature of any public class, constructor or method");
+    }
+
+    @Test
+    @DisplayName("g36: 필요한 묶음 목표는 하한(40%)보다 맥락 한도의 10%만큼 위에서 시작한다(39.6%·37.7% 미달)")
+    void srcTargetHasMarginAboveMinimum() {
+        int[] r = TaskPromptService.srcRange(20, 1000); // 한도 8000자, 하한 3200자
+        assertThat(r[0] + 1000).isEqualTo(4000);
+        assertThat(r[1] + 1000).isLessThan(5600);
     }
 }

@@ -22,7 +22,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.global.security.HeaderCurrentUserResolver;
 
 /** 콘솔 API 회사 분리: 로그인 없음 401, 역할 없음 403, 다른 회사 회차 404 */
-// 테스트 속도: 컨텍스트를 같이 쓰려고 공통 설정(ExamIntegrationTest)을 상속하도록 바꿈. 설정만 옮겼고 테스트 내용은 그대로
 class ConsoleAuthIntegrationTest extends ExamIntegrationTest {
 
     @Autowired MockMvc mvc;

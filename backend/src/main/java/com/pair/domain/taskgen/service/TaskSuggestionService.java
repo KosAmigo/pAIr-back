@@ -57,7 +57,7 @@ public class TaskSuggestionService {
     private static final Set<String> COMPETENCY_KEYS = RubricService.ITEMS.stream().map(RubricService.Item::key).collect(Collectors.toUnmodifiableSet());
     private static final String COMPETENCY_HELP = RubricService.ITEMS.stream().map(i -> i.key() + "(" + i.name() + ")").collect(Collectors.joining(", "));
 
-    /** 설계도 결함 유형 목록(resources/taskgen/flaw-types-dev.md·-biz.md, 2026-11-26 g7·g8)과 같은 이름. 일반 버그·일반 상식 함정은 뺐다 */
+    /** 설계도 결함 유형 목록(resources/taskgen/flaw-types-dev.md·-biz.md)과 같은 이름. 일반 버그·일반 상식 함정은 뺐다 */
     static final String DEV_TYPES = "경계 포함 여부, 업무 기준 시간대·마감, 회사 반올림·절사 규칙, 적용 순서, 포함·제외 기준, 업무 파일 형식";
     static final String BIZ_TYPES = "누계 대 월별 값, 실적 정의, 집계 기준, 단수 처리, 심사 지표 정의, 합산 기준(가중), 경계 포함 여부, 적용 순서";
 
@@ -150,7 +150,7 @@ public class TaskSuggestionService {
         if (count < 1 || count > MAX_MANY) throw new IllegalArgumentException("count 는 1~" + MAX_MANY + " 이어야 합니다.");
         if (types.size() != count) throw new IllegalArgumentException("함정 유형은 주제마다 하나씩 필요합니다.");
         checkRate(adminId);
-        List<String> seen = new ArrayList<>(); // 겹침 비교 대상: 기존 과제 제목·요약, 제외 목록, 이미 고른 주제
+        List<String> seen = new ArrayList<>();
         for (Task t : records.findTop50ByOrderByIdDesc()) {
             seen.add(t.getTitle());
             if (t.getSummary() != null && !t.getSummary().isBlank()) seen.add(t.getSummary());
@@ -174,7 +174,7 @@ public class TaskSuggestionService {
                 } catch (AiUnavailableException e) {
                     if (round == 0 && from == 0) throw e;
                     failed = true;
-                    break; // 첫 호출 뒤에 실패하면 받은 것만 쓴다
+                    break;
                 }
                 for (int k = 0; k < Math.min(part.size(), got.size()); k++) {
                     Suggestion s = got.get(k);

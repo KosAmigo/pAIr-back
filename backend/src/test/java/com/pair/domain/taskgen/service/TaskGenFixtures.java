@@ -159,6 +159,7 @@ final class TaskGenFixtures {
         final AtomicInteger calls = new AtomicInteger();
         volatile boolean bugCaught = true;
         volatile long millis = 100;
+        volatile String failMessage = "x";
 
         @Override
         public RunResult run(Map<String, String> sources) {
@@ -166,7 +167,7 @@ final class TaskGenFixtures {
             boolean hidden = sources.keySet().stream().anyMatch(k -> k.contains("Hidden"));
             boolean fixed = sources.values().stream().anyMatch(v -> v.contains("FIXED"));
             if (!hidden || fixed || !bugCaught) return new RunResult(true, List.of(), hidden ? 3 : 2, 0, List.of(), List.of(), millis);
-            return new RunResult(true, List.of(), 1, 2, List.of(new TestCase("shop.HiddenCartTest.couponOnce", false, "x")), List.of(), millis);
+            return new RunResult(true, List.of(), 1, 2, List.of(new TestCase("shop.HiddenCartTest.couponOnce", false, failMessage)), List.of(), millis);
         }
 
         @Override

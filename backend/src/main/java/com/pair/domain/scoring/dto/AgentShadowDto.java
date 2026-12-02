@@ -3,7 +3,7 @@ package com.pair.domain.scoring.dto;
 import java.util.List;
 
 /**
- * 채점 에이전트 그림자 결과(리포트의 agentShadow). 점수에는 쓰지 않고 기존 판정과 비교하려고 남긴다.
+ * 점수에는 쓰지 않고 기존 판정과 비교하려고 남기는 그림자 결과(리포트의 agentShadow).
  * decided 가 아니면 checks 는 비고 reason 에 못 한 이유가 있다(예산 초과, 모델 호출 실패, 오류).
  * costUsd 는 pair.pricing 가격으로 센 값(캐시 할인 없음). millis 는 에이전트 실행 시간.
  */

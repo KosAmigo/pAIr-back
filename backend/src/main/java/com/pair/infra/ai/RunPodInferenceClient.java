@@ -206,7 +206,7 @@ public class RunPodInferenceClient implements InferenceClient {
     void close() {
         WebSocket ws = socket.getAndSet(null);
         if (ws != null) try { ws.sendClose(WebSocket.NORMAL_CLOSURE, "shutdown").join(); }
-        catch (RuntimeException ignored) { }
+        catch (RuntimeException e) { log.debug("Inference stream close failed on shutdown: {}", e.toString()); }
     }
 
     private static final class InferenceRequestException extends RuntimeException {

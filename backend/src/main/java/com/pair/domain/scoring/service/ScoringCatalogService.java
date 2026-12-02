@@ -31,7 +31,6 @@ public class ScoringCatalogService {
     private final PromptVersionRepository versions;
     private final TransactionTemplate tx;
 
-    /** RubricService.key(check) → check_id */
     private Map<String, Long> checkIds;
 
     public ScoringCatalogService(RubricItemRepository items, RubricCheckRepository checks,
@@ -49,7 +48,6 @@ public class ScoringCatalogService {
         syncRubric();
     }
 
-    /** 항목과 체크를 DB 에 맞추고 check_id 표를 만든다. */
     public synchronized void syncRubric() {
         checkIds = tx.execute(status -> {
             for (int i = 0; i < RubricService.ITEMS.size(); i++) {
@@ -71,7 +69,7 @@ public class ScoringCatalogService {
         });
     }
 
-    /** 체크 키(RubricService.key, 예: U1, D1-dev)의 check_id. 아직 맞추지 않았으면 먼저 맞춘다. */
+    /** 아직 맞추지 않았으면 먼저 맞춘다. */
     public synchronized long checkId(String key) {
         if (checkIds == null) syncRubric();
         Long id = checkIds.get(key);
@@ -79,7 +77,7 @@ public class ScoringCatalogService {
         return id;
     }
 
-    /** 프롬프트 버전의 DB version_id. 버전은 PromptVersionStateRepository 가 DB 에 저장하므로 name(버전 id)으로 행 id 만 찾는다. */
+    /** name(버전 id)으로 행 id 를 찾는다. */
     public long versionId(PromptVersionStateDto v) {
         return versions.findFirstByNameOrderByIdAsc(v.id()).map(PromptVersion::getId)
                 .orElseThrow(() -> new IllegalStateException("DB 에 없는 프롬프트 버전입니다: " + v.id()));

@@ -35,9 +35,9 @@ public final class JobCallService {
     private final Map<String, AtomicInteger> counters = new ConcurrentHashMap<>();
     private final AtomicInteger reused = new AtomicInteger();
     private final DoubleAdder cost = new DoubleAdder();
-    private final BatchCallService window; // 배치(BATCH) 작업이면 모델 호출을 맡길 창구, 아니면 null
+    private final BatchCallService window;
     private final Instant deadlineAt;
-    private volatile String directForRest; // 마감이 모자라 이후 호출을 모두 바로 호출로 돌리는 중이면 그 이유(deadline)
+    private volatile String directForRest;
 
     public JobCallService(String jobId, TaskGenCallRepository repo, ObjectMapper json) {
         this(jobId, repo, json, null, null);
@@ -70,7 +70,7 @@ public final class JobCallService {
         return directForRest != null;
     }
 
-    @SuppressWarnings("SameParameterValue") // 이유 값은 호출하는 쪽(StageCallService)이 정한다
+    @SuppressWarnings("SameParameterValue")
     void goDirectForRest(String reason) {
         if (directForRest == null) directForRest = reason;
     }
@@ -134,19 +134,19 @@ public final class JobCallService {
      * via 가 BATCH 면 배치로 받은 결과. 같은 자리(작업, 해시, nth)에 배치 대기(PENDING) 행이 있으면 그 행을 DONE 으로 바꾼다
      * (대기 초과로 배치에서 빼고 바로 부른 결과도 같은 행에 들어간다)
      */
-    void save(String hash, int nth, String stage, String label, String model, Object value, long inputTokens, long outputTokens, String via, long waitedMs) {
+    void save(String hash, int nth, String stage, String label, String model, Object value, long inputTokens, long outputTokens, long cachedInputTokens, String via, long waitedMs) {
         try {
             String vendor = vendorOrEmpty(model);
             String result = json.writeValueAsString(value);
             var existing = repo.findByJobIdAndInputHashAndNth(jobId, hash, nth);
             if (existing.isPresent()) {
                 TaskGenCall c = existing.get();
-                c.done(via, vendor, result, inputTokens, outputTokens, 0, waitedMs);
+                c.done(via, vendor, result, inputTokens, outputTokens, cachedInputTokens, waitedMs);
                 repo.save(c);
                 return;
             }
             TaskGenCall c = new TaskGenCall(UUID.randomUUID().toString(), jobId, hash, nth, stage, label, vendor, result, inputTokens, outputTokens, Instant.now());
-            if (!StageUsageDto.DIRECT.equals(via) || waitedMs > 0) c.done(via, vendor, result, inputTokens, outputTokens, 0, waitedMs);
+            if (!StageUsageDto.DIRECT.equals(via) || waitedMs > 0) c.done(via, vendor, result, inputTokens, outputTokens, cachedInputTokens, waitedMs);
             repo.save(c);
         } catch (Exception e) {
             log.warn("호출 결과를 저장하지 못했습니다(생성은 계속): {}", e.getMessage());

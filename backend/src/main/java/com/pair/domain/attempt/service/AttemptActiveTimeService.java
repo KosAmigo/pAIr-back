@@ -43,7 +43,7 @@ public class AttemptActiveTimeService {
 
     private long elapsed(Attempt a, Instant now) {
         if (counts(a)) return a.activeElapsed(now, MAX_GAP);
-        // 제출했거나 실전 응시는 예전처럼 시작부터 제출(또는 지금)까지
+        // 제출했거나 실전 응시는 시작부터 제출(또는 지금)까지
         Instant end = a.getSubmittedAt() != null ? a.getSubmittedAt() : now;
         return Duration.between(a.getStartedAt(), end).toSeconds();
     }

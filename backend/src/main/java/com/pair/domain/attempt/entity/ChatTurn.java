@@ -17,7 +17,7 @@ import lombok.Getter;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
-/** AI 대화 한 턴 (ERD chat_turns). role 은 USER / AI */
+/** role 은 USER / AI */
 @Entity
 @Table(name = "chat_turns", uniqueConstraints = @UniqueConstraint(columnNames = {"attempt_id", "turn_no"}))
 @Getter

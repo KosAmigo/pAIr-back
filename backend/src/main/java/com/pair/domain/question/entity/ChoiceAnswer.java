@@ -12,7 +12,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 객관식 답변: 고른 보기 하나가 한 행 (ERD choice_answers) */
+/** 고른 보기 하나가 한 행 */
 @Entity
 @Table(name = "choice_answers")
 @IdClass(ChoiceAnswer.Key.class)
