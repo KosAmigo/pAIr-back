@@ -11,5 +11,20 @@ public record EnvCheckFailureResponse(Long participantId, String name, String em
         List<Item> failed, boolean noticeSent) {
 
     /** 실패한 점검 항목 (id 는 점검 항목 코드, detail 은 점검이 남긴 사유) */
-    public record Item(String id, String label, String detail) {}
+    public record Item(String id, String label, String detail, Channel channel) {}
+
+    /** 실패가 난 점검 채널. 점검 JSON 의 reportKey 쪽 항목에서 왔다 (WEBCAM = pc, PHONE = phone) */
+    public enum Channel {
+        WEBCAM("pc"), PHONE("phone");
+
+        private final String reportKey;
+
+        Channel(String reportKey) {
+            this.reportKey = reportKey;
+        }
+
+        public String reportKey() {
+            return reportKey;
+        }
+    }
 }
