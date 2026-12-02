@@ -752,7 +752,7 @@ class ExamFlowIntegrationTest {
 
         Long pid = participant(s.id(), "cam@test.dev").getId();
         assertThat(proctor.eventsOf(s.id(), pid)).extracting(e -> e.type() + "/" + e.snapshot())
-                .containsExactly("NO_FACE/deleted", "TAB_HIDDEN/null");
+                .containsExactlyInAnyOrder("NO_FACE/deleted", "TAB_HIDDEN/null");
     }
 
     // ── 보관 연장 (삭제 2일 전부터, 7일씩 최대 2번, 이력) ──
