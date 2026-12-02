@@ -165,9 +165,12 @@ public class TranslationService {
         List<DevDraftDto.FileDraft> hidden = nz(t.hiddenTests()).stream().filter(f -> f != null).toList();
         List<DevDraftDto.AltSolution> alts = keepNotes(nz(java.altSolutions()), nz(t.altSolutions()));
         List<DevDraftDto.WrongFix> wrongs = keepReasons(nz(java.wrongFixes()), nz(t.wrongFixes()));
-        return new DevDraftDto(java.title(), java.summary(), java.code(), java.category(), java.description(), java.requirements(), java.answer(),
+        DevDraftDto assembled = new DevDraftDto(java.title(), java.summary(), java.code(), java.category(), java.description(), java.requirements(), java.answer(),
                 files, hidden, nz(t.solution()).stream().filter(f -> f != null).toList(), java.difficulty(), java.competencies(), java.trapKeywords(),
                 wrongs, java.taskFollowUp(), alts, java.judgmentPoints(), flaws(java, hidden));
+        // 요구사항의 "만들 기능" 시그니처·매개변수·예시 이름과 설명의 메서드 이름을 그 언어판 코드 이름으로(글 자체는 번역하지 않는다)
+        SourceLanguage lang = SourceLanguage.of(nz(t.files()).stream().filter(f -> f != null && f.path() != null).map(DevDraftDto.FileDraft::path).toList());
+        return VariantTextService.localize(assembled, lang);
     }
 
     private static List<DevDraftDto.AltSolution> keepNotes(List<DevDraftDto.AltSolution> original, List<DevDraftDto.AltSolution> translated) {
