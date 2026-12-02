@@ -737,8 +737,7 @@ class ExamFlowIntegrationTest {
         SessionSummaryResponse s = createSession(110L, true);
         String token = startWithConsent(s, "cam@test.dev");
 
-        var view = proctor.record(token, camEvent(s.startsAt().plusSeconds(30), "data:image/jpeg;base64,"
-                + Base64.getEncoder().encodeToString(JPEG)));
+        var view = seedCam(s, "cam@test.dev", ProctorEvent.Type.NO_FACE, s.startsAt().plusSeconds(30), null, true);
         proctor.record(token, new ProctorEventRequest(ProctorEvent.Type.TAB_HIDDEN, ProctorEvent.Source.BROWSER,
                 s.startsAt().plusSeconds(40), 1200, null, null, null));
 
@@ -753,7 +752,7 @@ class ExamFlowIntegrationTest {
 
         Long pid = participant(s.id(), "cam@test.dev").getId();
         assertThat(proctor.eventsOf(s.id(), pid)).extracting(e -> e.type() + "/" + e.snapshot())
-                .containsExactly("NO_FACE/deleted", "TAB_HIDDEN/null");
+                .containsExactlyInAnyOrder("NO_FACE/deleted", "TAB_HIDDEN/null");
     }
 
     // ── 보관 연장 (삭제 2일 전부터, 7일씩 최대 2번, 이력) ──
@@ -762,8 +761,8 @@ class ExamFlowIntegrationTest {
 
     private Long sessionWithPhoto() {
         SessionSummaryResponse s = createSession(140L, true);
-        String token = startWithConsent(s, "ext@test.dev");
-        proctor.record(token, camEvent(s.startsAt().plusSeconds(30), jpegB64()));
+        startWithConsent(s, "ext@test.dev");
+        seedCam(s, "ext@test.dev", ProctorEvent.Type.NO_FACE, s.startsAt().plusSeconds(30), null, true);
         return s.id();
     }
 
@@ -872,7 +871,7 @@ class ExamFlowIntegrationTest {
     void clipChannelRules() {
         SessionSummaryResponse s = createSession(153L, true);
         String token = startWithConsent(s, "clip4@test.dev");
-        proctor.record(token, eventWithId(s, "clip-evt-0004"));
+        phoneEvent(s, "clip4@test.dev", "clip-evt-0004");
 
         List<com.pair.domain.exam.dto.ClipFrameRequest> thirteen = new java.util.ArrayList<>();
         for (int i = 0; i < 13; i++) thirteen.add(frame(ProctorEvent.Source.PC_CAM, -8000 + i * 1000));
@@ -907,7 +906,7 @@ class ExamFlowIntegrationTest {
     void clipBodyLimit() {
         SessionSummaryResponse s = createSession(154L, true);
         String token = startWithConsent(s, "clip5@test.dev");
-        proctor.record(token, eventWithId(s, "clip-evt-0005"));
+        phoneEvent(s, "clip5@test.dev", "clip-evt-0005");
         // 사진을 사진당 한도보다 크게 보내 합이 2MB 를 넘는 요청은 받지 않는다 (12장 x 200KB = 약 3.2MB base64)
         List<com.pair.domain.exam.dto.ClipFrameRequest> frames = new java.util.ArrayList<>();
         for (int i = 0; i < 12; i++) {
@@ -921,9 +920,8 @@ class ExamFlowIntegrationTest {
         return new com.pair.domain.exam.dto.ClipFrameRequest(src, offsetMs, jpegB64());
     }
 
-    private ProctorEventRequest eventWithId(SessionSummaryResponse s, String clientId) {
-        return new ProctorEventRequest(ProctorEvent.Type.PHONE, ProctorEvent.Source.PHONE_CAM, s.startsAt().plusSeconds(60), 1500,
-                new BigDecimal("0.800"), null, null, clientId);
+    private com.pair.domain.exam.dto.ProctorEventResponse phoneEvent(SessionSummaryResponse s, String email, String clientId) {
+        return seedCam(s, email, ProctorEvent.Type.PHONE, s.startsAt().plusSeconds(60), clientId, false);
     }
 
     @Test
@@ -931,7 +929,7 @@ class ExamFlowIntegrationTest {
     void clipUploadAndView() {
         SessionSummaryResponse s = createSession(150L, true);
         String token = startWithConsent(s, "clip@test.dev");
-        var ev = proctor.record(token, eventWithId(s, "clip-evt-0001"));
+        var ev = phoneEvent(s, "clip@test.dev", "clip-evt-0001");
 
         var req = new com.pair.domain.exam.dto.ClipUploadRequest(List.of(
                 frame(ProctorEvent.Source.PC_CAM, 3000), frame(ProctorEvent.Source.PC_CAM, -8000), frame(ProctorEvent.Source.PC_CAM, -500)));
@@ -951,7 +949,7 @@ class ExamFlowIntegrationTest {
     void clipRejectsBadInput() {
         SessionSummaryResponse s = createSession(151L, true);
         String token = startWithConsent(s, "clip2@test.dev");
-        proctor.record(token, eventWithId(s, "clip-evt-0002"));
+        phoneEvent(s, "clip2@test.dev", "clip-evt-0002");
 
         assertThatThrownBy(() -> clips.upload(token, "clip-evt-0002", new com.pair.domain.exam.dto.ClipUploadRequest(
                 List.of(frame(ProctorEvent.Source.PC_CAM, -9000))))).hasMessageContaining("구간");
@@ -970,7 +968,7 @@ class ExamFlowIntegrationTest {
     void clipFollowsRetention() {
         SessionSummaryResponse s = createSession(152L, true);
         String token = startWithConsent(s, "clip3@test.dev");
-        var ev = proctor.record(token, eventWithId(s, "clip-evt-0003"));
+        var ev = phoneEvent(s, "clip3@test.dev", "clip-evt-0003");
         clips.upload(token, "clip-evt-0003", new com.pair.domain.exam.dto.ClipUploadRequest(List.of(frame(ProctorEvent.Source.PC_CAM, 0))));
 
         clock.set(s.endsAt().plus(Duration.ofDays(5)));
@@ -993,18 +991,33 @@ class ExamFlowIntegrationTest {
     }
 
     @Test
-    @DisplayName("사진 검증: JPEG 가 아니거나 브라우저 이벤트에 붙은 사진, 시험 시간 밖 이벤트는 거절")
+    @DisplayName("이벤트 검증: 브라우저 이벤트에는 사진을 붙일 수 없고, 시험 시간 밖 이벤트는 거절")
     void proctorEventValidation() {
         SessionSummaryResponse s = createSession(111L, true);
         String token = startWithConsent(s, "val@test.dev");
-        String png = Base64.getEncoder().encodeToString(new byte[] {(byte) 0x89, 'P', 'N', 'G'});
 
-        assertThatThrownBy(() -> proctor.record(token, camEvent(s.startsAt(), png))).hasMessageContaining("JPEG");
         assertThatThrownBy(() -> proctor.record(token, new ProctorEventRequest(ProctorEvent.Type.TAB_HIDDEN,
                 ProctorEvent.Source.BROWSER, s.startsAt(), 0, null, null, Base64.getEncoder().encodeToString(JPEG))))
                 .hasMessageContaining("브라우저 이벤트");
-        assertThatThrownBy(() -> proctor.record(token, camEvent(s.startsAt().minus(Duration.ofHours(1)), null)))
+        assertThatThrownBy(() -> proctor.record(token, browserEvent(s.startsAt().minus(Duration.ofHours(1)))))
                 .hasMessageContaining("시험 시간 밖");
+    }
+
+    @Test
+    @DisplayName("서버 추론을 끈 회차는 응시자 PC 가 보내는 카메라 이벤트를 받지 않고, 브라우저 이벤트만 기록한다")
+    void cameraEventsRejectedWhenServerVisionOff() {
+        SessionSummaryResponse s = createSession(143L, true);
+        String token = startWithConsent(s, "browser-only@test.dev");
+        Long pid = participant(s.id(), "browser-only@test.dev").getId();
+        Instant at = s.startsAt().plusSeconds(30);
+
+        for (var type : List.of(ProctorEvent.Type.NO_FACE, ProctorEvent.Type.PHONE, ProctorEvent.Type.HANDS_OUT)) {
+            var source = type.source();
+            assertThatThrownBy(() -> proctor.record(token, new ProctorEventRequest(type, source, at, 2100, null, null, null)))
+                    .hasMessageContaining("브라우저 이벤트만");
+        }
+        assertThat(proctor.record(token, browserEvent(at)).id()).isNotNull();
+        assertThat(proctor.eventsOf(s.id(), pid)).extracting(e -> e.type().name()).containsExactly("TAB_HIDDEN");
     }
 
     @Test
@@ -1014,8 +1027,8 @@ class ExamFlowIntegrationTest {
         String token = startWithConsent(s, "missing@test.dev");
         Instant at = s.startsAt().plusSeconds(30);
 
-        var noPhoto = proctor.record(token, camEvent(at, null));
-        var withPhoto = proctor.record(token, camEvent(at, Base64.getEncoder().encodeToString(JPEG)));
+        var noPhoto = seedCam(s, "missing@test.dev", ProctorEvent.Type.NO_FACE, at, null, false);
+        var withPhoto = seedCam(s, "missing@test.dev", ProctorEvent.Type.NO_FACE, at, null, true);
         var browser = proctor.record(token, new ProctorEventRequest(ProctorEvent.Type.TAB_HIDDEN,
                 ProctorEvent.Source.BROWSER, at, 0, null, null, null));
 
@@ -1025,48 +1038,18 @@ class ExamFlowIntegrationTest {
     }
 
     @Test
-    @DisplayName("사진 상한(300장)을 넘은 이벤트는 남기되 사유(LIMIT_EXCEEDED)를 기록한다")
-    void snapshotLimitRecordsReason() {
-        SessionSummaryResponse s = createSession(142L, true);
-        String token = startWithConsent(s, "limit@test.dev");
-        Long pid = participant(s.id(), "limit@test.dev").getId();
-        Instant at = s.startsAt().plusSeconds(30);
-        String photo = Base64.getEncoder().encodeToString(JPEG);
-
-        for (int i = 0; i < 300; i++) {
-            var req = new ProctorEventRequest(ProctorEvent.Type.NO_FACE, ProctorEvent.Source.PC_CAM, at, 2100, null, null, photo,
-                    String.format("evt-%04d-limit", i));
-            assertThat(proctor.record(token, req).snapshot()).isEqualTo("ok");
-        }
-        var over = proctor.record(token, new ProctorEventRequest(ProctorEvent.Type.NO_FACE, ProctorEvent.Source.PC_CAM, at, 2100,
-                null, null, photo, "evt-9999-limit"));
-
-        assertThat(over.snapshot()).isNull();
-        assertThat(over.snapshotMissing()).isEqualTo("LIMIT_EXCEEDED");
-        assertThat(proctor.eventsOf(s.id(), pid)).hasSize(301);
-    }
-
-    @Test
-    @DisplayName("같은 clientId 로 다시 보내면 이벤트를 또 만들지 않고, 사진이 빠졌었다면 같은 이벤트에 연결한다")
+    @DisplayName("같은 clientId 로 다시 보내면 이벤트를 또 만들지 않는다")
     void resendWithSameClientIdKeepsOneEvent() {
         SessionSummaryResponse s = createSession(140L, true);
         String token = startWithConsent(s, "resend@test.dev");
         Long pid = participant(s.id(), "resend@test.dev").getId();
         Instant at = s.startsAt().plusSeconds(30);
 
-        var noPhoto = new ProctorEventRequest(ProctorEvent.Type.NO_FACE, ProctorEvent.Source.PC_CAM, at, 2100, null, null, null, "evt-0001-aaaa");
-        var withPhoto = new ProctorEventRequest(ProctorEvent.Type.NO_FACE, ProctorEvent.Source.PC_CAM, at, 2100, null, null,
-                Base64.getEncoder().encodeToString(JPEG), "evt-0001-aaaa");
-
-        var first = proctor.record(token, noPhoto);
-        assertThat(first.snapshot()).isNull();
-        var second = proctor.record(token, withPhoto);
-        var third = proctor.record(token, withPhoto); // 사진이 이미 붙었으면 그대로
+        var request = new ProctorEventRequest(ProctorEvent.Type.TAB_HIDDEN, ProctorEvent.Source.BROWSER, at, 1200, null, null, null, "evt-0001-aaaa");
+        var first = proctor.record(token, request);
+        var second = proctor.record(token, request);
 
         assertThat(second.id()).isEqualTo(first.id());
-        assertThat(third.id()).isEqualTo(first.id());
-        assertThat(second.snapshot()).isEqualTo("ok");
-        assertThat(proctor.snapshot(s.id(), first.id())).isEqualTo(JPEG);
         assertThat(proctor.eventsOf(s.id(), pid)).hasSize(1);
     }
 
@@ -1076,8 +1059,8 @@ class ExamFlowIntegrationTest {
         SessionSummaryResponse s = createSession(141L, true);
         String token = startWithConsent(s, "skew@test.dev");
 
-        var early = proctor.record(token, camEvent(s.startsAt().minus(Duration.ofMinutes(3)), null));
-        var future = proctor.record(token, camEvent(clock.instant().plus(Duration.ofMinutes(3)), null));
+        var early = proctor.record(token, browserEvent(s.startsAt().minus(Duration.ofMinutes(3))));
+        var future = proctor.record(token, browserEvent(clock.instant().plus(Duration.ofMinutes(3))));
 
         assertThat(early.startedAt()).isEqualTo(s.startsAt());
         assertThat(future.startedAt()).isEqualTo(clock.instant());
@@ -1091,17 +1074,17 @@ class ExamFlowIntegrationTest {
         Instant at = s.endsAt().minusSeconds(10);
 
         clock.set(s.endsAt().plus(Duration.ofMinutes(20)));
-        assertThat(proctor.record(token, camEvent(at, null)).id()).isNotNull();
+        assertThat(proctor.record(token, browserEvent(at)).id()).isNotNull();
         clock.set(s.endsAt().plus(Duration.ofMinutes(31)));
-        assertThatThrownBy(() -> proctor.record(token, camEvent(at, null))).hasMessageContaining("끝난 시험");
+        assertThatThrownBy(() -> proctor.record(token, browserEvent(at))).hasMessageContaining("끝난 시험");
     }
 
     @Test
     @DisplayName("담당자 판정: OK/SUSPECT 를 남기고 메모·판정자·시각을 기록, 지우면 미확인으로 돌아간다")
     void reviewEvent() {
         SessionSummaryResponse s = createSession(120L, true);
-        String token = startWithConsent(s, "review@test.dev");
-        var ev = proctor.record(token, camEvent(s.startsAt(), null));
+        startWithConsent(s, "review@test.dev");
+        var ev = seedCam(s, "review@test.dev", ProctorEvent.Type.NO_FACE, s.startsAt(), null, false);
 
         var suspect = proctor.review(s.id(), ev.id(), ProctorEvent.Review.SUSPECT, " 휴대폰 보임 ", 7L);
         assertThat(suspect.review()).isEqualTo(ProctorEvent.Review.SUSPECT);
@@ -1131,7 +1114,7 @@ class ExamFlowIntegrationTest {
         var open = eventRepo.countUnreviewedBySessionIds(List.of(s.id()));
         assertThat(open).isEmpty(); // 브라우저 이벤트만 있으면 미확인 0건
 
-        proctor.record(token, camEvent(s.startsAt().plusSeconds(60), null));
+        seedCam(s, "browser-review@test.dev", ProctorEvent.Type.NO_FACE, s.startsAt().plusSeconds(60), null, false);
         assertThat(eventRepo.countUnreviewedBySessionIds(List.of(s.id()))).singleElement().extracting(ProctorEventRepository.SessionOpenCount::getOpen).isEqualTo(1L);
     }
 
@@ -1139,8 +1122,8 @@ class ExamFlowIntegrationTest {
     @DisplayName("다른 회차 번호로는 사진을 볼 수 없다")
     void snapshotBelongsToSession() {
         SessionSummaryResponse s = createSession(112L, true);
-        String token = startWithConsent(s, "own@test.dev");
-        var view = proctor.record(token, camEvent(s.startsAt(), Base64.getEncoder().encodeToString(JPEG)));
+        startWithConsent(s, "own@test.dev");
+        var view = seedCam(s, "own@test.dev", ProctorEvent.Type.NO_FACE, s.startsAt(), null, true);
 
         assertThatThrownBy(() -> proctor.snapshot(s.id() + 999, view.id())).isInstanceOf(NoSuchElementException.class);
     }
@@ -1158,7 +1141,7 @@ class ExamFlowIntegrationTest {
         writeReport(entry.info(a).attempts().get(TASK), 80);
         writeReport(entry.info(b).attempts().get(TASK), 80);
         writeReport(entry.info(c).attempts().get(TASK), 55);
-        proctor.record(c, camEvent(s.startsAt().plusSeconds(5), Base64.getEncoder().encodeToString(JPEG)));
+        seedCam(s, "c@test.dev", ProctorEvent.Type.NO_FACE, s.startsAt().plusSeconds(5), null, true);
 
         SessionResultService.Result r = results.result(s.id());
 
@@ -1221,9 +1204,25 @@ class ExamFlowIntegrationTest {
         return new ConsentRequest("v1", json.createObjectNode().put("camera", "pass"));
     }
 
-    private static ProctorEventRequest camEvent(Instant at, String snapshot) {
-        return new ProctorEventRequest(ProctorEvent.Type.NO_FACE, ProctorEvent.Source.PC_CAM, at, 2100,
-                new BigDecimal("0.910"), null, snapshot);
+    private static ProctorEventRequest browserEvent(Instant at) {
+        return new ProctorEventRequest(ProctorEvent.Type.TAB_HIDDEN, ProctorEvent.Source.BROWSER, at, 1200, null, null, null);
+    }
+
+    /**
+     * 카메라 이벤트를 넣는다. 서버 추론을 끈 회차는 응시자 PC 가 보내는 카메라 이벤트를 받지 않으므로,
+     * 추론 서버가 저장한 것처럼 저장소에 직접 넣는다 (보관·증거 구간·판정·결과 시험용). photo 가 true 면 대표 사진도 붙인다.
+     */
+    private com.pair.domain.exam.dto.ProctorEventResponse seedCam(SessionSummaryResponse s, String email, ProctorEvent.Type type,
+            Instant at, String clientId, boolean photo) {
+        ExamParticipant p = participant(s.id(), email);
+        ProctorEvent e = eventRepo.save(new ProctorEvent(p.getId(), type, at, 2100, new BigDecimal("0.910"), null, clock.instant()));
+        e.assignClientId(clientId);
+        if (photo) {
+            String key = SnapshotStorage.keyOf(s.id(), e.getId());
+            storage.put(key, JPEG);
+            e.attachSnapshot(key, JPEG.length);
+        }
+        return com.pair.domain.exam.dto.ProctorEventResponse.from(eventRepo.save(e));
     }
 
     private void writeReport(String attemptId, int total) {
