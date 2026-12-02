@@ -774,39 +774,73 @@ public final class BizCheckService {
     static final int MAX_PARAGRAPH = 300;
     /** 같은 문장 시작(날짜·불릿 뺀 앞 두 단어)이 이만큼 되풀이되면 표로 써야 하는 목록 */
     static final int MAX_SAME_START = 4;
-    private static final Pattern LEADING_DATE = Pattern.compile("^(\\d{4}[-.]\\d{1,2}[-.]\\d{1,2}|\\d{1,2}월\\s*\\d{1,2}일)\\s*");
+    /**
+     * 문장 앞의 날짜·시각(시작어로 세지 않는다): 2026-03-05, 2026.3.5., 2026년 3월 5일, 2026년, 3월 5일, 10월, 14:30, 뒤따르는 조사(에·에는·부터·까지·자로·기준)와 쉼표까지.
+     * 2026-12-02: "2026-03-05에 …"가 "에 …" 11번, "2026년 …" 4번으로 잡혀 날짜로 시작한 기록 줄이 반복으로 걸렸다
+     */
+    static final Pattern LEADING_DATE = Pattern.compile("^(\\d{4}[-.]\\s?\\d{1,2}[-.]\\s?\\d{1,2}\\.?|\\d{4}년(\\s*\\d{1,2}월)?(\\s*\\d{1,2}일)?|\\d{1,2}월(\\s*\\d{1,2}일)?)?"
+            + "(\\s*\\d{1,2}:\\d{2})?(?<=\\S)(에는|에|부터|까지|자로|자|기준으로|기준)?,?\\s*");
+
+    /** 검사가 세는 문장 하나: 문장 글(불릿·굵게 표시 뺌), 앞 두 단어, 주어(첫 단어에서 조사 뺌), 사람 주어인지 */
+    record Opening(String sentence, String start, String subject, boolean person) {}
+
+    /** 문서 쪽들에서 시작어를 세는 문장(소제목·표 줄·20자 미만·세 단어 미만 뺌) */
+    static List<Opening> openings(List<String> pages) {
+        List<Opening> out = new ArrayList<>();
+        for (String page : pages) {
+            for (String raw : page.split("\\R")) {
+                String t = raw.strip().replaceFirst("^-\\s+", "").replace("**", "");
+                if (t.isEmpty() || t.startsWith("#") || t.startsWith("|")) continue;
+                for (String sentence : t.split("(?<=[.!?])\\s+")) {
+                    String body = leadingDateStripped(sentence.strip());
+                    String[] w = body.split("\\s+");
+                    if (w.length < 3 || sentence.length() < 20) continue;
+                    out.add(new Opening(sentence.strip(), w[0] + " " + w[1], w[0].replaceFirst("(은|는|이|가|을|를|의|도)$", ""), PERSON_SUBJECT.matcher(body).find()));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** 문장 앞 날짜·시각을 뺀 글(날짜만 있는 문장은 그대로) */
+    static String leadingDateStripped(String sentence) {
+        Matcher m = LEADING_DATE.matcher(sentence);
+        if (!m.find() || m.end() == 0 || m.group(1) == null && m.group(5) == null) return sentence;
+        String rest = sentence.substring(m.end());
+        return rest.isBlank() ? sentence : rest;
+    }
 
     /** 문서의 문제(긴 문단, 같은 시작 문장 반복, 사람 주어 문장 반복, 모두 같은 기한 표), 없으면 null */
     static String shapeProblem(List<String> pages) {
-        List<String> starts = new ArrayList<>();
-        List<String> subjects = new ArrayList<>();
-        int personLed = 0;
         for (String page : pages) {
             for (String raw : page.split("\\R")) {
                 String t = raw.strip().replaceFirst("^-\\s+", "").replace("**", "");
                 if (t.isEmpty() || t.startsWith("#") || t.startsWith("|")) continue;
                 if (t.length() > MAX_PARAGRAPH) return "한 문단이 " + t.length() + "자로 깁니다(" + MAX_PARAGRAPH + "자 이내로 문단을 나누고 하위 항목은 가. 나. 로): " + shorten(t);
-                for (String sentence : t.split("(?<=[.!?])\\s+")) {
-                    String body = LEADING_DATE.matcher(sentence.strip()).replaceFirst("");
-                    String[] w = body.split("\\s+");
-                    if (w.length < 3 || sentence.length() < 20) continue;
-                    starts.add(w[0] + " " + w[1]);
-                    subjects.add(w[0].replaceFirst("(은|는|이|가|을|를|의|도)$", ""));
-                    if (PERSON_SUBJECT.matcher(body).find()) personLed++;
-                }
             }
             String same = sameDeadline(page);
             if (same != null) return same;
         }
+        return startProblem(openings(pages));
+    }
+
+    /** 같은 시작어·사람 주어 반복 문제, 없으면 null */
+    static String startProblem(List<Opening> openings) {
+        long personLed = openings.stream().filter(Opening::person).count();
         if (personLed >= MAX_PERSON_START) return "\"이름 직급이/가 …\"로 시작하는 문장이 " + personLed + "개 되풀이됩니다(사실·수치·항목을 주어로 쓰기: \"집행률 96%, 목표 대비 4%p 미달\")";
-        for (var list : List.of(starts, subjects)) {
+        return repeatedStarts(openings).entrySet().stream().findFirst()
+                .map(e -> "\"" + e.getKey() + " …\"로 시작하는 문장이 " + e.getValue() + "개 되풀이됩니다(날짜·담당·내용 표로 쓰거나 문장 시작을 바꾸기)").orElse(null);
+    }
+
+    /** MAX_SAME_START 번 이상 되풀이된 시작어(앞 두 단어 먼저, 그다음 주어) → 횟수 */
+    static Map<String, Integer> repeatedStarts(List<Opening> openings) {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        for (Function<Opening, String> key : List.<Function<Opening, String>>of(Opening::start, Opening::subject)) {
             Map<String, Integer> count = new LinkedHashMap<>();
-            for (String k : list) count.merge(k, 1, Integer::sum);
-            for (var e : count.entrySet()) {
-                if (e.getValue() >= MAX_SAME_START) return "\"" + e.getKey() + " …\"로 시작하는 문장이 " + e.getValue() + "개 되풀이됩니다(날짜·담당·내용 표로 쓰거나 문장 시작을 바꾸기)";
-            }
+            for (Opening o : openings) count.merge(key.apply(o), 1, Integer::sum);
+            count.forEach((k, v) -> { if (v >= MAX_SAME_START) out.putIfAbsent(k, v); });
         }
-        return null;
+        return out;
     }
 
     /** 이름+직급+이/가·은/는으로 시작하는 문장("윤하늘 주임이 …"). 보고서가 모든 문장을 사람 주어로 쓰는 틀 */

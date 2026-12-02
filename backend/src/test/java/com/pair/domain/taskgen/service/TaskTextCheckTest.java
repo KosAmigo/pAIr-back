@@ -103,7 +103,7 @@ class TaskTextCheckTest {
         assertThat(r.detail()).contains("이 페이지는").contains("응시자가 작성하는 기획안에서").contains("AI 어시스턴트");
         assertThat(BizPipelineService.owners(r)).containsExactly(TaskPipelineService.Stage.WRITING);
         assertThat(TaskWritingService.writerFeedback(List.of(r), meta)).contains("실제 업무 문서").contains("고칠 문장");
-        assertThat(TaskPromptService.writingBizDoc(40, false, 2, 0)).contains("real company record").contains("candidate");
+        assertThat(TaskPromptService.WRITING_BIZ_DOC).contains("real company record").contains("candidate");
     }
 
     private static BlueprintDto withApi(List<String> api) {
@@ -512,6 +512,6 @@ class TaskTextCheckTest {
         assertThat(warn.level()).isEqualTo(com.pair.domain.taskgen.dto.GenCheckResultDto.WARN);
         assertThat(warn.needsRegeneration()).isFalse();
         assertThat(warn.detail()).contains("4개").contains("펼쳤다").doesNotContain("수수료는 10퍼센트");
-        assertThat(TaskPromptService.writingBizDoc(40, false, 2, 0)).contains("carries a fact, number, judgment or request").contains("서류를 펼쳤다");
+        assertThat(TaskPromptService.WRITING_BIZ_DOC).contains("carries a fact, number, judgment or request").contains("서류를 펼쳤다");
     }
 }

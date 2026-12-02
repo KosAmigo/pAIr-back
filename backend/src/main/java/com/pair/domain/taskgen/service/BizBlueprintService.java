@@ -187,13 +187,7 @@ final class BizBlueprintService {
             bad.add("사실 문장 " + restated + "개가 CSV 칸 값을 그대로 옮겨 적었습니다(" + MAX_CSV_RESTATED_FACTS + "개까지). 항목별 값은 CSV에만 두고, 문서에는 기준·기록·지난 합계만 쓰세요");
         }
         // 4. 근거·판단·사례로 쓰이지 않는 배경 사실은 적게(사람 행동만 적은 군더더기로 분량을 채우지 않는다)
-        Set<String> used = new LinkedHashSet<>();
-        nz(b.flaws()).forEach(f -> used.add(GenTextService.norm(f.evidence())));
-        nz(b.cases()).forEach(c -> used.add(GenTextService.norm(c.basis())));
-        for (var j : nz(b.judgments())) {
-            used.add(GenTextService.norm(j.basis()));
-            nz(j.options()).forEach(o -> used.add(GenTextService.norm(o.fact())));
-        }
+        Set<String> used = usedFactTexts(b);
         List<BlueprintDto.Fact> background = nz(b.facts()).stream().filter(f -> !"description".equals(f.place()) && !used.contains(GenTextService.norm(f.text()))).toList();
         Set<String> items = itemNames(b);
         long noNumber = background.stream().filter(f -> BizNumbersService.numbers(f.text()).isEmpty() && items.stream().noneMatch(f.text()::contains)).count();
@@ -222,6 +216,18 @@ final class BizBlueprintService {
         return bad;
     }
 
+    /** 근거·판단·사례로 쓰이는 사실 문장(norm). 여기 없는 문서 사실이 배경 사실이다 */
+    static Set<String> usedFactTexts(BlueprintDto b) {
+        Set<String> used = new LinkedHashSet<>();
+        nz(b.flaws()).forEach(f -> used.add(GenTextService.norm(f.evidence())));
+        nz(b.cases()).forEach(c -> used.add(GenTextService.norm(c.basis())));
+        for (var j : nz(b.judgments())) {
+            used.add(GenTextService.norm(j.basis()));
+            nz(j.options()).forEach(o -> used.add(GenTextService.norm(o.fact())));
+        }
+        return used;
+    }
+
     /** CSV 의 글 칸(항목 이름: 사업·주방·모임 이름). 이 이름이 든 배경 사실은 기록 대상이 있는 사실로 본다(기준 문서 5장 "숫자나 항목 이름이 없는 배경 문장") */
     static Set<String> itemNames(BlueprintDto b) {
         Set<String> out = new LinkedHashSet<>();
@@ -239,16 +245,53 @@ final class BizBlueprintService {
         Set<String> trap = new LinkedHashSet<>();
         nz(b.flaws()).forEach(f -> trap.addAll(trapQuestionNames(b, f)));
         Set<String> cells = BizNumbersService.tableNumbers(b);
+        Set<String> criterionCells = criterionColumnNumbers(b);
         List<String> bad = new ArrayList<>();
         for (var c : nz(b.cases())) {
             if (c.judgment() || c.name() == null || trap.contains(c.name())) continue;
             Set<String> docValues = new LinkedHashSet<>(valueNumbers(c.basis()));
-            docValues.removeAll(cells);
+            Set<String> criteria = criterionValues(c.basis());
+            // 기준 말(기준·한도·단가·예산·이상·미만 …) 옆 값은 우연히 CSV 다른 칸과 같아도 문서 값이다(2026-12-02 paid-course: 기준액 4000000원이 한 강좌 매출 칸과 같아 오탐).
+            // 다만 CSV 에 기준·한도 열이 있고 그 열에 같은 값이 있으면 CSV 로 풀리므로 문서 값이 아니다
+            docValues.removeIf(n -> cells.contains(n) && (!criteria.contains(n) || criterionCells.contains(n)));
             if (docValues.isEmpty()) {
                 bad.add("사례 " + c.name() + " 의 근거 문장에 문서에만 있는 값(기준값·한도·단가·지난 합계)이 없습니다. CSV 칸만 읽거나 더하는 문항은 CSV 하나로 풀리니, 문서의 기준값과 CSV 값을 함께 써야 답이 나오게 바꾸세요: " + shorten(c.basis()));
             }
         }
         return bad;
+    }
+
+    /** 기준값을 말하는 낱말: 값 앞(12자 안)에 오거나 값 바로 뒤에 온다 */
+    private static final Pattern CRITERION_BEFORE = Pattern.compile("(기준|한도|상한|하한|단가|예산|목표|심사선|배정액|기준액|요건)[^.]{0,12}$");
+    private static final Pattern CRITERION_AFTER = Pattern.compile("^\\s*(원|%|퍼센트|개|건|명|시간|회|대|곳)?\\s*(이상|이하|미만|초과|까지|이내)");
+    private static final Pattern CRITERION_COLUMN = Pattern.compile("기준|한도|상한|하한|목표|단가|예산");
+
+    /** 기준 말과 붙어 있는 값 숫자("기준액은 4000000원", "80% 미만") */
+    static Set<String> criterionValues(String text) {
+        Set<String> out = new LinkedHashSet<>();
+        if (text == null) return out;
+        String t = BizNumbersService.maskDates(text);
+        Matcher m = VALUE_NUM.matcher(t);
+        while (m.find()) {
+            if (NOT_VALUE.matcher(t.substring(m.end())).find()) continue;
+            if (CRITERION_BEFORE.matcher(t.substring(0, m.start())).find() || CRITERION_AFTER.matcher(t.substring(m.end())).find()) {
+                out.add(new BigDecimal(m.group().replace(",", "")).stripTrailingZeros().toPlainString());
+            }
+        }
+        return out;
+    }
+
+    /** 이름에 기준·한도·목표 같은 말이 든 CSV 열의 숫자(이 열에 있는 기준값은 CSV 하나로 풀린다) */
+    private static Set<String> criterionColumnNumbers(BlueprintDto b) {
+        Set<String> out = new LinkedHashSet<>();
+        for (var t : nz(b.tables())) {
+            List<String> cols = nz(t.columns());
+            for (int i = 0; i < cols.size(); i++) {
+                if (cols.get(i) == null || !CRITERION_COLUMN.matcher(cols.get(i)).find()) continue;
+                for (var row : nz(t.rows())) if (i < row.size()) out.addAll(BizNumbersService.numbers(row.get(i)));
+            }
+        }
+        return out;
     }
 
     private static final Pattern EXCLUDE_VERB =Pattern.compile("제외|뺀|빼고|차감|제하|미포함|포함하지");

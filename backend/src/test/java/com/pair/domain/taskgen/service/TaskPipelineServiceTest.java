@@ -592,7 +592,7 @@ class TaskPipelineServiceTest {
         assertThat(bp).contains("records and observations").contains("Not a fact").contains("Fact: \"견적서").contains("one raw record line");
         assertThat(TaskPromptService.blueprint(false, 20, "깊이", false)).contains("must already pass on the flawed starter code");
         assertThat(TaskPromptService.WRITING_DEV).contains("write only background").contains("문자 그대로 취급한다");
-        assertThat(TaskPromptService.writingBizDoc(20, false, 2, 0)).contains("write only background");
+        assertThat(TaskPromptService.WRITING_BIZ_DOC).contains("write only background");
         assertThat(TaskPromptService.QUESTIONS_BIZ).contains("Do not put another question's value").contains("copy the given candidates exactly");
         assertThat(TaskPromptService.answerBiz("깊이")).contains("You write only the answer keys").doesNotContain("taskFollowUp");
         assertThat(TaskPromptService.answerDev(20)).contains("situation input values exactly");

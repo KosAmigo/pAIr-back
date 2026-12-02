@@ -69,7 +69,7 @@ final class FillerService {
 
     /** 파일 분량을 상한의 이 비율까지만 잡는다(모델이 목표보다 길게 쓰는 만큼의 여유) */
     private static final double FILLER_CAP_MARGIN = 0.9;
-    /** 파일마다 분량이 다른 입력들(BIZ: MaterialGateService.bizFillerChars) */
+    /** 파일마다 분량이 다른 입력들(BIZ: BizLengthService) */
     static List<String> inputs(BlueprintDto bp, Map<String, Integer> requested, String feedback) {
         return inputs(bp, requested, feedback, null);
     }

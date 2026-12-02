@@ -191,38 +191,6 @@ final class MaterialGateService {
         return Math.max(800, (int) Math.ceil(others / (double) count / 100.0) * 100);
     }
 
-    /**
-     * BIZ 관련 적은 자료 파일별 글자 수: 크기만 보고 필요한 파일을 고르지 못하게, 헷갈리는 자료는 필요한 파일 하나의 평균 분량으로 쓰고
-     * 나머지 관련 적은 자료가 자료 전체 목표(한도 1.7배)까지 남는 분량을 나눠 갖는다. 헷갈리는 자료만 있으면 모두 같은 분량(perFillerChars)
-     */
-    static Map<String, Integer> bizFillerChars(BlueprintDto bp, int neededChars, AiLimitsDto limits) {
-        Map<String, Integer> out = new java.util.LinkedHashMap<>();
-        if (bp.fillers() == null || bp.fillers().isEmpty()) return out;
-        List<BlueprintDto.Filler> confusing = bp.fillers().stream().filter(BlueprintDto.Filler::confusingFlag).toList();
-        List<BlueprintDto.Filler> plain = bp.fillers().stream().filter(f -> !f.confusingFlag()).toList();
-        int even = perFillerChars(bp, neededChars, limits);
-        if (confusing.isEmpty() || plain.isEmpty()) {
-            bp.fillers().forEach(f -> out.put(f.path(), even));
-            return out;
-        }
-        int neededCount = Math.max(1, bp.neededFiles() == null ? 1 : bp.neededFiles().size());
-        int avg = Math.max(800, (int) Math.round(neededChars / (double) neededCount / 100.0) * 100);
-        int target = (int) Math.ceil(limits.contextChars() * TOTAL_TARGET_RATIO);
-        // 필요한 문서는 3~8쪽인데 아무 관련 없는 필러는 20쪽 이상이라 분량으로 필요한 문서가 티 났다. 분량 범위를 겹치게:
-        // 헷갈리는 자료는 필요한 파일 평균의 1.5배, 그 밖의 필러는 평균의 2배까지만 쓰고, 그래도 전체 목표에 모자라면 필러 모두 같은 분량으로 나눈다(필러 수가 많을수록 상한 안에서 맞음)
-        int like = (int) Math.round(avg * LIKE_RATIO / 100.0) * 100;
-        int cap = (int) Math.round(avg * PLAIN_MAX_RATIO / 100.0) * 100;
-        int rest = Math.max(0, target - neededChars - like * confusing.size());
-        int each = (int) Math.ceil(rest / (double) plain.size() / 100.0) * 100;
-        if (each > cap) { // 상한으로는 전체 목표에 모자란다: 필러 모두 같은 분량으로 고르게 나눈다(분량 차이가 가장 작다)
-            for (var f : bp.fillers()) out.put(f.path(), even);
-            return out;
-        }
-        each = Math.max(800, each);
-        for (var f : bp.fillers()) out.put(f.path(), f.confusingFlag() ? Math.max(800, like) : each);
-        return out;
-    }
-
     private static String sizes(Map<String, String> materials, List<String> paths) {
         StringBuilder sb = new StringBuilder();
         for (String p : paths) {

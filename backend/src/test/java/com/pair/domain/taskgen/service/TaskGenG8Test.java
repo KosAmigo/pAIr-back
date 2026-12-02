@@ -101,7 +101,7 @@ class TaskGenG8Test {
         String biz = TaskPromptService.bizBlueprint(20, TaskPromptService.stageDepth(true, 20, true), true);
         assertThat(biz).contains("company definition").contains("Record that definition once").contains("B9 실적 정의").doesNotContain("B6 단위 환산");
         assertThat(TaskPromptService.WRITING_DEV).contains("never ask to review, check or compare existing methods");
-        assertThat(TaskPromptService.writingBizDoc(20, true, 2, 0)).contains("never name other materials").doesNotContain("회신해 주세요.\"(request");
+        assertThat(TaskPromptService.WRITING_BIZ_DOC).contains("never name other materials").doesNotContain("회신해 주세요.\"(request");
         assertThat(TaskPromptService.devBlueprint(20, TaskPromptService.stageDepth(false, 20, true), true)).contains("never the input condition that triggers the flaw");
     }
 }
