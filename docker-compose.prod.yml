@@ -39,6 +39,10 @@ x-backend: &backend
     # 종료 때 진행 중인 요청을 기다리는 시간(application.yml 의 기본값은 30초)
     PAIR_SHUTDOWN_TIMEOUT: 300s
     JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60"
+  # 배포 워크플로가 GitHub Variables 중 값이 있는 것만 써 둔 파일(추론 서버 GPU 순서·서버 추론 사용 여부, 비어 있을 수 있다).
+  # 손으로 띄울 때는 빈 파일을 만들어 둔다: touch vision.env
+  env_file:
+    - ./vision.env
   volumes:
     - ./application-secret.yml:/app/application-secret.yml:ro
     # 감독 사진·과제 파일을 로컬 저장소로 쓸 때(PAIR_SNAPSHOT_STORAGE=local, 기본)의 보관 폴더. S3 를 쓰면 비어 있다

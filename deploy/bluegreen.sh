@@ -41,7 +41,7 @@ SMOKE_CURL_ARGS="${SMOKE_CURL_ARGS---resolve $DOMAIN:443:127.0.0.1}"
 log() { echo "[bluegreen] $*"; }
 fail() { echo "::error::$*" >&2; exit "${2:-1}"; }
 
-touch .env "$TAGS_FILE"
+touch .env "$TAGS_FILE" vision.env  # vision.env: 추론 서버 설정(deploy.yml 이 써 둔다). 없으면 compose 가 시작하지 않아 빈 파일을 만든다
 compose() { docker compose --env-file .env --env-file .bluegreen.env "$@"; }  # PAIR_DIR 로 이동해 있어 상대 경로로 쓴다
 
 port_of() { case "$1" in blue) echo 8181 ;; green) echo 8182 ;; *) fail "알 수 없는 색: $1" ;; esac; }
