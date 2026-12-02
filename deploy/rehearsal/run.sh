@@ -44,6 +44,7 @@ cp -r "$ROOT/deploy/router" "$WORK/router"
 cp "$HERE/docker-compose.rehearsal.yml" "$WORK/docker-compose.rehearsal.yml"
 cp "$HERE/front.conf" "$WORK/rehearsal/front.conf"
 echo "GRAFANA_ADMIN_PASSWORD=x" > "$WORK/.env"
+: > "$WORK/vision.env"
 for spec in v0:v0:normal v1:v1:normal v2:v2:normal v3:v3:normal vbadh:vbadh:badhealth vbada:vbada:badapp; do
   IFS=: read -r tag ver mode <<< "$spec"
   docker build -q -t "pair-fake-back:$tag" --build-arg VERSION="$ver" --build-arg MODE="$mode" "$(winpath "$HERE/fake-backend")" > /dev/null || { echo "이미지 빌드 실패"; exit 2; }
