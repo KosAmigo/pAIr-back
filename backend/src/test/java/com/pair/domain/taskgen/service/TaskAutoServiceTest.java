@@ -190,6 +190,64 @@ class TaskAutoServiceTest {
         assertThat(forms).extracting(TaskGenRequest::usage).containsOnly("LIVE");
     }
 
+    @Test
+    @DisplayName("골고루 나누기: 똑같이 나누고 남는 1개는 40분, 2개는 40·60분에")
+    void mixCountsRule() {
+        assertThat(TaskAutoService.mixCounts(1)).containsExactly(Map.entry(20, 0), Map.entry(40, 1), Map.entry(60, 0));
+        assertThat(TaskAutoService.mixCounts(2)).containsExactly(Map.entry(20, 0), Map.entry(40, 1), Map.entry(60, 1));
+        assertThat(TaskAutoService.mixCounts(3)).containsExactly(Map.entry(20, 1), Map.entry(40, 1), Map.entry(60, 1));
+        assertThat(TaskAutoService.mixCounts(5)).containsExactly(Map.entry(20, 1), Map.entry(40, 2), Map.entry(60, 2));
+        assertThat(TaskAutoService.mixCounts(10)).containsExactly(Map.entry(20, 3), Map.entry(40, 4), Map.entry(60, 3));
+        assertThat(TaskAutoService.mixCounts(20)).containsExactly(Map.entry(20, 6), Map.entry(40, 7), Map.entry(60, 7));
+    }
+
+    @Test
+    @DisplayName("골고루 미리보기: 시간대마다 따로 받고 주제마다 minutes 가 실리며, 앞 시간대 주제는 다음 호출에서 피한다")
+    void previewMix() {
+        ai.script.add(result("쿠폰 할인 계산"));
+        ai.script.add(result("환불 가능 기간 판정", "정산 마감 시각 처리"));
+        ai.script.add(result("포인트 적립 반올림", "배송비 면제 기준"));
+        List<AutoTopicDto> out = auto.preview(new TaskGenPreviewRequest("DEV", 60, 5, null, true), 1L);
+
+        assertThat(out).extracting(AutoTopicDto::minutes).containsExactly(20, 40, 40, 60, 60);
+        assertThat(ai.users).hasSize(3);
+        assertThat(ai.users.get(0)).contains("20분").contains("1개");
+        assertThat(ai.users.get(1)).contains("40분").contains("2개").contains("쿠폰 할인 계산");
+        assertThat(ai.users.get(2)).contains("60분").contains("환불 가능 기간 판정");
+        assertThat(out).extracting(AutoTopicDto::trapType).containsExactly("R1 경계 포함 여부", "R2 업무 기준 시간대·마감", "R3 회사 반올림·절사 규칙", "R4 적용 순서", "R5 포함·제외 기준");
+    }
+
+    @Test
+    @DisplayName("단일 minutes 미리보기도 주제마다 그 minutes 가 실린다")
+    void previewSingleCarriesMinutes() {
+        ai.script.add(result("쿠폰 할인 계산", "환불 가능 기간 판정"));
+        assertThat(auto.preview(new TaskGenPreviewRequest("DEV", 40, 2, null), 1L)).extracting(AutoTopicDto::minutes).containsOnly(40);
+    }
+
+    @Test
+    @DisplayName("자동 시작: 주제마다 minutes 가 있으면 그 값으로, 없으면 요청 minutes 로 폼을 만든다")
+    void startKeepsTopicMinutes() {
+        when(jobs.startAll(anyList(), anyLong(), any(), any())).thenReturn(new TaskGenJobService.Batch("b-3", List.of("j1", "j2", "j3")));
+        var topics = List.of(new AutoTopicDto("환불 기간", "함정 하나", null, List.of("control"), 20),
+                new AutoTopicDto("정산 마감", "함정 둘", null, List.of("usage"), 60),
+                new AutoTopicDto("쿠폰 계산", "함정 셋", null, List.of("usage")));
+        auto.start(new TaskGenAutoRequest("dev", 40, null, 3, null, null, topics, true), 1L);
+
+        assertThat(captureForms(1L, null, null)).extracting(TaskGenRequest::minutes).containsExactly(20, 60, 40);
+    }
+
+    @Test
+    @DisplayName("골고루 시작: topics 가 없으면 서버가 시간대별로 골라 작업을 만든다")
+    void startMixPicksPerMinutes() {
+        ai.script.add(result("주제 하나"));
+        ai.script.add(result("주제 둘"));
+        ai.script.add(result("주제 셋"));
+        when(jobs.startAll(anyList(), anyLong(), any(), any())).thenReturn(new TaskGenJobService.Batch("b-4", List.of("j1", "j2", "j3")));
+        auto.start(new TaskGenAutoRequest("DEV", null, null, 3, "BATCH", 3, null, true), 1L);
+
+        assertThat(captureForms(1L, "BATCH", 3)).extracting(TaskGenRequest::minutes).containsExactly(20, 40, 60);
+    }
+
     @SuppressWarnings("unchecked")
     private List<TaskGenRequest> captureForms(long admin, String mode, Integer hours) {
         ArgumentCaptor<List<TaskGenRequest>> captor = ArgumentCaptor.forClass(List.class);
