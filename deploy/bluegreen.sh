@@ -147,7 +147,7 @@ gate_check() { # port
 # 모니터링 설정 파일은 컨테이너를 새로 만들어야 읽는다(deploy.yml 이 REFRESH_MONITORING=1 로 부른다)
 refresh_monitoring() {
   [ "${REFRESH_MONITORING:-0}" = 1 ] || return 0
-  compose up -d --force-recreate --no-deps prometheus grafana > /dev/null 2>&1 || log "모니터링을 다시 띄우지 못했습니다(배포에는 영향 없음)"
+  compose up -d --force-recreate --no-deps prometheus alertmanager grafana > /dev/null 2>&1 || log "모니터링을 다시 띄우지 못했습니다(배포에는 영향 없음)"
 }
 
 # GATE_MODE=warn 일 때: 회차를 확인해 알리기만 한다(막지 않는다). 감독 연결은 자동 재연결로 이어지지만 그 사이 감독 공백이 생긴다

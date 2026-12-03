@@ -1,25 +1,49 @@
-# 경고 규칙 4개. 알림 전송(Slack·메일)은 아직 연결하지 않았다. http://localhost:9090/alerts 에서 상태를 본다.
+# 경고 규칙. Alertmanager(alertmanager.yml)가 Slack 으로 보낸다. http://localhost:9090/alerts 에서 상태를 본다.
+# 블루·그린 두 색을 같이 읽으므로(prometheus.prod.yml) 색마다 따로 세지 않도록 sum/max 로 묶는다. 꺼 둔 색은 up=0 이다.
 groups:
   - name: pair
     rules:
+      - alert: BackendDown
+        expr: max(up{job="pair-backend"}) == 0
+        for: 1m
+        annotations:
+          summary: "백엔드 두 색 모두 1분 넘게 지표에 응답하지 않습니다 (서버에서 bash ~/pair/bluegreen.sh status)"
       - alert: HighServerErrorRate
         expr: |
           sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
             / clamp_min(sum(rate(http_server_requests_seconds_count[5m])), 0.001) > 0.05
         for: 5m
         annotations:
-          summary: "5xx 오류 비율이 5분 넘게 5%를 넘었습니다"
+          summary: "5xx 오류 비율이 5분 넘게 5%를 넘었습니다 (로그: grep ' ERROR ' ~/pair/logs/backend/*.log)"
+      - alert: DbConnectionWait
+        expr: max(hikaricp_connections_pending) > 0
+        for: 2m
+        annotations:
+          summary: "DB 연결을 기다리는 요청이 2분 넘게 있습니다 (연결 수 PAIR_DB_POOL_SIZE 부족 또는 느린 쿼리)"
+      - alert: HeapAlmostFull
+        expr: |
+          max by (color) (
+            sum by (color) (jvm_memory_used_bytes{job="pair-backend", area="heap"})
+              / sum by (color) (jvm_memory_max_bytes{job="pair-backend", area="heap", id=~".*Old Gen.*"})
+          ) > 0.9
+        for: 10m
+        annotations:
+          summary: "백엔드 힙 메모리가 10분 넘게 90%를 넘었습니다 (메모리 부족으로 멈출 수 있습니다)"
+      - alert: ChatFailing
+        expr: sum(increase(pair_ai_call_seconds_count{provider=~".*스트리밍", outcome="error"}[5m])) >= 5
+        annotations:
+          summary: "AI 채팅 응답이 5분 동안 5번 이상 실패했습니다 (OpenAI·Claude 장애 또는 키 문제)"
       - alert: GradingBacklog
-        expr: pair_grading_pending > 20
+        expr: max(pair_grading_pending) > 20
         for: 10m
         annotations:
           summary: "채점 대기 응시가 10분 넘게 20건을 넘었습니다"
       - alert: SandboxRejecting
-        expr: increase(pair_sandbox_busy_total[5m]) >= 5
+        expr: sum(increase(pair_sandbox_busy_total[5m])) >= 5
         annotations:
           summary: "코드 실행 서버가 5분 동안 5건 이상 거절했습니다 (동시 실행 한도 초과)"
       - alert: ScoringQueueDown
-        expr: pair_scoring_queue_up == 0
+        expr: max(pair_scoring_queue_up) == 0
         for: 2m
         annotations:
           summary: "채점 큐(Redis)에 2분 넘게 연결할 수 없습니다. 채점은 서버 안에서 계속되지만 재시작 때 대기 작업을 잃을 수 있습니다 (docker compose ps redis)"
