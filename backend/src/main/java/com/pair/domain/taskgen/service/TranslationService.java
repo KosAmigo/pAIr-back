@@ -185,10 +185,59 @@ public class TranslationService {
      * 결과 초안: 번역한 클래스 + 그 언어의 Main(명령 목록으로 생성, 읽기 전용) + Java 의 글·사례 파일 그대로
      */
     Translated translateOutput(DevDraftDto java, SourceLanguage target, String feedback, OutputMainService mains) {
+        return translateOutput(java, target, feedback, mains, new OutputRetry());
+    }
+
+    /**
+     * 다시 번역할 때 쓰는 앞 시도의 번역(M8): 컴파일 오류가 필러 파일에서만 났으면 그 필러만 다시 옮기고 나머지는 앞 번역을 그대로 쓴다.
+     * 같은 필러가 또 같은 오류면 그 필러를 더 단순하게 옮기게 한다(한 번)
+     */
+    static final class OutputRetry {
+        private OutputTranslationDto last;
+        private Set<String> fillerKeys = Set.of();
+        private Set<String> narrowed = Set.of();
+        private boolean simplified;
+
+        /** 이 피드백으로 필러만 다시 옮길 수 있고 아직 "더 단순하게" 시도를 안 했으면 true(같은 오류라도 한 번 더 해 볼 만하다) */
+        boolean simplerTryLeft(String feedback) {
+            return last != null && !simplified && !fillersToRedo(feedback, fillerKeys).isEmpty();
+        }
+    }
+
+    /** 필러 파일을 짝 맞추는 키: 확장자 뗀 파일 이름에서 밑줄을 빼고 소문자로(Java 필러 이름 ↔ py/cpp/h 파일) */
+    public static String fileKey(String path) {
+        return LanguageRuleService.stem(path).replace("_", "").toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private static final Pattern FILE_REF = Pattern.compile("([A-Za-z_]\\w*)\\.(?:h|hpp|cpp|py)\\b");
+
+    /**
+     * 피드백이 가리키는 파일이 전부 필러 파일이면 그 필러 키들을, 아니면(핵심 파일이나 파일을 안 가리키는 실패가 있으면) 빈 집합을 돌려준다.
+     * "- 이름: 설명" 마디마다 본다. 경고·고칠 방향 마디는 건너뛴다
+     */
+    static Set<String> fillersToRedo(String feedback, Set<String> fillerKeys) {
+        Set<String> redo = new HashSet<>();
+        if (feedback == null || feedback.isBlank() || fillerKeys.isEmpty()) return Set.of();
+        for (String segment : feedback.split("(?m)^- ")) {
+            if (segment.isBlank() || segment.startsWith("(경고)") || segment.startsWith("고칠 방향")) continue;
+            Set<String> refs = new HashSet<>();
+            var m = FILE_REF.matcher(segment);
+            while (m.find()) refs.add(m.group(1).replace("_", "").toLowerCase(java.util.Locale.ROOT));
+            refs.remove("main");
+            if (refs.isEmpty() || !fillerKeys.containsAll(refs)) return Set.of();
+            redo.addAll(refs);
+        }
+        return redo;
+    }
+
+    Translated translateOutput(DevDraftDto java, SourceLanguage target, String feedback, OutputMainService mains, OutputRetry retry) {
         String label = LanguageRuleService.label(target);
         CommandListDto list = outputCommands(java.commandList());
         String system = OUTPUT_SYSTEM.formatted(label, target == SourceLanguage.PYTHON ? PYTHON_OUTPUT_RULES : CPP_OUTPUT_RULES, OUTPUT_RULES_TABLE);
         List<DevDraftDto.FileDraft> fillers = fillerFiles(java);
+        retry.fillerKeys = new HashSet<>(fillers.stream().map(f -> fileKey(f.path())).toList());
+        Set<String> redo = retry.last == null ? Set.of() : fillersToRedo(feedback, retry.fillerKeys);
+        if (!redo.isEmpty()) return retryFillers(java, target, feedback, mains, retry, fillers, redo, list, system);
         java.util.Set<String> fillerPaths = new HashSet<>();
         fillers.forEach(f -> fillerPaths.add(f.path()));
         long started = System.nanoTime();
@@ -210,6 +259,37 @@ public class TranslationService {
         }
         long seconds = Math.round((System.nanoTime() - started) / 1e9);
         StageUsageDto usage = new StageUsageDto("TRANSLATE_" + target.name(), cfg.model(), cfg.effort(), inTokens, outTokens, seconds);
+        retry.last = result;
+        retry.narrowed = Set.of();
+        retry.simplified = false;
+        return new Translated(assembleOutput(java, result, target, list, mains), usage);
+    }
+
+    /** 컴파일 오류가 가리킨 필러만 다시 옮기고, 나머지(핵심 클래스·정답·다른 필러)는 앞 번역을 그대로 쓴다. 같은 필러를 또 고치는 거면 더 단순하게 옮기게 한다 */
+    private Translated retryFillers(DevDraftDto java, SourceLanguage target, String feedback, OutputMainService mains, OutputRetry retry,
+            List<DevDraftDto.FileDraft> fillers, Set<String> redo, CommandListDto list, String system) {
+        String label = LanguageRuleService.label(target);
+        long started = System.nanoTime();
+        boolean simpler = redo.equals(retry.narrowed);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("language", label);
+        m.put("files", fillers.stream().filter(f -> redo.contains(fileKey(f.path()))).toList());
+        StringBuilder in = new StringBuilder("아래 Java 클래스들을 ").append(label).append(" 로 옮겨 주세요(독립된 파일).\n").append(StageCallService.json(m));
+        in.append("\n\n앞서 옮긴 결과에서 이 파일들이 컴파일되지 않았습니다. 오류가 가리킨 이 파일들만 다시 옮깁니다(다른 파일은 그대로 둡니다). 오류:\n").append(feedback);
+        if (simpler) {
+            in.append("\n\n같은 오류가 되풀이됐습니다. 이번에는 더 단순하게 옮겨 주세요: 쓰는 표준 라이브러리 기능을 줄이고, 오버로드·템플릿·람다·멤버와 같은 이름의 표준 함수 호출을 피하고, ")
+                    .append("멤버 이름이 표준 함수와 겹치면 다른 이름으로 바꾸고, 공개 메서드의 시그니처는 헤더와 구현이 글자 그대로 같게 하세요.");
+        }
+        String fillerSystem = system + "\n이번 입력은 다른 파일이 쓰지 않는 독립된 클래스들입니다. files 에 이 파일들만 옮기고, solution 은 빈 목록으로 둡니다.";
+        TaskGenAiService.Output<OutputTranslationDto> f = ai.generate(cfg.model(), fillerSystem, in.toString(), OutputTranslationDto.class, cfg.maxTokens(), cfg.effort());
+        List<DevDraftDto.FileDraft> files = new ArrayList<>(nz(retry.last.files()).stream().filter(x -> x != null && x.path() != null && !redo.contains(fileKey(x.path()))).toList());
+        files.addAll(nz(f.value().files()));
+        OutputTranslationDto result = new OutputTranslationDto(files, retry.last.solution());
+        retry.last = result;
+        retry.narrowed = redo;
+        retry.simplified = retry.simplified || simpler;
+        long seconds = Math.round((System.nanoTime() - started) / 1e9);
+        StageUsageDto usage = new StageUsageDto("TRANSLATE_" + target.name(), cfg.model(), cfg.effort(), f.inputTokens(), f.outputTokens(), seconds);
         return new Translated(assembleOutput(java, result, target, list, mains), usage);
     }
 

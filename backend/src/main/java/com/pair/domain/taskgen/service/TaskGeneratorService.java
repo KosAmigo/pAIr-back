@@ -189,6 +189,11 @@ public abstract class TaskGeneratorService<D> {
         return afterChecks(form, draft, results);
     }
 
+    /** 최종 검사 결과로 볼 때 저장해도 되는가. false 면 아무것도 저장하지 않고 code 없이 끝낸다(기본은 항상 저장) */
+    protected boolean storable(List<GenCheckResultDto> results) {
+        return true;
+    }
+
     /** extraFiles 가 있는 하위 클래스만 덮어쓴다 */
     protected String save(TaskGenRequest form, D draft, GenReport report, long adminId, java.util.Map<String, String> extraFiles) {
         return save(form, draft, report, adminId);
@@ -468,6 +473,7 @@ public abstract class TaskGeneratorService<D> {
         if (job != null && !job.mayStore()) {
             throw new com.pair.domain.taskgen.exception.JobLostException("작업이 다른 워커에게 넘어갔거나 이미 과제가 저장되어 저장하지 않습니다: " + job.jobId());
         }
+        if (!storable(results)) return new Outcome(null, false, attempts, results); // 저장하지 않는 실패: 과제 code 가 없다
         onStep.accept(GenStepDto.of(GenStep.SAVE, STEP_SAVING));
         long seconds = Math.round((System.nanoTime() - started) / 1e9);
         // 요청에 역량이 있으면 그대로, 비어 있으면 모델이 정한 값(검증해서 잘못된 key 는 버림)을 쓴다. 보고서 form 에도 이 값이 남는다

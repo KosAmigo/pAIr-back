@@ -174,8 +174,9 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
                     shown.add(languageCheck(v));
                 });
                 o.usage().forEach(TaskGeneratorService::recordUsage);
-            } catch (RuntimeException e) { // 번역 단계가 통째로 실패해도 Java 과제는 저장한다
+            } catch (RuntimeException e) { // 번역 단계가 통째로 실패하면 세 언어가 되지 않으므로 실패로 두고 저장하지 않는다
                 languages.put("skipped", "번역 단계 오류: " + e.getMessage());
+                shown.add(new GenCheckResultDto(LANGUAGES_CHECK, false, "번역 단계 오류: " + e.getMessage()));
             }
         }
         Map<String, Object> details = new LinkedHashMap<>(base.details());
@@ -184,6 +185,16 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
     }
 
     static final String LANGUAGES_CHECK = "세 언어 출제";
+
+    /** 세 언어 중 하나라도 실패한 개발 생성은 Java 기준 과제도 저장하지 않는다(언어판 없는 과제가 DB에 남지 않게) */
+    @Override
+    protected boolean storable(List<GenCheckResultDto> results) {
+        return languagesOk(results);
+    }
+
+    static boolean languagesOk(List<GenCheckResultDto> results) {
+        return results.stream().noneMatch(c -> c.name().startsWith(LANGUAGES_CHECK) && c.needsRegeneration());
+    }
 
     /** 언어판 하나의 결과: 통과했으면 ok, 끝내 통과하지 못했으면 실패(이 생성 작업이 실패로 끝난다. 이유에 검사 이름이 들어 있다) */
     static GenCheckResultDto languageCheck(LanguageVariantDto v) {
