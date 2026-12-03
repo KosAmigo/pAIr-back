@@ -50,8 +50,10 @@ public class CompanyInquiryService {
 
     @Transactional
     public InquiryResponse submit(String companyName, String businessNo, String contactName,
-            String contactEmail, String message, byte[] csv) {
+            String contactEmail, String message, String privacyVersion, byte[] csv) {
         if (csv == null || csv.length == 0) throw new IllegalArgumentException("회원 명단 파일(엑셀 또는 CSV)을 올려 주세요.");
+        if (privacyVersion == null || privacyVersion.isBlank()) throw new IllegalArgumentException("개인정보 처리방침에 동의해 주세요.");
+        String agreed = required(privacyVersion, 20, "개인정보 처리방침 버전");
         String company = required(companyName, 100, "회사명");
         String business = required(businessNo, 20, "사업자 번호");
         String contact = required(contactName, 50, "담당자 이름");
@@ -61,7 +63,7 @@ public class CompanyInquiryService {
         validateRoster(roster);
 
         CompanyInquiry inquiry = inquiries.saveAndFlush(new CompanyInquiry(company, business, contact, email,
-                message == null || message.isBlank() ? null : message.trim(), Instant.now()));
+                message == null || message.isBlank() ? null : message.trim(), agreed, Instant.now()));
         List<CompanyInquiryMember> records = roster.stream()
                 .map(m -> new CompanyInquiryMember(inquiry.getId(), m.name(), normalizeEmail(m.email()), m.role()))
                 .toList();

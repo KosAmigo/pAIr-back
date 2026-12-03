@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.pair.domain.company.dto.InquiryResponse;
 import com.pair.domain.company.service.CompanyInquiryService;
 import com.pair.global.config.BearerIntegrationTest;
+import com.pair.domain.auth.AuthTestSupport;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -33,7 +34,8 @@ class InquiryDismissIntegrationTest extends BearerIntegrationTest {
     private InquiryResponse submit() {
         String s = UUID.randomUUID().toString().substring(0, 8);
         byte[] csv = ("﻿회원명,회원이메일,역할\r\n사용자,mgr-" + s + "@test.dev,MANAGER\r\n").getBytes(StandardCharsets.UTF_8);
-        return inquiries.submit("숨김회사" + s, "사업자" + s, "담당자", "contact-" + s + "@test.dev", null, csv);
+        return inquiries.submit("숨김회사" + s, "사업자" + s, "담당자", "contact-" + s + "@test.dev", null,
+                AuthTestSupport.LEGAL_VERSION, csv);
     }
 
     private InquiryResponse find(long id) {

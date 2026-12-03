@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
+import com.pair.domain.auth.AuthTestSupport;
 import com.pair.domain.auth.entity.AuthAccount;
 import com.pair.domain.auth.repository.AuthAccountRepository;
 import com.pair.domain.company.entity.CompanyInvite;
@@ -145,7 +146,7 @@ class CompanyDeletionIntegrationTest extends BearerIntegrationTest {
 
     private long approve(String companyName, String roster, CurrentUser admin) {
         var inquiry = inquiries.submit(companyName, "사업자" + suffix(), "담당자", "contact-" + suffix() + "@test.dev",
-                null, csv(roster));
+                null, AuthTestSupport.LEGAL_VERSION, csv(roster));
         return inquiries.approve(inquiry.id(), admin.userId()).id();
     }
 

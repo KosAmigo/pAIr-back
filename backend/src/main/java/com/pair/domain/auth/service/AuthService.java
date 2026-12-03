@@ -48,6 +48,7 @@ public class AuthService {
 
     private final AuthAccountRepository accounts;
     private final RefreshSessionRepository sessions;
+    private final UserConsentService consents;
     private final JwtTokens tokens;
     private final CreditService credits;
     private final EmailVerificationService emailVerification;
@@ -117,6 +118,7 @@ public class AuthService {
             }
             throw new ConflictException("이미 가입된 이메일입니다.");
         }
+        consents.record(account.getId(), request.termsVersion(), request.privacyVersion());
         if (newAccount) credits.grantSignup(account.getId());
         return createSession(account);
     }
@@ -179,6 +181,8 @@ public class AuthService {
         AuthAccount account = lockCurrentAccount(jwt);
         requirePassword(account, request.currentPassword());
         requireBcryptLength(request.newPassword());
+        // 기업 담당자 온보딩(관리자가 만든 계정의 임시 비밀번호 변경)은 이 단계에서 약관·방침 동의를 받는다
+        if (account.isPasswordChangeRequired()) consents.record(account.getId(), request.termsVersion(), request.privacyVersion());
         // 현재 비밀번호는 위에서 확인했으므로 문자열 비교로 충분하다. 메일로 받은 임시 비밀번호를 그대로 쓰면 변경 의무를 피하게 된다
         if (request.newPassword().equals(request.currentPassword())) {
             throw new IllegalArgumentException("새 비밀번호는 현재 비밀번호와 달라야 합니다.");

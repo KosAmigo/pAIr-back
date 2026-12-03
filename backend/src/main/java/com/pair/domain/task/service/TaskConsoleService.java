@@ -34,7 +34,8 @@ public class TaskConsoleService {
     public record TaskSummary(String id, String type, String title, int minutes, Task.Usage usage, String parentId,
             Task.Status status, Instant publishedAt, Instant updatedAt, String track, String difficulty, String category,
             String summary, Instant createdAt, boolean generated, Boolean checksOk, List<String> competencies,
-            List<String> languages, List<String> variants) {}
+            List<String> languages, List<String> variants,
+            Task.Format format, int otherCompanyUses, boolean usedByMyCompany) {}
 
     private final TaskRepository records;
     private final TaskCatalogService catalog;
@@ -42,19 +43,24 @@ public class TaskConsoleService {
     private final TaskFileRepository files;
     private final ObjectMapper json;
     private final TaskChunkIndexService chunkIndex;
+    private final TaskExposureService exposures;
 
-    /** 기준 과제만 돌려준다. 다른 언어판(base_task_id 있음)은 기준 과제 줄의 languages·variants 로 묶는다 */
+    /**
+     * 기준 과제만 돌려준다. 다른 언어판(base_task_id 있음)은 기준 과제 줄의 languages·variants 로 묶는다.
+     * myCompanyId: 노출(otherCompanyUses, usedByMyCompany)을 셀 때 "내 회사". 관리자는 null
+     */
     @Transactional(readOnly = true)
-    public List<TaskSummary> list() {
+    public List<TaskSummary> list(Long myCompanyId) {
         List<Task> all = records.findAllByOrderByIdAsc();
+        Map<Long, TaskExposureService.Exposure> exposure = exposures.byBaseTask(myCompanyId);
         var codes = catalog.codes(all.stream().map(Task::getParentTaskId).filter(java.util.Objects::nonNull).toList());
         Map<Long, Boolean> reports = new HashMap<>();  // 키가 있으면 AI 생성 과제(값은 null 일 수 있음)
         for (TaskFile f : files.findByPath(GeneratedTaskRepository.REPORT_PATH)) reports.put(f.getTaskId(), checksOk(f.getContent()));
         Map<Long, List<Task>> variants = all.stream().filter(t -> t.getBaseTaskId() != null)
                 .collect(java.util.stream.Collectors.groupingBy(Task::getBaseTaskId));
         return all.stream().filter(t -> t.getBaseTaskId() == null)
-                .map(t -> summary(t, t.getParentTaskId() == null ? null : codes.get(t.getParentTaskId()), reports, competenciesOf(t),
-                        variants.getOrDefault(t.getId(), List.of())))
+                .map(t -> summary(t, t.getParentTaskId() == null ? null : codes.get(t.getParentTaskId()), reports, settingsOf(t),
+                        variants.getOrDefault(t.getId(), List.of()), exposure.getOrDefault(t.getId(), TaskExposureService.Exposure.NONE)))
                 .toList();
     }
 
@@ -139,28 +145,34 @@ public class TaskConsoleService {
         Map<Long, Boolean> reports = new HashMap<>();
         files.findByTaskIdAndPath(t.getId(), GeneratedTaskRepository.REPORT_PATH).ifPresent(f -> reports.put(t.getId(), checksOk(f.getContent())));
         List<Task> others = t.getBaseTaskId() == null ? records.findByBaseTaskId(t.getId()) : List.of();
-        return summary(t, parent, reports, competenciesOf(t), others);
+        return summary(t, parent, reports, settingsOf(t), others, TaskExposureService.Exposure.NONE);
     }
 
-    private List<String> competenciesOf(Task t) {
-        if (t.getSettings() == null) return List.of();
+    /** settings 에서 목록에 필요한 값만: competencies, 고칠 문서(editableFile) 유무 */
+    private record SettingsView(List<String> competencies, boolean hasEditableFile) {}
+
+    private SettingsView settingsOf(Task t) {
+        if (t.getSettings() == null) return new SettingsView(List.of(), false);
         try {
-            JsonNode arr = json.readTree(t.getSettings()).get("competencies");
-            if (arr == null || !arr.isArray()) return List.of();
+            JsonNode root = json.readTree(t.getSettings());
             List<String> out = new java.util.ArrayList<>();
-            for (JsonNode n : arr) if (n.isTextual()) out.add(n.asText());
-            return out;
+            JsonNode arr = root.get("competencies");
+            if (arr != null && arr.isArray()) for (JsonNode n : arr) if (n.isTextual()) out.add(n.asText());
+            return new SettingsView(out, !root.path("editableFile").asText("").isBlank());
         } catch (Exception e) {
-            return List.of();
+            return new SettingsView(List.of(), false);
         }
     }
 
-    private TaskSummary summary(Task t, String parentCode, Map<Long, Boolean> reports, List<String> competencies, List<Task> others) {
+    private TaskSummary summary(Task t, String parentCode, Map<Long, Boolean> reports, SettingsView settings, List<Task> others,
+            TaskExposureService.Exposure exposure) {
         boolean dev = t.getBaseTaskId() == null && "DEV".equalsIgnoreCase(t.getTrack());
         List<String> languages = dev ? catalog.languages(t, others) : List.of();
+        Task.Format format = "DEV".equalsIgnoreCase(t.getTrack()) ? Task.Format.CODE
+                : settings.hasEditableFile() ? Task.Format.DOC : Task.Format.QUIZ;
         return new TaskSummary(t.getCode(), t.getTrack().toLowerCase(), t.getTitle(), t.getTimeLimitMin(), t.getUsage(), parentCode,
                 t.getStatus(), t.getPublishedAt(), t.getUpdatedAt(), t.getTrack(), t.getDifficulty(), t.getCategory(), t.getSummary(),
-                t.getCreatedAt(), reports.containsKey(t.getId()), reports.get(t.getId()), competencies,
-                languages, others.stream().map(Task::getCode).toList());
+                t.getCreatedAt(), reports.containsKey(t.getId()), reports.get(t.getId()), settings.competencies(),
+                languages, others.stream().map(Task::getCode).toList(), format, exposure.otherCompanyUses(), exposure.usedByMyCompany());
     }
 }

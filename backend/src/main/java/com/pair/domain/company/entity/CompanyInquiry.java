@@ -58,17 +58,22 @@ public class CompanyInquiry {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    /** 문의할 때 동의한 개인정보 처리방침 버전(동의 시각은 created_at). 이 열이 생기기 전 문의는 비어 있다 */
+    @Column(name = "privacy_version", length = 20)
+    private String privacyVersion;
+
     /** 관리자 콘솔에서 숨긴 시각(처리된 문의만). 비어 있으면 목록에 보인다 */
     @Column(name = "dismissed_at")
     private Instant dismissedAt;
 
     public CompanyInquiry(String companyName, String businessNo, String contactName, String contactEmail,
-            String message, Instant createdAt) {
+            String message, String privacyVersion, Instant createdAt) {
         this.companyName = companyName;
         this.businessNo = businessNo;
         this.contactName = contactName;
         this.contactEmail = contactEmail;
         this.message = message;
+        this.privacyVersion = privacyVersion;
         this.createdAt = createdAt;
     }
 

@@ -24,6 +24,19 @@ class TaskGenPropertiesYmlTest {
     }
 
     @Test
+    @DisplayName("작업 최대 비용은 직군·시간별 상한 × 즉시/배치 배수이고, 개발 과제만 번역 허용치를 더한다. 시간이 없으면 60분")
+    void maxJobCost() {
+        var caps = java.util.Map.of("dev", 0.8, "biz-20", 0.6, "biz-40", 0.8, "biz-60", 1.0, "translate", 0.5);
+        var p = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.5, null, null, caps);
+        assertThat(p.maxJobCost(true, 60, false)).isCloseTo(1.3, org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(p.maxJobCost(true, 20, true)).isEqualTo(0.8 * 2 + 0.5);
+        assertThat(p.maxJobCost(false, 20, false)).isEqualTo(0.6);
+        assertThat(p.maxJobCost(false, 40, false)).isEqualTo(0.8);
+        assertThat(p.maxJobCost(false, 60, true)).isEqualTo(2.0);
+        assertThat(p.maxJobCost(false, null, false)).isEqualTo(1.0);
+    }
+
+    @Test
     @DisplayName("직군마다 단계 모델: 모두 sol 이 생성, DEV 관문은 sol·답 노출 2차 Sonnet, BIZ 관문은 Sonnet·2차 terra. 결함을 모르는 글 단계(작성·문항 글)는 low, 나머지는 medium. BIZ 직접 풀이는 Sonnet")
     void stagesAndSolverFromYml() throws Exception {
         TaskGenProperties p = load();

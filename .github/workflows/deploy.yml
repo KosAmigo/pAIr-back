@@ -117,6 +117,8 @@ jobs:
           # 블루그린: 라우터 설정(nginx.conf)과 전환 스크립트. 받는 색을 적은 router-state/ 는 서버에만 있고 덮어쓰지 않는다
           tar -cf - -C deploy router | $SSH 'cd ~/pair/incoming && tar -xf -'
           scp -i "$HOME/.ssh/deploy_key" -o StrictHostKeyChecking=yes -o BatchMode=yes             deploy/bluegreen.sh "$EC2_USER@$EC2_HOST:pair/incoming/bluegreen.sh"
+          # 매일 DB 백업(pg_dump → S3 db-backups/, 7일 뒤 S3 수명 주기 규칙이 지운다)
+          scp -i "$HOME/.ssh/deploy_key" -o StrictHostKeyChecking=yes -o BatchMode=yes             deploy/db-backup.sh "$EC2_USER@$EC2_HOST:pair/incoming/db-backup.sh"
           # 비밀값은 명령줄이 아니라 표준 입력으로 보낸다. 나만 읽을 수 있게 권한을 제한한다
           printf '%s\n' "$APP_SECRET_YML" | $SSH 'umask 077 && cat > ~/pair/incoming/application-secret.yml'
           # compose 가 같은 폴더의 .env 를 읽는다. 값이 한 줄이 되도록 줄바꿈 없이 쓴다
@@ -159,6 +161,11 @@ jobs:
           mv -f incoming/.env .env
           mv -f incoming/vision.env vision.env
           mv -f incoming/bluegreen.sh bluegreen.sh
+          mv -f incoming/db-backup.sh db-backup.sh
+          # 매일 03:30(한국 시간, 18:30 UTC) DB 백업. 같은 줄을 지우고 다시 넣으므로 배포할 때마다 한 줄만 남는다
+          mkdir -p logs
+          ( crontab -l 2>/dev/null | grep -v 'pair/db-backup.sh' || true
+            echo "30 18 * * * bash \$HOME/pair/db-backup.sh >> \$HOME/pair/logs/db-backup.log 2>&1" ) | crontab -
           rm -rf monitoring router && mv incoming/monitoring monitoring && mv incoming/router router
           export BACKEND_TAG LEGACY_CUTOVER SKIP_GATE GATE_MODE
           # 성공하면 prometheus·grafana 를 새로 만들어 설정 파일(대상 두 색, 경고 규칙)을 다시 읽게 한다

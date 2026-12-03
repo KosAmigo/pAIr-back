@@ -95,6 +95,14 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
         return nowMode ? nowCostMultiplier : 1.0;
     }
 
+    /**
+     * 작업 하나가 쓸 수 있는 최대 비용($): 직군·시간별 상한 × 즉시/배치 배수. 개발 과제는 번역 단계까지 쓸 수 있도록 번역 허용치를 더한다.
+     * minutes 가 없으면 60분으로 본다(관리자 콘솔의 비용 색 기준)
+     */
+    public double maxJobCost(boolean dev, Integer minutes, boolean nowMode) {
+        return costCap(dev, minutes == null ? 60 : minutes) * capMultiplier(nowMode) + (dev ? translationAllowance() : 0);
+    }
+
     /** 단계 하나의 모델·추론 강도·출력 토큰 한도(생각 토큰 포함). 비운 값은 기본값으로 채운다 */
     public record Stage(String model, String effort, Integer maxTokens) {
         Stage filled(String defModel, String defEffort, int defMax) {
