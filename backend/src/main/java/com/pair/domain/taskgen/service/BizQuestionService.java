@@ -79,7 +79,7 @@ final class BizQuestionService {
         return null;
     }
 
-    private static Set<String> askWords(String ask) {
+    static Set<String> askWords(String ask) {
         Set<String> out = new java.util.LinkedHashSet<>();
         for (String w : String.valueOf(ask).split("[^가-힣A-Za-z0-9]+")) {
             String t = w.replaceFirst("(은|는|이|가|을|를|의|에|도|로|와|과)$", "");
@@ -231,20 +231,29 @@ final class BizQuestionService {
     private static final Pattern CALC_CSV = Pattern.compile("v\\(\\s*\"([^\"]+)\"");
 
     /** 사례 하나의 근거가 되는 사실 문장들: 사례의 basis 와, caughtBy 가 이 사례인 결함의 evidence (설계도 사실에서 place 가 문서인 것만 위치를 가진다) */
-    private static List<BlueprintDto.Fact> basisFacts(BlueprintDto b, BlueprintDto.Case c) {
+    private static List<BlueprintDto.Fact> basisFacts(BlueprintDto b, BlueprintDto.Case c, String calc) {
         Set<String> wanted = new java.util.LinkedHashSet<>();
         wanted.add(GenTextService.norm(c.basis()));
-        String name = c.name() == null ? "" : c.name().replace(" ", "");
+        // 이 문항의 답을 바꾸는 함정(caughtBy, 같은 근거, 오답 보기)의 근거 문서가 빠지면 검수 화면의 근거 쪽이 모자란다
         for (var f : nz(b.flaws())) {
-            if (!name.isEmpty() && f.caughtBy() != null && f.caughtBy().replace(" ", "").contains(name)) wanted.add(GenTextService.norm(f.evidence()));
+            if (BizBlueprintService.trapQuestionNames(b, f).contains(c.name())) wanted.add(GenTextService.norm(f.evidence()));
         }
         wanted.remove("");
+        // 계산에 쓰인 문서 값: 문항 상황과 검산식의 숫자 중 CSV 칸이 아닌 값(기준·상한·지난 합계)이 든 사실의 문서
+        Set<String> used = new java.util.LinkedHashSet<>(BizBlueprintService.valueNumbers(c.situation()));
+        if (calc != null) used.addAll(BizBlueprintService.valueNumbers(CALC_QUOTED.matcher(calc).replaceAll(" ")));
+        used.removeAll(BizNumbersService.tableNumbers(b));
+        used.removeIf(n -> n.length() < 2 && !n.contains("."));
         List<BlueprintDto.Fact> out = new ArrayList<>();
         for (var f : nz(b.facts())) {
-            if (f.place() != null && !BlueprintService.DESCRIPTION.equals(f.place()) && wanted.contains(GenTextService.norm(f.text()))) out.add(f);
+            if (f.place() == null || BlueprintService.DESCRIPTION.equals(f.place())) continue;
+            boolean usesValue = !used.isEmpty() && BizBlueprintService.valueNumbers(f.text()).stream().anyMatch(used::contains);
+            if (wanted.contains(GenTextService.norm(f.text())) || usesValue) out.add(f);
         }
         return out;
     }
+
+    private static final Pattern CALC_QUOTED = Pattern.compile("\"[^\"]*\"");
 
     /** 설계도 단계 검사: 문항마다 근거 파일이 서로 다른 2개 이상이어야 한다(근거 사실이 놓인 문서 + 숫자표 1개). 근거 사실이 문서 자리에 있지 않으면(설명 자리, 없는 문서) 근거를 정할 수 없다 */
     static List<String> sourceProblems(BlueprintDto b) {
@@ -252,7 +261,7 @@ final class BizQuestionService {
         boolean csv = !nz(b.tables()).isEmpty();
         for (var c : ordered(b)) {
             Set<String> paths = new java.util.LinkedHashSet<>();
-            basisFacts(b, c).forEach(f -> paths.add(f.place()));
+            basisFacts(b, c, null).forEach(f -> paths.add(f.place()));
             if (csv) paths.add("CSV"); // 근거가 한 문서뿐이면 문항의 숫자가 나온 첫 표를 더한다(sourcesOf)
             if (paths.size() < 2) {
                 bad.add("문항 " + c.name() + " 의 근거가 서로 다른 자료 2개 이상이어야 합니다(지금 " + paths.size() + "개). 문항 근거는 사례 basis 사실과 그 사례를 caughtBy 로 가진 결함의 evidence 사실이 있는 문서에서 코드가 정하니, "
@@ -265,7 +274,7 @@ final class BizQuestionService {
     /** 문항 근거(sources)를 코드가 정한다: 근거 사실이 있는 문서(쪽은 그 문장이 들어간 쪽, 못 찾으면 1쪽)와 단답형 검산식이 읽는 CSV */
     static List<BizDraftDto.Source> sourcesOf(BlueprintDto b, BlueprintDto.Case c, BizWritingDto w, String calc) {
         java.util.Map<String, Set<Integer>> pages = new java.util.LinkedHashMap<>();
-        for (var f : basisFacts(b, c)) {
+        for (var f : basisFacts(b, c, calc)) {
             Set<Integer> found = pages.computeIfAbsent(f.place(), k -> new java.util.TreeSet<>());
             var doc = w == null ? null : nz(w.documents()).stream().filter(d -> f.place().equals(d.path())).findFirst().orElse(null);
             String want = GenTextService.norm(f.text());
