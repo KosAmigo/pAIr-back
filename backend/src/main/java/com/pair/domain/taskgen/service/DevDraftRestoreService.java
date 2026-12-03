@@ -96,7 +96,9 @@ public class DevDraftRestoreService {
                 convert(details.path("judgmentPoints"), new TypeReference<List<DevDraftDto.JudgmentPoint>>() {}),
                 convert(details.path("hiddenFlaws"), new TypeReference<List<DevDraftDto.HiddenFlaw>>() {}));
         CommandListDto commands = convert(details.path("commandList"), new TypeReference<CommandListDto>() {});
-        if (commands != null) d = withOutput(d, commands, casePlans(rows, details));
+        if (commands != null) {
+            d = withOutput(d, commands, casePlans(rows, details)).withTicket(convert(settings.path("ticket"), new TypeReference<com.pair.domain.task.dto.TicketDto>() {}));
+        }
         return new Restored(t, form, d);
     }
 

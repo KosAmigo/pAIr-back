@@ -384,6 +384,7 @@ final class TaskReviewService {
     /** 응시자에게 보이는 글: 설명, 요구사항, 보이는 파일(시작 코드·공개 테스트·메모), 후속 질문 */
     private static String visibleDev(DevDraftDto d) {
         StringBuilder sb = new StringBuilder("[설명]\n").append(String.join("\n", nz(d.description()))).append("\n[요구사항]\n").append(String.join("\n", nz(d.requirements()))).append('\n');
+        if (d.ticket() != null) sb.append("\n[업무 티켓]\n").append(TicketService.text(d.ticket())).append('\n');
         nz(d.files()).forEach(f -> sb.append("\n[보이는 파일 ").append(f.path()).append("]\n").append(f.content()).append('\n'));
         if (d.taskFollowUp() != null && !d.taskFollowUp().isBlank()) sb.append("\n[후속 질문]\n").append(d.taskFollowUp()).append('\n');
         return sb.toString();

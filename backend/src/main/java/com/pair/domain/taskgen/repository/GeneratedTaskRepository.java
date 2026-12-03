@@ -161,7 +161,7 @@ public class GeneratedTaskRepository {
         Task t = new Task(id, code, cut(d.title(), 200), "DEV", form.minutes(), form.usageValue(),
                 Task.Status.HIDDEN, null, adminId, now);
         t.setCard(cut(orElse(d.summary(), d.title()), 200), cut(orElse(d.category(), "기능 구현"), 30), TaskGenRequest.difficultyOf(form.minutes()));
-        t.setContent(String.join("\n", d.description()), String.join("\n", d.requirements()), settings(d, form));
+        t.setContent(String.join("\n", d.description()), String.join("\n", d.requirements()), settings(d, form, openFile(d), d.ticket()));
         records.save(t);
 
         List<TaskFile> rows = devRows(id, d);
@@ -172,7 +172,7 @@ public class GeneratedTaskRepository {
         files.saveAll(rows);
         saveDevFollowUps(id, d);
         for (LanguageVariantDto v : variants) {
-            if (v.passed() && v.draft() != null) saveVariant(id, code, openFile(d), form, v, adminId, now, attempt, Task.Status.HIDDEN, Map.of());
+            if (v.passed() && v.draft() != null) saveVariant(id, code, openFile(d), d.ticket(), form, v, adminId, now, attempt, Task.Status.HIDDEN, Map.of());
         }
         return code;
     }
@@ -224,14 +224,14 @@ public class GeneratedTaskRepository {
     }
 
     /** 언어판 한 행: 기준 과제와 글·설정이 같고(번역하지 않음), 코드·숨은 테스트·정답은 그 언어 것이다. 기준 과제를 base_task_id 로 가리킨다 */
-    private String saveVariant(long baseId, String baseCode, String baseOpen, TaskGenRequest form, LanguageVariantDto v, long adminId, Instant now, int attempt,
+    private String saveVariant(long baseId, String baseCode, String baseOpen, Object baseTicket, TaskGenRequest form, LanguageVariantDto v, long adminId, Instant now, int attempt,
             Task.Status status, Map<String, Object> reportExtra) {
         DevDraftDto d = v.draft();
         String code = uniqueCode(baseCode + "-" + variantSuffix(v.language()), d.title(), "dev-task", attempt);
         long id = nextTaskId();
         Task t = new Task(id, code, cut(d.title(), 200), "DEV", form.minutes(), form.usageValue(), status, null, adminId, now);
         t.setCard(cut(orElse(d.summary(), d.title()), 200), cut(orElse(d.category(), "기능 구현"), 30), TaskGenRequest.difficultyOf(form.minutes()));
-        t.setContent(String.join("\n", d.description()), String.join("\n", d.requirements()), settings(d, form, variantOpenFile(baseOpen, d)));
+        t.setContent(String.join("\n", d.description()), String.join("\n", d.requirements()), settings(d, form, variantOpenFile(baseOpen, d), baseTicket));
         t.setBaseTaskId(baseId);
         records.save(t);
         List<TaskFile> rows = devRows(id, d);
@@ -255,7 +255,7 @@ public class GeneratedTaskRepository {
             List<String> saved = new ArrayList<>();
             for (LanguageVariantDto v : variants) {
                 if (!v.passed() || v.draft() == null) continue;
-                saved.add(saveVariant(base.getId(), baseCode, baseOpenFile(base), form, v, adminId, now, attempt, base.getStatus(), reportExtra));
+                saved.add(saveVariant(base.getId(), baseCode, baseOpenFile(base), baseTicket(base), form, v, adminId, now, attempt, base.getStatus(), reportExtra));
             }
             return saved;
         }));
@@ -266,6 +266,16 @@ public class GeneratedTaskRepository {
         try {
             var open = json.readTree(base.getSettings()).get("openFile");
             return open == null || open.isNull() ? null : open.asText();
+        } catch (com.fasterxml.jackson.core.JsonProcessingException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** 저장된 기준 과제 settings 의 업무 티켓(언어판이 그대로 이어받는다). 없으면 null */
+    private Object baseTicket(Task base) {
+        try {
+            var ticket = json.readTree(base.getSettings()).get("ticket");
+            return ticket == null || ticket.isNull() ? null : ticket;
         } catch (com.fasterxml.jackson.core.JsonProcessingException | RuntimeException e) {
             return null;
         }
@@ -443,13 +453,11 @@ public class GeneratedTaskRepository {
         return v.length() > 40 ? v.substring(0, 40).replaceAll("-+$", "") : v;
     }
 
-    private String settings(DevDraftDto d, TaskGenRequest form) {
-        return settings(d, form, openFile(d));
-    }
-
-    private String settings(DevDraftDto d, TaskGenRequest form, String open) {
+    /** ticket: 출력 비교형 과제의 업무 티켓(TicketDto 또는 기준 과제 settings 에서 읽은 JSON). 없으면 칸을 만들지 않는다 */
+    private String settings(DevDraftDto d, TaskGenRequest form, String open, Object ticket) {
         Map<String, Object> s = new LinkedHashMap<>();
         s.put("openFile", open);
+        if (ticket != null) s.put("ticket", ticket);
         s.put("editableFile", null);
         s.put("requiredHeadings", List.of());
         s.put("d4Minutes", d4Minutes(form.minutes()));

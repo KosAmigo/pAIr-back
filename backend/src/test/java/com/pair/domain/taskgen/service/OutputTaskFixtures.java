@@ -50,7 +50,10 @@ final class OutputTaskFixtures {
                 "",
                 "적립금이 주문 금액보다 클 때의 처리를 다른 결제 수단에도 그대로 쓸 수 있나요?",
                 List.of(new DevWritingDto.Artifact("issues/ISSUE-142.md", ISSUE), new DevWritingDto.Artifact("docs/meeting-0612.md", MEETING),
-                        new DevWritingDto.Artifact("docs/reward-policy-2025.md", POLICY_DOC)));
+                        new DevWritingDto.Artifact("docs/reward-policy-2025.md", POLICY_DOC)),
+                new DevWritingDto.TicketDraft("주문 결제 금액 조회 추가", "보통", "박민호(운영지원팀)",
+                        List.of("주문 화면에서 적립금을 쓴 뒤 결제할 금액을 조회할 수 있다", "적립금이 주문 금액보다 클 때의 처리 방식을 정하고 PR 설명에 적는다"),
+                        List.of("docs/reward-policy-2025.md", "issues/ISSUE-142.md")));
     }
 
     /** 이슈 스레드 형태의 근거 자료(결함 근거 사실과 결제액 사실) */
