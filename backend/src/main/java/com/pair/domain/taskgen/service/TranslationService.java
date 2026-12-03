@@ -56,6 +56,7 @@ public class TranslationService {
     /** std 알고리즘·함수와 같은 이름의 멤버 때문에 생기는 이름 충돌과, Java 필드·getter 같은 이름·C++ 예약어 이름 규칙(두 C++ 규칙 글이 함께 쓴다) */
     static final String CPP_NAME_RULES = """
             이름 충돌: 클래스에 std 알고리즘·함수와 같은 이름의 멤버(remove, find, count, sort, min, max, swap, distance, size, begin, end, erase, insert 등)가 있으면, 그 클래스 안에서 표준 함수를 부를 때는 std:: 를 붙입니다(std::remove, std::find, std::sort). 안 붙이면 멤버가 먼저 잡혀 컴파일되지 않습니다. 이 경우의 std:: 는 허용입니다.
+            Java 의 private 도우미 메서드나 필드 이름이 표준 함수와 같으면(remove, find, count, size 등) C++ 에서는 겹치지 않는 이름(removeEntry, findIndex)으로 바꿔 옮기고 그 호출도 함께 바꿉니다. 공개 api(테스트·Main 이 부르는 메서드)는 세 언어 이름이 같아야 하므로 바꾸지 않습니다.
             필드·getter 이름: Java 필드와 getter 이름이 같으면(예: 필드 name, 메서드 name()) C++ 필드는 이름 뒤에 _ 를 붙이고(name_) 메서드는 원래 이름(name())으로 둡니다. 이름이 C++ 예약어(template, delete, new, class, operator, register, union, friend, namespace, typename, this, default 등)이면 필드는 이름Value_(templateValue_), 메서드는 이름Value()(templateValue()) 로 한 규칙으로 바꿉니다. 같은 이름의 필드와 메서드를 둘 다 template_ 로 옮기지 않습니다. 테스트나 Main 이 부르는 공개 메서드 이름은 원본·Main 이 부르는 모양과 맞춥니다.""";
 
     private static final String CPP_RULES = """

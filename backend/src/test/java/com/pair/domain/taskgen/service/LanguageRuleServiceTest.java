@@ -95,6 +95,15 @@ class LanguageRuleServiceTest {
     }
 
     @Test
+    void apiMethodNamedLikeStdFunctionIsCaughtWithFixDirection() {
+        var bad = LanguageRuleService.apiNameProblems(java.util.List.of("기존: Cart.addItem(String name, long price)", "추가: Cart.remove(String name): boolean", "추가: Cart.find(String name): long"));
+        org.assertj.core.api.Assertions.assertThat(bad).hasSize(2);
+        org.assertj.core.api.Assertions.assertThat(bad.getFirst()).contains("remove").contains("removeItem");
+        org.assertj.core.api.Assertions.assertThat(LanguageRuleService.apiNameProblems(java.util.List.of("추가: Cart.removeItem(String name): boolean", "기존: Cart.countMatching(String p): long", "기존: Cart.findByName(String n): long"))).isEmpty();
+        org.assertj.core.api.Assertions.assertThat(LanguageRuleService.apiNameProblems(null)).isEmpty();
+    }
+
+    @Test
     void threeLanguageLinesAreAlwaysAddedForDevPrompts() {
         assertTrue(LanguageRuleService.blueprintLine().contains("round()"));
         assertTrue(LanguageRuleService.codeLine().contains("Python"));
