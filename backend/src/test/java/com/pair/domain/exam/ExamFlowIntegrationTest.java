@@ -50,6 +50,7 @@ import com.pair.domain.exam.entity.ExamSession;
 import com.pair.domain.exam.entity.ProctorEvent;
 import com.pair.domain.exam.repository.ExamParticipantRepository;
 import com.pair.domain.exam.service.AttemptSubmitService;
+import com.pair.domain.attempt.service.AttemptDeadlineService;
 import com.pair.domain.exam.service.AutoSubmitService;
 import com.pair.domain.exam.service.ExamEntryService;
 import com.pair.domain.exam.exception.LinkExpiredException;
@@ -624,21 +625,38 @@ class ExamFlowIntegrationTest {
         entry.start(manual);
         entry.submit(manual);
 
-        clock.set(s.endsAt().plusMillis(800));
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE).plusMillis(800));
         assertThat(autoSubmit.dueSessionIds()).contains(s.id());
         int n = autoSubmit.close(s.id());
 
         assertThat(n).isEqualTo(1);
         // 직접 제출한 응시자도 후속 질문 단계에서 시간이 끝났을 수 있어, 시작한 응시자 전원의 응시를 마무리한다 (불참자는 제외)
         verify(attempts).finishAll(org.mockito.ArgumentMatchers.argThat(ids -> ids.size() == 2));
-        assertThat(entry.info(solving).submittedAt()).isEqualTo(s.endsAt().plusMillis(800));
+        assertThat(entry.info(solving).submittedAt()).isEqualTo(s.endsAt().plus(AttemptDeadlineService.GRACE).plusMillis(800));
         assertThat(entry.info(manual).submittedAt()).isEqualTo(s.startsAt());
         assertThat(entry.info(absent).submittedAt()).isNull();
         assertThat(autoSubmit.dueSessionIds()).doesNotContain(s.id());
         assertThat(autoSubmit.close(s.id())).isZero(); // 두 번 돌아도 안전
 
         SessionResultService.Result r = results.result(s.id());
-        assertThat(r.metrics().autoSubmitLagMs()).isEqualTo(800L);
+        assertThat(r.metrics().autoSubmitLagMs()).isEqualTo(AttemptDeadlineService.GRACE.toMillis() + 800L);
+    }
+
+    @Test
+    @DisplayName("종료 시각 뒤 유예 동안은 자동 제출하지 않고, 유예가 지나면 한다")
+    void autoSubmitWaitsForGrace() {
+        SessionSummaryResponse s = createSession(116L, false);
+        String solving = invite(s.id(), "grace@test.dev");
+        clock.set(s.startsAt());
+        entry.start(solving);
+
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE).minusMillis(1));
+        assertThat(autoSubmit.dueSessionIds()).doesNotContain(s.id());
+        assertThat(autoSubmit.close(s.id())).isZero();
+
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE));
+        assertThat(autoSubmit.dueSessionIds()).contains(s.id());
+        assertThat(autoSubmit.close(s.id())).isEqualTo(1);
     }
 
     @Test
@@ -650,7 +668,7 @@ class ExamFlowIntegrationTest {
         entry.start(token);
         when(attempts.finishAll(anyCollection())).thenReturn(1); // 마무리하지 못한 응시 1건
 
-        clock.set(s.endsAt().plusMillis(100));
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE).plusMillis(100));
         for (int round = 1; round < AutoSubmitService.MAX_FAILED_ROUNDS; round++) {
             autoSubmit.close(s.id());
             // 닫지 않았고, 대기 시간 동안은 스케줄러가 다시 집지 않는다
@@ -673,7 +691,7 @@ class ExamFlowIntegrationTest {
         entry.start(token);
         when(attempts.finishAll(anyCollection())).thenReturn(1, 0); // 첫 시도 실패, 두 번째 성공
 
-        clock.set(s.endsAt().plusMillis(100));
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE).plusMillis(100));
         autoSubmit.close(s.id());
         assertThat(autoSubmit.dueSessionIds()).doesNotContain(s.id());
         clock.set(clock.instant().plus(AutoSubmitService.MAX_BACKOFF).plusSeconds(1));
@@ -694,7 +712,7 @@ class ExamFlowIntegrationTest {
         clock.set(s.startsAt());
         entry.start(token);
         when(attempts.finishAll(anyCollection())).thenReturn(1);
-        clock.set(s.endsAt().plusMillis(100));
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE).plusMillis(100));
         for (int i = 0; i < AutoSubmitService.MAX_FAILED_ROUNDS; i++) {
             autoSubmit.close(s.id());
             clock.set(clock.instant().plus(AutoSubmitService.MAX_BACKOFF).plusSeconds(1));
