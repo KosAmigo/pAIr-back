@@ -33,6 +33,11 @@ public class ExamSchedulerService {
     @Scheduled(fixedDelayString = "${pair.exam.auto-submit-interval-ms:2000}")
     @SchedulerLock(name = "examCloseEndedSessions", lockAtMostFor = "PT1M", lockAtLeastFor = "PT1S")
     public void closeEndedSessions() {
+        try {
+            autoSubmit.closeWhenAllSubmitted();
+        } catch (RuntimeException e) {
+            log.error("모든 응시자 제출에 따른 회차 종료 확인 실패", e);
+        }
         for (Long id : autoSubmit.dueSessionIds()) {
             try {
                 autoSubmit.close(id);

@@ -153,6 +153,7 @@ public class ExamSession {
 
     public Phase phase(Instant now) {
         if (canceledAt != null) return Phase.CANCELED;
+        if (closedAt != null) return Phase.ENDED;
         if (now.isBefore(startsAt)) return Phase.UPCOMING;
         if (now.isBefore(endsAt)) return Phase.LIVE;
         return Phase.ENDED;
