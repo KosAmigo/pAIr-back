@@ -39,7 +39,7 @@ final class LanguageRuleService {
             | 소수 | 쓰지 않음 (금액은 원 정수, 비율은 정수 퍼밀) | 쓰지 않음 | 쓰지 않음 |
             | 날짜 | LocalDate | datetime.date | 직접 만든 struct (y,m,d) + 일수 변환 함수 (chrono 달력 연산 금지) |
             | 시각 | LocalDateTime (시간대 없음) | datetime.datetime (naive) | 직접 만든 struct (y,m,d,h,min) |
-            | 목록·맵 | List, Map | list, dict | std::vector, std::map |
+            | 목록·맵 | List, Map | list, dict | vector, map (.cpp 는 using namespace std;) |
             | 레코드 | record | @dataclass(frozen=True) | struct + operator== |
             | 없는 값 | 쓰지 않음 (null 금지) | None 금지 | 쓰지 않음 |
             | 예외 | 쓰지 않음 | 쓰지 않음 | 쓰지 않음 |""";
