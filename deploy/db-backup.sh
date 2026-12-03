@@ -47,8 +47,10 @@ docker run --rm --env-file "$WORK/pg.env" -v "$WORK:/out" "$PG_IMAGE" \
   pg_dump -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -Fc --no-owner -f "/out/$FILE" \
   || fail "pg_dump 가 실패했습니다"
 # 덤프가 깨지지 않았는지: 목차를 읽을 수 있고 users 표가 들어 있어야 한다
-docker run --rm -v "$WORK:/out:ro" "$PG_IMAGE" pg_restore --list "/out/$FILE" | grep -q "TABLE DATA public users " \
-  || fail "덤프 목차에 users 표가 없습니다(덤프가 깨졌을 수 있습니다)"
+# 목차를 파일로 받은 뒤 찾는다(파이프로 grep -q 에 넘기면 grep 이 먼저 끝나 pg_restore 가 broken pipe 로 실패한다)
+docker run --rm -v "$WORK:/out" "$PG_IMAGE" sh -c "pg_restore --list '/out/$FILE' > /out/list.txt" \
+  || fail "덤프 목차를 읽지 못했습니다(덤프가 깨졌을 수 있습니다)"
+grep -q "TABLE DATA public users " "$WORK/list.txt" || fail "덤프 목차에 users 표가 없습니다"
 SIZE=$(wc -c < "$WORK/$FILE")
 # S3 쪽 암호화(SSE-S3). 버킷은 공개 차단이 켜져 있다
 docker run --rm --env-file "$WORK/aws.env" -v "$WORK:/out:ro" "$AWS_IMAGE" \
