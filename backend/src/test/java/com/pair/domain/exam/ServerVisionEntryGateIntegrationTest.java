@@ -98,7 +98,7 @@ class ServerVisionEntryGateIntegrationTest extends ExamIntegrationTest {
     @Test
     @DisplayName("추론 서버가 내려가 있으면 요구함·준비 안 됨으로 내려가고, 동의와 입장은 503 VISION_SERVER_NOT_READY 로 거절한다")
     void notReadyRejected() {
-        String token = inviteTo(true, "down@test.dev");
+        String token = inviteTo(true, "gate-down@test.dev");
         serverDown();
 
         EntryInfoResponse info = entry.info(token);
@@ -112,7 +112,7 @@ class ServerVisionEntryGateIntegrationTest extends ExamIntegrationTest {
                 assertThat(e.getMessage()).contains("감독 서버");
             });
         }
-        assertThat(participants.findAll().stream().filter(p -> p.getEmail().equals("down@test.dev")).findFirst().orElseThrow().getEnteredAt()).isNull();
+        assertThat(participants.findAll().stream().filter(p -> p.getEmail().equals("gate-down@test.dev")).findFirst().orElseThrow().getEnteredAt()).isNull();
     }
 
     @Test
