@@ -2,6 +2,7 @@ package com.pair.domain.taskgen.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.pair.domain.exam.service.LiveSessionGateService;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.GenStepDto;
 import com.pair.domain.taskgen.dto.StepPlanDto;
@@ -67,7 +68,8 @@ public class TaskGenJobService {
             List<GenCheckResultDto> checks, String error, String mode, Instant deadlineAt, Integer queuePosition,
             String batchId, String topic, String track, Integer minutes, Double costUsd, Instant createdAt, Boolean waitingBatch,
             String trap, String usage, boolean taskDeleted, Instant finishedAt, Instant seenAt,
-            String stepKey, Integer attempt, String stepDetail, List<String> redoKeys, List<StepPlanDto> steps) {}
+            String stepKey, Integer attempt, String stepDetail, List<String> redoKeys, List<StepPlanDto> steps,
+            String waitingReason) {}
 
     /** 자동 생성으로 한 번에 넣은 작업들 */
     public record Batch(String batchId, List<String> jobIds) {}
@@ -85,13 +87,56 @@ public class TaskGenJobService {
     private final String workerId = UUID.randomUUID().toString();
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private volatile boolean stopping;
+    private volatile boolean generationEnabled = true;
+
+    /** 과제 하나가 50~70분 걸리므로, 이 시간 안에 시작하는 회차가 있으면 새 작업을 미룬다 */
+    static final int EXAM_PAUSE_MINUTES = 70;
+    static final String WAITING_EXAM = "실전 회차 진행 중이라 끝나면 시작해요";
+    private static final long EXAM_CHECK_CACHE_NANOS = java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+    private volatile LiveSessionGateService examGate;
+    private volatile boolean examPaused;
+    private volatile long examCheckedAt;
 
     @Autowired
     public TaskGenJobService(DevTaskGeneratorService dev, BizTaskGeneratorService biz, TaskGenProperties props, TaskFileStorageGuard storageGuard,
             TaskGenJobRepository jobs, TaskGenCallRepository calls, ObjectMapper json, BatchCallService batchWindow,
             @Value("${pair.env-name:local-${COMPUTERNAME:${HOSTNAME:dev}}}") String env,
-            @Value("${pair.taskgen.worker.enabled:true}") boolean workerEnabled) {
+            @Value("${pair.taskgen.worker.enabled:true}") boolean workerEnabled,
+            LiveSessionGateService examGate, @Value("${pair.run.mode:docker}") String runMode,
+            @Value("${pair.taskgen.pause-during-exams:true}") boolean pauseDuringExams) {
         this(dev, biz, storageGuard, jobs, calls, json, batchWindow, env, props.maxConcurrent(), workerEnabled);
+        this.generationEnabled = props.generationEnabled();
+        this.examGate = pauseDuringExams && "remote".equalsIgnoreCase(runMode) ? examGate : null;
+    }
+
+    /** 응시자 샌드박스를 같이 쓰는 서버(pair.run.mode=remote)에서 실전 회차 때 새 작업을 미루도록 회차 확인을 직접 끼운다(테스트용) */
+    public TaskGenJobService withExamGate(LiveSessionGateService gate) {
+        this.examGate = gate;
+        return this;
+    }
+
+    /**
+     * 실전 회차가 진행 중이거나 EXAM_PAUSE_MINUTES 안에 시작하면 true(새 작업을 집지 않는다). 이미 도는 작업은 그대로 둔다.
+     * 목록을 그릴 때마다 DB 를 보지 않게 결과를 잠깐 둔다. 확인에 실패하면 미루지 않는다
+     */
+    private boolean pausedForExam() {
+        if (examGate == null) return false;
+        long now = System.nanoTime();
+        if (now - examCheckedAt < EXAM_CHECK_CACHE_NANOS && examCheckedAt != 0) return examPaused;
+        try {
+            examPaused = examGate.gate(EXAM_PAUSE_MINUTES).blocked();
+        } catch (RuntimeException e) {
+            log.warn("실전 회차 확인 실패(미루지 않고 진행): {}", e.getMessage());
+            examPaused = false;
+        }
+        examCheckedAt = now;
+        return examPaused;
+    }
+
+    /** 이 서버의 과제 생성 스위치(pair.taskgen.enabled)를 직접 정한다(테스트용). 기본은 켜짐 */
+    public TaskGenJobService withGenerationEnabled(boolean enabled) {
+        this.generationEnabled = enabled;
+        return this;
     }
 
     /** 환경 이름·동시 상한·워커 스위치를 직접 정한다(배치 창구 없음: BATCH 작업도 바로 호출로 돈다) */
@@ -131,6 +176,7 @@ public class TaskGenJobService {
 
     /** mode 는 NOW/BATCH(BATCH 는 모델 호출을 배치 창구에 맡긴다). BATCH 면 deadlineHours(3/6/12/24, 기본 3)로 마감 시각을 정한다 */
     public String start(TaskGenRequest form, long adminId, String mode, Integer deadlineHours, String batchId) {
+        if (!generationEnabled) throw new com.pair.global.error.ConflictException(TaskGenProperties.DISABLED_MESSAGE);
         storageGuard.requireSafe(form.track());
         requireLanguageSupport(form);
         String m = checkedMode(mode);
@@ -206,10 +252,11 @@ public class TaskGenJobService {
     /** 5초마다: 끊긴 작업을 되돌리고, 자리가 있으면 내 env 의 대기 작업을 집어 돌린다. 워커가 꺼져 있으면 아무것도 안 한다 */
     @Scheduled(fixedDelay = 5_000, initialDelay = 5_000)
     public void tick() {
-        if (!workerEnabled || stopping) return;
+        if (!workerEnabled || !generationEnabled || stopping) return;
         try {
             int requeued = jobs.requeueStale(env, Instant.now().minus(STALE_AFTER));
             if (requeued > 0) log.warn("heartbeat 가 끊긴 생성 작업 {}개를 대기로 되돌렸습니다(env={})", requeued, env);
+            if (pausedForExam()) return;
             long free = maxConcurrent - jobs.countByEnvAndStatus(env, TaskGenJob.RUNNING); // 상한은 env 전체의 RUNNING 으로 센다
             if (free <= 0) return;
             for (TaskGenJob j : jobs.findByEnvAndStatusOrderByCreatedAtAsc(env, TaskGenJob.QUEUED, PageRequest.of(0, (int) free))) {
@@ -278,7 +325,8 @@ public class TaskGenJobService {
                 form == null ? null : form.minutes(), j.getCostUsd(), j.getCreatedAt(), waiting,
                 form == null ? null : form.trap(), form == null ? null : form.usage(),
                 TaskGenJob.DONE.equals(j.getStatus()) && j.getTaskCode() == null, j.getFinishedAt(), j.getSeenAt(),
-                j.getStepKey(), j.getAttempt(), detail, redo, plan);
+                j.getStepKey(), j.getAttempt(), detail, redo, plan,
+                TaskGenJob.QUEUED.equals(j.getStatus()) && env.equals(j.getEnv()) && pausedForExam() ? WAITING_EXAM : null);
     }
 
     /** 실행 중인 배치 작업이 배치에 맡긴 호출의 결과를 기다리는 중인가(task_gen_calls 에 PENDING 이 있음) */

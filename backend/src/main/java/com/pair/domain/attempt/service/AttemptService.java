@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.TreeSet;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -41,6 +42,7 @@ import com.pair.domain.task.repository.TaskDefRepository;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AttemptService {
@@ -153,10 +155,18 @@ public class AttemptService {
     }
 
     public CodeRunner.RunResult run(String id) {
+        return run(id, null);
+    }
+
+    /** selected 가 null 이면 모든 사례, 아니면 그 이름의 사례만(출력 비교형). 일부만 돌린 결과는 첫 유효 결과로 세지 않는다 */
+    public CodeRunner.RunResult run(String id, List<String> selected) {
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
-        checkRunRate(id);
         Map<String, String> original = tasks.visibleFiles(a.taskId());
-        Map<String, String> sources = runSources(id, original);
+        Map<String, String> sources = runSources(id, original, selected);
+        if (selected != null && OutputCases.isOutputTask(original.keySet()) && sources.keySet().stream().noneMatch(OutputCases::isInput)) {
+            throw new IllegalArgumentException("실행할 사례가 없습니다. 비어 있지 않은 사례를 골라 주세요.");
+        }
+        checkRunRate(id);
         CodeRunner.RunResult r = runner.run(sources);
         // 출력 비교형: 공개 예시의 기대 출력은 과제 원본에서 읽는다
         if (OutputCases.isOutputTask(original.keySet())) r = OutputCases.judge(r, original, sources, true);
@@ -166,18 +176,18 @@ public class AttemptService {
         // (원본 코드도 보이는 테스트 1개는 통과하므로 src 변경을 함께 본다. 테스트 추가 여부는 따지지 않는다.)
         boolean srcChanged = sources.entrySet().stream()
                 .anyMatch(e -> e.getKey().startsWith("src/") && !e.getValue().equals(original.get(e.getKey())));
-        if (r.allPassed() && srcChanged) markFirstValid(a);
+        if (r.allPassed() && srcChanged && selected == null) markFirstValid(a);
         return r;
     }
 
     /** 실행할 파일: 작업 폴더의 src/, test/ 중 과제 언어의 소스. 출력 비교형은 비어 있지 않은 cases/*.in 도 */
-    private Map<String, String> runSources(String id, Map<String, String> original) {
+    private Map<String, String> runSources(String id, Map<String, String> original, List<String> selected) {
         SourceLanguage language = SourceLanguage.of(original.keySet());
         Map<String, String> sources = new HashMap<>();
         boolean outputTask = OutputCases.isOutputTask(original.keySet());
         store.readFiles(id).forEach((k, v) -> {
             if ((k.startsWith("src/") || k.startsWith("test/")) && language.isSource(k)
-                    || outputTask && OutputCases.isInput(k) && !v.isBlank()) sources.put(k, v);
+                    || outputTask && OutputCases.isInput(k) && !v.isBlank() && (selected == null || selected.contains(OutputCases.caseName(k)))) sources.put(k, v);
         });
         return sources;
     }
@@ -191,8 +201,13 @@ public class AttemptService {
      * AI 채팅 분당 호출 제한(1인·서비스 전체). 스트리밍은 답을 다른 스레드에서 받으므로, 컨트롤러가 스트림을 열기 전에
      * 이것을 불러야 넘었을 때 오류 이벤트가 아니라 429 로 돌려줄 수 있다
      */
-    public void checkChatRate(String id) {
-        chatRateLimit.check(rateKey(id));
+    public java.time.Instant checkChatRate(String id) {
+        return chatRateLimit.check(rateKey(id));
+    }
+
+    /** 답을 못 받은 질문의 횟수를 되돌린다. at 은 {@link #checkChatRate} 가 돌려준 값 */
+    public void refundChatRate(String id, java.time.Instant at) {
+        chatRateLimit.refund(rateKey(id), at);
     }
 
     private String rateKey(String id) {
@@ -203,7 +218,7 @@ public class AttemptService {
     public CodeRunner.BuildResult build(String id) {
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
         checkRunRate(id);
-        Map<String, String> sources = runSources(id, tasks.visibleFiles(a.taskId()));
+        Map<String, String> sources = runSources(id, tasks.visibleFiles(a.taskId()), null);
         CodeRunner.BuildResult r = runner.build(sources);
         store.appendEvent(id, "build", Map.of("compiled", r.compiled(), "diagnostics", r.diagnostics().size(), "millis", r.millis()));
         return r;
@@ -279,6 +294,25 @@ public class AttemptService {
     }
 
     /**
+     * AI 에게 묻는다. OpenAI 가 안 되면(연결·시간 초과·오류) 대체 모델(Claude)로 한 번 더 묻는다.
+     * 스트리밍에서 이미 글자를 화면에 보냈다면 이어 붙일 수 없어 그대로 실패시킨다.
+     */
+    private AssistantClient.Reply ask(AssistantRequest req, java.util.function.Consumer<String> onDelta) {
+        boolean[] streamed = {false};
+        java.util.function.Consumer<String> tracked = onDelta == null ? null : t -> {
+            streamed[0] = true;
+            onDelta.accept(t);
+        };
+        try {
+            return tracked == null ? assistant.send(req) : assistant.stream(req, tracked);
+        } catch (com.pair.infra.ai.AiUnavailableException e) {
+            if (streamed[0] || !assistant.hasFallback()) throw e;
+            log.warn("AI 채팅이 실패해 대체 모델로 다시 묻습니다: {}", e.getMessage());
+            return onDelta == null ? assistant.sendFallback(req) : assistant.streamFallback(req, onDelta);
+        }
+    }
+
+    /**
      * 질문 하나의 처리는 세 단계다. AI 호출(수 초~수 분)은 트랜잭션 밖에 두어 DB 연결과 회원 행 잠금을 잡지 않는다.
      * 1) 잔액 확인(읽기만)  2) AI 호출  3) 질문·답 저장 + 체크포인트 + 채팅 차감을 짧은 트랜잭션 하나로
      */
@@ -308,7 +342,7 @@ public class AttemptService {
                 props.assistant().reasoningEffort(), system, List.copyOf(msgs));
         Instant askedAt = Instant.now();
         // 실패하면 예외 → 질문도 저장하지 않는다
-        AssistantClient.Reply reply = onDelta == null ? assistant.send(req) : assistant.stream(req, onDelta);
+        AssistantClient.Reply reply = ask(req, onDelta);
         if (reply.text().isBlank()) {
             // 추론 모델이 한도 안에서 답을 끝내지 못하면 빈 답이 온다. 저장하지 않고 다시 보내게 한다.
             store.appendEvent(id, "chatEmpty", Map.of("finishReason", reply.finishReason(), "outputTokens", reply.outputTokens()));
@@ -360,13 +394,16 @@ public class AttemptService {
     public Map<Integer, List<EditView>> edits(String id) {
         Map<String, String> files = store.readFiles(id);
         Map<String, String> decided = decisions(store.events(id));
+        java.util.Set<String> readOnly = readOnlyFiles(id);
+        SourceLanguage language = languageOf(id);
         Map<Integer, List<EditView>> out = new LinkedHashMap<>();
         for (ChatTurnStateDto t : store.turns(id)) {
             if (!"ai".equals(t.role())) continue;
             List<EditView> list = new ArrayList<>();
             for (EditProposalService.Proposal p : EditProposalService.parse(t.text())) {
                 String status = decided.getOrDefault(t.turn() + ":" + p.index(), "PENDING");
-                boolean ok = !status.equals("APPLIED") && EditProposalService.apply(p, files.get(p.path())).isPresent();
+                boolean ok = !status.equals("APPLIED") && !readOnly.contains(p.path())
+                        && (files.containsKey(p.path()) || newFileAllowed(p.path(), language)) && EditProposalService.apply(p, files.get(p.path())).isPresent();
                 list.add(new EditView(p.index(), p.path(), p.hunks(), p.newFile(), status, ok));
             }
             if (!list.isEmpty()) out.put(t.turn(), list);
@@ -403,6 +440,9 @@ public class AttemptService {
         // 적용 기록을 남기기 전에 막는다 (기록이 먼저 남으면 거부됐는데도 "적용함"으로 보인다)
         requireWritable(id, p.path());
         Map<String, String> files = store.readFiles(id);
+        if (!files.containsKey(p.path()) && !newFileAllowed(p.path(), languageOf(id))) {
+            throw new IllegalArgumentException("이 위치에는 새 파일을 만들 수 없습니다: " + p.path());
+        }
         Optional<String> next = EditProposalService.apply(p, files.get(p.path()));
         if (next.isEmpty()) {
             throw new IllegalStateException("지금 파일에서 바꿀 부분을 찾지 못해 적용할 수 없습니다. 코드 보기로 내용을 확인하고 직접 고쳐 주세요.");
@@ -456,12 +496,31 @@ public class AttemptService {
         store.appendEvent(a.id(), "firstValid", Map.of());
     }
 
+    /** AI 제안으로 새로 만들 수 있는 파일: src/ 의 과제 언어 소스, 루트의 .md, 응시자 확인용 입력(cases/my_*.in) */
+    private static boolean newFileAllowed(String path, SourceLanguage language) {
+        if (path.contains("..")) return false;
+        if (path.startsWith("src/")) return language.isSource(path);
+        if (path.startsWith("cases/my_")) return OutputCases.isInput(path) && path.indexOf('/', 6) < 0;
+        return !path.contains("/") && path.endsWith(".md");
+    }
+
+    private SourceLanguage languageOf(String id) {
+        return SourceLanguage.of(tasks.visibleFiles(store.load(id).taskId()).keySet());
+    }
+
     /** 읽기 전용 파일(로그·자료 경로, 또는 과제에서 read_only 로 정한 파일)은 고칠 수 없다 */
     private void requireWritable(String id, String path) {
         boolean flagged = id.chars().allMatch(Character::isDigit) && materials.readOnlyForAttempt(Long.parseLong(id), path);
         if (AttemptStateRepository.readOnlyPath(path) || flagged) {
             throw new IllegalArgumentException("읽기 전용 파일은 고칠 수 없습니다: " + path);
         }
+    }
+
+    /** 응시의 작업 파일 중 고칠 수 없는 것(logs/·자료/ 규칙과 과제가 정한 읽기 전용). 화면이 잠금으로 보여 준다 */
+    public java.util.Set<String> readOnlyFiles(String id) {
+        java.util.Set<String> flagged = id.chars().allMatch(Character::isDigit) ? materials.readOnlyPathsForAttempt(Long.parseLong(id)) : java.util.Set.of();
+        return store.readFiles(id).keySet().stream().filter(p -> AttemptStateRepository.readOnlyPath(p) || flagged.contains(p))
+                .collect(java.util.stream.Collectors.toCollection(java.util.TreeSet::new));
     }
 
     private AttemptStateDto requireStatus(String id, AttemptStateDto.Status status) {

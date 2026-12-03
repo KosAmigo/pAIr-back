@@ -126,7 +126,7 @@ public class OutputMainService {
     private static String cppConvert(ArgType type, String text) {
         return switch (type) {
             case INT -> "toLong(" + text + ")";
-            case STRING -> "std::string(" + text + ")";
+            case STRING -> "string(" + text + ")";
             case DATE -> "toDate(" + text + ")";
             case DATETIME -> "toDateTime(" + text + ")";
             case BOOL -> "toBool(" + text + ")";
@@ -428,9 +428,11 @@ public class OutputMainService {
             #include <vector>
             #include "@@HEADER@@"
             @@DATEINCLUDE@@
+            using namespace std;
+
             static bool space(char c) { return c == ' ' || c == '\\t'; }
 
-            static std::string trim(const std::string& s) {
+            static string trim(const string& s) {
                 size_t a = 0;
                 size_t b = s.size();
                 while (a < b && space(s[a])) a++;
@@ -438,8 +440,8 @@ public class OutputMainService {
                 return s.substr(a, b - a);
             }
 
-            static std::vector<std::string> tokens(const std::string& s) {
-                std::vector<std::string> r;
+            static vector<string> tokens(const string& s) {
+                vector<string> r;
                 size_t i = 0;
                 size_t n = s.size();
                 while (i < n) {
@@ -447,7 +449,7 @@ public class OutputMainService {
                         i++;
                     } else if (s[i] == '"') {
                         size_t end = s.find('"', i + 1);
-                        if (end == std::string::npos) throw std::invalid_argument("quote");
+                        if (end == string::npos) throw invalid_argument("quote");
                         r.push_back(s.substr(i + 1, end - i - 1));
                         i = end + 1;
                     } else {
@@ -460,35 +462,35 @@ public class OutputMainService {
                 return r;
             }
 
-            static void need(const std::vector<std::string>& t, size_t count) {
-                if (t.size() != count + 1) throw std::invalid_argument("arg count");
+            static void need(const vector<string>& t, size_t count) {
+                if (t.size() != count + 1) throw invalid_argument("arg count");
             }
 
-            static long long toLong(const std::string& s) {
+            static long long toLong(const string& s) {
                 size_t from = (!s.empty() && s[0] == '-') ? 1 : 0;
-                if (s.size() == from) throw std::invalid_argument("int");
+                if (s.size() == from) throw invalid_argument("int");
                 for (size_t k = from; k < s.size(); k++) {
-                    if (s[k] < '0' || s[k] > '9') throw std::invalid_argument("int");
+                    if (s[k] < '0' || s[k] > '9') throw invalid_argument("int");
                 }
-                return std::stoll(s);
+                return stoll(s);
             }
 
-            static bool toBool(const std::string& s) {
+            static bool toBool(const string& s) {
                 if (s == "true") return true;
                 if (s == "false") return false;
-                throw std::invalid_argument("bool");
+                throw invalid_argument("bool");
             }
 
             @@DATEHELPERS@@
-            static std::string fmt(const std::string& v) { return v; }
-            static std::string fmt(const char* v) { return v; }
-            static std::string fmt(bool v) { return v ? "true" : "false"; }
-            template <typename T, typename = std::enable_if_t<std::is_integral_v<T> && !std::is_same_v<T, bool>>>
-            static std::string fmt(T v) { return std::to_string(v); }
+            static string fmt(const string& v) { return v; }
+            static string fmt(const char* v) { return v; }
+            static string fmt(bool v) { return v ? "true" : "false"; }
+            template <typename T, typename = enable_if_t<is_integral_v<T> && !is_same_v<T, bool>>>
+            static string fmt(T v) { return to_string(v); }
             template <typename T>
-            static std::string fmt(const std::vector<T>& v) {
+            static string fmt(const vector<T>& v) {
                 if (v.empty()) return "-";
-                std::string r;
+                string r;
                 for (size_t i = 0; i < v.size(); i++) {
                     if (i > 0) r += ",";
                     r += fmt(v[i]);
@@ -496,20 +498,20 @@ public class OutputMainService {
                 return r;
             }
 
-            static bool run(@@CLASS@@& obj, const std::vector<std::string>& t, std::string& out) {
-                const std::string& c = t[0];
-            @@CASES@@    throw std::invalid_argument("unknown command");
+            static bool run(@@CLASS@@& obj, const vector<string>& t, string& out) {
+                const string& c = t[0];
+            @@CASES@@    throw invalid_argument("unknown command");
             }
 
             int main() {
-                std::ios::sync_with_stdio(false);
+                ios::sync_with_stdio(false);
                 @@CLASS@@ obj = @@CLASS@@(@@CTOR@@);
-                std::string line;
-                while (std::getline(std::cin, line)) {
+                string line;
+                while (getline(cin, line)) {
                     if (!line.empty() && line.back() == '\\r') line.pop_back();
-                    std::string s = trim(line);
+                    string s = trim(line);
                     if (s.empty() || s[0] == '#') continue;
-                    std::string result;
+                    string result;
                     bool has;
                     try {
                         has = run(obj, tokens(s), result);
@@ -517,41 +519,41 @@ public class OutputMainService {
                         result = "ERROR";
                         has = true;
                     }
-                    if (has) std::cout << result << "\\n";
+                    if (has) cout << result << "\\n";
                 }
                 return 0;
             }
             """;
 
     private static final String CPP_DATE = """
-            static int digits(const std::string& s, size_t from, size_t to) {
+            static int digits(const string& s, size_t from, size_t to) {
                 int v = 0;
                 for (size_t k = from; k < to; k++) {
-                    if (s[k] < '0' || s[k] > '9') throw std::invalid_argument("digit");
+                    if (s[k] < '0' || s[k] > '9') throw invalid_argument("digit");
                     v = v * 10 + (s[k] - '0');
                 }
                 return v;
             }
 
-            static @@DATE@@ toDate(const std::string& s) {
-                if (s.size() != 10 || s[4] != '-' || s[7] != '-') throw std::invalid_argument("date");
+            static @@DATE@@ toDate(const string& s) {
+                if (s.size() != 10 || s[4] != '-' || s[7] != '-') throw invalid_argument("date");
                 int y = digits(s, 0, 4);
                 int m = digits(s, 5, 7);
                 int d = digits(s, 8, 10);
                 static const int days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
                 bool leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
-                if (y < 1 || m < 1 || m > 12) throw std::invalid_argument("date");
+                if (y < 1 || m < 1 || m > 12) throw invalid_argument("date");
                 int last = days[m - 1] + ((m == 2 && leap) ? 1 : 0);
-                if (d < 1 || d > last) throw std::invalid_argument("date");
+                if (d < 1 || d > last) throw invalid_argument("date");
                 return @@DATE@@{y, m, d};
             }
 
-            static @@DATETIME@@ toDateTime(const std::string& s) {
-                if (s.size() != 16 || s[10] != 'T' || s[13] != ':') throw std::invalid_argument("datetime");
+            static @@DATETIME@@ toDateTime(const string& s) {
+                if (s.size() != 16 || s[10] != 'T' || s[13] != ':') throw invalid_argument("datetime");
                 @@DATE@@ d = toDate(s.substr(0, 10));
                 int h = digits(s, 11, 13);
                 int mi = digits(s, 14, 16);
-                if (h > 23 || mi > 59) throw std::invalid_argument("datetime");
+                if (h > 23 || mi > 59) throw invalid_argument("datetime");
                 return @@DATETIME@@{d.y, d.m, d.d, h, mi};
             }
             """;

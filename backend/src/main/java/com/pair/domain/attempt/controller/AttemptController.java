@@ -21,6 +21,7 @@ import com.pair.domain.attempt.dto.CheckpointLabelRequest;
 import com.pair.domain.attempt.dto.StartAttemptRequest;
 import com.pair.domain.attempt.dto.SaveFileRequest;
 import com.pair.domain.attempt.dto.ChatRequest;
+import com.pair.domain.attempt.dto.RunRequest;
 import com.pair.domain.attempt.dto.FollowUpRequest;
 import com.pair.domain.attempt.dto.TurnResponse;
 import com.pair.domain.attempt.dto.EditDecisionRequest;
@@ -39,6 +40,7 @@ import com.pair.infra.sandbox.CodeRunner;
 import com.pair.infra.sandbox.JavaDiagnostics;
 import com.pair.domain.task.service.TaskCatalogService;
 import com.pair.domain.task.dto.TaskDefDto;
+import com.pair.global.error.ApiExceptionHandler;
 import com.pair.global.security.CurrentUser;
 import com.pair.domain.task.repository.TaskDefRepository;
 
@@ -167,6 +169,7 @@ public class AttemptController {
         ai.put("contextChars", lim == null ? chatAttachments.defaultMaxChars() : lim.contextChars());
         m.put("aiLimits", ai);
         m.put("files", store.readFiles(id).keySet());
+        m.put("readOnlyFiles", attempts.readOnlyFiles(id));
         var edits = attempts.edits(id);
         var attached = chatAttachments.views(Long.parseLong(id));
         m.put("turns", store.turns(id).stream().map(t -> view(a, t, edits.getOrDefault(t.turn(), List.of()), attached)).toList());
@@ -228,16 +231,22 @@ public class AttemptController {
     }
 
     @PostMapping("/attempts/{id}/run")
-    public CodeRunner.RunResult run(@PathVariable String id) {
-        return attempts.run(id);
+    public CodeRunner.RunResult run(@PathVariable String id, @RequestBody(required = false) RunRequest req) {
+        return attempts.run(id, req == null ? null : req.cases());
     }
 
     @PostMapping("/attempts/{id}/chat")
     public List<TurnResponse> chat(@PathVariable String id, @RequestBody ChatRequest req) {
         if (req.message() == null || req.message().isBlank()) throw new IllegalArgumentException("메시지가 비어 있습니다.");
         AttemptStateDto a = store.load(id);
-        attempts.checkChatRate(id);
-        List<ChatTurnStateDto> added = attempts.chat(id, req.message(), req.attachments(), null);
+        var at = attempts.checkChatRate(id);
+        List<ChatTurnStateDto> added;
+        try {
+            added = attempts.chat(id, req.message(), req.attachments(), null);
+        } catch (RuntimeException e) {
+            attempts.refundChatRate(id, at);
+            throw e;
+        }
         var edits = attempts.edits(id);
         var attached = chatAttachments.views(Long.parseLong(id));
         return added.stream().map(t -> view(a, t, edits.getOrDefault(t.turn(), List.of()), attached)).toList();
@@ -253,17 +262,23 @@ public class AttemptController {
     public org.springframework.web.servlet.mvc.method.annotation.SseEmitter chatStream(@PathVariable String id, @RequestBody ChatRequest req) {
         if (req.message() == null || req.message().isBlank()) throw new IllegalArgumentException("메시지가 비어 있습니다.");
         AttemptStateDto a = store.load(id);
-        attempts.checkChatRate(id); // 스트림을 열기 전에: 넘으면 429(오류 이벤트가 아니라)
+        var at = attempts.checkChatRate(id); // 스트림을 열기 전에: 넘으면 429(오류 이벤트가 아니라)
         var emitter = new org.springframework.web.servlet.mvc.method.annotation.SseEmitter(6 * 60 * 1000L);
         streams.submit(() -> {
             try {
-                List<ChatTurnStateDto> added = attempts.chat(id, req.message(), req.attachments(), delta -> {
-                    try {
-                        emitter.send(org.springframework.web.servlet.mvc.method.annotation.SseEmitter.event().name("delta").data(Map.of("t", delta)));
-                    } catch (java.io.IOException e) {
-                        throw new java.io.UncheckedIOException(e); // 응시자가 화면을 닫으면 받기를 멈춘다
-                    }
-                });
+                List<ChatTurnStateDto> added;
+                try {
+                    added = attempts.chat(id, req.message(), req.attachments(), delta -> {
+                        try {
+                            emitter.send(org.springframework.web.servlet.mvc.method.annotation.SseEmitter.event().name("delta").data(Map.of("t", delta)));
+                        } catch (java.io.IOException e) {
+                            throw new java.io.UncheckedIOException(e); // 응시자가 화면을 닫으면 받기를 멈춘다
+                        }
+                    });
+                } catch (RuntimeException e) {
+                    attempts.refundChatRate(id, at); // 답을 못 받은 질문은 분당 횟수에서 뺀다
+                    throw e;
+                }
                 var edits = attempts.edits(id);
                 var attached = chatAttachments.views(Long.parseLong(id));
                 emitter.send(org.springframework.web.servlet.mvc.method.annotation.SseEmitter.event().name("done")
@@ -271,8 +286,7 @@ public class AttemptController {
                 emitter.complete();
             } catch (Exception e) {
                 try {
-                    String msg = e.getMessage() == null ? e.toString() : e.getMessage();
-                    emitter.send(org.springframework.web.servlet.mvc.method.annotation.SseEmitter.event().name("error").data(Map.of("message", msg)));
+                    emitter.send(org.springframework.web.servlet.mvc.method.annotation.SseEmitter.event().name("error").data(ApiExceptionHandler.streamError(e)));
                     emitter.complete();
                 } catch (Exception ignored) {
                     emitter.completeWithError(e);

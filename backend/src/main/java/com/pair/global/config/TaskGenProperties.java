@@ -23,7 +23,30 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
         String suggestModel, Integer suggestMaxTokens, String suggestEffort,
         Boolean soloEnabled, String soloModel, Integer soloAttempts,
         String pipeline, Stages stages, String solverEffort, Double costCap, java.util.Map<String, Price> pricing, Boolean materialGate,
-        java.util.Map<String, Double> costCaps, Double nowCostMultiplier, Integer sameFailStop) {
+        java.util.Map<String, Double> costCaps, Double nowCostMultiplier, Integer sameFailStop, Boolean enabled) {
+
+    /** 과제 생성을 거절할 때 보여 주는 문구(프런트도 같은 문구를 쓴다) */
+    public static final String DISABLED_MESSAGE = "이 서버에서는 과제를 생성하지 않아요. 개발용 서버에서 생성하세요";
+
+    /** enabled 없이(기본값 켜짐) 만든다 */
+    public TaskGenProperties(String model, Integer maxConcurrent, String effort, Integer maxTokens, String solverModel,
+            String suggestModel, Integer suggestMaxTokens, String suggestEffort,
+            Boolean soloEnabled, String soloModel, Integer soloAttempts,
+            String pipeline, Stages stages, String solverEffort, Double costCap, java.util.Map<String, Price> pricing, Boolean materialGate,
+            java.util.Map<String, Double> costCaps, Double nowCostMultiplier, Integer sameFailStop) {
+        this(model, maxConcurrent, effort, maxTokens, solverModel, suggestModel, suggestMaxTokens, suggestEffort, soloEnabled, soloModel, soloAttempts,
+                pipeline, stages, solverEffort, costCap, pricing, materialGate, costCaps, nowCostMultiplier, sameFailStop, null);
+    }
+
+    /** 이 서버가 과제 생성을 하는지: pair.taskgen.enabled (기본 true). 운영 서버는 false */
+    public boolean generationEnabled() {
+        return enabled == null || enabled;
+    }
+
+    /** 꺼져 있으면 409(ConflictException)로 거절한다 */
+    public void requireGenerationEnabled() {
+        if (!generationEnabled()) throw new com.pair.global.error.ConflictException(DISABLED_MESSAGE);
+    }
 
     /** 같은 실패 반복 멈춤 기준 없이(기본값) 만든다 */
     public TaskGenProperties(String model, Integer maxConcurrent, String effort, Integer maxTokens, String solverModel,
