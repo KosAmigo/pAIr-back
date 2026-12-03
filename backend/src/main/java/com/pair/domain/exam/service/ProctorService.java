@@ -214,7 +214,7 @@ public class ProctorService {
         return storage.get(e.getSnapshotKey()).orElseThrow(() -> new NoSuchElementException("사진 파일이 없습니다."));
     }
 
-    /** 회차 종료 뒤 보관 기간(기본 7일, 연장 반영)이 지난 사진 파일을 지우고 기록만 남긴다. @return 지운 장수 */
+    /** 회차 종료 뒤 보관 기간(회차별 기본 일수: 서버 추론 3일·아니면 7일, 연장 반영)이 지난 사진 파일을 지우고 기록만 남긴다. @return 지운 장수 */
     @Transactional
     public int purgeExpiredSnapshots() {
         Instant now = clock.instant();

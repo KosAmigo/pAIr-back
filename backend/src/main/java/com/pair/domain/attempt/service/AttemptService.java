@@ -64,6 +64,7 @@ public class AttemptService {
     private final TaskMaterialService materials;
     private final RunRateLimitService runRateLimit;
     private final ChatRateLimitService chatRateLimit;
+    private final AttemptDeadlineService deadline;
 
     /** 공개한 자가진단(SELF) 과제만. 응시 행(DB)을 먼저 만들고 그 ID 로 파일을 만든다 */
     @Transactional
@@ -142,6 +143,7 @@ public class AttemptService {
     }
 
     public void saveFile(String id, String path, String content) {
+        deadline.requireOpen(id);
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
         requireWritable(id, path);
         store.writeWorkspaceFile(id, path, content);
@@ -160,6 +162,7 @@ public class AttemptService {
 
     /** selected 가 null 이면 모든 사례, 아니면 그 이름의 사례만(출력 비교형). 일부만 돌린 결과는 첫 유효 결과로 세지 않는다 */
     public CodeRunner.RunResult run(String id, List<String> selected) {
+        deadline.requireOpen(id);
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
         Map<String, String> original = tasks.visibleFiles(a.taskId());
         Map<String, String> sources = runSources(id, original, selected);
@@ -202,6 +205,7 @@ public class AttemptService {
      * 이것을 불러야 넘었을 때 오류 이벤트가 아니라 429 로 돌려줄 수 있다
      */
     public java.time.Instant checkChatRate(String id) {
+        deadline.requireOpen(id); // 스트림을 열기 전에 마감 오류(409)로 돌려준다
         return chatRateLimit.check(rateKey(id));
     }
 
@@ -216,6 +220,7 @@ public class AttemptService {
     }
 
     public CodeRunner.BuildResult build(String id) {
+        deadline.requireOpen(id);
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
         checkRunRate(id);
         Map<String, String> sources = runSources(id, tasks.visibleFiles(a.taskId()), null);
@@ -317,6 +322,7 @@ public class AttemptService {
      * 1) 잔액 확인(읽기만)  2) AI 호출  3) 질문·답 저장 + 체크포인트 + 채팅 차감을 짧은 트랜잭션 하나로
      */
     private List<ChatTurnStateDto> chatLocked(String id, String message, List<Ref> refs, java.util.function.Consumer<String> onDelta) {
+        deadline.requireOpen(id);
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
         int limit = props.assistant().maxInputChars();
         if (limit > 0 && message.length() > limit) {
@@ -346,7 +352,7 @@ public class AttemptService {
         if (reply.text().isBlank()) {
             // 추론 모델이 한도 안에서 답을 끝내지 못하면 빈 답이 온다. 저장하지 않고 다시 보내게 한다.
             store.appendEvent(id, "chatEmpty", Map.of("finishReason", reply.finishReason(), "outputTokens", reply.outputTokens()));
-            throw new AiUnavailableException("AI가 답변을 끝내지 못했습니다(" + reply.finishReason()
+            throw AiUnavailableException.forUser("AI가 답변을 끝내지 못했습니다(" + reply.finishReason()
                     + "). 질문을 조금 나누거나 범위를 좁혀 다시 보내 주세요. 이 실패는 채점에 반영되지 않습니다.");
         }
         int n = history.size();

@@ -68,6 +68,7 @@ public class LanguageVariantService {
     /** 개발 과제 생성을 시작하기 전에 부른다: 이 서버가 Python·C++ 를 실행할 수 없으면(pair.run.mode=local) 거절한다(IllegalArgumentException → 400) */
     public void requireStartable() {
         if (cfg.requireDocker() && !run.multiLanguage()) throw new IllegalArgumentException(LOCAL_MODE_MESSAGE);
+        run.warnIfEnvironmentDiffers();
     }
 
     /** 설정(require-docker=false, 테스트용)이 local 실행을 허용했으면 번역 단계를 아예 돌리지 않는다 */

@@ -22,6 +22,10 @@ public interface AttemptRepository extends JpaRepository<Attempt, Long> {
     @Query("select a.id from Attempt a where a.userId = :userId")
     List<Long> findIdsByUserId(@Param("userId") Long userId);
 
+    /** 이 대상자의 실전 응시 ID */
+    @Query("select a.id from Attempt a where a.participantId = :participantId")
+    List<Long> findIdsByParticipantId(@Param("participantId") Long participantId);
+
     /** 제출하지 않은 응시만 지운 것으로 표시한다. 바뀐 행 수(0이면 이미 지웠거나 제출을 마친 응시) */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""

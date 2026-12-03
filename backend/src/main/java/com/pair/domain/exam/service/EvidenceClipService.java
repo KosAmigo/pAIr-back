@@ -36,7 +36,7 @@ import com.pair.domain.exam.dto.ClipResponse;
 /**
  * 이벤트 증거 구간: 이벤트가 난 뒤 응시자 PC 가 자기 링 버퍼(앞 8초·뒤 4초)에서 골라 올린 사진을 파일 저장소에 두고 콘솔에서 보여 준다.
  * 서버는 분석하지 않고 연속 녹화도 받지 않는다. 사진은 이벤트마다 최대 24장, 대상자마다 증거 구간이 붙은 이벤트는 최대 100건.
- * 보관·삭제는 감독 사진과 같은 규칙(회차 종료 7일, 연장 반영)을 따른다 (ProctorService.purgeExpiredSnapshots).
+ * 보관·삭제는 감독 사진과 같은 규칙(회차 종료 후 서버 추론 회차는 3일, 아니면 7일, 연장 반영)을 따른다 (ProctorService.purgeExpiredSnapshots).
  */
 @Service
 @RequiredArgsConstructor

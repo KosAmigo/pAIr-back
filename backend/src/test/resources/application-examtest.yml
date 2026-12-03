@@ -55,3 +55,9 @@ pair:
   vision:
     enabled: true
     event-hmac-secret: test-callback-secret
+    # application-secret.yml 에 서버 추론 연결 시험 값이 있어도 테스트는 꺼진 기본값으로 돈다 (등록 API 404, RunPod 키 없음 → OFF)
+    inference-registration: false
+    inference-url: ""
+    inference-key: ""
+    runpod:
+      api-key: ""

@@ -86,6 +86,23 @@ class ArchitectureTest {
         assertThat(seen).as("PER_SERVER_JOBS 에 없어진 작업이 남아 있다").containsAll(PER_SERVER_JOBS);
     }
 
+    @Test
+    @DisplayName("@SchedulerLock 이름은 겹치지 않는다 (겹치면 서로 다른 작업이 같은 잠금을 두고 다툰다)")
+    void schedulerLockNamesAreUnique() throws Exception {
+        Path root = Paths.get(PackageRulesConfig.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        List<String> names = new ArrayList<>();
+        try (Stream<Path> files = Files.walk(root)) {
+            for (Path f : (Iterable<Path>) files.filter(x -> x.toString().endsWith(".class") && !x.toString().contains("$"))::iterator) {
+                String name = root.relativize(f).toString().replace('\\', '.').replace('/', '.').replaceAll("\\.class$", "");
+                for (Method m : Class.forName(name, false, ArchitectureTest.class.getClassLoader()).getDeclaredMethods()) {
+                    SchedulerLock lock = m.getAnnotation(SchedulerLock.class);
+                    if (lock != null) names.add(lock.name());
+                }
+            }
+        }
+        assertThat(names).as("@SchedulerLock 이름").isNotEmpty().doesNotHaveDuplicates();
+    }
+
     private static boolean startsSpringContext(Class<?> c) {
         for (Class<?> k = c; k != null; k = k.getSuperclass()) {
             if (AnnotatedElementUtils.hasAnnotation(k, BootstrapWith.class)) return true;

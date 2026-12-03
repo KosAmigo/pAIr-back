@@ -24,6 +24,16 @@ public interface ExamSessionRepository extends JpaRepository<ExamSession, Long> 
     @Query("select s.companyId from ExamSession s where s.id = :id")
     Optional<Long> findCompanyIdById(@Param("id") Long id);
 
+    /** 대상자 원본 파일이 남아 있고, 끝난(취소한) 지 cutoff 이전이며, 대상자 개인정보를 모두 파기한 회차 */
+    @Query("""
+            select s from ExamSession s
+            where s.participantsCsvKey is not null
+              and ((s.canceledAt is not null and s.canceledAt <= :cutoff) or (s.canceledAt is null and s.endsAt <= :cutoff))
+              and not exists (select 1 from ExamParticipant p where p.session = s and p.purgedAt is null)
+            order by s.endsAt
+            """)
+    List<ExamSession> findCsvDueForPurge(@Param("cutoff") Instant cutoff, org.springframework.data.domain.Pageable page);
+
     /** 과제 노출 집계: 취소하지 않은 회차에 걸린 (과제, 회사) 쌍과 그 회사가 마지막으로 회차를 만든 시각. 회차 내용은 읽지 않는다 */
     @Query("select t.taskId as taskId, s.companyId as companyId, max(s.createdAt) as lastUsedAt from ExamSession s join s.tasks t "
             + "where s.canceledAt is null group by t.taskId, s.companyId")

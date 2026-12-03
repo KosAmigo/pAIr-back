@@ -48,7 +48,8 @@ public class TaskExposureAutoService {
     private final ExamProperties props;
     private final PlatformTransactionManager txManager;
 
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    /** 회차를 닫는 쪽이 트랜잭션 밖에서 알리면(fallbackExecution) 바로, 안에서 알리면 커밋 뒤에 처리한다 */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onSessionClosed(ExamSessionClosedDto event) {
         if (!props.taskExposure().auto().enabled()) return;
         try {

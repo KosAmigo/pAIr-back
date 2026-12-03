@@ -48,6 +48,11 @@ public interface AuthAccountRepository extends JpaRepository<AuthAccount, Long> 
 
     List<AuthAccount> findByCompanyIdOrderByRoleAscNameAsc(Long companyId);
 
+    /** 회사의 탈퇴하지 않은 매니저·감독관 id (앱 안 알림을 받을 사람) */
+    @Query("select a.id from AuthAccount a where a.companyId = :companyId and a.deletedAt is null and a.memberStatus = 'ACTIVE' "
+            + "and a.role in (com.pair.global.security.CurrentUser.Role.MANAGER, com.pair.global.security.CurrentUser.Role.PROCTOR)")
+    List<Long> findActiveSupervisorIds(@Param("companyId") Long companyId);
+
     /** 관리자 통계: 탈퇴하지 않은 계정 수를 역할별로 */
     @SuppressWarnings("unused") // 스프링 데이터가 구현하는 조회 결과 인터페이스
     interface RoleCount {
