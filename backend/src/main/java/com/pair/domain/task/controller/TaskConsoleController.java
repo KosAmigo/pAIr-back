@@ -45,9 +45,9 @@ public class TaskConsoleController {
     /** 관리자: 모든 과제(언어판은 기준 과제 줄에 묶임). 매니저: 공개한 실전(LIVE) 과제만 */
     @GetMapping
     public List<TaskSummary> list(CurrentUser user) {
-        if (user.isAdmin()) return console.list();
+        if (user.isAdmin()) return console.list(null);
         if (user.role() != CurrentUser.Role.MANAGER) throw new ForbiddenException("과제 목록 권한이 없습니다.");
-        return console.list().stream()
+        return console.list(user.companyId()).stream()
                 .filter(t -> t.status() == Task.Status.OPEN && t.usage() == Task.Usage.LIVE).toList();
     }
 
