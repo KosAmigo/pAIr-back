@@ -10,7 +10,8 @@ import java.util.List;
 
 /**
  * 필요한 문서와 관련 적은 문서가 겉모양으로 구별되는지 코드가 잰다(기준 M6, Q2). 숫자 밀도 = 본문 1000자당 숫자 글자 수.
- * 필요한 문서가 관련 적은 문서 평균의 {@link #MIN_RATIO} 배보다 낮으면 "숫자 없는 연결 문장만 많은 문서"가 필요한 문서로 읽히니 그 문서만 다시 쓴다.
+ * 날짜·시각·문서번호는 세지 않고, 관련 적은 문서는 평균이 아니라 중앙값으로 비교한다.
+ * 필요한 문서가 관련 적은 문서 중앙값의 {@link #MIN_RATIO} 배보다 낮으면 "숫자 없는 연결 문장만 많은 문서"가 필요한 문서로 읽히니 그 문서만 다시 쓴다.
  * 관련 적은 문서가 필요한 문서보다 지나치게 촘촘해도(상한 {@link #FILLER_HIGH} 배) 그 문서만 다시 쓴다. 모델을 부르지 않는다
  */
 final class BizDensityService {
@@ -33,13 +34,13 @@ final class BizDensityService {
         }
     }
 
-    /** 문서 하나의 숫자 밀도: 본문 글자 1000자당 숫자 글자 수 */
+    /** 문서 하나의 숫자 밀도: 본문 글자 1000자당 숫자 글자 수. 날짜·시각·문서번호는 사건 숫자가 아니라 세지 않는다 */
     static double density(BizDraftDto.DocDraft d) {
         StringBuilder sb = new StringBuilder();
         for (String p : nz(d.pages())) sb.append(PdfMarkdownService.plain(p)).append('\n');
         String text = sb.toString().strip();
         if (text.isEmpty()) return 0;
-        long digits = text.chars().filter(Character::isDigit).count();
+        long digits = BizNumbersService.maskDates(text).chars().filter(Character::isDigit).count();
         return digits * 1000.0 / text.length();
     }
 
@@ -47,10 +48,17 @@ final class BizDensityService {
         return docs.isEmpty() ? 0 : docs.stream().mapToDouble(BizDensityService::density).average().orElse(0);
     }
 
+    /** 중앙값: 관련 적은 문서 한 개가 지나치게 촘촘해도 비교 기준이 끌려 올라가지 않는다 */
+    private static double median(List<BizDraftDto.DocDraft> docs) {
+        double[] v = docs.stream().mapToDouble(BizDensityService::density).sorted().toArray();
+        if (v.length == 0) return 0;
+        return v.length % 2 == 1 ? v[v.length / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
+    }
+
     /** needed: 설계도 neededFiles 에 든 작성 문서, fillers: 관련 적은 문서(CSV 제외) */
     static Assessment assess(BlueprintDto bp, List<BizDraftDto.DocDraft> written, List<BizDraftDto.DocDraft> fillers) {
         List<BizDraftDto.DocDraft> needed = nz(written).stream().filter(d -> nz(bp.neededFiles()).contains(d.path())).toList();
-        double fillerAvg = avg(nz(fillers));
+        double fillerAvg = median(nz(fillers));
         double neededAvg = avg(needed);
         List<String> low = new ArrayList<>();
         List<String> high = new ArrayList<>();

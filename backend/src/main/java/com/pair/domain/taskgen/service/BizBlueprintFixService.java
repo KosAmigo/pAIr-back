@@ -39,11 +39,32 @@ final class BizBlueprintFixService {
                 .map(t -> t.path() == null || t.path().equals(t.path().strip()) ? t : new BlueprintDto.Table(t.path().strip(), t.columns(), t.rows())).toList();
         List<String> needed = nz(raw.neededFiles()).stream().filter(n -> !blank(n)).map(String::strip).distinct().toList();
         if (!needed.equals(nz(raw.neededFiles()))) notes.add("필요한 묶음 이름의 공백·겹침 정리");
+        needed = withEvidenceDocs(raw, docs, needed, notes);
         List<BlueprintDto.Filler> fillers = fillers(raw.fillers(), docs, tables, notes);
         List<String> keywords = keywords(raw.trapKeywords(), notes);
         BizBlueprintDto out = new BizBlueprintDto(raw.title(), raw.summary(), raw.code(), raw.category(), raw.competencies(), raw.scenario(), raw.facts(), raw.flaws(),
                 raw.judgments(), keywords, raw.conclusion(), tables, raw.figures(), docs, raw.questionPlan(), raw.cases(), needed, fillers);
         return withFacts(out, backgroundTrimmed(out, minutes, notes));
+    }
+
+    /**
+     * 함정 근거 문장(결함 근거, 문항 사례 근거, 판단 근거·선택지 사실)이 든 문서는 필요한 묶음이다(M6). 모델이 개수를 맞추려고 근거 문서를 목록에서 빼면
+     * 그 문서가 관련 적은 자료처럼 분량·밀도 검사에서 빠진다(2026-12-03 4차 검토: channel 회의록, regional 메일)
+     */
+    private static List<String> withEvidenceDocs(BizBlueprintDto raw, List<BlueprintDto.Doc> docs, List<String> needed, List<String> notes) {
+        Set<String> evidence = new LinkedHashSet<>(BizBlueprintService.usedFactTexts(raw.toBlueprint()));
+        evidence.remove(GenTextService.norm(""));
+        Set<String> docPaths = new LinkedHashSet<>();
+        docs.forEach(d -> docPaths.add(d.path()));
+        List<String> out = new ArrayList<>(needed);
+        for (var f : nz(raw.facts())) {
+            if (f == null || f.place() == null || f.text() == null || !docPaths.contains(f.place().strip()) || out.contains(f.place().strip())) continue;
+            if (evidence.contains(GenTextService.norm(f.text()))) {
+                out.add(f.place().strip());
+                notes.add("함정 근거 문장이 든 문서를 필요한 묶음에 넣음: " + f.place().strip());
+            }
+        }
+        return out;
     }
 
     private static BlueprintDto.Doc roleFromName(BlueprintDto.Doc d, List<String> notes) {

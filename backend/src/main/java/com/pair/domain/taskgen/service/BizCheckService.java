@@ -488,10 +488,15 @@ public final class BizCheckService {
     /**
      * 이 정답이 계산식이 읽는 칸 중 하나와 같은 값인가(계산이 사실상 그 칸을 그대로 읽는 것과 같아 함정이 사라짐).
      * 표 전체의 칸과 비교하면 누계·차이처럼 둥근 값이 많은 표에서 우연히 다른 칸과 같아 오탐이 난다.
-     * 10 미만 정수는 우연히 같기 쉬워 보지 않는다
+     * 10 미만 정수는 우연히 같기 쉬워 보지 않는다.
+     * 계산식이 서로 다른 칸을 둘 이상 읽으면 칸 하나를 읽는 문항이 아니라(여러 칸을 합산·대조) 결과가 우연히 한 칸과 같아도 통과한다
      */
     static boolean singleCellValue(Double answer, String calc, BizTableService tables) {
         if (answer == null || tables == null || calc == null || (answer == Math.rint(answer) && Math.abs(answer) < 10)) return false;
+        Set<String> refs = new LinkedHashSet<>();
+        Matcher counter = CALC_REF.matcher(calc);
+        while (counter.find()) refs.add(counter.group().replaceAll("\\s+", ""));
+        if (refs.size() >= 2) return false;
         Matcher m = CALC_REF.matcher(calc);
         while (m.find()) {
             try {

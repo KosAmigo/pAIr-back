@@ -86,12 +86,14 @@ class StructureRevisionTest {
         facts.add(new BlueprintDto.Fact("별첨 자료는 분기마다 갱신된다.", "자료/별첨.pdf"));
         List<BlueprintDto.Doc> docs = new ArrayList<>(b.docs());
         docs.add(new BlueprintDto.Doc("자료/별첨.pdf", "별첨"));
-        BlueprintDto three = b.withPlan(facts, docs, List.of("자료/검토 안내.pdf", "자료/운영 메모.pdf", "자료/별첨.pdf"), List.of());
+        facts.add(new BlueprintDto.Fact("별첨 두 번째 자료도 분기마다 갱신된다.", "자료/별첨2.pdf"));
+        docs.add(new BlueprintDto.Doc("자료/별첨2.pdf", "별첨"));
+        BlueprintDto three = b.withPlan(facts, docs, List.of("자료/검토 안내.pdf", "자료/운영 메모.pdf", "자료/별첨.pdf", "자료/별첨2.pdf"), List.of());
 
         BlueprintDto fixed = BizBlueprintService.codeFixed(three, 20);
 
-        assertThat(fixed.neededFiles()).containsExactly("자료/검토 안내.pdf", "자료/운영 메모.pdf");
-        assertThat(fixed.docs()).extracting(BlueprintDto.Doc::path).containsExactly("자료/검토 안내.pdf", "자료/운영 메모.pdf");
+        assertThat(fixed.neededFiles()).containsExactly("자료/검토 안내.pdf", "자료/운영 메모.pdf", "자료/별첨2.pdf");
+        assertThat(fixed.docs()).extracting(BlueprintDto.Doc::path).containsExactly("자료/검토 안내.pdf", "자료/운영 메모.pdf", "자료/별첨2.pdf");
         assertThat(fixed.fillers()).extracting(BlueprintDto.Filler::path).containsExactly("자료/별첨.pdf");
         assertThat(fixed.facts()).extracting(BlueprintDto.Fact::place).doesNotContain("자료/별첨.pdf");
     }
