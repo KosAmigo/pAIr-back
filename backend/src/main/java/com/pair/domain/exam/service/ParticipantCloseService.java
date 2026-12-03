@@ -11,7 +11,6 @@ import org.springframework.transaction.annotation.Transactional;
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.service.AttemptRegistryService;
 import com.pair.domain.exam.entity.ExamParticipant;
-import com.pair.domain.exam.entity.ExamSession;
 import com.pair.domain.exam.repository.ExamParticipantRepository;
 import com.pair.domain.exam.repository.ExamSessionRepository;
 
