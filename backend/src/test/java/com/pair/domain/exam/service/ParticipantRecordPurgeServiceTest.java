@@ -46,6 +46,7 @@ class ParticipantRecordPurgeServiceTest extends BearerIntegrationTest {
     @Autowired TaskRepository tasks;
     @Autowired SnapshotStorage storage;
     @Autowired JdbcTemplate jdbc;
+    @Autowired com.pair.domain.exam.repository.ExamAuditLogRepository auditLogs;
 
     @BeforeEach
     void seed() {
@@ -168,5 +169,17 @@ class ParticipantRecordPurgeServiceTest extends BearerIntegrationTest {
 
         assertThat(storage.get(key)).isEmpty();
         assertThat(jdbc.queryForObject("select participants_csv_key from exam_sessions where session_id = ?", String.class, s.getId())).isNull();
+    }
+
+    @Test
+    void purgeKeepsAuditLogs() {
+        ExamSession s = session(RETENTION.plusDays(30));
+        ExamParticipant p = participant(s);
+        auditLogs.save(new com.pair.domain.exam.entity.ExamAuditLog(1L, s.getId(), p.getId(), 1L, "MANAGER",
+                com.pair.domain.exam.entity.ExamAuditLog.Action.PARTICIPANT_REMOVED, "{}", Instant.now()));
+
+        assertThat(purge.purge(Instant.now())).isGreaterThanOrEqualTo(1);
+
+        assertThat(auditLogs.findBySessionIdOrderByIdAsc(s.getId())).hasSize(1);
     }
 }
