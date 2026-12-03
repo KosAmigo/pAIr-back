@@ -155,6 +155,29 @@ class AttemptGuardsTest extends BearerIntegrationTest {
     }
 
     @Test
+    void AI가_새로_만들_수_있는_파일은_소스와_루트_md와_내_입력으로_한정된다() {
+        List<String> paths = List.of("src/shop/Helper.java", "src/shop/Helper.py", "메모.md", "docs/메모.md", "cases/my_2.in",
+                "cases/sample_9.in", "cases/my_2/x.in", "test/ExtraTest.java", "src/../cases/sample_9.in");
+        StringBuilder reply = new StringBuilder("새 파일을 만들어 보세요.\n");
+        for (String path : paths) reply.append("```edit path=").append(path).append("\n<<<<<<< SEARCH\n=======\n내용\n>>>>>>> REPLACE\n```\n");
+        when(assistant.send(any())).thenReturn(new AssistantClient.Reply(reply.toString(), "test", 10, 20, 0, "stop", 1));
+        attempts.chat(devId, "새 파일 만들어 줘", List.of(), null);
+        int aiTurn = store.turns(devId).stream().filter(t -> "ai".equals(t.role())).findFirst().orElseThrow().turn();
+
+        var views = attempts.edits(devId).get(aiTurn);
+        assertThat(views).extracting(AttemptService.EditView::path, AttemptService.EditView::applicable).containsExactly(
+                org.assertj.core.groups.Tuple.tuple("src/shop/Helper.java", true), org.assertj.core.groups.Tuple.tuple("src/shop/Helper.py", false),
+                org.assertj.core.groups.Tuple.tuple("메모.md", true), org.assertj.core.groups.Tuple.tuple("docs/메모.md", false),
+                org.assertj.core.groups.Tuple.tuple("cases/my_2.in", true), org.assertj.core.groups.Tuple.tuple("cases/sample_9.in", false),
+                org.assertj.core.groups.Tuple.tuple("cases/my_2/x.in", false), org.assertj.core.groups.Tuple.tuple("test/ExtraTest.java", false),
+                org.assertj.core.groups.Tuple.tuple("src/../cases/sample_9.in", false));
+        int blocked = views.stream().filter(v -> v.path().equals("cases/sample_9.in")).findFirst().orElseThrow().index();
+        assertThatThrownBy(() -> attempts.decideEdit(devId, aiTurn, blocked, true)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("새 파일");
+        assertThat(store.readFiles(devId)).doesNotContainKey("cases/sample_9.in");
+    }
+
+    @Test
     void 빌드와_실행을_너무_자주_누르면_429이고_다른_응시자는_영향이_없다() throws Exception {
         when(runner.build(any())).thenReturn(new CodeRunner.BuildResult(true, List.of(), List.of(), 1));
         // 빌드와 실행을 합쳐 1분에 10번(기본값)까지

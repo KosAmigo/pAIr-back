@@ -395,13 +395,15 @@ public class AttemptService {
         Map<String, String> files = store.readFiles(id);
         Map<String, String> decided = decisions(store.events(id));
         java.util.Set<String> readOnly = readOnlyFiles(id);
+        SourceLanguage language = languageOf(id);
         Map<Integer, List<EditView>> out = new LinkedHashMap<>();
         for (ChatTurnStateDto t : store.turns(id)) {
             if (!"ai".equals(t.role())) continue;
             List<EditView> list = new ArrayList<>();
             for (EditProposalService.Proposal p : EditProposalService.parse(t.text())) {
                 String status = decided.getOrDefault(t.turn() + ":" + p.index(), "PENDING");
-                boolean ok = !status.equals("APPLIED") && !readOnly.contains(p.path()) && EditProposalService.apply(p, files.get(p.path())).isPresent();
+                boolean ok = !status.equals("APPLIED") && !readOnly.contains(p.path())
+                        && (files.containsKey(p.path()) || newFileAllowed(p.path(), language)) && EditProposalService.apply(p, files.get(p.path())).isPresent();
                 list.add(new EditView(p.index(), p.path(), p.hunks(), p.newFile(), status, ok));
             }
             if (!list.isEmpty()) out.put(t.turn(), list);
@@ -438,6 +440,9 @@ public class AttemptService {
         // 적용 기록을 남기기 전에 막는다 (기록이 먼저 남으면 거부됐는데도 "적용함"으로 보인다)
         requireWritable(id, p.path());
         Map<String, String> files = store.readFiles(id);
+        if (!files.containsKey(p.path()) && !newFileAllowed(p.path(), languageOf(id))) {
+            throw new IllegalArgumentException("이 위치에는 새 파일을 만들 수 없습니다: " + p.path());
+        }
         Optional<String> next = EditProposalService.apply(p, files.get(p.path()));
         if (next.isEmpty()) {
             throw new IllegalStateException("지금 파일에서 바꿀 부분을 찾지 못해 적용할 수 없습니다. 코드 보기로 내용을 확인하고 직접 고쳐 주세요.");
@@ -489,6 +494,18 @@ public class AttemptService {
         if (a.firstValidAt() != null) return;
         store.save(a.withFirstValid(Instant.now()));
         store.appendEvent(a.id(), "firstValid", Map.of());
+    }
+
+    /** AI 제안으로 새로 만들 수 있는 파일: src/ 의 과제 언어 소스, 루트의 .md, 응시자 확인용 입력(cases/my_*.in) */
+    private static boolean newFileAllowed(String path, SourceLanguage language) {
+        if (path.contains("..")) return false;
+        if (path.startsWith("src/")) return language.isSource(path);
+        if (path.startsWith("cases/my_")) return OutputCases.isInput(path) && path.indexOf('/', 6) < 0;
+        return !path.contains("/") && path.endsWith(".md");
+    }
+
+    private SourceLanguage languageOf(String id) {
+        return SourceLanguage.of(tasks.visibleFiles(store.load(id).taskId()).keySet());
     }
 
     /** 읽기 전용 파일(로그·자료 경로, 또는 과제에서 read_only 로 정한 파일)은 고칠 수 없다 */
