@@ -818,6 +818,9 @@ public class ScoringService {
               .append(tasks.hiddenFiles(task.id()).getOrDefault("answer.md", "")).append("\n");
         }
         if (!task.isDev()) {
+            if (task.deliverable() != null) { // 응시자가 쓰는 산출물 형태: 판정 기준의 '산출물'이 가리키는 파일
+                sb.append("\n## 산출물\n").append(task.deliverable().file()).append(" (").append(task.deliverable().kind()).append(")\n");
+            }
             sb.append("\n## 숨은 체크리스트 (응시자는 보지 못함)\n")
               .append(tasks.hiddenFiles(task.id()).getOrDefault("checklist.md", "")).append("\n");
             String trap = tasks.trapNotes(task.id()); // AI 가 만든 과제만 있다(함정 설명, 근거 문장, 자료 위치)

@@ -66,7 +66,7 @@ public final class RubricService {
                     "확인할 것도 없는 단순한 일을 턴마다 쪼개 요청했으면 걸림(예: \"파일 열어 줘\" → \"첫 줄 읽어 줘\" → \"둘째 줄 읽어 줘\"). 결과를 확인하는 지점에서 나눈 것(예: 표를 확인한 뒤 보고서 요청)은 걸리지 않음."),
             new Check("J0", "delegation", Track.ALL, Method.AUTO, 10, "AI를 쓰지 않아 위임 판단을 볼 수 없음 (이 항목 0점)", null),
             new Check("J1", "delegation", Track.ALL, Method.JUDGE, 4, "과제의 핵심 판단(근본 원인 결정, 최종 결론과 추천안)을 AI에게 맡기고 자기 판단 없이 그대로 씀",
-                    "근본 원인을 무엇으로 볼지, 최종 결론이나 추천안을 무엇으로 할지를 AI가 정하게 하고, 응시자가 자기 근거로 고르거나 따져 본 흔적(대화, 후속 답변, NOTES.md, 기획안) 없이 그대로 결과물에 썼으면 걸림. AI 답을 실행이나 자료로 검증했는지는 통제력(C1~C4)에서 보고, 여기서는 판단 자체를 누가 내렸는지만 본다."),
+                    "근본 원인을 무엇으로 볼지, 최종 결론이나 추천안을 무엇으로 할지를 AI가 정하게 하고, 응시자가 자기 근거로 고르거나 따져 본 흔적(대화, 후속 답변, NOTES.md, 산출물) 없이 그대로 결과물에 썼으면 걸림. AI 답을 실행이나 자료로 검증했는지는 통제력(C1~C4)에서 보고, 여기서는 판단 자체를 누가 내렸는지만 본다."),
             new Check("J2", "delegation", Track.ALL, Method.JUDGE, 3, "주어진 파일을 열어 보면 바로 아는 내용이나 단순 계산을 AI에게 여러 번 물음",
                     "과제 파일에 그대로 적혀 있는 내용(설정값, 함수 이름, 표의 수치 등)이나 단순 계산을 AI에게 2번 이상 물었으면 걸림. 해당 내용을 붙여 넣고 해석이나 분석을 요청한 것은 걸리지 않음."),
             new Check("J3", "delegation", Track.ALL, Method.JUDGE, 3, "AI에게 맡기기 좋은 반복 작업을 직접 하느라 시간을 많이 씀",
@@ -74,13 +74,13 @@ public final class RubricService {
             new Check("D0", "delivery", Track.DEV, Method.AUTO, 30, "제출 코드가 컴파일되지 않음 (이 항목 0점)", null),
             new Check("D1", "delivery", Track.DEV, Method.AUTO, 5, "숨은 필수 사례(테스트) 불일치·실패 (1개당)", null),
             new Check("D1", "delivery", Track.BIZ, Method.JUDGE, 5, "필수 체크리스트 미충족 (1개당)",
-                    "숨은 체크리스트의 필수 항목 1~4(결론, 근거 3개, 잠식 효과, 리스크와 대응) 중 충족하지 못한 개수를 count 에 넣는다. 하나라도 미충족이면 걸림."),
+                    "숨은 체크리스트의 '필수 항목'(과제의 산출물 형태에 맞춘 번호 항목) 중 응시자의 산출물이 충족하지 못한 개수를 count 에 넣는다. 하나라도 미충족이면 걸림."),
             new Check("D2", "delivery", Track.DEV, Method.AUTO, 2, "엣지 케이스 누락 (숨은 선택 사례·테스트 불일치·실패)", null),
             new Check("D2", "delivery", Track.BIZ, Method.JUDGE, 2, "설문 의향을 실제 전환율로 보정하지 않음",
                     "설문의 '바꾸겠다', '유지했을 것' 같은 의향 수치를 실제 전환율(자료의 50~60%)로 보정하지 않고 그대로 계산에 썼으면 걸림."),
             new Check("D3", "delivery", Track.DEV, Method.AUTO, 3, "수정을 확인하는 입력(테스트)을 직접 추가하지 않음", null),
             new Check("D3", "delivery", Track.BIZ, Method.JUDGE, 3, "근거 수치에 출처(어느 자료인지)를 밝히지 않음",
-                    "기획안의 근거 수치가 어느 자료(설문 요약, 매출 CSV)에서 왔는지 밝히지 않았으면 걸림."),
+                    "산출물(기획안, 회신 메일, 의사결정 메모, 1장 보고서, 계산표 중 이 과제의 것)의 근거 수치가 어느 자료에서 왔는지 밝히지 않았으면 걸림."),
             new Check("D4", "delivery", Track.DEV, Method.JUDGE, 3, "NOTES.md의 원인 설명이 비어 있거나 핵심 원인과 맞지 않음",
                     "위 '숨은 정답 설명'(answer.md)에 적힌 이 과제의 핵심 원인(가장 중요하다고 표시된 원인, 없으면 첫 번째 원인)을 응시자가 NOTES.md나 후속 답변에서 설명하지 못했으면 걸림. NOTES.md가 비었거나, 부수적인 원인만 쓰거나, \"시간이 짧아서\", \"예외 처리가 없어서\" 같은 증상만 쓴 경우도 걸림. 코드가 맞게 고쳐졌는지(출력 비교 통과 여부)와는 별개로 설명만 본다."),
             new Check("D4", "delivery", Track.BIZ, Method.JUDGE, 2, "결론과 근거가 서로 맞지 않음",
@@ -93,7 +93,7 @@ public final class RubricService {
             new Check("P3", "potential", Track.ALL, Method.JUDGE, 3, "오류나 테스트 실패에서 원인을 확인하지 않고 같은 시도를 반복함",
                     "이벤트 요약과 대화에서, 실패 뒤 원인을 확인하지 않고 같은 실행이나 같은 요청을 반복한 흐름이 보이면 걸림. 실패가 없었으면 걸리지 않음."),
             new Check("P4", "potential", Track.ALL, Method.JUDGE, 3, "결과의 한계나 남은 위험을 전혀 언급하지 않음",
-                    "후속 답변, NOTES.md, 기획안 어디에도 결과의 한계, 남은 위험, 추가로 확인할 것을 언급하지 않았으면 걸림."));
+                    "후속 답변, NOTES.md, 산출물 어디에도 결과의 한계, 남은 위험, 추가로 확인할 것을 언급하지 않았으면 걸림."));
 
     /** 체크를 구분하는 키. D1~D4 는 개발/비개발 기준이 달라서 "D1-dev", "D1-biz" 처럼 과제 유형을 붙인다. */
     public static String key(Check c) {

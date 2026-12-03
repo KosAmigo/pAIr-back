@@ -173,6 +173,37 @@ class BizFlowTest {
     }
 
     @Test
+    @DisplayName("산출물 형태가 있으면 그 파일·틀·필수 제목·settings.deliverable 로 저장하고 과제 응답에 실린다")
+    void saveWithDeliverable() throws Exception {
+        var mail = DeliverableService.of(DeliverableService.Kind.MAIL_REPLY, null);
+        var withMail = new com.pair.domain.task.dto.DeliverableDto(mail.kind(), mail.file(),
+                new com.pair.domain.task.dto.DeliverableDto.Mail("영업팀 김서연 대리", "", "Re: 저가 요금제 출시 검토"));
+        ai.script.add(BizFixtures.edit(BizFixtures.good("biz-mail"), b -> b.deliverable(withMail)));
+        assertThat(generate().passed()).isTrue();
+
+        Task t = records.findByCode("biz-mail").orElseThrow();
+        assertThat(t.getSettings()).contains("\"openFile\":\"회신 메일.md\"").contains("\"editableFile\":\"회신 메일.md\"").contains("\"requiredHeadings\":[\"## 본문\"]")
+                .contains("\"deliverable\":{\"kind\":\"MAIL_REPLY\",\"file\":\"회신 메일.md\",\"mail\":{\"to\":\"영업팀 김서연 대리\",\"cc\":\"\",\"subject\":\"Re: 저가 요금제 출시 검토\"}}");
+        TaskDefDto def = tasks.get("biz-mail");
+        assertThat(def.deliverable()).isEqualTo(withMail);
+        assertThat(def.editableFile()).isEqualTo("회신 메일.md");
+        assertThat(def.requiredHeadings()).containsExactly("## 본문");
+        assertThat(tasks.visibleFiles("biz-mail")).containsOnlyKeys("자료/매출.csv", "회신 메일.md");
+        assertThat(tasks.visibleFiles("biz-mail").get("회신 메일.md")).startsWith("받는 사람: 영업팀 김서연 대리").contains("제목: Re: 저가 요금제 출시 검토").endsWith("## 본문\n");
+    }
+
+    @Test
+    @DisplayName("settings 에 deliverable 이 없는 옛 비개발 과제는 응답에서 기획안으로 본다")
+    void oldTaskIsPlan() {
+        Task t = new Task(990_001L, "biz-old", "옛 과제", "BIZ", 40, Task.Usage.SELF, Task.Status.HIDDEN, null, 1L, java.time.Instant.now());
+        t.setContent("설명", "요구", "{\"openFile\":\"기획안.md\",\"editableFile\":\"기획안.md\",\"requiredHeadings\":[\"## 결론\",\"## 근거\",\"## 리스크\"],\"d4Minutes\":[20,30,40,50]}");
+        records.save(t);
+        TaskDefDto def = tasks.get("biz-old");
+        assertThat(def.deliverable()).isEqualTo(com.pair.domain.task.dto.DeliverableDto.plan());
+        assertThat(def.editableFile()).isEqualTo("기획안.md");
+    }
+
+    @Test
     @DisplayName("통과하면 AI 1번 호출로 검수 전(HIDDEN)에 저장하고, 문항·보기·정답·근거·쪽 글·PDF 가 모두 들어간다")
     void passAndSave() throws Exception {
         BizDraftDto d = BizFixtures.good("biz-pass");
@@ -198,6 +229,8 @@ class BizFlowTest {
         assertThat(def.description()).containsExactlyElementsOf(d.description());
         assertThat(def.followUps()).containsExactlyElementsOf(d.followUps());
         assertThat(def.requiredHeadings()).containsExactly("## 결론", "## 근거", "## 리스크");
+        assertThat(def.deliverable()).isEqualTo(com.pair.domain.task.dto.DeliverableDto.plan()); // 산출물 형태 없이 만든 과제는 기획안
+        assertThat(t.getSettings()).contains("\"deliverable\":{\"kind\":\"PLAN\",\"file\":\"기획안.md\"");
         assertThat(tasks.visibleFiles("biz-pass")).containsOnlyKeys("자료/매출.csv", "기획안.md")
                 .containsEntry("자료/매출.csv", d.csvFiles().getFirst().content());
         assertThat(tasks.visibleFiles("biz-pass").get("기획안.md")).contains("## 결론").contains("## 근거").contains("## 리스크");
