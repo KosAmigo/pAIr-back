@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 
 import org.springframework.context.annotation.Profile;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -49,6 +50,13 @@ public class SandboxRunController {
             @RequestBody SandboxSourcesRequest req) {
         authorize(auth);
         return runner.build(sources(req));
+    }
+
+    /** 이 샌드박스 서버 이미지의 언어 버전(java, python, gpp, junit). 앱 서버와 과제 생성기가 기대 버전과 맞는지 볼 때 쓴다 */
+    @GetMapping("/version")
+    public java.util.Map<String, String> version(@RequestHeader(value = "Authorization", required = false) String auth) {
+        authorize(auth);
+        return runner.versions();
     }
 
     private void authorize(String auth) {
