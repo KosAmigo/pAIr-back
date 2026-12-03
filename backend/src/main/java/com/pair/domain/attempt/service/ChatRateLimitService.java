@@ -39,8 +39,8 @@ public class ChatRateLimitService {
         this.total = total;
     }
 
-    /** 이번 질문을 센다. 1분 한도를 넘었으면 던진다 */
-    public void check(String key) {
+    /** 이번 질문을 센다. 1분 한도를 넘었으면 던진다. 센 시각을 돌려주며, 답을 못 받았을 때 {@link #refund} 에 넘긴다 */
+    public Instant check(String key) {
         Instant now = clock.instant();
         synchronized (calls) {
             if (calls.size() >= SWEEP_AT) sweep(now);
@@ -58,6 +58,16 @@ public class ChatRateLimitService {
             }
             mine.addLast(now);
             all.addLast(now);
+            return now;
+        }
+    }
+
+    /** 답을 못 받고 끝난 질문은 횟수에서 뺀다(AI 오류·멈춤·앞 질문 처리 중 거절). 이미 창 밖으로 나간 기록이면 아무 일도 없다 */
+    public void refund(String key, Instant at) {
+        synchronized (calls) {
+            Deque<Instant> mine = calls.get(key);
+            if (mine != null) mine.removeFirstOccurrence(at);
+            all.removeFirstOccurrence(at);
         }
     }
 

@@ -191,8 +191,13 @@ public class AttemptService {
      * AI 채팅 분당 호출 제한(1인·서비스 전체). 스트리밍은 답을 다른 스레드에서 받으므로, 컨트롤러가 스트림을 열기 전에
      * 이것을 불러야 넘었을 때 오류 이벤트가 아니라 429 로 돌려줄 수 있다
      */
-    public void checkChatRate(String id) {
-        chatRateLimit.check(rateKey(id));
+    public java.time.Instant checkChatRate(String id) {
+        return chatRateLimit.check(rateKey(id));
+    }
+
+    /** 답을 못 받은 질문의 횟수를 되돌린다. at 은 {@link #checkChatRate} 가 돌려준 값 */
+    public void refundChatRate(String id, java.time.Instant at) {
+        chatRateLimit.refund(rateKey(id), at);
     }
 
     private String rateKey(String id) {
