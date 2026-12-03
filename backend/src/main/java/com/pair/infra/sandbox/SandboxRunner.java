@@ -66,6 +66,7 @@ public class SandboxRunner implements CodeRunner {
     private final AtomicInteger running = new AtomicInteger();
     private final int queueWaitSeconds;
     private final String containerPrefix;
+    private volatile Map<String, String> imageVersions;
 
     @Autowired
     public SandboxRunner(PairProperties props) {
@@ -115,6 +116,31 @@ public class SandboxRunner implements CodeRunner {
             failed = 1;
         }
         return new RunResult(true, lines, passed, failed, tests, diags, e.millis);
+    }
+
+    /** 이미지에 든 언어 버전(/opt/versions.sh). 이미지는 서버가 도는 동안 바뀌지 않으므로 한 번 읽으면 기억한다. 못 읽으면 빈 맵 */
+    @Override
+    public Map<String, String> versions() {
+        Map<String, String> known = imageVersions;
+        if (known != null) return known;
+        try {
+            Process p = new ProcessBuilder(dockerBin, "run", "--rm", "--network", "none", "--entrypoint", "/opt/versions.sh", image)
+                    .redirectErrorStream(true).start();
+            String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            if (!p.waitFor(30, TimeUnit.SECONDS) || p.exitValue() != 0) {
+                p.destroyForcibly();
+                log.warn("샌드박스 이미지({})의 언어 버전을 읽지 못했습니다: {}", image, out.strip());
+                return Map.of();
+            }
+            imageVersions = Map.copyOf(RuntimeVersions.parse(out));
+            return imageVersions;
+        } catch (IOException e) {
+            log.warn("샌드박스 이미지({})의 언어 버전을 읽지 못했습니다: {}", image, e.getMessage());
+            return Map.of();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Map.of();
+        }
     }
 
     @Override

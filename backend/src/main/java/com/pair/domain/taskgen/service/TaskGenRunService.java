@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
@@ -12,6 +13,7 @@ import com.pair.global.config.PairProperties;
 import com.pair.global.config.TaskGenRunProperties;
 import com.pair.infra.sandbox.CodeRunner;
 import com.pair.infra.sandbox.OutputCases;
+import com.pair.infra.sandbox.RuntimeVersions;
 import com.pair.infra.sandbox.LocalJvmRunner;
 import com.pair.infra.sandbox.SourceLanguage;
 
@@ -20,6 +22,7 @@ import com.pair.infra.sandbox.SourceLanguage;
  * 응시용 CodeRunner(pair.run.mode)와 따로 있어서, 생성기가 아무리 바빠도 응시자 실행을 막지 않는다.
  */
 @Service
+@Slf4j
 public class TaskGenRunService {
 
     private final CodeRunner delegate;
@@ -54,6 +57,32 @@ public class TaskGenRunService {
         return sandbox != null;
     }
 
+    /**
+     * 생성기가 코드를 돌리는 환경의 언어 버전: Java 테스트는 이 서버 JVM(testJvm.java), Python·C++ 는 응시용 실행기의 이미지(sandbox.*).
+     * 기대 버전(운영 샌드박스 이미지 기준)과 다른 항목이 있으면 differences 에 적는다. report.json 의 environment 로 남는다.
+     */
+    public Map<String, String> environment() {
+        Map<String, String> m = new java.util.LinkedHashMap<>();
+        Map<String, String> jvm = delegate.versions();
+        jvm.forEach((k, v) -> m.put("testJvm." + k, v));
+        Map<String, String> box = sandbox == null ? Map.of() : sandbox.versions();
+        box.forEach((k, v) -> m.put("sandbox." + k, v));
+        List<String> diffs = new java.util.ArrayList<>();
+        Map<String, String> expected = RuntimeVersions.expected();
+        diffs.addAll(RuntimeVersions.differences("생성기 서버 JVM", jvm, expected));
+        diffs.addAll(RuntimeVersions.differences("샌드박스 이미지", box, expected));
+        if (!diffs.isEmpty()) m.put("differences", String.join("; ", diffs));
+        return m;
+    }
+
+    /** 생성을 시작할 때 부른다: 실행 환경이 운영 샌드박스 기준 버전과 다르면 경고 로그를 남긴다(생성은 막지 않는다) */
+    public void warnIfEnvironmentDiffers() {
+        String diffs = environment().get("differences");
+        if (diffs != null) {
+            log.warn("과제 생성기의 실행 환경이 운영 샌드박스와 다릅니다. 통과한 과제가 운영 응시에서 다르게 동작할 수 있습니다: {}", diffs);
+        }
+    }
+
     /** 컴파일하고 테스트를 돌린다. 자리가 날 때까지 줄을 선다 */
     public CodeRunner.RunResult run(Map<String, String> sources) {
         long queued = System.nanoTime();
@@ -80,6 +109,11 @@ public class TaskGenRunService {
             @Override
             public BuildResult build(Map<String, String> sources) {
                 return delegate.build(sources);
+            }
+
+            @Override
+            public Map<String, String> versions() {
+                return environment();
             }
         };
     }
