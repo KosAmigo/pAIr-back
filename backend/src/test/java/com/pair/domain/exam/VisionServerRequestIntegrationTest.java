@@ -113,6 +113,17 @@ class VisionServerRequestIntegrationTest extends ExamIntegrationTest {
     }
 
     @Test
+    @DisplayName("관리자 알림 API: 서버가 준비됨이 아니면 409 VISION_SERVER_NOT_READY, 관리자가 아니면 403, 목록에는 notifiedAt")
+    void notifyApi() throws Exception {
+        long id = create(true);
+
+        mvc.perform(as(get("/api/admin/vision-server/requests"), "ADMIN", null)).andExpect(jsonPath("$[0].notifiedAt").isEmpty());
+        mvc.perform(as(post("/api/admin/vision-server/requests/" + id + "/notify"), "ADMIN", null)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VISION_SERVER_NOT_READY"));
+        mvc.perform(as(post("/api/admin/vision-server/requests/" + id + "/notify"), "MANAGER", COMPANY)).andExpect(status().isForbidden());
+    }
+
+    @Test
     @DisplayName("회차 취소·감독 해제 시 요청이 빠지고, 다시 켜면 새로 생긴다")
     void removedOnCancelAndDisable() throws Exception {
         long canceled = create(true);

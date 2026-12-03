@@ -33,6 +33,10 @@ public class VisionServerRequest {
     @Column(name = "handled_at")
     private Instant handledAt;
 
+    /** 회차 생성자에게 서버 준비 메일을 보낸 시각. 비어 있으면 아직 안 보냈다(실패 포함) */
+    @Column(name = "notified_at")
+    private Instant notifiedAt;
+
     public VisionServerRequest(Long sessionId, Instant createdAt) {
         this.sessionId = sessionId;
         this.createdAt = createdAt;
