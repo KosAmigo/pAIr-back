@@ -56,6 +56,12 @@ final class TaskAssemblyService {
 
     /** filler: 단계 4' 관련 적은 자료(E6). 문서는 설계도 문서 계획 뒤에, CSV 는 숫자표 CSV 뒤에 붙는다 */
     static BizDraftDto biz(TaskGenRequest form, BlueprintDto b, BizWritingDto w, List<BizDraftDto.QuestionDraft> assembled, BizAnswerDto a, FillerDto filler) {
+        return biz(form, b, w, assembled, a, filler, null);
+    }
+
+    /** deliverable: 산출물 형태(null 이면 저장할 때 기획안) */
+    static BizDraftDto biz(TaskGenRequest form, BlueprintDto b, BizWritingDto w, List<BizDraftDto.QuestionDraft> assembled, BizAnswerDto a, FillerDto filler,
+            com.pair.domain.task.dto.DeliverableDto deliverable) {
         var first = b.flaws().getFirst();
         var trap = new BizDraftDto.Trap(first.what(), first.evidence(), b.conclusion().correct(), b.conclusion().wrong());
         String own = w.taskFollowUp() == null || w.taskFollowUp().isBlank() ? GeneratedTaskRepository.DEV_FOLLOW_UPS.get(2) : w.taskFollowUp().strip();
@@ -71,7 +77,7 @@ final class TaskAssemblyService {
                 q.accepted(), q.calc(), resolvedSources(q, paths), q.commonWrongAnswers())).toList();
         return new BizDraftDto(b.title(), b.summary(), b.code(), b.category(), w.description(), w.requirements(), followUps, docs,
                 csvs, a.checklist(), trap, questions, TaskGenRequest.difficultyOf(form.minutes()), b.competencies(),
-                b.trapKeywords(), judgments(b), flaws(b, true));
+                b.trapKeywords(), judgments(b), flaws(b, true), deliverable);
     }
 
     /** 문서는 설계도의 문서 계획 순서와 경로대로만(계획에 없거나 같은 경로면 버림) */

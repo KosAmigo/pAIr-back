@@ -98,6 +98,7 @@ public final class TestTasks {
         settings.put("editableFile", d.editableFile());
         settings.put("requiredHeadings", d.requiredHeadings());
         settings.put("d4Minutes", d.d4Minutes());
+        if (d.deliverable() != null) settings.put("deliverable", d.deliverable());
         try {
             t.setContent(String.join("\n", d.description()), String.join("\n", d.requirements()), JSON.writeValueAsString(settings));
         } catch (IOException e) {

@@ -273,7 +273,7 @@ final class FillerService {
         List<BizDraftDto.DocDraft> docs = d.documents() == null ? null : d.documents().stream().filter(x -> !skip.contains(x.path())).toList();
         List<DevDraftDto.FileDraft> csvs = d.csvFiles() == null ? null : d.csvFiles().stream().filter(x -> !skip.contains(x.path())).toList();
         return new BizDraftDto(d.title(), d.summary(), d.code(), d.category(), d.description(), d.requirements(), d.followUps(), docs, csvs, d.checklist(), d.trap(),
-                d.questions(), d.difficulty(), d.competencies(), d.trapKeywords(), d.judgmentPoints(), d.hiddenFlaws());
+                d.questions(), d.difficulty(), d.competencies(), d.trapKeywords(), d.judgmentPoints(), d.hiddenFlaws(), d.deliverable());
     }
 
     /** 설계도가 정한 파일 중 .pdf 는 표 줄을 코드로 맞춘다(trimTables). 나머지는 그대로 */

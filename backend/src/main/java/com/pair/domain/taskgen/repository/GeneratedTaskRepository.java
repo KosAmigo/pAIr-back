@@ -1,6 +1,8 @@
 package com.pair.domain.taskgen.repository;
 
 import com.pair.domain.task.dto.AiLimitsDto;
+import com.pair.domain.task.dto.DeliverableDto;
+import com.pair.domain.taskgen.service.DeliverableService;
 import com.pair.domain.taskgen.dto.BizDraftDto;
 import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.dto.OutputCaseDto;
@@ -299,7 +301,6 @@ public class GeneratedTaskRepository {
     /** 비개발 배점: 객관식 5점, 단답형 3점 */
     public static final int POINTS_SINGLE = 5;
     public static final int POINTS_SHORT = 3;
-    public static final List<String> BIZ_HEADINGS = List.of("## 결론", "## 근거", "## 리스크");
 
     /**
      * 비개발 과제를 저장한다 (한 트랜잭션). 파일 경로 규칙은 pricing-plan 시드(V6)와 같다.
@@ -324,11 +325,12 @@ public class GeneratedTaskRepository {
         String code = uniqueCode(d.code(), d.title(), "biz-task", attempt);
         Instant now = clock.instant();
         long id = nextTaskId();
+        DeliverableDto deliverable = d.deliverable() == null ? DeliverableDto.plan() : d.deliverable();
 
         Task t = new Task(id, code, cut(d.title(), 200), "BIZ", form.minutes(), form.usageValue(),
                 Task.Status.HIDDEN, null, adminId, now);
         t.setCard(cut(orElse(d.summary(), d.title()), 200), cut(orElse(d.category(), "기획안 작성"), 30), TaskGenRequest.difficultyOf(form.minutes()));
-        t.setContent(String.join("\n", d.description()), String.join("\n", d.requirements()), bizSettings(form));
+        t.setContent(String.join("\n", d.description()), String.join("\n", d.requirements()), bizSettings(form, deliverable));
         records.save(t);
 
         Map<String, Long> fileIds = new LinkedHashMap<>();
@@ -353,7 +355,7 @@ public class GeneratedTaskRepository {
             // 실제 PDF 쪽마다 나눈 글을 넣는다(AI 가 쓴 쪽은 섹션이라 PDF 에 이어 찍힌다)
             for (int i = 0; i < made.pageTexts().size(); i++) pages.save(new DocumentPage(r.getId(), i + 1, made.pageTexts().get(i)));
         }
-        files.save(file(id, "기획안.md", "# " + d.title() + "\n\n" + String.join("\n\n", BIZ_HEADINGS) + "\n", TaskFile.VISIBLE, false));
+        files.save(file(id, deliverable.file(), DeliverableService.template(deliverable, d.title()), TaskFile.VISIBLE, false));
         files.save(file(id, "checklist.md", d.checklist(), TaskFile.HIDDEN, true));
         files.save(file(id, REPORT_PATH, toJson(report), TaskFile.HIDDEN, true));
 
@@ -386,11 +388,12 @@ public class GeneratedTaskRepository {
         return code;
     }
 
-    private String bizSettings(TaskGenRequest form) {
+    private String bizSettings(TaskGenRequest form, DeliverableDto deliverable) {
         Map<String, Object> s = new LinkedHashMap<>();
-        s.put("openFile", "기획안.md");
-        s.put("editableFile", "기획안.md");
-        s.put("requiredHeadings", BIZ_HEADINGS);
+        s.put("openFile", deliverable.file());
+        s.put("editableFile", deliverable.file());
+        s.put("requiredHeadings", DeliverableService.kindOf(deliverable).headings());
+        s.put("deliverable", deliverable);
         s.put("d4Minutes", d4Minutes(form.minutes()));
         putAiLimits(s, form.minutes());
         s.put("competencies", form.competencies() == null ? List.of() : form.competencies());
