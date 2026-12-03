@@ -31,6 +31,8 @@ import com.pair.global.security.HeaderCurrentUserResolver;
 class VisionServerRequestIntegrationTest extends ExamIntegrationTest {
 
     static final long COMPANY = 811L;
+    /** 회차 생성자 번호. 공유 H2 에 다른 테스트가 만든 계정과 겹치면 알림 받는 사람이 늘어나므로 실제 계정이 없는 번호를 쓴다 */
+    static final long CREATOR_ID = 9_000_004L;
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
@@ -51,7 +53,7 @@ class VisionServerRequestIntegrationTest extends ExamIntegrationTest {
     }
 
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder b, String role, Long company) {
-        b.header(HeaderCurrentUserResolver.USER_ID, 4).header(HeaderCurrentUserResolver.ROLE, role);
+        b.header(HeaderCurrentUserResolver.USER_ID, CREATOR_ID).header(HeaderCurrentUserResolver.ROLE, role);
         return company == null ? b : b.header(HeaderCurrentUserResolver.COMPANY_ID, company);
     }
 
