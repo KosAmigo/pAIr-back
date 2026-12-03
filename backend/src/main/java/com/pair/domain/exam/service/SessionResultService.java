@@ -106,7 +106,7 @@ public class SessionResultService {
         List<String> itemKeys = new ArrayList<>(r.itemAverages().keySet());
         List<String> header = new ArrayList<>(List.of("순위", "이름", "이메일", "상태", "입장", "시작", "제출", "총점", "만점"));
         header.addAll(itemKeys);
-        for (ProctorEvent.Type t : ProctorEvent.Type.values()) header.add("감독:" + t.name());
+        for (ProctorEvent.Type t : ProctorEvent.Type.values()) header.add("감독:" + eventLabel(t));
 
         StringBuilder sb = new StringBuilder("﻿");
         line(sb, header);
@@ -145,6 +145,24 @@ public class SessionResultService {
 
     private static String str(Object o) {
         return o == null ? "" : o.toString();
+    }
+
+    /** 결과 파일의 감독 이벤트 열 이름은 콘솔에서 쓰는 한국어 명칭으로 맞춘다. */
+    static String eventLabel(ProctorEvent.Type type) {
+        return switch (type) {
+            case TAB_HIDDEN -> "탭 전환"; case WINDOW_BLUR -> "창 이탈"; case MOUSE_LEAVE -> "마우스 이탈";
+            case PASTE -> "외부 붙여넣기"; case FULLSCREEN_EXIT -> "전체 화면 해제"; case NO_FACE -> "얼굴 없음";
+            case MULTI_FACE -> "여러 얼굴"; case HEAD_TURN -> "고개 돌림"; case HEAD_DOWN -> "고개 숙임";
+            case GAZE_AWAY -> "시선 이탈"; case TORSO_SHIFT -> "자세 이동"; case TORSO_TURN -> "몸 돌림";
+            case HAND_MISSING -> "손 안 보임"; case HAND_MOVED -> "손 움직임"; case ARM_MOVE -> "팔 움직임";
+            case PHONE -> "휴대폰"; case EXTRA_SCREEN -> "다른 화면"; case BOOK -> "책·종이";
+            case PHONE_DISCONNECTED -> "휴대폰 카메라 끊김"; case CONNECTION_LOST -> "시험 화면 연결 끊김";
+            case LINK_EXPIRED -> "유예 시간 초과(링크 만료)"; case LINK_RESTORED -> "담당자가 링크 복구";
+            case SCREEN_STOPPED -> "화면 공유 중단"; case SCREEN_PARTIAL -> "창·탭만 공유"; case SCREEN_RESTARTED -> "화면 공유 재시작";
+            case HANDS_OUT -> "두 손이 키보드·마우스 밖"; case HAND_OUT_ONE -> "한 손이 키보드·마우스 밖";
+            case TABLET -> "태블릿 감지"; case NOTE -> "메모·종이 감지"; case SMARTWATCH -> "스마트워치 감지";
+            case PHONE_MOVED -> "휴대폰 위치 변경"; case SUPERVISION_PAUSED -> "감독 중단(서버 장애)";
+        };
     }
 
     private record Score(Integer total, Integer max, Map<String, Integer> items) {}

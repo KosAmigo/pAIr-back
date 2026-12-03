@@ -68,14 +68,14 @@ final class ResultWorkbookService {
 
         XSSFCellStyle title = st.style(st.font(20, true, XlsxStyleService.WHITE, false), XlsxStyleService.BRAND, HorizontalAlignment.LEFT, false, false);
         title.setIndention((short) 1);
-        st.band(sh, 0, 5, "pAIr   회차 결과 보고서", title, 44);
+        st.band(sh, 0, 4, "pAIr   회차 결과 보고서", title, 44);
         XSSFCellStyle sub = st.style(st.font(12, true, XlsxStyleService.BRAND_DARK, false), XlsxStyleService.BRAND_SOFT, HorizontalAlignment.LEFT, false, false);
         sub.setIndention((short) 1);
-        st.band(sh, 1, 5, r.title() + "  ·  " + phase(r.phase()) + "  ·  출력 " + STAMP.format(Instant.now()) + " (KST)", sub, 30);
+        st.band(sh, 1, 4, r.title() + "  ·  " + phase(r.phase()) + "  ·  출력 " + STAMP.format(Instant.now()) + " (KST)", sub, 30);
         sh.createRow(2).setHeightInPoints(10);
 
-        String[] labels = {"대상자", "응시 시작", "제출", "채점 완료", "평균 점수", "감독 이벤트 합계"};
-        Object[] values = {r.participants(), r.started(), r.submitted(), r.scored(), r.average() == null ? "-" : r.average(), totalEvents(r)};
+        String[] labels = {"대상자", "응시 시작", "제출", "채점 완료", "평균 점수"};
+        Object[] values = {r.participants(), r.started(), r.submitted(), r.scored(), r.average() == null ? "-" : r.average()};
         XSSFCellStyle label = st.style(st.font(10, true, XlsxStyleService.MUTED, false), XlsxStyleService.ZEBRA, HorizontalAlignment.CENTER, true, false);
         XSSFCellStyle big = st.style(st.font(22, true, XlsxStyleService.BRAND, false), XlsxStyleService.WHITE, HorizontalAlignment.CENTER, true, false);
         XSSFCellStyle bigNum = st.withFormat(big, st.font(22, true, XlsxStyleService.BRAND, false), null, "0.#");
@@ -101,12 +101,7 @@ final class ResultWorkbookService {
         int row = 6;
         row = distribution(sh, st, r, row);
         row = itemAverages(sh, st, r, row + 1);
-        events(sh, st, r, row + 1);
         XlsxRosterService.printSetup(sh, 0, "pAIr 실전 시험 플랫폼", "pAIr");
-    }
-
-    private static long totalEvents(SessionResultService.Result r) {
-        return r.eventTotals().values().stream().mapToLong(Long::longValue).sum();
     }
 
     private static void sectionTitle(XSSFSheet sh, XlsxStyleService st, int row, String text) {
@@ -184,23 +179,6 @@ final class ResultWorkbookService {
         return row;
     }
 
-    private static void events(XSSFSheet sh, XlsxStyleService st, SessionResultService.Result r, int start) {
-        if (r.eventTotals().isEmpty()) return;
-        sectionTitle(sh, st, start, "감독 이벤트 합계");
-        XSSFCellStyle head = tableHead(st);
-        XSSFCellStyle key = st.style(st.font(11, false, XlsxStyleService.INK, false), XlsxStyleService.WHITE, HorizontalAlignment.LEFT, true, false);
-        XSSFCellStyle num = st.style(st.font(11, false, XlsxStyleService.INK, false), XlsxStyleService.WHITE, HorizontalAlignment.CENTER, true, false);
-        Row h = sh.createRow(start + 1);
-        text(h, 0, "유형", head);
-        text(h, 1, "건수", head);
-        int row = start + 2;
-        for (Map.Entry<ProctorEvent.Type, Long> e : r.eventTotals().entrySet()) {
-            Row x = sh.createRow(row++);
-            text(x, 0, e.getKey().name(), key);
-            num(x, 1, e.getValue(), num);
-        }
-    }
-
     private static void table(XSSFWorkbook wb, XlsxStyleService st, SessionResultService.Result r) {
         XSSFSheet sh = wb.createSheet("응시자 결과");
         sh.setDisplayGridlines(false);
@@ -210,7 +188,7 @@ final class ResultWorkbookService {
         List<String> head = new ArrayList<>(List.of("순위", "이름", "이메일", "상태", "입장", "시작", "제출", "총점", "만점"));
         head.addAll(itemKeys);
         ProctorEvent.Type[] types = ProctorEvent.Type.values();
-        for (ProctorEvent.Type t : types) head.add("감독:" + t.name());
+        for (ProctorEvent.Type t : types) head.add("감독:" + SessionResultService.eventLabel(t));
         int lastCol = head.size() - 1;
 
         XSSFCellStyle title = st.style(st.font(18, true, XlsxStyleService.WHITE, false), XlsxStyleService.BRAND, HorizontalAlignment.LEFT, false, false);
