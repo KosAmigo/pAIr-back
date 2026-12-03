@@ -25,11 +25,12 @@ import com.pair.domain.exam.entity.ExamSession;
 import com.pair.domain.task.entity.Task;
 import com.pair.domain.task.service.TaskConsoleService;
 import com.pair.domain.task.service.TaskConsoleService.TaskSummary;
+import com.pair.domain.task.service.TaskExposureService;
 
 /**
  * 회차 "빠른 구성": 직무·총 시간·중점으로 칸을 만들고 칸마다 과제를 고른다.
  * 후보는 회차에 넣을 수 있는 과제(공개 OPEN + 실전 LIVE, 언어판은 기준 과제 하나)만이다.
- * 칸 안의 순서: 중점 역량과 겹침이 많은 순, 다른 회사에 쓰인 수가 적은 순, 내 회사가 안 쓴 순, 같으면 섞은 순서
+ * 칸 안의 순서: 노출 HIGH(교체 필요)가 아닌 것이 먼저(HIGH 는 다른 후보가 없을 때만 첫 후보가 된다), 중점 역량과 겹침이 많은 순, 다른 회사에 쓰인 수가 적은 순, 내 회사가 안 쓴 순, 같으면 섞은 순서
  */
 @Service
 @RequiredArgsConstructor
@@ -157,7 +158,8 @@ public class SessionComposeService {
                 .filter(t -> t.format() == slot.format() && t.minutes() == slot.minutes() && !exclude.contains(t.id())).toList());
         Random random = seed == null ? new Random() : new Random(seed * 31 + index);
         Collections.shuffle(fit, random);  // 정렬이 안정이라 아래 기준이 같으면 섞인 순서가 남는다
-        fit.sort(Comparator.<TaskSummary>comparingInt(t -> -overlap(t, focus))
+        fit.sort(Comparator.<TaskSummary>comparingInt(t -> t.exposure() == TaskExposureService.Level.HIGH ? 1 : 0)  // 교체 필요 과제는 맨 뒤
+                .thenComparingInt(t -> -overlap(t, focus))
                 .thenComparingInt(TaskSummary::otherCompanyUses)
                 .thenComparing(TaskSummary::usedByMyCompany));
         return fit;
@@ -169,6 +171,6 @@ public class SessionComposeService {
 
     private static ComposeTaskDto toDto(TaskSummary t) {
         return new ComposeTaskDto(t.id(), t.id(), t.title(), t.summary(), t.track(), t.format(), t.minutes(), t.competencies(),
-                t.otherCompanyUses(), t.usedByMyCompany());
+                t.otherCompanyUses(), t.usedByMyCompany(), t.exposure(), t.exposureCompanies());
     }
 }
