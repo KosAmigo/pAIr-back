@@ -134,6 +134,11 @@ public class ExamSession {
         this.participantsCsvKey = key;
     }
 
+    /** 업로드한 대상자 원본 파일을 지운 뒤 키를 비운다 */
+    public void clearParticipantsCsv() {
+        this.participantsCsvKey = null;
+    }
+
     public void changeServerVision(boolean enabled) {
         this.serverVision = enabled;
     }

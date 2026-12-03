@@ -126,6 +126,9 @@ pair:
     # 탈퇴한 회원의 응시 기록(채팅·편집 코드·채점 설명 등 내용)을 탈퇴 뒤 이 기간 동안 보관하고 비운다(WithdrawnRecordPurgeService).
     # 점수·크레딧 원장·MMR 기록은 남긴다. 기획: 탈퇴 시 개인정보만 익명화, 기록 1년 보관
     withdrawn-record-days: ${PAIR_RETENTION_WITHDRAWN_RECORD_DAYS:365}
+    # 실전 응시자의 이름·이메일·응시 내용(채팅·편집 코드 등)을 회차 종료(취소) 뒤 이 기간 동안 보관하고 익명화한다(ParticipantRecordPurgeService).
+    # 점수·회차 통계·감독 이벤트 수는 남긴다. 입장 동의문의 "종료 후 1년 보관"과 맞춘다
+    participant-record-days: ${PAIR_RETENTION_PARTICIPANT_RECORD_DAYS:365}
   toss:
     # 테스트 키만 허용한다. 클라이언트 키는 프론트에서 별도로 설정한다.
     secret-key: ${PAIR_TOSS_SECRET_KEY:}
