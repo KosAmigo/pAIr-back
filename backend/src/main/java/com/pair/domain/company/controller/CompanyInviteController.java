@@ -1,5 +1,6 @@
 package com.pair.domain.company.controller;
 
+import com.pair.domain.auth.service.RefreshCookieService;
 import com.pair.domain.company.dto.InviteAcceptRequest;
 import com.pair.domain.company.dto.InviteInfoResponse;
 import com.pair.domain.company.service.CompanyInviteService;
@@ -39,6 +40,6 @@ public class CompanyInviteController {
 
     @PostMapping("/accept")
     public ResponseEntity<com.pair.domain.auth.dto.AuthResponse> accept(@Valid @RequestBody InviteAcceptRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(invites.accept(request));
+        return RefreshCookieService.issue(HttpStatus.CREATED, invites.accept(request));
     }
 }
