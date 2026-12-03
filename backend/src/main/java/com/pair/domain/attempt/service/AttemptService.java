@@ -155,10 +155,18 @@ public class AttemptService {
     }
 
     public CodeRunner.RunResult run(String id) {
+        return run(id, null);
+    }
+
+    /** selected 가 null 이면 모든 사례, 아니면 그 이름의 사례만(출력 비교형). 일부만 돌린 결과는 첫 유효 결과로 세지 않는다 */
+    public CodeRunner.RunResult run(String id, List<String> selected) {
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
-        checkRunRate(id);
         Map<String, String> original = tasks.visibleFiles(a.taskId());
-        Map<String, String> sources = runSources(id, original);
+        Map<String, String> sources = runSources(id, original, selected);
+        if (selected != null && OutputCases.isOutputTask(original.keySet()) && sources.keySet().stream().noneMatch(OutputCases::isInput)) {
+            throw new IllegalArgumentException("실행할 사례가 없습니다. 비어 있지 않은 사례를 골라 주세요.");
+        }
+        checkRunRate(id);
         CodeRunner.RunResult r = runner.run(sources);
         // 출력 비교형: 공개 예시의 기대 출력은 과제 원본에서 읽는다
         if (OutputCases.isOutputTask(original.keySet())) r = OutputCases.judge(r, original, sources, true);
@@ -168,18 +176,18 @@ public class AttemptService {
         // (원본 코드도 보이는 테스트 1개는 통과하므로 src 변경을 함께 본다. 테스트 추가 여부는 따지지 않는다.)
         boolean srcChanged = sources.entrySet().stream()
                 .anyMatch(e -> e.getKey().startsWith("src/") && !e.getValue().equals(original.get(e.getKey())));
-        if (r.allPassed() && srcChanged) markFirstValid(a);
+        if (r.allPassed() && srcChanged && selected == null) markFirstValid(a);
         return r;
     }
 
     /** 실행할 파일: 작업 폴더의 src/, test/ 중 과제 언어의 소스. 출력 비교형은 비어 있지 않은 cases/*.in 도 */
-    private Map<String, String> runSources(String id, Map<String, String> original) {
+    private Map<String, String> runSources(String id, Map<String, String> original, List<String> selected) {
         SourceLanguage language = SourceLanguage.of(original.keySet());
         Map<String, String> sources = new HashMap<>();
         boolean outputTask = OutputCases.isOutputTask(original.keySet());
         store.readFiles(id).forEach((k, v) -> {
             if ((k.startsWith("src/") || k.startsWith("test/")) && language.isSource(k)
-                    || outputTask && OutputCases.isInput(k) && !v.isBlank()) sources.put(k, v);
+                    || outputTask && OutputCases.isInput(k) && !v.isBlank() && (selected == null || selected.contains(OutputCases.caseName(k)))) sources.put(k, v);
         });
         return sources;
     }
@@ -210,7 +218,7 @@ public class AttemptService {
     public CodeRunner.BuildResult build(String id) {
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
         checkRunRate(id);
-        Map<String, String> sources = runSources(id, tasks.visibleFiles(a.taskId()));
+        Map<String, String> sources = runSources(id, tasks.visibleFiles(a.taskId()), null);
         CodeRunner.BuildResult r = runner.build(sources);
         store.appendEvent(id, "build", Map.of("compiled", r.compiled(), "diagnostics", r.diagnostics().size(), "millis", r.millis()));
         return r;

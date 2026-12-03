@@ -21,6 +21,7 @@ import com.pair.domain.attempt.dto.CheckpointLabelRequest;
 import com.pair.domain.attempt.dto.StartAttemptRequest;
 import com.pair.domain.attempt.dto.SaveFileRequest;
 import com.pair.domain.attempt.dto.ChatRequest;
+import com.pair.domain.attempt.dto.RunRequest;
 import com.pair.domain.attempt.dto.FollowUpRequest;
 import com.pair.domain.attempt.dto.TurnResponse;
 import com.pair.domain.attempt.dto.EditDecisionRequest;
@@ -230,8 +231,8 @@ public class AttemptController {
     }
 
     @PostMapping("/attempts/{id}/run")
-    public CodeRunner.RunResult run(@PathVariable String id) {
-        return attempts.run(id);
+    public CodeRunner.RunResult run(@PathVariable String id, @RequestBody(required = false) RunRequest req) {
+        return attempts.run(id, req == null ? null : req.cases());
     }
 
     @PostMapping("/attempts/{id}/chat")

@@ -27,6 +27,11 @@ public final class OutputCases {
         return path.startsWith(DIR) && path.endsWith(IN);
     }
 
+    /** cases/sample_1.in → sample_1 */
+    public static String caseName(String path) {
+        return path.substring(DIR.length(), path.length() - IN.length());
+    }
+
     /** 출력 비교형 과제에서 응시자가 고치지 못하는 파일: 진입 파일(Main) 세 언어와 공개 사례. 응시자 확인용 입력(cases/my_…)은 고칠 수 있다 */
     public static boolean isFixed(String path) {
         if (path.equals("src/Main.java") || path.equals("src/main.py") || path.equals("src/main.cpp")) return true;
@@ -54,7 +59,7 @@ public final class OutputCases {
         List<CodeRunner.TestCase> tests = new ArrayList<>();
         new TreeMap<>(sent).forEach((path, input) -> {
             if (!isInput(path)) return;
-            String name = path.substring(DIR.length(), path.length() - IN.length());
+            String name = caseName(path);
             String expected = graded.containsKey(path) ? graded.get(DIR + name + ".out") : null;
             CodeRunner.TestCase out = outputs.get(name);
             String actual = out == null ? "" : out.message();
