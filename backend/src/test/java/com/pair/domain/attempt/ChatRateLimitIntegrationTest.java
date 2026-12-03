@@ -97,4 +97,16 @@ class ChatRateLimitIntegrationTest extends BearerIntegrationTest {
                 .andReturn();
         assertThat(refused.getResponse().getContentType()).startsWith(MediaType.APPLICATION_JSON_VALUE);
     }
+
+    /** AI 가 실패해 답을 못 받은 질문은 분당 횟수를 깎지 않는다 */
+    @Test
+    void failedChatsDoNotUseUpTheMinuteLimit() throws Exception {
+        var user = signup();
+        String id = attempts.startSelf(TestTasks.SELF_DEV, user.user().id()).id();
+        when(assistant.send(any())).thenThrow(new com.pair.infra.ai.AiUnavailableException("AI 응답이 멈췄습니다."));
+        for (int i = 0; i < 12; i++) chat(id, user).andExpect(status().is5xxServerError());
+
+        org.mockito.Mockito.doReturn(new AssistantClient.Reply("answer", "test", 10, 20, 0, "stop", 1)).when(assistant).send(any());
+        chat(id, user).andExpect(status().isOk());
+    }
 }
