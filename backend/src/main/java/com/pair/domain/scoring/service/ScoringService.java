@@ -1110,8 +1110,9 @@ public class ScoringService {
     }
 
     /**
-     * 가산식 판정 합치기: 모든 호출이 근거와 함께 "보인다"고 하면 전체 점수, 과반이면 절반 점수(SPLIT), 그 밖(근거 없음, 안 보임)은 점수 없음.
-     * 큰 감점(S)도 모든 호출이 해당한다고 할 때만 깎는다. deducted 는 못 받은 점수(S 는 깎은 점수)다.
+     * 가산식 판정 합치기: 근거와 함께 "보인다"고 한 호출의 비율에 비례해 점수를 준다(전원이면 전체, 일부면 SPLIT, 없으면 0).
+     * 큰 감점(S)도 해당한다고 한 비율에 비례해 깎되, 과반 미만이면 깎지 않는다. deducted 는 못 받은 점수(S 는 깎은 점수)다.
+     * 반올림은 체크마다 한다(DB 가 체크별 deducted 합으로 항목 점수를 다시 계산하므로 정수로 맞춰 둔다).
      */
     static CheckOutcome combineAdditive(Check c, Map<? extends Judge, Map<String, CheckVerdict>> byJudge) {
         boolean penalty = AdditiveRubricService.isPenalty(c.code());
@@ -1133,12 +1134,13 @@ public class ScoringService {
             return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), shownDeducted, penalty ? "DEDUCTED" : "AWARDED", ev, withEvidence.getFirst().reason(), views);
         }
         if (!withEvidence.isEmpty()) {
-            // 가점 체크는 과반이 보인다고 하면 절반 점수(반올림), 아니면 0점. 큰 감점은 전원 일치일 때만 깎는다.
-            boolean majority = !penalty && withEvidence.size() * 2 > byJudge.size();
-            int half = (int) Math.round(c.points() / 2.0);
-            int deducted = majority ? c.points() - half : notShown;
-            String what = withEvidence.size() + "/" + byJudge.size() + " 판정만 " + (penalty ? "해당한다고" : "보인다고") + " 봐서 ";
-            String result = penalty ? "감점하지 않음. " : majority ? "절반 점수 " + half + "점을 줌. " : "점수를 주지 않음. ";
+            // 보인다고 한 비율에 비례해 반올림한다. 큰 감점은 과반 미만이면 깎지 않는다.
+            int shown = withEvidence.size();
+            int part = (int) Math.round((double) c.points() * shown / byJudge.size());
+            boolean cut = penalty && shown * 2 > byJudge.size();
+            int deducted = penalty ? (cut ? part : 0) : c.points() - part;
+            String what = shown + "/" + byJudge.size() + " 판정만 " + (penalty ? "해당한다고" : "보인다고") + " 봐서 ";
+            String result = penalty ? (cut ? part + "점을 깎음. " : "감점하지 않음. ") : part + "점을 줌. ";
             return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), deducted, "SPLIT", ev,
                     "판정 엇갈림: " + what + result + withEvidence.getFirst().reason(), views);
         }

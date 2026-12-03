@@ -57,14 +57,14 @@ class AdditiveScoringTest {
     }
 
     @Test
-    void 판정이_엇갈리면_점수를_주지_않는다() {
+    void 판정이_엇갈리면_보인_비율만큼_점수를_받는다() {
         CheckOutcome r = ScoringService.combineAdditive(check("A1"), both(v("A1", true, "#T01"), v("A1", false)));
         assertThat(r.status()).isEqualTo("SPLIT");
-        assertThat(r.deducted()).isEqualTo(4); // 못 받은 점수 = 배점
+        assertThat(r.deducted()).isEqualTo(2); // 4점 x 1/2 = 2점을 받음
     }
 
     @Test
-    void 과반이_보인다고_하면_절반_점수를_받는다() {
+    void 보인_비율에_비례해_점수를_받고_큰_감점은_과반일_때만_깎는다() {
         Judge c = new Stub("gemini");
         Map<Judge, Map<String, CheckVerdict>> m = new LinkedHashMap<>();
         m.put(A, Map.of("A2", v("A2", true, "#T01")));
@@ -72,7 +72,7 @@ class AdditiveScoringTest {
         m.put(c, Map.of("A2", v("A2", false)));
         CheckOutcome r = ScoringService.combineAdditive(check("A2"), m);
         assertThat(r.status()).isEqualTo("SPLIT");
-        assertThat(r.deducted()).isEqualTo(3); // 6점의 절반 3점을 받음
+        assertThat(r.deducted()).isEqualTo(2); // 6점 x 2/3 = 4점을 받음
         assertThat(r.evidence()).containsExactly("#T01", "#T02");
         // 홀수 배점은 반올림: A3(3점) → 2점 받음
         Map<Judge, Map<String, CheckVerdict>> odd = new LinkedHashMap<>();
@@ -80,17 +80,23 @@ class AdditiveScoringTest {
         odd.put(B, Map.of("A3", v("A3", true, "#T01")));
         odd.put(c, Map.of("A3", v("A3", false)));
         assertThat(ScoringService.combineAdditive(check("A3"), odd).deducted()).isEqualTo(1);
-        // 과반 미만(3명 중 1명)은 0점, 큰 감점은 과반이어도 깎지 않음
+        // 3명 중 1명이면 6점 x 1/3 = 2점을 받음
         Map<Judge, Map<String, CheckVerdict>> few = new LinkedHashMap<>();
         few.put(A, Map.of("A2", v("A2", true, "#T01")));
         few.put(B, Map.of("A2", v("A2", false)));
         few.put(c, Map.of("A2", v("A2", false)));
-        assertThat(ScoringService.combineAdditive(check("A2"), few).deducted()).isEqualTo(6);
+        assertThat(ScoringService.combineAdditive(check("A2"), few).deducted()).isEqualTo(4);
+        // 큰 감점: 3표 중 2표면 round(5 x 2/3) = 3점, 1표면 깎지 않음
         Map<Judge, Map<String, CheckVerdict>> pen = new LinkedHashMap<>();
         pen.put(A, Map.of("S1", v("S1", true, "#T01")));
         pen.put(B, Map.of("S1", v("S1", true, "#T01")));
         pen.put(c, Map.of("S1", v("S1", false)));
-        assertThat(ScoringService.combineAdditive(check("S1"), pen).deducted()).isZero();
+        assertThat(ScoringService.combineAdditive(check("S1"), pen).deducted()).isEqualTo(3);
+        Map<Judge, Map<String, CheckVerdict>> one = new LinkedHashMap<>();
+        one.put(A, Map.of("S1", v("S1", true, "#T01")));
+        one.put(B, Map.of("S1", v("S1", false)));
+        one.put(c, Map.of("S1", v("S1", false)));
+        assertThat(ScoringService.combineAdditive(check("S1"), one).deducted()).isZero();
     }
 
     @Test
@@ -112,11 +118,11 @@ class AdditiveScoringTest {
         assertThat(ScoringService.combineAdditive(check("V1"), both(v("V1", false), v("V1", false))).status()).isEqualTo("NOT_SHOWN");
         CheckOutcome missing = ScoringService.combineAdditive(check("V1"), both(v("V1", true, "#T02"), null));
         assertThat(missing.status()).isEqualTo("SPLIT");
-        assertThat(missing.deducted()).isEqualTo(6);
+        assertThat(missing.deducted()).isEqualTo(3); // 6점 x 1/2
     }
 
     @Test
-    void 큰_감점은_모든_호출이_해당한다고_할_때만_깎는다() {
+    void 큰_감점은_전원이면_전체_과반_미만이면_깎지_않는다() {
         CheckOutcome all = ScoringService.combineAdditive(check("S1"), both(v("S1", true, "#T03"), v("S1", true, "NOTES.md")));
         assertThat(all.status()).isEqualTo("DEDUCTED");
         assertThat(all.deducted()).isEqualTo(5);
