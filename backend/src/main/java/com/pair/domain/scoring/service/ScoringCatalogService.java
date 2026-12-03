@@ -3,7 +3,9 @@ package com.pair.domain.scoring.service;
 import java.util.HashMap;
 import java.util.Map;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -23,8 +25,11 @@ import com.pair.domain.scoring.repository.RubricItemRepository;
  * 코드의 채점 기준(RubricService)을 DB 의 채점 기준 테이블에 맞춘다. 항목, 체크는 시작할 때 한 번 upsert 한다.
  * 프롬프트 버전은 PromptVersionStateRepository 가 DB 에 직접 저장하므로 여기서는 version_id 조회만 한다.
  */
+@Slf4j
 @Component
 public class ScoringCatalogService {
+
+    private static final int SYNC_ATTEMPTS = 3;
 
     private final RubricItemRepository items;
     private final RubricCheckRepository checks;
@@ -48,8 +53,24 @@ public class ScoringCatalogService {
         syncRubric();
     }
 
+    /**
+     * 서버(또는 같은 DB 를 쓰는 컨텍스트)가 여럿 동시에 뜨면 빈 DB 에 같은 행을 함께 넣다 한쪽이 중복 키로 실패한다.
+     * 이때는 먼저 넣은 쪽의 행이 이미 커밋돼 있으므로 다시 읽어 고치면 된다.
+     */
     public synchronized void syncRubric() {
-        checkIds = tx.execute(status -> {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                checkIds = syncOnce();
+                return;
+            } catch (DataIntegrityViolationException raced) {
+                if (attempt >= SYNC_ATTEMPTS) throw raced;
+                log.info("루브릭 동기화가 다른 서버와 겹쳐 다시 시도합니다 ({}/{})", attempt, SYNC_ATTEMPTS);
+            }
+        }
+    }
+
+    private Map<String, Long> syncOnce() {
+        return tx.execute(status -> {
             for (int i = 0; i < RubricService.ITEMS.size(); i++) {
                 RubricService.Item it = RubricService.ITEMS.get(i);
                 RubricItem rec = items.findById(it.key()).orElse(null);
