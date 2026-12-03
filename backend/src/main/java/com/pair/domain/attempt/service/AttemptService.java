@@ -352,7 +352,7 @@ public class AttemptService {
         if (reply.text().isBlank()) {
             // 추론 모델이 한도 안에서 답을 끝내지 못하면 빈 답이 온다. 저장하지 않고 다시 보내게 한다.
             store.appendEvent(id, "chatEmpty", Map.of("finishReason", reply.finishReason(), "outputTokens", reply.outputTokens()));
-            throw new AiUnavailableException("AI가 답변을 끝내지 못했습니다(" + reply.finishReason()
+            throw AiUnavailableException.forUser("AI가 답변을 끝내지 못했습니다(" + reply.finishReason()
                     + "). 질문을 조금 나누거나 범위를 좁혀 다시 보내 주세요. 이 실패는 채점에 반영되지 않습니다.");
         }
         int n = history.size();

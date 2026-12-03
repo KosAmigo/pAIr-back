@@ -134,7 +134,7 @@ public class TaskSuggestionService {
         Set<String> types = new HashSet<>();
         merged.forEach(s -> types.add(typeKey(s)));
         for (Suggestion s : first.suggestions) if (types.add(typeKey(s))) merged.add(s);
-        if (merged.isEmpty()) throw new AiUnavailableException("AI 가 쓸 만한 추천을 만들지 못했습니다. 잠시 후 다시 시도하세요.");
+        if (merged.isEmpty()) throw AiUnavailableException.forUser("AI 가 쓸 만한 추천을 만들지 못했습니다. 잠시 후 다시 시도하세요.");
         TopicCheck check = second.topicCheck != null ? second.topicCheck : first.topicCheck;
         return new Result(check, new ArrayList<>(merged.subList(0, Math.min(COUNT, merged.size()))));
     }
@@ -187,7 +187,7 @@ public class TaskSuggestionService {
             if (failed) break;
         }
         List<AutoTopicDto> out = slots.stream().filter(java.util.Objects::nonNull).toList();
-        if (out.isEmpty()) throw new AiUnavailableException("AI 가 쓸 만한 주제를 만들지 못했습니다. 잠시 후 다시 시도하세요.");
+        if (out.isEmpty()) throw AiUnavailableException.forUser("AI 가 쓸 만한 주제를 만들지 못했습니다. 잠시 후 다시 시도하세요.");
         return out;
     }
 
