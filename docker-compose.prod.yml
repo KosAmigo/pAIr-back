@@ -38,6 +38,8 @@ x-backend: &backend
     SPRING_FLYWAY_IGNOREMIGRATIONPATTERNS: "*:missing,*:future"
     # 종료 때 진행 중인 요청을 기다리는 시간(application.yml 의 기본값은 30초)
     PAIR_SHUTDOWN_TIMEOUT: 300s
+    # DB 연결 수(기본 10). 실전 회차 20명 동시 응시를 받도록 올린다. 배포 중에는 두 색이 같이 떠 최대 40개가 된다(RDS 최대 연결 수 안에서)
+    PAIR_DB_POOL_SIZE: "20"
     JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60"
   # 배포 워크플로가 GitHub Variables 중 값이 있는 것만 써 둔 파일(추론 서버 GPU 순서·서버 추론 사용 여부, 비어 있을 수 있다).
   # 손으로 띄울 때는 빈 파일을 만들어 둔다: touch vision.env
