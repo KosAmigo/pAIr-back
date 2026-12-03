@@ -256,7 +256,7 @@ public class ExamConsoleController {
         return retention.view(sessionId);
     }
 
-    /** 감독 사진 보관 연장: 삭제 예정 2일 전부터 7일씩 최대 2번. 감독관·매니저 모두 가능, 누가 했는지 이력에 남는다 */
+    /** 감독 사진 보관 연장: 서버 추론 회차는 삭제 예정 1일 전부터 3일씩, 아니면 2일 전부터 7일씩 최대 2번. 감독관·매니저 모두 가능, 누가 했는지 이력에 남는다 */
     @PostMapping("/{sessionId}/retention/extend")
     public RetentionResponse extendRetention(CurrentUser user, @PathVariable Long sessionId) {
         access.requireSession(user, sessionId);
