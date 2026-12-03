@@ -327,6 +327,26 @@ class TaskGenQueueTest extends ExamIntegrationTest {
     }
 
     @Test
+    @DisplayName("작업 응답에 비용 상한(costCapUsd)이 직군·시간·즉시/배치·번역 허용치대로 나가고, 폼을 읽을 수 없으면 null")
+    void costCapInStatus() {
+        var caps = java.util.Map.of("dev", 0.8, "biz-20", 0.6, "biz-40", 0.8, "biz-60", 1.0, "translate", 0.5);
+        var props = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.5, null, null, caps);
+        TaskGenJobService s = service(mock(DevTaskGeneratorService.class), uniqueEnv(), 5, false).withProps(props);
+        String devNow = s.start(form("cap-dev"), 1L);
+        String devBatch = s.start(form("cap-dev-b"), 1L, "BATCH", 3, null);
+        String biz20 = s.start(new TaskGenRequest("BIZ", "cap-biz", "함정", "SELF", 20, List.of("usage")), 1L);
+        String biz40Batch = s.start(new TaskGenRequest("BIZ", "cap-biz", "함정", "SELF", 40, List.of("usage")), 1L, "BATCH", 3, null);
+
+        assertThat(s.status(devNow).costCapUsd()).isCloseTo(0.8 * 2 + 0.5, org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(s.status(devBatch).costCapUsd()).isCloseTo(1.3, org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(s.status(biz20).costCapUsd()).isCloseTo(1.2, org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(s.status(biz40Batch).costCapUsd()).isCloseTo(0.8, org.assertj.core.data.Offset.offset(1e-9));
+
+        jdbc.update("update task_gen_jobs set form = 'not json' where id = ?", devNow);
+        assertThat(s.status(devNow).costCapUsd()).isNull();
+    }
+
+    @Test
     @DisplayName("실패한 작업은 FAILED 와 오류 글을 남기고, 목록(active)에는 최근 끝난 것까지 나온다. batchId 로 묶음을 본다")
     void failedAndLists() throws Exception {
         DevTaskGeneratorService dev = mock(DevTaskGeneratorService.class);
