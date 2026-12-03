@@ -45,6 +45,10 @@ pair:
       secret: dGVzdC1vbmx5LXNpZ25pbmcta2V5LTMyaXRlbXMtbG9uZw==
   exam:
     scheduler-enabled: false
+    # 회차를 닫는 다른 테스트가 공용 시드 과제를 은퇴시키고 자가진단 복사본을 남기지 않게 끈다(TaskExposureIntegrationTest 는 서비스를 직접 부른다)
+    task-exposure:
+      auto:
+        enabled: false
     # 감독관 실시간 보기 시그널링 테스트(ProctorRelayIntegrationTest)가 쓴다. 운영 기본값은 꺼짐
     live-view-enabled: true
   # 서버 추론 감독 콜백 API 테스트(VisionInternalApiIntegrationTest)가 쓴다. 회차 플래그가 꺼진 기존 테스트에는 영향이 없다. 운영 기본값은 꺼짐

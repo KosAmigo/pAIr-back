@@ -117,9 +117,13 @@ public class TaskCatalogService {
         return Stream.concat(Stream.of(base), others.stream()).map(this::variant).toList();
     }
 
-    /** id 는 이 과제 자신의 code, 언어는 내용을 가진 원본(복사본이면 parent)의 파일로 정한다 */
+    /** id 는 이 과제 자신의 code, 언어는 내용을 가진 원본(복사본이면 parent)의 파일로 정한다. 내용이 없으면 java 로 본다 */
     private Variant variant(Task t) {
-        return new Variant(t.getCode(), SourceLanguage.of(definitions.visibleFiles(definitionCode(t)).keySet()).name().toLowerCase(Locale.ROOT));
+        String content = definitionCode(t);
+        String language = definitions.has(content)
+                ? SourceLanguage.of(definitions.visibleFiles(content).keySet()).name().toLowerCase(Locale.ROOT)
+                : SourceLanguage.JAVA.name().toLowerCase(Locale.ROOT);
+        return new Variant(t.getCode(), language);
     }
 
     /** 기준 과제와 언어판의 언어(java|python|cpp), 기준 과제가 먼저 */
@@ -129,8 +133,7 @@ public class TaskCatalogService {
 
     /** 내용이 없는 과제(실전 복사본 등)는 파일이 없으니 java 로 본다 */
     public String languageOf(Task t) {
-        boolean copyOfSelfCopy = t.getParentTaskId() != null && t.getUsage() == Task.Usage.SELF;  // 은퇴 복사본은 원본 파일로 언어를 안다
-        return TaskDefRepository.hasContent(t) || copyOfSelfCopy ? variant(t).language() : SourceLanguage.JAVA.name().toLowerCase(Locale.ROOT);
+        return variant(t).language();
     }
 
     /** 상태(검수 대기 포함)와 관계없이 묶음의 모든 언어판. 기준 과제가 먼저, 언어판이 없으면 자기 하나 */
