@@ -1,5 +1,6 @@
 package com.pair.domain.scoring.repository;
 
+import com.pair.domain.scoring.service.AdditiveRubricService;
 import com.pair.domain.scoring.service.RubricService;
 import com.pair.domain.scoring.service.ScoringCatalogService;
 import com.pair.domain.scoring.service.ScoringService;
@@ -82,14 +83,14 @@ public class ScoringResultRepository {
     }
 
     @Transactional
-    public void finish(long scoringId, boolean dev, List<ScoringService.ItemResult> items, List<ScoringService.JudgeUsage> judgeCalls) {
+    public void finish(long scoringId, boolean dev, boolean additive, List<ScoringService.ItemResult> items, List<ScoringService.JudgeUsage> judgeCalls) {
         Map<String, Long> callIds = new HashMap<>();
         for (ScoringService.JudgeUsage c : judgeCalls) {
             JudgeCall rec = calls.save(new JudgeCall(scoringId, cut(c.model(), 50),
                     (int) c.input(), (int) c.output(), (int) c.cached(), (int) c.cacheWrite(), c.batch()));
             callIds.put(c.judge(), rec.getId());
         }
-        List<Check> applicable = RubricService.checksFor(dev);
+        List<Check> applicable = additive ? AdditiveRubricService.checksFor(dev) : RubricService.checksFor(dev);
         for (ScoringService.ItemResult item : items) {
             for (ScoringService.CheckOutcome r : item.checks()) {
                 Check c = applicable.stream().filter(x -> x.code().equals(r.code())).findFirst().orElseThrow();

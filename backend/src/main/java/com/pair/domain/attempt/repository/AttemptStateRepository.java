@@ -52,6 +52,14 @@ public interface AttemptStateRepository {
     /** 이벤트마다 {type, at, ...data} 모양 (기록 순) */
     List<JsonNode> events(String id);
 
+    /**
+     * 파일 샘플 응시의 문항 답(문항 순번 → 답 글, 안 푼 문항은 없음). DB 응시는 답이 DB(choice_answers, text_answers)에 있어 null 이다.
+     * 샘플이어도 답 파일이 없으면 빈 맵이다.
+     */
+    default Map<Integer, String> questionAnswers(String id) {
+        return null;
+    }
+
     void writeReport(String id, Object report);
 
     /** 없으면 null */

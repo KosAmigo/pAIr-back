@@ -25,6 +25,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import com.pair.domain.scoring.repository.PromptVersionRepository;
 import com.pair.domain.scoring.repository.RubricCheckRepository;
 import com.pair.domain.scoring.repository.RubricItemRepository;
+import com.pair.domain.scoring.service.AdditiveRubricService;
 import com.pair.domain.scoring.service.RubricService;
 import com.pair.domain.scoring.service.ScoringCatalogService;
 
@@ -91,7 +92,7 @@ class RubricSyncPostgresTest {
             pool.shutdownNow();
         }
         assertThat(count("rubric_items")).isEqualTo(RubricService.ITEMS.size());
-        assertThat(count("rubric_checks")).isEqualTo(RubricService.CHECKS.size());
+        assertThat(count("rubric_checks")).isEqualTo(RubricService.CHECKS.size() + AdditiveRubricService.all().size());
         RubricService.Check first = RubricService.CHECKS.getFirst();
         assertThat(a.checkId(RubricService.key(first))).isEqualTo(b.checkId(RubricService.key(first)));
     }

@@ -32,8 +32,10 @@ import com.pair.domain.task.entity.QuestionChoice;
 import com.pair.domain.task.repository.QuestionChoiceRepository;
 import com.pair.domain.task.entity.ShortAnswerKey;
 import com.pair.domain.task.repository.ShortAnswerKeyRepository;
+import com.pair.domain.task.entity.Task;
 import com.pair.domain.task.entity.TaskQuestion;
 import com.pair.domain.task.repository.TaskQuestionRepository;
+import com.pair.domain.task.repository.TaskRepository;
 import com.pair.global.error.ConflictException;
 
 /**
@@ -50,6 +52,7 @@ public class QuestionService {
     private final AttemptRepository attempts;
     private final AttemptStateRepository store;
     private final TaskQuestionRepository questions;
+    private final TaskRepository tasks;
     private final QuestionChoiceRepository choices;
     private final ShortAnswerKeyRepository keys;
     private final ChoiceAnswerRepository choiceAnswers;
@@ -191,6 +194,82 @@ public class QuestionService {
             Graded g = graded.get(q.getId());
             results.save(new QuestionResult(scoringId, q.getId(), g.score(), QuestionResult.AUTO, g.reason()));
         }
+    }
+
+    /** 문항 채점 결과의 합: 맞은 문항의 배점 합(score)과 전체 배점 합(max). 배점이 없는 문항은 1점으로 센다. max 가 0 이면 문항이 없는 과제 */
+    public record Rating(int score, int max) {
+        /** 0~1. 문항이 없으면 0 */
+        public double ratio() {
+            return max <= 0 ? 0 : (double) score / max;
+        }
+    }
+
+    /** 이 응시의 TASK 문항을 DB 에 저장된 답으로 채점해 합만 돌려준다(저장하지 않음). 가산식 채점의 결과 R 에 쓴다 */
+    @Transactional(readOnly = true)
+    public Rating rate(long attemptId) {
+        Attempt a = attempt(attemptId);
+        List<TaskQuestion> qs = questions.findByTaskIdAndStageAndActiveTrueOrderBySeqAsc(a.getTaskId(), TASK);
+        return sum(qs, gradeAll(qs, attemptId));
+    }
+
+    /**
+     * 샘플 응시용: 과제(code)의 TASK 문항을 파일에 적힌 답(문항 순번 → 답 글)으로 채점한다.
+     * 객관식 답은 "4. 다온 지역"처럼 보기 번호로 시작하는 글(여러 개는 "1, 3. ..."), 단답형은 적은 글 그대로다.
+     */
+    @Transactional(readOnly = true)
+    public Rating rateAnswers(String taskCode, Map<Integer, String> answers) {
+        Long taskId = tasks.findByCode(taskCode).map(Task::getId)
+                .orElseThrow(() -> new NoSuchElementException("없는 과제입니다: " + taskCode));
+        List<TaskQuestion> qs = questions.findByTaskIdAndStageAndActiveTrueOrderBySeqAsc(taskId, TASK);
+        List<Long> ids = qs.stream().map(TaskQuestion::getId).toList();
+        Map<Long, List<QuestionChoice>> choicesByQ = choicesByQuestion(ids);
+        Map<Long, List<String>> acceptedByQ = acceptedByQuestion(ids);
+        Map<Long, Graded> out = new HashMap<>();
+        for (TaskQuestion q : qs) {
+            int points = weight(q);
+            String given = answers.get(q.getSeq());
+            if (isChoice(q.getQuestionType())) {
+                List<QuestionChoice> cs = choicesByQ.getOrDefault(q.getId(), List.of());
+                Set<Long> correct = cs.stream().filter(QuestionChoice::isCorrect).map(QuestionChoice::getId).collect(Collectors.toSet());
+                Set<Long> mine = chosenFromText(cs, given);
+                out.put(q.getId(), gradeChoice(points, mine, correct, "", ""));
+            } else {
+                out.put(q.getId(), gradeShort(points, given, acceptedByQ.getOrDefault(q.getId(), List.of())));
+            }
+        }
+        return sum(qs, out);
+    }
+
+    /** 객관식 답 글에서 고른 보기. 앞의 보기 번호(예: "4. 다온 지역", "1, 3. ...")로 찾고, 번호가 없으면 보기 내용이 같은 것을 고른다 */
+    static Set<Long> chosenFromText(List<QuestionChoice> choices, String given) {
+        Set<Long> out = new LinkedHashSet<>();
+        if (given == null || given.isBlank()) return out;
+        java.util.regex.Matcher m = CHOICE_PREFIX.matcher(given);
+        if (m.find()) {
+            Set<Integer> seqs = new LinkedHashSet<>();
+            for (String n : m.group(1).split(",")) seqs.add(Integer.parseInt(n.strip()));
+            for (QuestionChoice c : choices) if (seqs.contains(c.getSeq())) out.add(c.getId());
+            return out;
+        }
+        for (QuestionChoice c : choices) if (c.getContent().strip().equals(given.strip())) out.add(c.getId());
+        return out;
+    }
+
+    private static final java.util.regex.Pattern CHOICE_PREFIX = java.util.regex.Pattern.compile("^\\s*(\\d+(?:\\s*,\\s*\\d+)*)\\s*[.)]");
+
+    private static int weight(TaskQuestion q) {
+        return q.getPoints() == null || q.getPoints() <= 0 ? 1 : q.getPoints();
+    }
+
+    private static Rating sum(List<TaskQuestion> qs, Map<Long, Graded> graded) {
+        int score = 0;
+        int max = 0;
+        for (TaskQuestion q : qs) {
+            int w = weight(q);
+            max += w;
+            if (graded.get(q.getId()).correct()) score += w;
+        }
+        return new Rating(score, max);
     }
 
     private Map<Long, Graded> gradeAll(List<TaskQuestion> qs, long attemptId) {

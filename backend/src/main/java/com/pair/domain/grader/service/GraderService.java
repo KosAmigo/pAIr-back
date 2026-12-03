@@ -31,6 +31,7 @@ import com.pair.infra.ai.BatchClient;
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
 import com.pair.global.config.PairProperties;
+import com.pair.domain.scoring.service.AdditiveRubricService;
 import com.pair.domain.scoring.service.BatchCallService;
 import com.pair.domain.scoring.service.ScoringService;
 import com.pair.domain.task.dto.TaskDefDto;
@@ -171,8 +172,14 @@ public class GraderService {
 
     /* mode: api(바로 호출) 또는 batch(배치 API, 비용 절반, 결과는 몇 분~최대 24시간 뒤) */
     /** batchWaitMinutes: 배치 단계마다 기다릴 최대 시간(분). 넘으면 남은 요청을 일반 API 로 보낸다. */
+    /** scheme: deduct(감점식, 비면 기본) 또는 additive(가산식) */
     public record RunRequest(List<AttemptRef> attempts, String versionId, int count, int judgeRepeat, String mode,
-                             int batchWaitMinutes, boolean agent, String agentModel) {
+                             int batchWaitMinutes, boolean agent, String agentModel, String scheme) {
+        public RunRequest(List<AttemptRef> attempts, String versionId, int count, int judgeRepeat, String mode,
+                          int batchWaitMinutes, boolean agent, String agentModel) {
+            this(attempts, versionId, count, judgeRepeat, mode, batchWaitMinutes, agent, agentModel, null);
+        }
+
         public RunRequest(List<AttemptRef> attempts, String versionId, int count, int judgeRepeat, String mode, int batchWaitMinutes) {
             this(attempts, versionId, count, judgeRepeat, mode, batchWaitMinutes, false, null);
         }
@@ -196,7 +203,8 @@ public class GraderService {
     private RunRequest fixed(RunRequest req) {
         return new RunRequest(req.attempts(), req.versionId(), req.count(), 1,
                 isBatch(req.mode()) ? "batch" : "api", req.batchWaitMinutes() <= 0 ? DEFAULT_BATCH_WAIT : req.batchWaitMinutes(),
-                req.agent(), req.agentModel() == null || req.agentModel().isBlank() ? null : req.agentModel());
+                req.agent(), req.agentModel() == null || req.agentModel().isBlank() ? null : req.agentModel(),
+                AdditiveRubricService.normalize(req.scheme()));
     }
 
     public Estimate estimate(RunRequest req) {
@@ -294,11 +302,16 @@ public class GraderService {
     public record RunMeta(String id, Instant createdAt, Instant finishedAt, String versionId, String versionName,
                           List<AttemptRow> attempts, int count, int judgeRepeat, String status,
                           int done, int failed, int total, double estimateUsd, double actualUsd, List<String> errors,
-                          String mode, String phase, boolean agent, String agentModel) {
+                          String mode, String phase, boolean agent, String agentModel, String scheme) {
 
         RunMeta with(String status, int done, int failed, double actualUsd, List<String> errors, Instant finishedAt, String phase) {
             return new RunMeta(id, createdAt, finishedAt, versionId, versionName, attempts, count, judgeRepeat,
-                    status, done, failed, total, estimateUsd, actualUsd, errors, mode, phase, agent, agentModel);
+                    status, done, failed, total, estimateUsd, actualUsd, errors, mode, phase, agent, agentModel, scheme);
+        }
+
+        /** 이 실험의 채점 방식. 방식이 생기기 전에 만든 기록(scheme 없음)은 감점식 */
+        ScoringService.Options options(PromptVersionStateDto version) {
+            return new ScoringService.Options(version, judgeRepeat, agent, agentModel, AdditiveRubricService.normalize(scheme));
         }
     }
 
@@ -314,6 +327,7 @@ public class GraderService {
 
     public RunMeta start(RunRequest req) {
         req = fixed(req);
+        if (req.agent() && AdditiveRubricService.isAdditive(req.scheme())) throw new IllegalArgumentException("채점 에이전트는 가산식 채점과 함께 쓸 수 없습니다(감점식으로 채점하세요).");
         validate(req, true);
         if (req.agent() && isBatch(req.mode())) throw new IllegalArgumentException("채점 에이전트는 배치 채점과 함께 쓸 수 없습니다(바로 호출로 채점하세요).");
         PromptVersionStateDto version = prompts.get(req.versionId());
@@ -329,11 +343,11 @@ public class GraderService {
         boolean useBatch = isBatch(req.mode());
         RunMeta meta = new RunMeta(id, Instant.now(), null, version.id(), version.name(), rows,
                 req.count(), req.judgeRepeat(), "RUNNING", 0, 0, est.scorings(), est.usd(), 0, List.of(),
-                useBatch ? "batch" : "api", useBatch ? "배치 요청을 만드는 중" : null, req.agent(), req.agentModel());
+                useBatch ? "batch" : "api", useBatch ? "배치 요청을 만드는 중" : null, req.agent(), req.agentModel(), req.scheme());
         RunState state = new RunState(meta);
         running.put(id, state);
         writeMeta(meta);
-        ScoringService.Options opt = new ScoringService.Options(version, req.judgeRepeat(), req.agent(), req.agentModel());
+        ScoringService.Options opt = meta.options(version);
         if (useBatch) {
             BatchState bs = new BatchState(0, units(rows, req.count()), new LinkedHashMap<>(), new LinkedHashMap<>(), new ArrayList<>(),
                     null, req.batchWaitMinutes(), false);
@@ -491,7 +505,7 @@ public class GraderService {
                     bs = new BatchState(bs.round(), bs.units(), new LinkedHashMap<>(), known, bs.errors(), bs.roundStartedAt(), bs.waitMinutes(), true);
                     writeBatch(runId, bs);
                     log.info("배치 대기 {}분 초과, 남은 요청은 일반 API 로: {}", bs.waitMinutes(), runId);
-                    ScoringService.Options opt = new ScoringService.Options(prompts.get(s.meta.versionId()), s.meta.judgeRepeat());
+                    ScoringService.Options opt = s.meta.options(prompts.get(s.meta.versionId()));
                     setPhase(s, "대기 " + bs.waitMinutes() + "분 초과 · 남은 요청을 일반 API로 채점 중");
                     finishBatch(runId, s, bs, opt);
                     return;
@@ -504,7 +518,7 @@ public class GraderService {
                 writeBatch(runId, bs);
             }
             setPhase(s, "배치 요청을 만드는 중 (" + (bs.round() + 1) + "단계)");
-            ScoringService.Options opt = new ScoringService.Options(prompts.get(s.meta.versionId()), s.meta.judgeRepeat());
+            ScoringService.Options opt = s.meta.options(prompts.get(s.meta.versionId()));
             List<BatchCallService.Pending> pending = new ArrayList<>();
             for (int i = 0; i < bs.units().size(); i++) {
                 Unit u = bs.units().get(i);
@@ -684,7 +698,7 @@ public class GraderService {
                                double judgeCostUsd, List<AgentCheckStat> checks, List<String> failures) {}
 
     public AgentSummary agentSummary(String runId) {
-        Map<String, JsonNode> expected = loadExpected();
+        Map<String, JsonNode> expected = loadExpected(meta(runId).scheme());
         Map<String, Map<String, List<Boolean>>> agentVotes = new LinkedHashMap<>();  // code → 응시 → 회차별 감점 여부
         Map<String, Map<String, List<Boolean>>> judgeVotes = new LinkedHashMap<>();
         Map<String, int[]> counts = new LinkedHashMap<>();  // code → {compared, agree, agentDed, judgeDed, human, agentOk, judgeOk, dropped}
@@ -768,14 +782,24 @@ public class GraderService {
                 Math.round(steps / n * 10) / 10.0, Math.round(tools / n * 10) / 10.0, round4(judgeCost / n), stats, failures);
     }
 
-    /** 샘플의 사람 정답(grader/samples/expected.json): 응시 ID → 체크 코드 → 걸림 여부 */
-    private Map<String, JsonNode> loadExpected() {
+    /** 가산식 사람 정답의 키: 개발 평가 세트는 expectedNew, 비개발은 expectedBonus. 하나의 맵으로 합쳐 읽는다 */
+    static final List<String> ADDITIVE_EXPECTED_KEYS = List.of("expectedNew", "expectedBonus");
+
+    /**
+     * 샘플의 사람 정답(grader/samples/expected.json): 응시 ID → 체크 코드 → 걸림 여부.
+     * 감점식은 expected 키, 가산식은 expectedNew 와 expectedBonus 키(개발과 비개발 응시는 ID 가 달라 합쳐도 겹치지 않는다)를 읽는다.
+     * 가산식의 true 는 그 행동이 보인다는 뜻이다(S 체크만 감점이 걸린다는 뜻).
+     */
+    Map<String, JsonNode> loadExpected(String scheme) {
         Map<String, JsonNode> out = new LinkedHashMap<>();
         Path f = samplesDir.resolve("expected.json");
         if (!Files.exists(f)) return out;
         try {
-            JsonNode root = json.readTree(f.toFile()).path("expected");
-            root.properties().forEach(e -> out.put(e.getKey(), e.getValue()));
+            JsonNode all = json.readTree(f.toFile());
+            List<String> keys = AdditiveRubricService.isAdditive(scheme) ? ADDITIVE_EXPECTED_KEYS : List.of("expected");
+            for (String key : keys) {
+                all.path(key).properties().forEach(e -> out.put(e.getKey(), e.getValue()));
+            }
         } catch (IOException e) {
             log.warn("사람 정답(expected.json)을 읽지 못했습니다: {}", e.getMessage());
         }
