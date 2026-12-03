@@ -176,8 +176,36 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                     throw e;
                 }
                 filler = polishFiller(filler);
+                densityGate();
             }
             return build();
+        }
+
+        /**
+         * 필요한 문서와 관련 적은 문서의 숫자 밀도 맞추기(M6 겉모양): 관련 적은 문서가 작성과 동시에 돌아 작성 직후에는 비교할 수 없으므로 둘 다 나온 뒤에 한 번 본다.
+         * 필요한 문서가 관련 적은 문서 평균의 0.6배 아래면 그 문서만(사실 문장은 그대로, 사건 줄로) 다시 쓰고, 관련 적은 문서가 지나치게 촘촘하면 그 문서만 다시 쓴다.
+         * 다시 쓴 문서가 자기 자리 사실을 잃으면 이전 글을 둔다. 한 번만 하고 남으면 최종 검사가 경고로 남긴다
+         */
+        private void densityGate() {
+            if (writing == null || filler == null) return;
+            var a = BizDensityService.assess(bp, writing.documents(), FillerService.bizDocs(filler, bp));
+            if (a.ok()) return;
+            if (!a.lowNeeded().isEmpty()) {
+                blueprintFixes.add("필요한 문서 숫자 밀도가 관련 적은 문서보다 낮아 그 문서만 다시 씀: " + a.lowNeeded());
+                List<Integer> idx = new ArrayList<>();
+                for (int i = 0; i < bp.docs().size(); i++) if (a.lowNeeded().contains(bp.docs().get(i).path())) idx.add(i);
+                BizWritingDto redone = rewriteAt(idx, BizDensityService.neededFeedback(a), writing.documents());
+                Map<String, BizDraftDto.DocDraft> before = new java.util.HashMap<>();
+                writing.documents().forEach(d -> before.put(d.path(), d));
+                List<BizDraftDto.DocDraft> docs = new ArrayList<>();
+                for (var d : redone.documents()) docs.add(a.lowNeeded().contains(d.path()) && !missingFacts(d.path(), d.pages()).isEmpty() ? before.get(d.path()) : d);
+                writing = polishStyle(new BizWritingDto(redone.description(), redone.requirements(), docs, redone.taskFollowUp()));
+            }
+            var again = BizDensityService.assess(bp, writing.documents(), FillerService.bizDocs(filler, bp));
+            if (!again.highFillers().isEmpty()) {
+                blueprintFixes.add("관련 적은 문서 숫자 밀도가 지나치게 높아 그 문서만 다시 씀: " + again.highFillers());
+                filler = polishFiller(writeFillers(actualTargets(writing), BizDensityService.fillerFeedback(again), new java.util.LinkedHashSet<>(again.highFillers())));
+            }
         }
 
         /** 지금 단계 결과로 Draft 를 조립하고 검사를 새로 만든다 */
@@ -321,7 +349,8 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
 
         @Override
         List<GenCheckResultDto> blueprintOnlyChecks(BlueprintDto b) {
-            return e6 ? List.of(MaterialGateService.evidence(b), MaterialGateService.confusing(b)) : List.of();
+            GenCheckResultDto frame = BizExposureService.frameCheck(b);
+            return e6 ? List.of(MaterialGateService.evidence(b), MaterialGateService.confusing(b), frame) : List.of(frame);
         }
 
         /** 설계도 코드 검사 + (E6·M6 켜짐) 필요한 묶음·관련 적은 자료 목록 검사 */
@@ -600,6 +629,9 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             if (e6 && filler != null) han.put("[관련 적은 자료]", StageCallService.json(filler));
             out.add(TaskWritingService.hanCheck(han));
             out.add(BizQuestionService.check(bp, questions));
+            out.add(BizExposureService.questionCheck(bp, questions));
+            out.add(BizExposureService.frameCheck(bp));
+            if (e6 && filler != null) out.add(BizDensityService.check(bp, writing.documents(), FillerService.bizDocs(filler, bp)));
             out.add(AnswerChoiceService.check(assembled));
             List<String> badSources = TaskAssemblyService.bizSourceProblems(bp, writing, assembled);
             out.add(badSources.isEmpty() ? new GenCheckResultDto(SOURCE_PATH_CHECK, true, "문항 근거 경로가 모두 실제 자료입니다.")
