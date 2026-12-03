@@ -509,7 +509,7 @@ public class GeneratedTaskRepository {
      * H2 는 아직 커밋 안 된 저장의 id 가 최댓값에 안 보여 동시에 저장하면 같은 id 를 골라, 뒤 저장이 앞 저장의 행 잠금을 기다리다
      * 시간 초과로 실패했다. 이 프로세스에서 이미 나눠 준 id 보다 큰 값을 준다
      */
-    private long nextTaskId() {
+    public long nextTaskId() {
         if (postgres()) {
             Long id = jdbc.queryForObject("select nextval(pg_get_serial_sequence('tasks', 'task_id'))", Long.class);
             return id == null ? 1 : id;
