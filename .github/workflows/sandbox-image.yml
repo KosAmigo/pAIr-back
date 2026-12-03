@@ -1,0 +1,64 @@
+name: Sandbox image
+
+# 응시자 코드 실행용 샌드박스 이미지를 한 번만 빌드해 GHCR 에 올린다. 운영 샌드박스 서버, 개발용 컴퓨터, 과제 생성기가 모두 이 이미지를 받아서 쓰므로
+# 서버마다 따로 빌드해 Python·g++ 패치 버전이 어긋나는 일이 없다.
+# 이미지를 바꾸는 파일(backend/docker/sandbox/**)이 develop·main 에 들어가면 자동으로 돈다. 손으로는 Actions 탭 > Sandbox image > Run workflow.
+# 태그: sha-xxxxxxx(항상, 되돌릴 때 이 태그를 쓴다), latest(develop·main 일 때). 받는 방법은 backend/docker/sandbox/pull.sh 와 deploy/sandbox-update.sh.
+on:
+  push:
+    branches: [develop, main]
+    paths:
+      - 'backend/docker/sandbox/**'
+      - '.github/workflows/sandbox-image.yml'
+  workflow_dispatch:
+
+# 같은 이미지를 동시에 두 번 올리지 않게 한 번에 하나만 돌린다
+concurrency:
+  group: sandbox-image
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      # 이미지 이름은 소문자여야 한다 (조직 이름 KosAmigo 를 그대로 쓸 수 없다)
+      - name: Image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pair-sandbox" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-qemu-action@v4
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=sha,format=short
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+
+      # 운영 EC2 는 amd64, 맥 개발 컴퓨터는 arm64 라 둘 다 만든다
+      - uses: docker/build-push-action@v7
+        with:
+          context: backend/docker/sandbox
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
