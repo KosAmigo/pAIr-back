@@ -3,7 +3,10 @@ package com.pair.domain.taskgen.controller;
 import com.pair.domain.taskgen.dto.AutoTopicDto;
 import com.pair.domain.taskgen.dto.TaskGenAutoRequest;
 import com.pair.domain.taskgen.dto.TaskGenAutoResponse;
+import com.pair.domain.taskgen.dto.TaskGenCapacityRequest;
+import com.pair.domain.taskgen.dto.TaskGenCapacityResponse;
 import com.pair.domain.taskgen.dto.TaskGenConfigResponse;
+import com.pair.domain.taskgen.service.TaskGenCapacityService;
 import com.pair.domain.taskgen.dto.TaskGenContentResponse;
 import com.pair.global.config.TaskGenProperties;
 import com.pair.domain.taskgen.dto.TaskGenCostEstimateResponse;
@@ -26,6 +29,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -47,12 +51,33 @@ public class TaskGenController {
     private final TaskGenCostService cost;
     private final VariantBackfillService backfill;
     private final TaskGenProperties props;
+    private final TaskGenCapacityService capacity;
 
     /** 이 서버가 과제를 생성하는지: {enabled}. false 면 아래 생성 API 는 모두 409 */
     @GetMapping("/task-gen/config")
     public TaskGenConfigResponse config(CurrentUser user) {
         user.requireAdmin();
         return new TaskGenConfigResponse(props.generationEnabled());
+    }
+
+    /** 동시 실행 최대치와 힙 기준, 지금 도는 수, 지금 힙 여유 */
+    @GetMapping("/task-gen/capacity")
+    public TaskGenCapacityResponse capacity(CurrentUser user) {
+        user.requireAdmin();
+        return capacityStatus();
+    }
+
+    /** 동시 실행 최대치를 재시작 없이 바꾼다(1~200, 메모리에만 저장: 재시작하면 설정값으로 돌아간다). 범위 밖이면 400 */
+    @PutMapping("/task-gen/capacity")
+    public TaskGenCapacityResponse setCapacity(CurrentUser user, @RequestBody TaskGenCapacityRequest req) {
+        user.requireAdmin();
+        if (req.max() == null) throw new IllegalArgumentException("max 를 보내세요.");
+        capacity.setMax(req.max());
+        return capacityStatus();
+    }
+
+    private TaskGenCapacityResponse capacityStatus() {
+        return new TaskGenCapacityResponse(capacity.max(), capacity.minFreeHeapRatio(), jobs.runningCount(), capacity.freeHeapRatio());
     }
 
     /** 폼(+ mode, batchDeadlineHours)을 받아 생성 작업을 대기열에 넣는다. 202 {jobId}. 입력이 잘못되면 400. 동시 상한을 넘어도 거절하지 않고 대기한다. 이 서버에서 생성을 끄면 409 */

@@ -340,7 +340,9 @@ pair:
     model: gpt-6.1-terra
     solver-model: claude-sonnet-5-5   # BIZ 직접 풀이 검사(생성 sol 과 다른 회사): claude-* 는 Anthropic, gpt-* 는 OpenAI
     solver-effort: medium
-    max-concurrent: ${PAIR_TASKGEN_MAX_CONCURRENT:10}   # 동시에 도는 생성 작업 상한(최대 10). 넘으면 대기열에서 기다린다
+    max-concurrent: ${PAIR_TASKGEN_MAX_CONCURRENT:30}   # 동시에 도는 생성 작업 안전 최대치. 넘으면 대기열에서 기다린다(관리자 API PUT /api/admin/task-gen/capacity 로 재시작 없이 변경)
+    min-free-heap-ratio: ${PAIR_TASKGEN_MIN_FREE_HEAP_RATIO:0.25}   # JVM 힙 여유가 이 비율 미만이면 새 작업을 집지 않는다
+    max-pick-per-tick: ${PAIR_TASKGEN_MAX_PICK_PER_TICK:2}          # 5초 tick 마다 새로 집는 작업 수 상한(한꺼번에 몰아 집지 않게)
     # 대기열 워커(5초마다 내 env 의 대기 작업을 집음). 끄면 이 서버는 작업을 줍지 않는다(요청은 받아 대기열에 넣는다)
     worker:
       enabled: ${PAIR_TASKGEN_WORKER_ENABLED:true}

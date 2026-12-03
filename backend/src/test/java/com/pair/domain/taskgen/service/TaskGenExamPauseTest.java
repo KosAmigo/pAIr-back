@@ -28,7 +28,7 @@ class TaskGenExamPauseTest {
     private TaskGenJobService service(String runMode, boolean pauseEnabled) {
         return new TaskGenJobService(mock(DevTaskGeneratorService.class), mock(BizTaskGeneratorService.class), new TaskGenProperties(null, 2, null, null, null),
                 new TaskFileStorageGuard("s3", "jdbc:h2:mem:x"), repo, mock(TaskGenCallRepository.class), new ObjectMapper(), mock(BatchCallService.class),
-                "env", true, gate, runMode, pauseEnabled);
+                "env", true, gate, runMode, pauseEnabled, new TaskGenCapacityService(2, 0, 2, () -> 1.0));
     }
 
     private void picked() {
