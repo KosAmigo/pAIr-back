@@ -76,6 +76,16 @@ public class RankingService {
                 entries, Math.max(0, page), safeSize, listed.size(), totalPages, ratings.tierRewards());
     }
 
+    /** 이 MMR 이 지금 시즌에서 어느 티어인지(리포트의 티어 변화용). 티어를 정할 사람이 아직 없으면 null */
+    @Transactional
+    public String tierFor(double mmr) {
+        int season = ratings.currentSeason();
+        int placement = ratings.placementCount();
+        List<Row> rows = rows(season);
+        int population = (int) rows.stream().filter(r -> inPopulation(r, placement)).count();
+        return tierOf(mmr, cutoffs(season, rows, placement, false), population);
+    }
+
     /** 관리자 다시 계산 뒤처럼 MMR 이 크게 바뀌었을 때: 경계값을 지금 바로 다시 계산한다 */
     @Transactional
     public void refreshCutoffs() {

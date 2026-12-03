@@ -65,6 +65,8 @@ public class AttemptController {
     private final RescoreService rescores;
     private final com.pair.domain.attempt.service.AttemptRegistryService registry;
     private final com.pair.domain.attempt.service.AttemptActiveTimeService activeTime;
+    private final com.pair.domain.report.service.ReportCoachingService reportCoaching;
+    private final com.pair.domain.report.service.ReportEvaluationService reportEvaluation;
 
     public AttemptController(TaskDefRepository tasks, AttemptService attempts, AttemptStateRepository store, com.pair.global.config.PairProperties props,
             AttemptRepository records, TaskCatalogService catalog, com.pair.domain.attempt.service.CheckpointService checkpoints,
@@ -72,7 +74,11 @@ public class AttemptController {
             com.pair.domain.question.service.QuestionService questions, com.pair.domain.attempt.service.ReplayCompareService replayCompare,
             ChatAttachmentService chatAttachments,
             RescoreService rescores, com.pair.domain.attempt.service.AttemptRegistryService registry,
-            com.pair.domain.attempt.service.AttemptActiveTimeService activeTime) {
+            com.pair.domain.attempt.service.AttemptActiveTimeService activeTime,
+            com.pair.domain.report.service.ReportCoachingService reportCoaching,
+            com.pair.domain.report.service.ReportEvaluationService reportEvaluation) {
+        this.reportCoaching = reportCoaching;
+        this.reportEvaluation = reportEvaluation;
         this.activeTime = activeTime;
         this.rescores = rescores;
         this.registry = registry;
@@ -372,6 +378,9 @@ public class AttemptController {
         m.put("report", report);
         // 문항(객관식·단답형) 점수는 6개 역량 점수와 따로 보여 준다. 문항이 없으면 null. 정답은 제출 뒤 리포트에서만 나간다.
         m.put("questions", a.status() == AttemptStateDto.Status.DONE ? questions.report(Long.parseLong(id)) : null);
+        // 자가진단은 응시자 본인용 coaching, 실전은 기업 담당자용 evaluation 만 채운다(다른 쪽은 null)
+        m.put("coaching", report == null ? null : reportCoaching.coaching(Long.parseLong(id), report));
+        m.put("evaluation", report == null ? null : reportEvaluation.evaluation(Long.parseLong(id), report));
         return m;
     }
 

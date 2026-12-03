@@ -13,4 +13,6 @@ public record SessionSummaryResponse(Long id, Long companyId, String title, Inst
         String companyName,
         ExamSession.ScoringMode scoringMode,
         /* 빠른 구성에서 고른 중점. 직접 골라 만든 회차는 null */
-        ExamSession.Focus focus) {}
+        ExamSession.Focus focus,
+        /* 실전 응시자 본인에게 강점 요약을 보여 줄지 (기본 false) */
+        boolean candidateSummaryVisible) {}
