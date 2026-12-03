@@ -159,10 +159,11 @@ class VisionServerServiceTest {
     @Test
     @DisplayName("만들기 실패(GPU 여유 없음 등)는 ERROR + 사유, 다시 켜면 다시 시도")
     void createFailureIsError() {
-        when(runpod.create(anyList(), anyString())).thenThrow(new RunPodException("모든 GPU 종류로 Pod 를 만들지 못했습니다", 400));
+        when(runpod.create(anyList(), anyString())).thenThrow(new RunPodException("지금 사용할 수 있는 GPU 가 없습니다. 잠시 후 다시 켜 주세요.", 400,
+                "모든 GPU 종류로 Pod 를 만들지 못했습니다. 마지막 사유: Pod 생성 실패 (HTTP 400): no capacity"));
         VisionServerStatusResponse s = service.start();
         assertThat(s.state()).isEqualTo(State.ERROR);
-        assertThat(s.errorReason()).contains("GPU");
+        assertThat(s.errorReason()).isEqualTo("지금 사용할 수 있는 GPU 가 없습니다. 잠시 후 다시 켜 주세요.");
 
         org.mockito.Mockito.doReturn(pod("PROVISIONING", null)).when(runpod).create(anyList(), anyString());
         assertThat(service.start().state()).isEqualTo(State.STARTING);

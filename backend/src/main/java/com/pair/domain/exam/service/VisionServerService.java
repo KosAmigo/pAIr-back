@@ -89,7 +89,7 @@ public class VisionServerService {
                 stopping = false;
             } catch (RunPodException e) {
                 lastError = e.getMessage();
-                log.warn("추론 서버 켜기 실패: {}", e.getMessage());
+                log.warn("추론 서버 켜기 실패: {}", e.logDetail());
             }
         }
         return build(now, activeParticipants(now));
@@ -140,7 +140,7 @@ public class VisionServerService {
             log.info("추론 서버 종료 요청: 사유={}, pod={}", reason, podId);
         } catch (RunPodException e) {
             lastError = "종료 요청 실패: " + e.getMessage();
-            log.warn("추론 서버 종료 실패: {}", e.getMessage());
+            log.warn("추론 서버 종료 실패: {}", e.logDetail());
         }
     }
 
@@ -182,7 +182,7 @@ public class VisionServerService {
             }
             fetchedAt = now;
         } catch (RunPodException e) {
-            log.warn("RunPod 상태 조회 실패: {}", e.getMessage());
+            log.warn("RunPod 상태 조회 실패: {}", e.logDetail());
             if (podId == null) lastError = DISCOVERY_FAILED + " (" + e.getMessage() + ")";
         }
     }
