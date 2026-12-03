@@ -76,7 +76,8 @@ final class CppHeaderService {
                 t = String.join(" ", tokens);
             }
             if (t.matches(".*[&*]\\s*[A-Za-z_]\\w*$")) t = t.replaceAll("\\s*[A-Za-z_]\\w*$", "");
-            sb.append(t.replaceAll("\\s+", "")).append(',');
+            // .cpp 는 using namespace std; 라 string, 헤더는 std::string 이다. 같은 타입으로 본다
+            sb.append(t.replace("std::", "").replaceAll("\\s+", "")).append(',');
         }
         return sb.toString();
     }
