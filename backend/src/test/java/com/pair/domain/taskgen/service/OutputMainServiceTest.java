@@ -53,6 +53,16 @@ class OutputMainServiceTest {
     }
 
     @Test
+    void C언어_도우미_함수는_안_써도_경고가_나지_않도록_maybe_unused_를_붙인다() {
+        String cpp = service.cppMain(shop());
+        assertThat(cpp).contains("[[maybe_unused]] static string fmt(bool v)", "[[maybe_unused]] static string fmt(const string& v)",
+                "[[maybe_unused]] static string fmt(const char* v)", "[[maybe_unused]] static string fmt(T v)",
+                "[[maybe_unused]] static string fmt(const vector<T>& v)", "[[maybe_unused]] static long long toLong(",
+                "[[maybe_unused]] static bool toBool(", "[[maybe_unused]] static void need(",
+                "[[maybe_unused]] static Date toDate(", "[[maybe_unused]] static DateTime toDateTime(");
+    }
+
+    @Test
     void 날짜_인자가_없으면_C언어_날짜_도우미를_넣지_않는다() {
         var list = new CommandListDto("Counter", null, null, null, null, null, null, List.of(),
                 List.of(new Command("GET", Kind.QUERY, List.of(), "get", Output.INT)));
