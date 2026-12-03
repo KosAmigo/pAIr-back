@@ -10,17 +10,18 @@ import java.time.ZoneOffset;
 
 import org.junit.jupiter.api.Test;
 
+import com.pair.global.security.RateCounter;
 import com.pair.domain.attempt.exception.TooManyRunsException;
 import com.pair.global.config.PairProperties;
 
 /** 빌드·실행 횟수 제한: 키마다 1분에 정해진 횟수까지, 1분이 지나면 다시 누를 수 있다 */
-class RunRateLimitServiceTest {
+public class RunRateLimitServiceTest {
 
     /** 테스트가 시각을 직접 움직인다 */
-    static class MutableClock extends Clock {
+    public static class MutableClock extends Clock {
         Instant now = Instant.parse("2026-11-24T00:00:00Z");
 
-        void advance(Duration d) {
+        public void advance(Duration d) {
             now = now.plus(d);
         }
 
@@ -33,7 +34,7 @@ class RunRateLimitServiceTest {
 
     private RunRateLimitService service(int perMinute) {
         var run = new PairProperties.Run(60, null, null, 0, 0, null, null, perMinute);
-        return new RunRateLimitService(new PairProperties(null, null, null, null, run, null, null), clock);
+        return new RunRateLimitService(new PairProperties(null, null, null, null, run, null, null), RateCounter.memory(clock));
     }
 
     @Test

@@ -71,7 +71,7 @@ A rule that nothing enforces is only advice. When a mistake repeats, enforce it 
 | No duplicate import line | `SourceHygieneTest` |
 | No field `@Autowired` (constructor injection) | `SourceHygieneTest` |
 | No unused import | `SourceHygieneTest` |
-| 1-minute call-limit window lives only in `RateWindowService` (no new `peekFirst()` copies) | `SourceHygieneTest` |
+| Call-limit windows (login, IP, chat, run) live only in `global/security/RateCounter` (Redis in prod; no new `peekFirst()` copies) | `SourceHygieneTest` |
 | No batch ids (`g33`) in comments; history lives in commit messages | `CommentRulesTest` |
 | Unused code (except imports), duplicate code, null/`Optional` checks, `RoundingMode`, `@Transactional` self-call | Qodana report in CI only (not enforced; Error Prone/NullAway proposed, would affect every build) |
 | Everything else in this file | judgment, no check |
