@@ -165,4 +165,27 @@ class AttemptGuardsTest extends BearerIntegrationTest {
         assertThat(store.readFiles(devId).get("NOTES.md")).isEqualTo("잔액 0 메모");
         assertThat(attempts.submit(devId).status()).isEqualTo(com.pair.domain.attempt.dto.AttemptStateDto.Status.FOLLOWUP);
     }
+
+    @Test
+    void 같은_응시에서_앞_질문의_답을_받는_중이면_다음_질문은_기다리지_않고_거절된다() throws Exception {
+        var inAiCall = new java.util.concurrent.CountDownLatch(1);
+        var releaseAi = new java.util.concurrent.CountDownLatch(1);
+        when(assistant.send(any())).thenAnswer(invocation -> {
+            inAiCall.countDown();
+            if (!releaseAi.await(30, java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("timed out");
+            return new AssistantClient.Reply("답", "test", 10, 20, 0, "stop", 1);
+        });
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(1)) {
+            var first = executor.submit(() -> attempts.chat(devId, "첫 질문"));
+            assertThat(inAiCall.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+            assertThatThrownBy(() -> attempts.chat(devId, "두 번째 질문")).isInstanceOf(com.pair.global.error.ConflictException.class);
+
+            releaseAi.countDown();
+            assertThat(first.get(30, java.util.concurrent.TimeUnit.SECONDS)).hasSize(2);
+        }
+        // 끝난 뒤에는 다시 질문할 수 있다
+        assertThat(attempts.chat(devId, "세 번째 질문")).hasSize(2);
+        assertThat(store.turns(devId)).hasSize(4);
+    }
 }

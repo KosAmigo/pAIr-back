@@ -111,7 +111,9 @@ public class AttemptService {
      * 같은 언어를 다시 고르면 아무것도 하지 않는다.
      */
     public AttemptStateDto changeLanguage(String id, String language) {
-        synchronized (lock(id)) {
+        var lock = lock(id);
+        lock.lock();
+        try {
             AttemptStateDto a = store.load(id);
             if (!isLive(id)) throw new IllegalArgumentException("자가진단은 시작할 때 고른 언어로 풉니다.");
             if (a.status() != AttemptStateDto.Status.SOLVING) {
@@ -128,6 +130,8 @@ public class AttemptService {
                 store.appendEvent(id, "language", Map.of("language", target, "taskId", code));
             });
             return store.load(id);
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -243,11 +247,14 @@ public class AttemptService {
         return (path.startsWith("src/") || path.startsWith("test/")) && path.endsWith(".java");
     }
 
-    /** 응시마다 잠금. 같은 응시의 채팅과 수정 제안 결정은 한 번에 하나씩, 다른 응시끼리는 동시에 처리한다. */
-    private final java.util.concurrent.ConcurrentHashMap<String, Object> locks = new java.util.concurrent.ConcurrentHashMap<>();
+    /**
+     * 응시마다 잠금. 같은 응시의 채팅과 수정 제안 결정은 한 번에 하나씩, 다른 응시끼리는 동시에 처리한다.
+     * AI 답을 기다리는 동안 쥐므로 synchronized 가 아니라 ReentrantLock 이다(가상 스레드가 실제 스레드에 고정되지 않게).
+     */
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.locks.ReentrantLock> locks = new java.util.concurrent.ConcurrentHashMap<>();
 
-    private Object lock(String id) {
-        return locks.computeIfAbsent(id, k -> new Object());
+    private java.util.concurrent.locks.ReentrantLock lock(String id) {
+        return locks.computeIfAbsent(id, k -> new java.util.concurrent.locks.ReentrantLock());
     }
 
     public List<ChatTurnStateDto> chat(String id, String message) {
@@ -261,8 +268,13 @@ public class AttemptService {
 
     /** refs: 질문에 붙인 첨부(파일 트리에서 끌어온 작업 파일·과제 PDF 쪽). 없으면 빈 목록 */
     public List<ChatTurnStateDto> chat(String id, String message, List<Ref> refs, java.util.function.Consumer<String> onDelta) {
-        synchronized (lock(id)) {
+        var lock = lock(id);
+        // 앞 질문의 답을 받는 중이면 기다리지 않고 거절한다(느린 답 하나가 뒤 요청을 줄줄이 붙잡지 않게)
+        if (!lock.tryLock()) throw new com.pair.global.error.ConflictException("앞 질문의 답변을 받는 중입니다. 답이 끝난 뒤에 다시 질문해 주세요.");
+        try {
             return chatLocked(id, message, refs, onDelta);
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -366,8 +378,12 @@ public class AttemptService {
     public record EditDecision(String status, String path, String content) {}
 
     public EditDecision decideEdit(String id, int turn, int index, boolean apply) {
-        synchronized (lock(id)) {
+        var lock = lock(id);
+        lock.lock();
+        try {
             return decideEditLocked(id, turn, index, apply);
+        } finally {
+            lock.unlock();
         }
     }
 
