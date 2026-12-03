@@ -84,7 +84,7 @@ public class TaskGenJobService {
     private final ObjectMapper json;
     private final BatchCallService batchWindow;
     private final String env;
-    private final int maxConcurrent;
+    private final TaskGenCapacityService capacity;
     private final boolean workerEnabled;
     private final String workerId = UUID.randomUUID().toString();
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
@@ -106,8 +106,8 @@ public class TaskGenJobService {
             @Value("${pair.env-name:local-${COMPUTERNAME:${HOSTNAME:dev}}}") String env,
             @Value("${pair.taskgen.worker.enabled:true}") boolean workerEnabled,
             LiveSessionGateService examGate, @Value("${pair.run.mode:docker}") String runMode,
-            @Value("${pair.taskgen.pause-during-exams:true}") boolean pauseDuringExams) {
-        this(dev, biz, storageGuard, jobs, calls, json, batchWindow, env, props.maxConcurrent(), workerEnabled);
+            @Value("${pair.taskgen.pause-during-exams:true}") boolean pauseDuringExams, TaskGenCapacityService capacity) {
+        this(dev, biz, storageGuard, jobs, calls, json, batchWindow, env, capacity, workerEnabled);
         this.props = props;
         this.generationEnabled = props.generationEnabled();
         this.examGate = pauseDuringExams && "remote".equalsIgnoreCase(runMode) ? examGate : null;
@@ -159,6 +159,12 @@ public class TaskGenJobService {
     public TaskGenJobService(DevTaskGeneratorService dev, BizTaskGeneratorService biz, TaskFileStorageGuard storageGuard,
             TaskGenJobRepository jobs, TaskGenCallRepository calls, ObjectMapper json, BatchCallService batchWindow, String env, int maxConcurrent,
             boolean workerEnabled) {
+        this(dev, biz, storageGuard, jobs, calls, json, batchWindow, env, new TaskGenCapacityService(maxConcurrent, 0, maxConcurrent, () -> 1.0), workerEnabled);
+    }
+
+    private TaskGenJobService(DevTaskGeneratorService dev, BizTaskGeneratorService biz, TaskFileStorageGuard storageGuard,
+            TaskGenJobRepository jobs, TaskGenCallRepository calls, ObjectMapper json, BatchCallService batchWindow, String env,
+            TaskGenCapacityService capacity, boolean workerEnabled) {
         this.batchWindow = batchWindow;
         this.dev = dev;
         this.biz = biz;
@@ -167,7 +173,7 @@ public class TaskGenJobService {
         this.calls = calls;
         this.json = json;
         this.env = env;
-        this.maxConcurrent = maxConcurrent;
+        this.capacity = capacity;
         this.workerEnabled = workerEnabled;
     }
 
@@ -267,10 +273,13 @@ public class TaskGenJobService {
             int requeued = jobs.requeueStale(env, Instant.now().minus(STALE_AFTER));
             if (requeued > 0) log.warn("heartbeat 가 끊긴 생성 작업 {}개를 대기로 되돌렸습니다(env={})", requeued, env);
             if (pausedForExam()) return;
-            long free = maxConcurrent - jobs.countByEnvAndStatus(env, TaskGenJob.RUNNING); // 상한은 env 전체의 RUNNING 으로 센다
+            long running = jobs.countByEnvAndStatus(env, TaskGenJob.RUNNING); // 상한은 env 전체의 RUNNING 으로 센다
+            long free = Math.min(capacity.max() - running, capacity.maxPickPerTick());
             if (free <= 0) return;
             for (TaskGenJob j : jobs.findByEnvAndStatusOrderByCreatedAtAsc(env, TaskGenJob.QUEUED, PageRequest.of(0, (int) free))) {
+                if (!capacity.mayPickOne(running)) return; // 하나 집을 때마다 최대치와 힙 여유를 다시 본다
                 if (jobs.claim(j.getId(), workerId, Instant.now()) == 1) { // 1행일 때만 내 것
+                    running++;
                     String id = j.getId();
                     executor.submit(() -> run(id));
                 }
@@ -278,6 +287,11 @@ public class TaskGenJobService {
         } catch (RuntimeException e) {
             log.warn("생성 작업 줍기 실패(다음 주기에 다시): {}", e.getMessage());
         }
+    }
+
+    /** 내 env 에서 지금 돌고 있는 작업 수 */
+    public long runningCount() {
+        return jobs.countByEnvAndStatus(env, TaskGenJob.RUNNING);
     }
 
     /** 30초마다: 내가 돌리는 작업의 heartbeat 갱신 */
