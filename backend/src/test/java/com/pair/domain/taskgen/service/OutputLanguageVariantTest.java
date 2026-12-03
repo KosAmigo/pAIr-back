@@ -67,7 +67,7 @@ class OutputLanguageVariantTest {
         assertThat(py.attempts()).isEqualTo(1);
         DevDraftDto p = py.draft();
         assertThat(p.outputTask()).isTrue();
-        assertThat(paths(p.files())).contains("src/order/order_checkout.py", "src/main.py", "NOTES.md", "cases/sample_1.in", "cases/sample_1.out", "cases/my_1.in")
+        assertThat(paths(p.files())).contains("src/order/order_checkout.py", "src/main.py", "issues/ISSUE-142.md", "docs/meeting-0612.md", "docs/reward-policy-2025.md", "cases/sample_1.in", "cases/sample_1.out", "cases/my_1.in")
                 .doesNotContain("src/Main.java");
         assertThat(p.files().stream().filter(f -> f.path().equals("src/main.py")).findFirst().orElseThrow().content())
                 .isEqualTo(new OutputMainService().pythonMain(p.commandList())).contains("from order.order_checkout import OrderCheckout", "obj.add_item(");

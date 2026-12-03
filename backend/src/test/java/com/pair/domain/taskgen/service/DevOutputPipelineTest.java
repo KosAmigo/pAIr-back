@@ -74,7 +74,7 @@ class DevOutputPipelineTest {
 
         assertThat(steps).extracting(GenStepDto::key).containsSubsequence(GenStep.BLUEPRINT, GenStep.WRITING, GenStep.CODE, GenStep.ANSWER, GenStep.CASES);
         assertThat(d.outputTask()).isTrue();
-        assertThat(paths(d.files())).containsExactly("src/order/OrderCheckout.java", "src/order/RewardPolicy.java", "NOTES.md", "src/Main.java",
+        assertThat(paths(d.files())).containsExactly("src/order/OrderCheckout.java", "src/order/RewardPolicy.java", "issues/ISSUE-142.md", "docs/meeting-0612.md", "docs/reward-policy-2025.md", "src/Main.java",
                 "cases/sample_1.in", "cases/sample_1.out", "cases/sample_2.in", "cases/sample_2.out", "cases/my_1.in");
         assertThat(content(d.files(), "src/Main.java")).isEqualTo(new OutputMainService().javaMain(d.commandList()));
         assertThat(content(d.files(), "cases/sample_1.out")).isEqualTo("200\n19500\n");

@@ -27,7 +27,8 @@ final class BlueprintService {
         Set<String> places = new LinkedHashSet<>();
         places.add(DESCRIPTION);
         if (biz) docs.forEach(d -> places.add(d.path()));
-        else places.add(NOTES);
+        else if (docs.isEmpty()) places.add(NOTES);
+        else docs.forEach(d -> places.add(d.path())); // 출력 비교형 DEV: 업무 자료 경로가 사실 자리
         String fallback = biz && !docs.isEmpty() ? docs.getFirst().path() : DESCRIPTION;
 
         List<BlueprintDto.Fact> facts = new ArrayList<>();

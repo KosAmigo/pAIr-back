@@ -37,6 +37,11 @@ final class TaskAssemblyService {
         List<DevDraftDto.FileDraft> files = new ArrayList<>(unique(nz(c.files()).stream()
                 .filter(f -> (startsWith(f, "src/") || startsWith(f, "test/")) && !fillerPaths.contains(f.path())).toList()));
         if (w.notes() != null && !w.notes().isBlank()) files.add(new DevDraftDto.FileDraft("NOTES.md", w.notes()));
+        for (var art : w.artifactList()) { // 출력 비교형: 업무 자료(이슈, 로그, 데이터, 문서 …). 시작 코드·관련 적은 자료와 같은 경로는 만들지 않는다
+            if (art.content() != null && !art.content().isBlank() && files.stream().noneMatch(f -> f.path().equals(art.path())) && !fillerPaths.contains(art.path())) {
+                files.add(new DevDraftDto.FileDraft(art.path(), art.content()));
+            }
+        }
         files.addAll(FillerService.devFiles(filler));
         List<DevDraftDto.AltSolution> alts = nz(a.altSolutions()).stream().map(x -> new DevDraftDto.AltSolution(x.note(), unique(x.files()))).toList();
         List<DevDraftDto.WrongFix> wrongs = nz(a.wrongFixes()).stream().map(x -> new DevDraftDto.WrongFix(x.reason(), unique(x.files()))).toList();

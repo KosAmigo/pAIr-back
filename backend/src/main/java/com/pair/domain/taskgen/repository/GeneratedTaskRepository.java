@@ -181,7 +181,7 @@ public class GeneratedTaskRepository {
     private List<TaskFile> devRows(long id, DevDraftDto d) {
         List<TaskFile> rows = new ArrayList<>();
         // 출력 비교형: Main 과 공개 사례는 읽기 전용, 숨은 사례(cases/required_…, optional_…)는 경로 그대로 HIDDEN. 테스트형: 숨은 테스트는 앞의 test/ 를 뗀다
-        for (var f : d.files()) rows.add(file(id, f.path(), f.content(), TaskFile.VISIBLE, d.outputTask() && OutputCases.isFixed(f.path())));
+        for (var f : d.files()) rows.add(file(id, f.path(), f.content(), TaskFile.VISIBLE, d.outputTask() && (OutputCases.isFixed(f.path()) || OutputCases.isMaterial(f.path()))));
         for (var f : d.hiddenTests()) rows.add(file(id, f.path().startsWith("test/") ? f.path().substring("test/".length()) : f.path(), f.content(), TaskFile.HIDDEN, true));
         rows.add(file(id, "answer.md", d.answer(), TaskFile.HIDDEN, true));
         for (var f : d.solution()) rows.add(file(id, SOLUTION_DIR + f.path() + ".txt", f.content(), TaskFile.HIDDEN, true));
@@ -536,6 +536,7 @@ public class GeneratedTaskRepository {
         if (path.endsWith(".py")) return "text/x-python";
         if (path.endsWith(".cpp") || path.endsWith(".h") || path.endsWith(".hpp")) return "text/x-c++src";
         if (path.endsWith(".md")) return "text/markdown";
+        if (path.endsWith(".csv")) return "text/csv";
         if (path.endsWith(".json")) return "application/json";
         return "text/plain";
     }

@@ -67,7 +67,12 @@ class OutputTaskSaveTest extends ExamIntegrationTest {
         assertThat(row(rows, "cases/sample_1.out").getVisibility()).isEqualTo(TaskFile.VISIBLE);
         assertThat(row(rows, "cases/my_1.in").isReadOnly()).isFalse();
         assertThat(row(rows, "cases/my_1.in").getContent()).isEmpty();
-        assertThat(row(rows, "NOTES.md").isReadOnly()).isFalse();
+        assertThat(rows.stream().map(TaskFile::getPath)).doesNotContain("NOTES.md");
+        // 업무 자료(이슈, 회의록, 정책 문서)는 응시자가 보되 고치지 못한다
+        for (String p : List.of("issues/ISSUE-142.md", "docs/meeting-0612.md", "docs/reward-policy-2025.md")) {
+            assertThat(row(rows, p).isReadOnly()).isTrue();
+            assertThat(row(rows, p).getVisibility()).isEqualTo(TaskFile.VISIBLE);
+        }
         assertThat(row(rows, "cases/required_1.in").getVisibility()).isEqualTo(TaskFile.HIDDEN);
         assertThat(row(rows, "cases/required_1.out").getContent()).isEqualTo("230\n");
         assertThat(row(rows, "cases/optional_1.out").getVisibility()).isEqualTo(TaskFile.HIDDEN);

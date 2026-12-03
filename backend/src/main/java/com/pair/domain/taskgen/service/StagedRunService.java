@@ -106,7 +106,8 @@ abstract class StagedRunService<D> implements Run<D> {
         previous = failed;
         List<String> factLeaks = factLeaks(failed);
         patchProblems = !factLeaks.isEmpty() ? factLeaks
-                : plan.fromBlueprint() && !failed.isEmpty() && failed.stream().allMatch(c -> c.name().equals(TaskPipelineService.BLUEPRINT_CHECK) || c.name().equals(BizSoloSolveService.TRAP_DODGED_NAME))
+                : plan.fromBlueprint() && !failed.isEmpty() && failed.stream().allMatch(c -> c.name().equals(TaskPipelineService.BLUEPRINT_CHECK) || c.name().equals(BizSoloSolveService.TRAP_DODGED_NAME)
+                        || c.name().equals(SoloSolveService.COMMON_ATTACH_NAME))
                 ? failed.stream().flatMap(c -> java.util.Arrays.stream(String.valueOf(c.detail()).split(" / "))).toList() : null;
         return execute(plan, onStep);
     }

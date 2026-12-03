@@ -71,8 +71,8 @@ final class DevBlueprintService {
         List<String> needed = nz(b.neededFiles());
         BlueprintService.neededCount(bad, b, r, minutes);
         for (String n : needed) {
-            if (!((n.startsWith("src/") || n.startsWith("test/")) && n.endsWith(".java")) && !n.equals(MaterialGateService.NOTES_FILE)) {
-                bad.add("필요한 묶음 파일 경로는 src/…java, test/…java, NOTES.md 여야 합니다: " + n);
+            if (!((n.startsWith("src/") || n.startsWith("test/")) && n.endsWith(".java")) && !n.equals(MaterialGateService.NOTES_FILE) && ArtifactService.kindOf(n) == null) {
+                bad.add("필요한 묶음 파일 경로는 src/…java, test/…java, NOTES.md 또는 업무 자료 경로(issues/…, logs/…, data/…, docs/…, CHANGELOG.md)여야 합니다: " + n);
             }
         }
         // NOTES.md 는 place=notes 사실이 있을 때만 작성 단계가 만든다. 없으면 뒤에서 "필요한 묶음 파일이 만들어지지 않았습니다"로 실패하니 여기서 미리 알린다
