@@ -52,6 +52,9 @@ public interface ExamSessionRepository extends JpaRepository<ExamSession, Long> 
     /** 종료 시각이 지났는데 아직 자동 제출 처리가 안 된 회차 (취소한 회차는 닫을 것이 없다) */
     List<ExamSession> findByEndsAtLessThanEqualAndClosedAtIsNullAndCanceledAtIsNull(Instant now);
 
+    /** 아직 진행 중이고 응시자가 모두 제출하면 즉시 닫을 회차 */
+    List<ExamSession> findByStartsAtLessThanEqualAndEndsAtAfterAndClosedAtIsNullAndCanceledAtIsNull(Instant now, Instant after);
+
     /** 배포 금지 확인: 시작했고 아직 닫히지 않은(취소하지 않은) 회차 수. 종료 시각이 막 지나 자동 제출을 기다리는 회차도 센다 */
     @Query("select count(s) from ExamSession s where s.canceledAt is null and s.startsAt <= :now and s.closedAt is null")
     long countInProgress(@Param("now") Instant now);
