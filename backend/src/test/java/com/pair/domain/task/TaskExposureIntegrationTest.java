@@ -26,6 +26,7 @@ import com.pair.domain.task.entity.Task;
 import com.pair.domain.task.repository.TaskFileRepository;
 import com.pair.domain.task.repository.TaskQuestionRepository;
 import com.pair.domain.task.repository.TaskRepository;
+import com.pair.domain.task.service.TaskExposureAutoService;
 import com.pair.global.config.ExamIntegrationTest;
 import com.pair.global.security.HeaderCurrentUserResolver;
 
@@ -40,6 +41,7 @@ class TaskExposureIntegrationTest extends ExamIntegrationTest {
     @Autowired TaskFileRepository taskFiles;
     @Autowired TaskQuestionRepository taskQuestions;
     @Autowired ExamSessionRepository sessions;
+    @Autowired TaskExposureAutoService autoService;
 
     private final List<Long> madeTasks = new ArrayList<>();
     private final List<Long> madeSessions = new ArrayList<>();
@@ -149,34 +151,22 @@ class TaskExposureIntegrationTest extends ExamIntegrationTest {
     }
 
     @Test
-    @DisplayName("교체 목록: ADMIN 만(MANAGER 403). WARN·HIGH 만 회사 수 많은 순이고 freshInSlot 은 같은 칸의 LOW 공개 과제 수")
-    void adminReport() throws Exception {
-        usedBy(3, code20(1, "exp-r-warn"));
-        usedBy(5, code20(2, "exp-r-high"));
-        code20(3, "exp-r-fresh-a");
-        usedBy(1, code20(4, "exp-r-fresh-b"));
-        Task hiddenFresh = code20(5, "exp-r-hidden");
-        hiddenFresh.changeStatus(Task.Status.HIDDEN, AT);  // 숨긴 과제는 풀에 안 센다
-        taskRecords.save(hiddenFresh);
-        String url = "/api/admin/tasks/exposure";
+    @DisplayName("자동 교체: 5곳 이상이 쓴 공개 과제를 언어판과 함께 숨기고, 이미 들어간 회차는 그대로이며, 4곳 과제는 그대로")
+    void autoHidesHighWithVariants() {
+        Task high = code20(1, "exp-auto-high");
+        Task variant = code20(2, "exp-auto-high-py");
+        variant.setBaseTaskId(high.getId());
+        taskRecords.save(variant);
+        usedBy(5, high);
+        Task warn = code20(3, "exp-auto-warn");
+        usedBy(4, warn);
 
-        mvc.perform(as(get(url), "MANAGER", 601)).andExpect(status().isForbidden());
-        mvc.perform(as(get(url), "USER", 0)).andExpect(status().isForbidden());
-        String body = mvc.perform(as(get(url), "ADMIN", 0)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.warnCompanies").value(3)).andExpect(jsonPath("$.highCompanies").value(5))
-                .andExpect(jsonPath("$.items[?(@.code=='exp-r-high')].exposure").value("HIGH"))
-                .andExpect(jsonPath("$.items[?(@.code=='exp-r-high')].exposureCompanies").value(5))
-                .andExpect(jsonPath("$.items[?(@.code=='exp-r-high')].freshInSlot").value(2))
-                .andExpect(jsonPath("$.items[?(@.code=='exp-r-high')].minutes").value(20))
-                .andExpect(jsonPath("$.items[?(@.code=='exp-r-high')].track").value("DEV"))
-                .andExpect(jsonPath("$.items[?(@.code=='exp-r-high')].format").value("CODE"))
-                .andExpect(jsonPath("$.items[?(@.code=='exp-r-high')].status").value("OPEN"))
-                .andExpect(jsonPath("$.items[?(@.code=='exp-r-high')].lastUsedAt").value("2026-11-19T00:00:00Z"))
-                .andExpect(jsonPath("$.items[?(@.code=='exp-r-warn')].exposure").value("WARN"))
-                .andExpect(jsonPath("$.items[?(@.code=='exp-r-fresh-a')]").isEmpty())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(body.indexOf("exp-r-high")).isLessThan(body.indexOf("exp-r-warn"));
-        assertThat(body).doesNotContain("회차 61", "\"companyId\"");
+        assertThat(autoService.hideHigh()).contains("exp-auto-high").doesNotContain("exp-auto-warn");
+
+        assertThat(taskRecords.findById(high.getId()).orElseThrow().getStatus()).isEqualTo(Task.Status.HIDDEN);
+        assertThat(taskRecords.findById(variant.getId()).orElseThrow().getStatus()).isEqualTo(Task.Status.HIDDEN);
+        assertThat(taskRecords.findById(warn.getId()).orElseThrow().getStatus()).isEqualTo(Task.Status.OPEN);
+        assertThat(sessions.findTaskCompanies()).filteredOn(r -> r.getTaskId().equals(high.getId())).hasSize(5);
     }
 
     @Test
@@ -188,7 +178,6 @@ class TaskExposureIntegrationTest extends ExamIntegrationTest {
                 .andExpect(jsonPath("$.status").value("HIDDEN"));
 
         assertThat(sessions.findTaskCompanies()).anyMatch(r -> r.getTaskId().equals(t.getId()) && r.getCompanyId() == 611L);
-        mvc.perform(as(get("/api/admin/tasks/exposure"), "ADMIN", 0)).andExpect(status().isOk());
     }
 
     @Test
