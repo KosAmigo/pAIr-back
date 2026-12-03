@@ -167,6 +167,7 @@ public class AttemptController {
         ai.put("contextChars", lim == null ? chatAttachments.defaultMaxChars() : lim.contextChars());
         m.put("aiLimits", ai);
         m.put("files", store.readFiles(id).keySet());
+        m.put("readOnlyFiles", attempts.readOnlyFiles(id));
         var edits = attempts.edits(id);
         var attached = chatAttachments.views(Long.parseLong(id));
         m.put("turns", store.turns(id).stream().map(t -> view(a, t, edits.getOrDefault(t.turn(), List.of()), attached)).toList());
