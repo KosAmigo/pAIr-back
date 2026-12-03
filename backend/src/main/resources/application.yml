@@ -51,6 +51,12 @@ spring:
     import:
       - optional:file:./application-secret.yml
       - optional:file:../application-secret.yml
+  # 주기 작업(@Scheduled) 스레드. 기본값 1이면 약 20개 작업이 한 줄로 서서, 느린 작업 하나(메일, 외부 API)가 자동 제출 같은 급한 작업을 늦춘다
+  task:
+    scheduling:
+      pool:
+        size: ${PAIR_SCHEDULER_POOL_SIZE:4}
+      thread-name-prefix: pair-sched-
   # DB 는 AWS RDS(PostgreSQL). 비밀번호가 없으면 서버가 켜지지 않는다
   datasource:
     url: ${PAIR_DB_URL:jdbc:postgresql://pair-db.c9806yki8nbh.ap-northeast-2.rds.amazonaws.com:5432/pair}
