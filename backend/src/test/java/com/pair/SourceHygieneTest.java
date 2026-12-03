@@ -28,10 +28,8 @@ class SourceHygieneTest {
     /** 필드 @Autowired 를 쓰는 기존 파일. 생성자 주입으로 바꾸면 지운다 */
     private static final Set<String> FIELD_INJECTION_ALLOWED = Set.of("src/main/java/com/pair/domain/scoring/service/ScoringService.java");
 
-    /** 1분 창 정리를 직접 짠 기존 파일(RateWindowService 로 바꾸면 지운다) */
+    /** 이동 창 정리를 직접 짠 기존 파일(RateCounter 로 바꾸면 지운다) */
     private static final Set<String> RATE_WINDOW_COPY_ALLOWED = Set.of(
-            "src/main/java/com/pair/domain/auth/service/LoginAttemptService.java",
-            "src/main/java/com/pair/global/security/IpRateLimitInterceptor.java",
             "src/main/java/com/pair/domain/taskgen/service/TaskSuggestionService.java");
 
     /** 안 쓰는 import 가 남은 기존 파일 */
@@ -71,10 +69,10 @@ class SourceHygieneTest {
         List<String> bad = new ArrayList<>();
         for (Path f : javaFiles("src/main/java")) {
             String path = rel(f);
-            if (path.endsWith("/RateWindowService.java") || RATE_WINDOW_COPY_ALLOWED.contains(path)) continue;
+            if (path.endsWith("/global/security/RateCounter.java") || RATE_WINDOW_COPY_ALLOWED.contains(path)) continue;
             if (Files.readString(f).contains("peekFirst()")) bad.add(path);
         }
-        assertThat(bad).as("peekFirst() 로 1분 창을 직접 정리하지 마세요. RateWindowService.prune/waitSeconds 를 쓰세요"
+        assertThat(bad).as("peekFirst() 로 호출 횟수 창을 직접 정리하지 마세요. RateCounter.tryAcquire/release 를 쓰세요(운영은 Redis 에 센다)"
                 + " (같은 코드를 5곳에 복사했다가 빈 큐 NPE 를 5곳에서 고친 적이 있습니다)").isEmpty();
     }
 
