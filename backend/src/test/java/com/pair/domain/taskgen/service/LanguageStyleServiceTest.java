@@ -53,6 +53,14 @@ class LanguageStyleServiceTest {
     }
 
     @Test
+    void cppWithoutUsingNamespaceStdIsWarned() {
+        var cpp = draft(new FileDraft("src/shop/order.cpp", "#include \"shop/order.h\"\nstring label() { return \"a\"; }\n"));
+        var r = LanguageStyleService.check(JAVA, cpp);
+        assertThat(r.ok()).isFalse();
+        assertThat(r.detail()).contains("using namespace std; 한 줄을 둡니다");
+    }
+
+    @Test
     void javaStyleCppIsWarned() {
         var cpp = draft(new FileDraft("src/shop/order.cpp", "long long total(std::map<std::string, long long> prices, std::vector<int> v) {\n  int* p = new int(3);\n  delete p;\n  return order.getAmount();\n}\n"));
         var r = LanguageStyleService.check(JAVA, cpp);
