@@ -374,6 +374,8 @@ pair:
     # 추론 강도: none, low, medium, high, xhigh (gpt-6 계열은 minimal 없음). 낮을수록 빠르고 싸며 한도에 덜 걸린다.
     reasoning-effort: low
     max-turns: 40
+    # OpenAI 채팅이 실패(연결·시간 초과·오류)하면 이 Claude 모델로 한 번 더 묻는다. 스트림에 글자를 이미 보냈으면 대체하지 않는다. 비우면 끈다(Anthropic 키도 필요)
+    fallback-model: claude-sonnet-5-5
     # AI 채팅 분당 호출 제한(스트림을 열기 전에 확인, 넘으면 429 + Retry-After). 1인(실전은 응시 1건) / 서비스 전체
     rate-limit-per-minute: 10
     total-rate-limit-per-minute: 300
