@@ -10,10 +10,12 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.pair.domain.attempt.service.AttemptDeadlineService;
+import com.pair.domain.exam.dto.ExamSessionClosedDto;
 import com.pair.domain.exam.entity.ExamSession;
 import com.pair.domain.exam.repository.ExamSessionRepository;
 
@@ -46,7 +48,9 @@ public class AutoSubmitService {
 
     private final ExamSessionRepository sessions;
     private final ParticipantCloseService steps;
+    private final ParticipantProgressService progress;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     @Transactional(readOnly = true)
     public List<Long> dueSessionIds() {
@@ -97,9 +101,24 @@ public class AutoSubmitService {
         }
         retries.remove(sessionId);
         steps.closeSession(sessionId, now);
+        events.publishEvent(new ExamSessionClosedDto(sessionId));
         long lagMs = Duration.between(s.getEndsAt(), now).toMillis();
         log.info("회차 {} 종료: 자동 제출 {}명, 종료 시각 대비 {}ms 뒤 처리", sessionId, submitted, lagMs);
         return submitted;
+    }
+
+    /** 모든 초대 응시자가 제출하면 예정 종료 시각 전이라도 회차를 닫는다. */
+    public int closeWhenAllSubmitted() {
+        Instant now = clock.instant();
+        int closed = 0;
+        for (ExamSession s : sessions.findByStartsAtLessThanEqualAndEndsAtAfterAndClosedAtIsNullAndCanceledAtIsNull(now, now)) {
+            if (!progress.allSubmitted(s.getId())) continue;
+            steps.closeSession(s.getId(), now);
+            retries.remove(s.getId());
+            closed++;
+            log.info("회차 {} 종료: 모든 대상자 제출 완료", s.getId());
+        }
+        return closed;
     }
 
     /**
@@ -127,7 +146,10 @@ public class AutoSubmitService {
             }
         }
         retries.remove(sessionId);
-        if (failed == 0 && s.getClosedAt() == null) steps.closeSession(sessionId, now);
+        if (failed == 0 && s.getClosedAt() == null) {
+            steps.closeSession(sessionId, now);
+            events.publishEvent(new ExamSessionClosedDto(sessionId));
+        }
         log.info("회차 {} 복구: 멈춘 응시 {}건 중 {}건을 넘기지 못했습니다", sessionId, pending, failed);
         return new RescueResult(pending, failed);
     }

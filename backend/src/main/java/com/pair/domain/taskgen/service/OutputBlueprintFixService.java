@@ -72,7 +72,7 @@ final class OutputBlueprintFixService {
         List<BlueprintDto.Flaw> flaws = nz(raw.flaws()).stream().map(f -> f == null ? null
                 : new BlueprintDto.Flaw(f.what(), f.where(), f.evidence(), mapped(f.caughtBy(), rename), f.wrongAnswer(), mapped(f.separatedBy(), rename))).toList();
         return new Fixed(new DevOutputBlueprintDto(raw.title(), raw.summary(), raw.code(), raw.category(), raw.competencies(), raw.scenario(), raw.api(),
-                raw.facts(), flaws, raw.judgments(), keywords(raw.trapKeywords(), notes), javaImport(commands, notes), renamed, raw.neededFiles(), raw.fillers()),
+                raw.facts(), flaws, raw.judgments(), keywords(raw.trapKeywords(), notes), javaImport(commands, notes), renamed, raw.neededFiles(), raw.fillers(), raw.artifacts()),
                 planNames);
     }
 

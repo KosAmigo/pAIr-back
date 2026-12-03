@@ -6,8 +6,10 @@ import com.pair.domain.task.entity.TaskFile;
 import com.pair.domain.task.entity.TaskQuestion;
 import com.pair.domain.task.entity.Task;
 import com.pair.domain.task.dto.AiLimitsDto;
+import com.pair.domain.task.dto.DeliverableDto;
 import com.pair.domain.task.dto.MaterialFileDto;
 import com.pair.domain.task.dto.TaskDefDto;
+import com.pair.domain.task.dto.TicketDto;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -189,7 +191,7 @@ public class TaskDefRepository {
                 lines(t.getDescription()), lines(t.getRequirements()), dev ? NOTES_DEV : NOTES_BIZ, followUps,
                 s.openFile, s.d4Minutes == null ? List.of() : s.d4Minutes,
                 s.requiredHeadings == null ? List.of() : s.requiredHeadings, s.editableFile,
-                AiLimitsDto.ofOrNull(s.aiTurns, s.aiMaxAttach, s.aiContextChars));
+                AiLimitsDto.ofOrNull(s.aiTurns, s.aiMaxAttach, s.aiContextChars), null, s.ticket, s.deliverable);
     }
 
     private static List<String> lines(String text) {
@@ -215,5 +217,5 @@ public class TaskDefRepository {
     }
 
     private record Settings(String openFile, String editableFile, List<String> requiredHeadings,
-            List<Integer> d4Minutes, Integer aiTurns, Integer aiMaxAttach, Integer aiContextChars) {}
+            List<Integer> d4Minutes, Integer aiTurns, Integer aiMaxAttach, Integer aiContextChars, TicketDto ticket, DeliverableDto deliverable) {}
 }

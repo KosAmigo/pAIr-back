@@ -28,11 +28,17 @@ class TaskExposureTest {
     @DisplayName("설정으로 기준을 바꾸면 따라간다. 이상한 값은 기본값으로 돌아간다")
     void thresholdsFromSettings() {
         var custom = new TaskExposureService(null, null,
-                new ExamProperties(null, null, 0, 0, 0, 0, false, new ExamProperties.TaskExposure(2, 4)));
+                new ExamProperties(null, null, 0, 0, 0, 0, false, new ExamProperties.TaskExposure(2, 4, null)));
         assertThat(custom.levelOf(1)).isEqualTo(Level.LOW);
         assertThat(custom.levelOf(2)).isEqualTo(Level.WARN);
         assertThat(custom.levelOf(4)).isEqualTo(Level.HIGH);
-        assertThat(ExamProperties.defaults().taskExposure()).isEqualTo(new ExamProperties.TaskExposure(3, 5));
-        assertThat(new ExamProperties.TaskExposure(-1, 1)).isEqualTo(new ExamProperties.TaskExposure(3, 5));
+        assertThat(ExamProperties.defaults().taskExposure()).isEqualTo(new ExamProperties.TaskExposure(3, 5, null));
+        assertThat(new ExamProperties.TaskExposure(-1, 1, null)).isEqualTo(new ExamProperties.TaskExposure(3, 5, null));
+    }
+
+    @Test
+    @DisplayName("자동 은퇴는 기본으로 켜져 있다")
+    void autoDefaults() {
+        assertThat(ExamProperties.defaults().taskExposure().auto().enabled()).isTrue();
     }
 }

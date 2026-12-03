@@ -1,6 +1,7 @@
 package com.pair.domain.taskgen.service;
 
 import static com.pair.domain.taskgen.service.GenTextService.nz;
+import com.pair.domain.task.dto.DeliverableDto;
 import com.pair.domain.taskgen.dto.BizAnswerDto;
 import com.pair.domain.taskgen.dto.BizDraftDto;
 import com.pair.domain.taskgen.dto.BizQuestionsDto;
@@ -41,10 +42,12 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
 
     private final TaskGenAiService ai;
     private final TaskGenProperties props;
+    /** 산출물 형태 선택(최근 선택을 기억해 같은 배치에서 형태가 섞이게 한다) */
+    private final DeliverableService deliverables = new DeliverableService();
 
     @Override
     public Run<BizDraftDto> start(TaskGenRequest form) {
-        return new BizRun(form, new StageCallService(ai, props, false), props.materialGate());
+        return new BizRun(form, new StageCallService(ai, props, false), props.materialGate(), deliverables);
     }
 
     /** 다시 돌릴 단계: 관문 → 결과에 담긴 단계 → 검사 이름 표. 모르면 빈 집합 */
@@ -106,9 +109,18 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         private BizAnswerDto answer;
         private FillerDto filler;
         private boolean fillerSent;
+        private final DeliverableService deliverableChooser;
+        /** 이 설계도에 정한 산출물 형태(설계도를 다시 만들면 다시 정한다) */
+        private DeliverableDto deliverable;
 
-        BizRun(TaskGenRequest form, StageCallService calls, boolean e6) {
+        BizRun(TaskGenRequest form, StageCallService calls, boolean e6, DeliverableService deliverableChooser) {
             super(form, calls, e6);
+            this.deliverableChooser = deliverableChooser;
+        }
+
+        private DeliverableDto deliverable() {
+            if (deliverable == null) deliverable = deliverableChooser.choose(bp);
+            return deliverable;
         }
 
         @Override
@@ -133,6 +145,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             if (st.contains(Stage.BLUEPRINT)) {
                 onStep.accept(GenStepDto.of(GenStep.BLUEPRINT, STEP_BLUEPRINT));
                 bp = blueprint(plan == null ? "" : StageRouteService.feedback(plan.all()));
+                deliverable = null;
             }
             // 관련 적은 자료는 설계도만 있으면 쓸 수 있다: 작성·문항·정답 쪽과 동시에 돌려 가장 느린 단계를 겹친다.
             // 파일 분량은 BizLengthService 가 설계도에서 계산한다(처음). 다시 쓸 때는 이미 쓴 필요한 문서의 실제 분량으로 다시 계산한다
@@ -211,7 +224,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         /** 지금 단계 결과로 Draft 를 조립하고 검사를 새로 만든다 */
         private BizDraftDto build() {
             List<BizDraftDto.QuestionDraft> assembled = BizQuestionService.assemble(bp, questions, answer, writing);
-            BizDraftDto draft = TaskAssemblyService.biz(form, bp, writing, assembled, answer, filler);
+            BizDraftDto draft = TaskAssemblyService.biz(form, bp, writing, assembled, answer, filler, deliverable());
             checks = preChecks(assembled, draft);
             return draft;
         }
@@ -396,7 +409,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 if (!gone.isEmpty()) { missing.add(i); lost.put(i, gone); }
             }
             if (!missing.isEmpty()) callDocs(missing, i -> join(feedback, missingFeedback(lost.get(i))), byPath);
-            BizWritingDto brief = calls.call(Stage.WRITING, TaskPromptService.WRITING_BIZ_BRIEF, TaskWritingService.bizBriefInput(bp, form.minutes(), feedback), BizWritingDto.class);
+            BizWritingDto brief = calls.call(Stage.WRITING, TaskPromptService.WRITING_BIZ_BRIEF, TaskWritingService.bizBriefInput(bp, form.minutes(), feedback) + DeliverableService.promptBlock(deliverable()), BizWritingDto.class);
             return new BizWritingDto(nz(brief.description()), nz(brief.requirements()), new ArrayList<>(byPath.values()), brief.taskFollowUp() == null ? "" : brief.taskFollowUp());
         }
 
@@ -526,6 +539,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             }
             for (var f : BizNumbersService.csvFiles(bp)) sb.append("\n[CSV ").append(f.path()).append("]\n").append(f.content());
             sb.append("\n\n[문항 글]\n").append(questionsText());
+            sb.append(DeliverableService.promptBlock(deliverable()));
             if (!feedback.isEmpty()) sb.append("\n\n").append(feedback);
             BizAnswerDto a = calls.call(Stage.ANSWER, TaskPromptService.answerBiz(TaskPromptService.stageDepth(true, form.minutes(), e6)), sb.toString(), BizAnswerDto.class);
             return new BizAnswerDto(a.checklist(), nz(a.keys()));
@@ -616,7 +630,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             java.util.List<String> visible = new ArrayList<>();
             writing.documents().forEach(doc -> visible.add(doc.path()));
             BizNumbersService.csvFiles(bp).forEach(f -> visible.add(f.path()));
-            visible.add(PLAN_FILE); // 기획안 틀은 저장할 때 만들어져 응시자에게 보인다
+            visible.add(deliverable().file()); // 산출물 틀은 저장할 때 만들어져 응시자에게 보인다
             if (filler != null) filler.files().forEach(f -> visible.add(f.path()));
             out.add(TaskWritingService.bizMaterialPointerCheck(bp, writing.description(), writing.requirements(),
                     questions == null ? List.of() : nz(questions.questions()).stream().map(q -> q == null || q.content() == null ? "" : q.content()).toList()));
@@ -689,9 +703,6 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         return sb.toString();
     }
 
-
-    /** 응시자가 기획안을 쓰는 파일(GeneratedTaskRepository 가 저장할 때 제목·머리말만 있는 틀로 만든다) */
-    static final String PLAN_FILE = "기획안.md";
 
     /** BIZ 작성 문서 호출의 입력 첫 줄(요청 글 호출과 가른다) */
     static final String DOC_CALL_MARK = "[문서 하나만 쓴다]";

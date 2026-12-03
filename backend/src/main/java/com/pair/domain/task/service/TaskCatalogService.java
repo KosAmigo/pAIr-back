@@ -72,7 +72,7 @@ public class TaskCatalogService {
      * variants: 언어를 골라 풀 수 있는 과제만 채운다(기준 과제 포함, 응시 가능한 것). 아니면 빈 목록.
      */
     public record Summary(String id, String type, String title, int minutes, Task.Status status, int people, Double averageScore,
-            Double averageStars, int starCount, List<Variant> variants) {}
+            Double averageStars, int starCount, List<Variant> variants, String origin) {}
 
     /** 언어판 하나. id 는 이 언어로 시작할 때 쓰는 과제 code, language 는 java | python | cpp */
     public record Variant(String id, String language) {}
@@ -94,6 +94,8 @@ public class TaskCatalogService {
         java.util.Map<Long, TaskRating> stats = new java.util.HashMap<>();
         ratings.findAllById(list.stream().map(Task::getId).toList()).forEach(r -> stats.put(r.getTaskId(), r));
         Map<Long, TaskStarService.CardStars> starCards = taskStars.cards();
+        Map<Long, Task> parents = records.findAllById(list.stream().map(Task::getParentTaskId).filter(java.util.Objects::nonNull).toList()).stream()
+                .collect(Collectors.toMap(Task::getId, Function.identity()));
         return list.stream().map(t -> {
             TaskRating r = stats.get(t.getId());
             TaskStarService.CardStars stars = starCards.get(t.getId());
@@ -101,8 +103,13 @@ public class TaskCatalogService {
             return new Summary(t.getCode(), t.getTrack().toLowerCase(), t.getTitle(), t.getTimeLimitMin(), t.getStatus(),
                     r == null ? 0 : r.getScoredCount(), avg == null ? null : Math.round(avg * 10) / 10.0,
                     stars == null ? null : stars.average(), stars == null ? 0 : stars.count(),
-                    variants(t, others.getOrDefault(t.getId(), List.of())));
+                    variants(t, others.getOrDefault(t.getId(), List.of())), originOf(t, parents.get(t.getParentTaskId())));
         }).toList();
+    }
+
+    /** 실전에서 은퇴해 옮긴 자가진단 복사본이면 "LIVE_RETIRED", 아니면 null. 복사본의 원본(parent)이 실전(LIVE)인지로 정한다 */
+    public static String originOf(Task t, Task parent) {
+        return t.getUsage() == Task.Usage.SELF && parent != null && parent.getUsage() == Task.Usage.LIVE ? TaskDefDto.LIVE_RETIRED : null;
     }
 
     private List<Variant> variants(Task base, List<Task> others) {
@@ -110,8 +117,13 @@ public class TaskCatalogService {
         return Stream.concat(Stream.of(base), others.stream()).map(this::variant).toList();
     }
 
+    /** id 는 이 과제 자신의 code, 언어는 내용을 가진 원본(복사본이면 parent)의 파일로 정한다. 내용이 없으면 java 로 본다 */
     private Variant variant(Task t) {
-        return new Variant(t.getCode(), SourceLanguage.of(definitions.visibleFiles(t.getCode()).keySet()).name().toLowerCase(Locale.ROOT));
+        String content = definitionCode(t);
+        String language = definitions.has(content)
+                ? SourceLanguage.of(definitions.visibleFiles(content).keySet()).name().toLowerCase(Locale.ROOT)
+                : SourceLanguage.JAVA.name().toLowerCase(Locale.ROOT);
+        return new Variant(t.getCode(), language);
     }
 
     /** 기준 과제와 언어판의 언어(java|python|cpp), 기준 과제가 먼저 */
@@ -121,7 +133,7 @@ public class TaskCatalogService {
 
     /** 내용이 없는 과제(실전 복사본 등)는 파일이 없으니 java 로 본다 */
     public String languageOf(Task t) {
-        return TaskDefRepository.hasContent(t) ? variant(t).language() : SourceLanguage.JAVA.name().toLowerCase(Locale.ROOT);
+        return variant(t).language();
     }
 
     /** 상태(검수 대기 포함)와 관계없이 묶음의 모든 언어판. 기준 과제가 먼저, 언어판이 없으면 자기 하나 */
@@ -138,7 +150,9 @@ public class TaskCatalogService {
         if (t.getUsage() != Task.Usage.SELF || t.getStatus() == Task.Status.HIDDEN) {
             throw new NoSuchElementException("없는 과제입니다: " + code);
         }
-        return definition(code);
+        Task parent = t.getParentTaskId() == null ? null : require(t.getParentTaskId());
+        String origin = originOf(t, parent);
+        return origin == null ? definition(code) : definition(code).forCopy(code, origin);
     }
 
     /** 순서 유지. 없는 code 면 NoSuchElementException */

@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Instant;
 import java.util.Objects;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,6 +55,17 @@ class TaskDeleteIntegrationTest extends ExamIntegrationTest {
     private static MockHttpServletRequestBuilder manager(MockHttpServletRequestBuilder b) {
         return b.header(HeaderCurrentUserResolver.USER_ID, 4).header(HeaderCurrentUserResolver.ROLE, "MANAGER")
                 .header(HeaderCurrentUserResolver.COMPANY_ID, 601);
+    }
+
+    /** 지우기를 거절당한 과제와 그 회차·응시가 공용 DB 에 남아 다른 테스트의 목록 개수를 바꾸지 않게 치운다 */
+    @AfterEach
+    void cleanUp() {
+        jdbc.update("delete from attempts where task_id between 9101 and 9111");
+        jdbc.update("delete from exam_session_tasks where task_id between 9101 and 9111");
+        jdbc.update("delete from exam_sessions where title = 'del'");
+        jdbc.update("update tasks set base_task_id = null where task_id between 9101 and 9111");
+        jdbc.update("update tasks set parent_task_id = null where task_id between 9101 and 9111");
+        jdbc.update("delete from tasks where task_id between 9101 and 9111");
     }
 
     private void task(long id, Task.Usage usage, Task.Status status, Long parent) {

@@ -25,5 +25,6 @@
   "openFile": "기획안.md",
   "d4Minutes": [20, 30, 40, 50],
   "requiredHeadings": ["## 결론", "## 근거", "## 리스크"],
-  "editableFile": "기획안.md"
+  "editableFile": "기획안.md",
+  "deliverable": { "kind": "PLAN", "file": "기획안.md" }
 }

@@ -155,6 +155,7 @@ public class ExamConsoleActionService {
         m.put("serverVision", s.isServerVision());
         m.put("scoringMode", Objects.toString(s.getScoringMode(), null));
         m.put("focus", Objects.toString(s.getFocus(), null));
+        m.put("candidateSummaryVisible", s.isCandidateSummaryVisible());
         m.put("taskIds", s.getTaskIds());
         return m;
     }

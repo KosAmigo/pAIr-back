@@ -103,6 +103,10 @@ public class ExamSession {
     @Column(length = 16)
     private Focus focus;
 
+    /** 실전 응시자 본인에게 강점 요약을 보여 줄지. null 은 false(기본은 보이지 않음) */
+    @Column(name = "candidate_summary_visible")
+    private Boolean candidateSummaryVisible;
+
     /** 만든 회원 (같은 회사 MANAGER 또는 관리자) */
     @Column(name = "created_by", nullable = false)
     private Long createdBy;
@@ -153,6 +157,7 @@ public class ExamSession {
 
     public Phase phase(Instant now) {
         if (canceledAt != null) return Phase.CANCELED;
+        if (closedAt != null) return Phase.ENDED;
         if (now.isBefore(startsAt)) return Phase.UPCOMING;
         if (now.isBefore(endsAt)) return Phase.LIVE;
         return Phase.ENDED;
@@ -188,6 +193,14 @@ public class ExamSession {
 
     public void changeFocus(Focus focus) {
         this.focus = focus;
+    }
+
+    public void changeCandidateSummaryVisible(boolean visible) {
+        this.candidateSummaryVisible = visible;
+    }
+
+    public boolean isCandidateSummaryVisible() {
+        return Boolean.TRUE.equals(candidateSummaryVisible);
     }
 
     public List<Long> getTaskIds() {

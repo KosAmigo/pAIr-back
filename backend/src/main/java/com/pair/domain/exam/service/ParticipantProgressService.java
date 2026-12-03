@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.pair.domain.attempt.entity.Attempt;
 import com.pair.domain.attempt.repository.AttemptRepository;
 import com.pair.domain.exam.entity.ExamParticipant;
+import com.pair.domain.exam.repository.ExamParticipantRepository;
 import com.pair.domain.task.service.TaskCatalogService;
 
 /**
@@ -48,6 +49,16 @@ public class ParticipantProgressService {
 
     private final AttemptRepository records;
     private final TaskCatalogService catalog;
+    private final ExamParticipantRepository participants;
+
+    /** 초대된 응시자가 한 명 이상이고 모든 응시자가 회차 과제를 제출했는지 확인한다. */
+    @Transactional(readOnly = true)
+    public boolean allSubmitted(Long sessionId) {
+        List<ExamParticipant> ps = participants.findBySessionIdOrderByIdAsc(sessionId);
+        if (ps.isEmpty()) return false;
+        Map<Long, Progress> progress = of(ps);
+        return ps.stream().allMatch(p -> progress.get(p.getId()).finished());
+    }
 
     @Transactional(readOnly = true)
     public Progress of(ExamParticipant p) {

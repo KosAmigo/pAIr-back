@@ -75,13 +75,13 @@ final class MaterialGateService {
         List<String> missing = needed.stream().filter(p -> !materials.containsKey(p)).toList();
         if (!missing.isEmpty()) {
             return new GenCheckResultDto(TaskPipelineService.M6_NEEDED_CHECK, false, "필요한 묶음 파일이 만들어지지 않았습니다: " + missing)
-                    .withStages(missing.stream().anyMatch(p -> p.contains("NOTES.md")) ? "WRITING" : "CODE");
+                    .withStages(missing.stream().anyMatch(p -> !p.startsWith("src/") && !p.startsWith("test/")) ? "WRITING" : "CODE");
         }
         int size = bundleChars(materials, needed);
         int max = (int) Math.floor(limits.contextChars() * NEEDED_MAX_RATIO);
         if (size > max) {
             // 필요한 묶음이 큼. 코드를 남은 예산에 맞춰 다시 쓰고, NOTES.md 자체가 크면 작성도 다시
-            int notes = bundle(needed).stream().filter(f -> f.endsWith("NOTES.md")).findFirst().map(f -> materials.getOrDefault(f, "").length()).orElse(0);
+            int notes = bundle(needed).stream().filter(f -> !f.startsWith("src/") && !f.startsWith("test/")).mapToInt(f -> materials.getOrDefault(f, "").length()).sum();
             String[] stages = notes > max * NOTES_SHARE_MAX ? new String[] {"WRITING", "CODE"} : new String[] {"CODE"};
             return new GenCheckResultDto(TaskPipelineService.M6_NEEDED_CHECK, false, "필요한 묶음 " + size + "자가 맥락 한도 " + limits.contextChars() + "자의 70%(" + max
                     + "자)를 넘습니다. 필요한 묶음 파일을 줄이거나 더 작은 파일로 나눠 고르세요(공개 테스트는 세지 않음). 파일: " + sizes(materials, bundle(needed))).withStages(stages);

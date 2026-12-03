@@ -19,6 +19,9 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
 
     List<Task> findByBaseTaskId(Long baseTaskId);
 
+    /** 이 과제들을 원본(parent)으로 만든 복사본 */
+    List<Task> findByParentTaskIdIn(Collection<Long> parentIds);
+
     /** 다른 언어판 전부 */
     List<Task> findByBaseTaskIdNotNull();
 

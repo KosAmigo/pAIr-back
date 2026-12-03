@@ -124,6 +124,8 @@ public class ScoringService {
     /** 채점 큐(Redis). pair.scoring-queue.enabled=true 일 때만 있다. */
     private final ObjectProvider<ScoringQueueService> queues;
     private final ObjectProvider<com.pair.domain.rating.service.RatingService> ratings;
+    /** 코칭·평가 문장(값싼 모델 한 번). 실패해도 채점은 계속된다 */
+    private final ReportNarrativeService narratives;
     /** 생존 신호 간격. 채점 중(RUNNING)인 기록의 heartbeat_at 을 이 간격으로 갱신한다 */
     public static final Duration HEARTBEAT = Duration.ofSeconds(30);
     /** 생존 신호가 이만큼 끊기면 채점하던 서버가 죽은 것으로 보고 다른 서버가 다시 맡는다 */
@@ -160,9 +162,11 @@ public class ScoringService {
                           com.pair.domain.question.service.QuestionService questions,
                           ObjectProvider<ScoringQueueService> queues,
                           ObjectProvider<com.pair.domain.rating.service.RatingService> ratings,
+                          ReportNarrativeService narratives,
                           @Value("${pair.scoring.shutdown-wait:90s}") Duration shutdownWait,
                           @Value("${pair.env-name:local}") String env) {
         this.workerId = env + ":" + UUID.randomUUID().toString().substring(0, 8);
+        this.narratives = narratives;
         this.queues = queues;
         this.ratings = ratings;
         this.shutdownWait = shutdownWait;
@@ -433,6 +437,7 @@ public class ScoringService {
         List<ItemResult> items = (List<ItemResult>) report.get("items");
         try {
             summaries.attach(report);
+            narratives.attach(report, Long.parseLong(a.id()));
             store.writeReport(a.id(), report);
             questions.grade(scoringId, Long.parseLong(a.id())); // 문항 채점: 코드로만, 6개 역량 점수와 따로
             records.finish(scoringId, tasks.get(a.taskId()).isDev(), items, (List<JudgeUsage>) report.get("judgeCalls"));
@@ -818,6 +823,9 @@ public class ScoringService {
               .append(tasks.hiddenFiles(task.id()).getOrDefault("answer.md", "")).append("\n");
         }
         if (!task.isDev()) {
+            if (task.deliverable() != null) { // 응시자가 쓰는 산출물 형태: 판정 기준의 '산출물'이 가리키는 파일
+                sb.append("\n## 산출물\n").append(task.deliverable().file()).append(" (").append(task.deliverable().kind()).append(")\n");
+            }
             sb.append("\n## 숨은 체크리스트 (응시자는 보지 못함)\n")
               .append(tasks.hiddenFiles(task.id()).getOrDefault("checklist.md", "")).append("\n");
             String trap = tasks.trapNotes(task.id()); // AI 가 만든 과제만 있다(함정 설명, 근거 문장, 자료 위치)
