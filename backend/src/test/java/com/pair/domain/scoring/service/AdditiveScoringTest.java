@@ -15,6 +15,7 @@ import com.pair.domain.scoring.service.ScoringService.CheckOutcome;
 import com.pair.domain.scoring.service.ScoringService.CheckVerdict;
 import com.pair.domain.scoring.service.ScoringService.ItemResult;
 import com.pair.infra.ai.Judge;
+import com.pair.infra.sandbox.CodeRunner;
 
 /** 가산식 판정 합치기, 항목 점수, 대화 기록의 첨부 줄 */
 class AdditiveScoringTest {
@@ -60,6 +61,43 @@ class AdditiveScoringTest {
         CheckOutcome r = ScoringService.combineAdditive(check("A1"), both(v("A1", true, "#T01"), v("A1", false)));
         assertThat(r.status()).isEqualTo("SPLIT");
         assertThat(r.deducted()).isEqualTo(4); // 못 받은 점수 = 배점
+    }
+
+    @Test
+    void 과반이_보인다고_하면_절반_점수를_받는다() {
+        Judge c = new Stub("gemini");
+        Map<Judge, Map<String, CheckVerdict>> m = new LinkedHashMap<>();
+        m.put(A, Map.of("A2", v("A2", true, "#T01")));
+        m.put(B, Map.of("A2", v("A2", true, "#T02")));
+        m.put(c, Map.of("A2", v("A2", false)));
+        CheckOutcome r = ScoringService.combineAdditive(check("A2"), m);
+        assertThat(r.status()).isEqualTo("SPLIT");
+        assertThat(r.deducted()).isEqualTo(3); // 6점의 절반 3점을 받음
+        assertThat(r.evidence()).containsExactly("#T01", "#T02");
+        // 홀수 배점은 반올림: A3(3점) → 2점 받음
+        Map<Judge, Map<String, CheckVerdict>> odd = new LinkedHashMap<>();
+        odd.put(A, Map.of("A3", v("A3", true, "#T01")));
+        odd.put(B, Map.of("A3", v("A3", true, "#T01")));
+        odd.put(c, Map.of("A3", v("A3", false)));
+        assertThat(ScoringService.combineAdditive(check("A3"), odd).deducted()).isEqualTo(1);
+        // 과반 미만(3명 중 1명)은 0점, 큰 감점은 과반이어도 깎지 않음
+        Map<Judge, Map<String, CheckVerdict>> few = new LinkedHashMap<>();
+        few.put(A, Map.of("A2", v("A2", true, "#T01")));
+        few.put(B, Map.of("A2", v("A2", false)));
+        few.put(c, Map.of("A2", v("A2", false)));
+        assertThat(ScoringService.combineAdditive(check("A2"), few).deducted()).isEqualTo(6);
+        Map<Judge, Map<String, CheckVerdict>> pen = new LinkedHashMap<>();
+        pen.put(A, Map.of("S1", v("S1", true, "#T01")));
+        pen.put(B, Map.of("S1", v("S1", true, "#T01")));
+        pen.put(c, Map.of("S1", v("S1", false)));
+        assertThat(ScoringService.combineAdditive(check("S1"), pen).deducted()).isZero();
+    }
+
+    @Test
+    void 숨은_사례_결과를_판정_입력용으로_요약한다() {
+        String s = ScoringService.hiddenSummary(true, List.of(new CodeRunner.TestCase("t1", true, null, null, null), new CodeRunner.TestCase("t2", false, null, null, null)), "테스트");
+        assertThat(s).contains("1/2 통과").contains("t1: 통과").contains("t2: 실패");
+        assertThat(ScoringService.hiddenSummary(false, List.of(), "테스트")).contains("컴파일하지 못했");
     }
 
     @Test

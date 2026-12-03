@@ -321,7 +321,7 @@ class ScoringReferenceTest {
         Map<String, Integer> score = new LinkedHashMap<>();
         items.forEach(i -> score.put(i.key(), i.score()));
         assertThat(score).containsEntry("usage", 0).containsEntry("control", 0).containsEntry("decomposition", 0).containsEntry("delegation", 0);
-        assertThat(score.get("potential")).isEqualTo(3); // F1 6점 x g 0.5
+        assertThat(score.get("potential")).isEqualTo(4); // F1 8점(F2 보류로 +2) x g 0.5
         assertThat(seen.getFirst().prefix()).contains("F1:").doesNotContain("A1:").doesNotContain("S1:");
     }
 

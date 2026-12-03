@@ -542,6 +542,7 @@ public class ScoringService {
         }
         double resultRatio = 0;      // 가산식의 결과 R (0~1)
         boolean resultKnown = false; // 결과를 객관적으로 잴 수 없으면(문항 없음, 숨은 사례 없음) false: 결과 점수 0, g(R)은 1
+        String hiddenSummary = null; // 가산식 개발: 판정 모델에 보여 줄 숨은 사례 결과(S1 판단용)
 
         if (dev) {
             Map<String, String> hiddenFiles = tasks.hiddenFiles(task.id());
@@ -575,6 +576,7 @@ public class ScoringService {
                 results.put("R", resultOutcome(checks, result, resultKnown ? !ran ? "제출 코드를 컴파일하지 못했거나 실행 결과가 없습니다."
                         : "숨은 " + unit + " " + passed + "/" + total + " 통과 (시작 코드 그대로일 때 통과하는 " + startPassed + "개는 뺌)"
                         : "숨은 사례가 없어 결과를 잴 수 없음"));
+                hiddenSummary = hiddenSummary(ran, hr.tests(), unit);
                 results.put("V2", !usedAi ? skippedAdditive(check(checks, "V2"))
                         : gainOutcome(check(checks, "V2"), verified, verifiedReason));
             } else {
@@ -628,7 +630,12 @@ public class ScoringService {
         List<Check> judgeChecks = checks.stream()
                 .filter(c -> c.method() == Method.JUDGE)
                 .filter(c -> usedAi || !NEEDS_AI.contains(c.item()))
+                .filter(c -> !additive || !AdditiveRubricService.notJudged(c.code()))
                 .toList();
+        if (additive) {
+            checks.stream().filter(c -> AdditiveRubricService.notJudged(c.code()))
+                    .forEach(c -> results.put(c.code(), notJudgedAdditive(c)));
+        }
         if (!usedAi) {
             checks.stream().filter(c -> NEEDS_AI.contains(c.item()) && c.method() == Method.JUDGE)
                     .forEach(c -> results.put(c.code(), additive ? skippedAdditive(c) : skipped(checks, c.code())));
@@ -670,7 +677,7 @@ public class ScoringService {
         String prefix = judgePrefix(task, judgeChecks, prefixReference);
         String body = judgeBody(task, judgeChecks, transcript(turns, a.startedAt()), files, reference,
                 a.followUpQuestions() != null && !a.followUpQuestions().isEmpty() ? a.followUpQuestions() : task.followUps(),
-                a.followUpAnswers(), eventSummary(events, a.startedAt()), additive);
+                a.followUpAnswers(), eventSummary(events, a.startedAt()), additive, hiddenSummary);
         // 그림자 에이전트: 기존 판정과 나란히 돌리고 점수에는 쓰지 않는다. 가산식은 에이전트의 판정 방향이 달라 돌리지 않는다.
         ShadowRun shadowRun = additive ? null : startShadow(src, attemptId, opt, calls, a, task, judgeChecks, turns, events, files);
         // 두 채점 모델을 동시에 부른다. 한쪽이 실패하면 남은 한쪽으로만 판정한다.
@@ -879,7 +886,7 @@ public class ScoringService {
 
     /** 응시마다 다른 뒷부분(대화, 이벤트, 파일, 후속 답변). */
     private String judgeBody(TaskDefDto task, List<Check> checks, String transcript, Map<String, String> files, String reference,
-                             List<String> questions, List<String> answers, String events, boolean additive) {
+                             List<String> questions, List<String> answers, String events, boolean additive, String hiddenSummary) {
         StringBuilder sb = new StringBuilder();
         sb.append("\n# 대화 기록 (응시자는 AI가 대화창에 붙여 넣은 내용만 볼 수 있다는 것을 안내받았음)\n").append(transcript).append("\n");
         sb.append("# 응시 이벤트 요약 (저장, 빌드, 테스트 실행)\n").append(events).append("\n");
@@ -890,6 +897,7 @@ public class ScoringService {
             boolean changed = !content.equals(original.get(path));
             sb.append("## ").append(path).append(changed ? " (수정됨)" : " (원본 그대로)").append("\n```\n").append(content).append("\n```\n");
         });
+        if (hiddenSummary != null) sb.append("\n# 최종 제출의 숨은 사례 실행 결과 (S1 판단용: 틀린 곳이 남았는지 본다)\n").append(hiddenSummary).append("\n");
         if (reference != null) sb.append("\n# 제공 자료 (수치 대조용)\n").append(reference);
         sb.append("\n# 후속 질문 답변\n");
         for (int i = 0; i < questions.size(); i++) {
@@ -1102,7 +1110,7 @@ public class ScoringService {
     }
 
     /**
-     * 가산식 판정 합치기: 모든 호출이 근거와 함께 "보인다"고 할 때만 점수를 준다(엇갈림, 근거 없음, 안 보임은 점수 없음).
+     * 가산식 판정 합치기: 모든 호출이 근거와 함께 "보인다"고 하면 전체 점수, 과반이면 절반 점수(SPLIT), 그 밖(근거 없음, 안 보임)은 점수 없음.
      * 큰 감점(S)도 모든 호출이 해당한다고 할 때만 깎는다. deducted 는 못 받은 점수(S 는 깎은 점수)다.
      */
     static CheckOutcome combineAdditive(Check c, Map<? extends Judge, Map<String, CheckVerdict>> byJudge) {
@@ -1125,9 +1133,14 @@ public class ScoringService {
             return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), shownDeducted, penalty ? "DEDUCTED" : "AWARDED", ev, withEvidence.getFirst().reason(), views);
         }
         if (!withEvidence.isEmpty()) {
-            return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), notShown, "SPLIT", ev,
-                    "판정 엇갈림: " + withEvidence.size() + "/" + byJudge.size() + " 판정만 " + (penalty ? "해당한다고" : "보인다고") + " 봐서 "
-                            + (penalty ? "감점하지 않음. " : "점수를 주지 않음. ") + withEvidence.getFirst().reason(), views);
+            // 가점 체크는 과반이 보인다고 하면 절반 점수(반올림), 아니면 0점. 큰 감점은 전원 일치일 때만 깎는다.
+            boolean majority = !penalty && withEvidence.size() * 2 > byJudge.size();
+            int half = (int) Math.round(c.points() / 2.0);
+            int deducted = majority ? c.points() - half : notShown;
+            String what = withEvidence.size() + "/" + byJudge.size() + " 판정만 " + (penalty ? "해당한다고" : "보인다고") + " 봐서 ";
+            String result = penalty ? "감점하지 않음. " : majority ? "절반 점수 " + half + "점을 줌. " : "점수를 주지 않음. ";
+            return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), deducted, "SPLIT", ev,
+                    "판정 엇갈림: " + what + result + withEvidence.getFirst().reason(), views);
         }
         var noEvidence = views.stream().filter(JudgeView::violated).findFirst();
         if (noEvidence.isPresent()) {
@@ -1136,6 +1149,24 @@ public class ScoringService {
         }
         List<String> pev = views.stream().flatMap(v -> v.evidence().stream()).distinct().toList();
         return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), notShown, penalty ? "PASSED" : "NOT_SHOWN", pev, views.getFirst().reason(), views);
+    }
+
+    /** 숨은 사례 결과 요약(이름과 통과 여부만, 내용은 보이지 않음). 컴파일 실패나 결과 없음도 적는다 */
+    static String hiddenSummary(boolean ran, List<CodeRunner.TestCase> tests, String unit) {
+        if (!ran) return "최종 제출 코드를 컴파일하지 못했거나 실행 결과가 없음\n";
+        if (tests.isEmpty()) return "숨은 " + unit + " 없음\n";
+        long failed = tests.stream().filter(t -> !t.passed()).count();
+        StringBuilder sb = new StringBuilder("숨은 " + unit + " " + (tests.size() - failed) + "/" + tests.size() + " 통과\n");
+        for (CodeRunner.TestCase t : tests) {
+            sb.append("- ").append(t.name().replaceFirst("^shop\\.HiddenOrderTest\\.", "")).append(": ").append(t.passed() ? "통과" : "실패").append("\n");
+        }
+        return sb.toString();
+    }
+
+    /** 후속 질문이 아직 고정 질문이라 판정하지 않는 체크(AdditiveRubricService.FOLLOW_UP_JUDGED): 판정 호출에 넣지 않고 점수 0 */
+    private static CheckOutcome notJudgedAdditive(Check c) {
+        return new CheckOutcome(c.code(), c.label(), c.method().name(), c.points(), c.points(),
+                "SKIPPED", List.of(), "후속 질문이 아직 응시별 질문이 아니라 판정하지 않음 (배점은 F1, F3에 나눔)");
     }
 
     /** 가산식에서 AI를 안 써서 판정하지 않은 체크: 가점 체크는 점수 없음(못 받은 점수 = 배점), 큰 감점은 없음 */

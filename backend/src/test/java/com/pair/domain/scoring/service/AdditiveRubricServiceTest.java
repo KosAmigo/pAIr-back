@@ -42,8 +42,13 @@ class AdditiveRubricServiceTest {
             assertThat(points(checks, "V1")).isEqualTo(6);
             assertThat(points(checks, "K1")).isEqualTo(6);
             assertThat(points(checks, "J1")).isEqualTo(6);
-            assertThat(points(checks, "F1")).isEqualTo(6);
-            assertThat(points(checks, "F2")).isEqualTo(5);
+            // 후속 질문이 고정이라 F2 는 판정하지 않고 5점을 F1(+2), F3(+3)에 나눔 (FOLLOW_UP_JUDGED=false)
+            assertThat(AdditiveRubricService.FOLLOW_UP_JUDGED).isFalse();
+            assertThat(points(checks, "F1")).isEqualTo(8);
+            assertThat(points(checks, "F2")).isZero();
+            assertThat(points(checks, "F3")).isEqualTo(7);
+            assertThat(AdditiveRubricService.notJudged("F2")).isTrue();
+            assertThat(AdditiveRubricService.notJudged("F1")).isFalse();
             assertThat(points(checks, "R")).isEqualTo(30);
             assertThat(points(checks, "S1")).isEqualTo(5);
             assertThat(points(checks, "S2")).isEqualTo(4);
