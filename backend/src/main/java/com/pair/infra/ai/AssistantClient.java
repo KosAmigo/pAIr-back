@@ -25,6 +25,8 @@ import com.pair.global.config.AiKeyProperties;
 @RequiredArgsConstructor
 public class AssistantClient {
 
+    private static final Duration STREAM_IDLE = Duration.ofSeconds(60);
+
     /** finishReason: stop, length(한도에 걸려 잘림) 등. reasoningTokens: 추론에 쓴 토큰(출력 토큰에 포함, 출력 가격으로 과금). */
     public record Reply(String text, String model, long inputTokens, long outputTokens, long reasoningTokens, String finishReason, long latencyMs) {}
 
@@ -54,7 +56,8 @@ public class AssistantClient {
         String[] meta = {req.model(), "none"};
         long started = System.nanoTime();
         try {
-            chatModel().stream(prompt).doOnNext(chunk -> {
+            // 조각과 조각 사이가 STREAM_IDLE 보다 길면 끊는다(전체 5분 제한을 기다리지 않고 멈춘 연결을 놓기 위해)
+            chatModel().stream(prompt).timeout(STREAM_IDLE).doOnNext(chunk -> {
                 for (Generation g : chunk.getResults()) {
                     String t = g.getOutput() == null ? null : g.getOutput().getText();
                     if (t != null && !t.isEmpty()) {
