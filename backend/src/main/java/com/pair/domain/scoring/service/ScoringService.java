@@ -26,6 +26,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.pair.infra.ai.AiUnavailableException;
 import com.pair.infra.ai.ModelClient;
@@ -272,8 +274,35 @@ public class ScoringService {
     /**
      * 채점을 시작한다. 채점 큐가 켜져 있으면 큐에 넣고(이미 대기 중이면 그대로 둔다), 꺼져 있거나 큐에 넣지 못하면
      * 서버 안의 스레드 풀에서 바로 채점한다. 그래서 Redis 가 잠시 죽어도 제출은 막히지 않는다.
+     * 트랜잭션 안에서 부르면(회차 종료 자동 제출 등) 커밋한 뒤에 맡긴다. 커밋 전에 맡기면 워커가 아직 SCORING 이 아닌
+     * 응시를 읽거나, 롤백된 응시를 채점할 수 있다. 롤백되면 맡기지 않는다.
      */
     public void scoreAsync(String attemptId) {
+        runAfterCommit(() -> {
+            try {
+                dispatch(attemptId);
+            } catch (RuntimeException e) {
+                // 커밋은 이미 끝나 되돌릴 수 없다. 응시는 SCORING 으로 남고 끊긴 채점 복구(ScoringRecoveryService)가 다시 맡긴다
+                log.error("커밋 뒤 채점을 맡기지 못했습니다(복구가 다시 맡깁니다): {}", attemptId, e);
+            }
+        }, () -> dispatch(attemptId));
+    }
+
+    /** 트랜잭션이 있으면 커밋 뒤 afterCommit 을, 없으면 지금 now 를 돌린다 */
+    static void runAfterCommit(Runnable afterCommit, Runnable now) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            now.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                afterCommit.run();
+            }
+        });
+    }
+
+    private void dispatch(String attemptId) {
         ScoringQueueService queue = queues.getIfAvailable();
         if (queue != null) {
             try {
