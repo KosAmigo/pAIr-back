@@ -35,7 +35,8 @@ public class TaskConsoleService {
             Task.Status status, Instant publishedAt, Instant updatedAt, String track, String difficulty, String category,
             String summary, Instant createdAt, boolean generated, Boolean checksOk, List<String> competencies,
             List<String> languages, List<String> variants,
-            Task.Format format, int otherCompanyUses, boolean usedByMyCompany) {}
+            Task.Format format, int otherCompanyUses, boolean usedByMyCompany,
+            TaskExposureService.Level exposure, int exposureCompanies) {}
 
     private final TaskRepository records;
     private final TaskCatalogService catalog;
@@ -173,6 +174,7 @@ public class TaskConsoleService {
         return new TaskSummary(t.getCode(), t.getTrack().toLowerCase(), t.getTitle(), t.getTimeLimitMin(), t.getUsage(), parentCode,
                 t.getStatus(), t.getPublishedAt(), t.getUpdatedAt(), t.getTrack(), t.getDifficulty(), t.getCategory(), t.getSummary(),
                 t.getCreatedAt(), reports.containsKey(t.getId()), reports.get(t.getId()), settings.competencies(),
-                languages, others.stream().map(Task::getCode).toList(), format, exposure.otherCompanyUses(), exposure.usedByMyCompany());
+                languages, others.stream().map(Task::getCode).toList(), format, exposure.otherCompanyUses(), exposure.usedByMyCompany(),
+                exposure.level(), exposure.companies());
     }
 }

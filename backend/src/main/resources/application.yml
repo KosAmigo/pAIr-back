@@ -292,6 +292,11 @@ pair:
     snapshot-max-bytes: 200000
     # CSV 한 번에 올릴 수 있는 대상자 수
     max-participants-per-upload: 1000
+    # 과제 노출 단계: 같은 과제를 쓴 회사 수가 warn-companies 이상이면 "노출 많음", high-companies 이상이면 "교체 필요"
+    # (교체 필요 과제는 빠른 구성이 다른 후보가 있을 때 고르지 않는다)
+    task-exposure:
+      warn-companies: 3
+      high-companies: 5
 
   # AI 과제 생성 (코드 기본값과 같은 값)
   taskgen:
