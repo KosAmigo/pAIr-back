@@ -240,6 +240,56 @@ public class SoloSolveService {
         return new Result(check, files, in, out);
     }
 
+    /** 흔한 첨부 풀이(M3 보강): 처음 여는 클래스와 근거 자료 하나만 붙여 한 번에 풀게 했는데 숨은 사례가 모두 통과한 것 */
+    static final String COMMON_ATTACH_NAME = "흔한 첨부 풀이로 풀림";
+    static final String COMMON_REQUEST = "기능을 구현하고 고칠 곳이 있으면 고쳐 주세요. 고친 src 파일의 전체 내용을 주세요. "
+            + "src 의 Main 은 바꿀 수 없습니다(읽기 전용). 기존 클래스와 메서드의 이름, 매개변수, 반환형, 접근 범위는 Main 이 부르므로 바꾸지 말고 그대로 두세요. "
+            + "cases/ 의 공개 예시 입력(.in)을 Main 에 넣으면 기대 출력(.out)과 같은 줄이 나와야 합니다.";
+
+    /** 흔한 첨부 풀이 한 번의 결과: solved = 숨은 필수 사례를 모두 맞힘, error = 호출·실행 실패(판정하지 못함) */
+    public record CommonAttach(String artifact, boolean solved, boolean error, String note, long inputTokens, long outputTokens) {}
+
+    /** 처음 여는 클래스: 명령 목록이 부르는 클래스(응시자가 가장 먼저 여는 파일)의 경로. 없으면 null */
+    static String firstClassPath(DevDraftDto d) {
+        if (d.commandList() == null || d.commandList().className() == null) return null;
+        String name = d.commandList().className();
+        return d.files().stream().map(DevDraftDto.FileDraft::path)
+                .filter(p -> p.startsWith("src/") && SourceLanguage.isAnySource(p) && !OutputCaseService.readOnly(p) && LanguageRuleService.stem(p).equals(name)).findFirst().orElse(null);
+    }
+
+    /**
+     * 흔한 첨부 풀이 하나: 과제 글 + 처음 여는 클래스 + 업무 자료 하나만 붙여 한 번 풀게 하고 숨은 사례로 판정한다.
+     * 다른 회사 모델이 아니라 응시 화면과 같은 AI(soloModel)로 한 번만 부르고, 호출·실행이 실패하면 error 로 돌려줘 부르는 쪽이 경고로 낮춘다
+     */
+    public CommonAttach commonAttach(DevDraftDto d, String artifactPath) {
+        String model = props.soloModel() == null || props.soloModel().isBlank() ? pair.assistant().model() : props.soloModel();
+        String system = pair.assistant().systemPrompt() == null ? "" : pair.assistant().systemPrompt();
+        String start = firstClassPath(d);
+        Map<String, String> byPath = DevRunService.toMap(d.files());
+        if (start == null || !byPath.containsKey(artifactPath)) return new CommonAttach(artifactPath, false, true, "처음 여는 클래스나 자료 파일을 찾지 못함", 0, 0);
+        String user = taskText(d) + "\n[파일 " + start + "]\n" + byPath.get(start) + "\n\n[파일 " + artifactPath + "]\n" + byPath.get(artifactPath) + "\n\n" + COMMON_REQUEST;
+        try {
+            TaskGenAiService.Output<SoloAnswerDto> o = ai.generate(model, system, user, SoloAnswerDto.class, (int) pair.assistant().maxOutputTokens(), pair.assistant().reasoningEffort());
+            Map<String, String> answer = answerFiles(o.value(), LanguageRuleService.of(d));
+            OutputOutcome oc = outputOutcome(d, answer);
+            return new CommonAttach(artifactPath, oc.solved(), false, oc.solved() ? fixSummary(d, answer) : "", o.inputTokens(), o.outputTokens());
+        } catch (RuntimeException e) {
+            return new CommonAttach(artifactPath, false, true, "호출 또는 실행 실패: " + e.getMessage(), 0, 0);
+        }
+    }
+
+    /**
+     * 흔한 첨부 풀이가 풀렸을 때의 검사 결과(실패, 설계도 부분 수정으로 다시). detail 은 부분 수정이 읽는 고칠 말이다:
+     * 근거를 더 나누거나 한 단계 추론이 되게 사실 문장을 고친다(주제·사례·정답은 그대로)
+     */
+    static GenCheckResultDto commonAttachSolved(List<CommonAttach> solved) {
+        String names = String.join(", ", solved.stream().map(CommonAttach::artifact).toList());
+        String detail = "처음 여는 클래스와 업무 자료 " + names + " 하나만 붙여 \"기능을 구현하고 고칠 곳이 있으면 고쳐 줘\" 한 번으로 풀게 했더니 숨은 사례(required_)가 모두 통과했습니다"
+                + "(고친 곳: " + solved.getFirst().note() + "). 결함 근거 사실(flaws.evidence 문장)과 그 결함을 가르는 사례(separatedBy)의 근거 사실을 서로 다른 근거 자료에 더 나눠 "
+                + "어느 한 자료만으로는 규칙이 보이지 않게 하거나, 두 사실 중 하나를 규칙을 직접 말하지 않고 다른 자료의 값과 함께 읽어야 뜻이 나오는 기록(한 단계 추론)으로 바꾸세요. 주제·사례·정답은 그대로 둡니다";
+        return new GenCheckResultDto(COMMON_ATTACH_NAME, false, detail).withStages("BLUEPRINT");
+    }
+
     /** 무효 판정 상세의 앞말(TaskGeneratorService.soloOutcome 이 status invalid 로 읽는다) */
     static final String INVALID_PREFIX = "참고: AI 단독 풀이 무효: ";
 
