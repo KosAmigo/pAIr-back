@@ -207,7 +207,29 @@ public class LanguageVariantService {
     static String feedback(List<GenCheckResultDto> failed, GenCheckResultDto style) {
         List<String> lines = new ArrayList<>(failed.stream().map(c -> "- " + c.name() + ": " + clip(c.detail(), FEEDBACK_CHARS)).toList());
         if (!style.ok()) lines.add("- (경고) " + style.name() + ": " + clip(style.detail(), FEEDBACK_CHARS));
+        failed.forEach(c -> nameClashHint(c.detail()).ifPresent(lines::add));
         return String.join("\n", lines);
+    }
+
+    private static final java.util.regex.Pattern NO_MATCHING_CALL = java.util.regex.Pattern.compile("no matching function for call to '(?:[\\w<>:, ]*::)?(\\w+)\\(");
+    private static final java.util.regex.Pattern AMBIGUOUS_CALL = java.util.regex.Pattern.compile("(?:call of overloaded|reference to) '(?:[\\w<>:, ]*::)?(\\w+)(?:\\(|')[^\\n]*ambiguous");
+
+    /**
+     * C++ 컴파일 오류가 클래스 멤버와 std 함수의 이름 충돌(no matching function, ambiguous)이면 그 이름을 짚어 고칠 방향을 준다.
+     * 멤버(remove 등) 안에서 부른 표준 함수가 멤버로 잡힌 경우다. std 에 같은 이름이 있는 것만 짚는다
+     */
+    static java.util.Optional<String> nameClashHint(String detail) {
+        if (detail == null) return java.util.Optional.empty();
+        for (var p : List.of(NO_MATCHING_CALL, AMBIGUOUS_CALL)) {
+            var m = p.matcher(detail);
+            while (m.find()) {
+                String name = m.group(1);
+                if (LanguageStyleService.STD_SHADOWABLE.contains(name)) {
+                    return java.util.Optional.of("- 고칠 방향(이름 충돌): 클래스에 '" + name + "' 멤버가 있어 안에서 부른 " + name + "(...) 가 멤버로 잡혔습니다. 표준 함수는 std::" + name + " 으로 부르세요(멤버와 이름이 겹치는 호출만 std:: 를 붙이고 나머지는 using namespace std; 를 그대로 씁니다)");
+                }
+            }
+        }
+        return java.util.Optional.empty();
     }
 
     /** 번역본 하나를 검사한다: 언어별 기존 실행 검사 + 동일성 검사. 통과하지 못한 검사를 돌려준다(비면 통과) */

@@ -25,6 +25,10 @@ public class OutputMainService {
 
     private static final Pattern CLASS_NAME = Pattern.compile("[A-Z][A-Za-z0-9]*");
     private static final Pattern METHOD_NAME = Pattern.compile("[a-z][A-Za-z0-9]*");
+    /** Java 에서는 메서드 이름이 되지만 C++·Python 에서는 예약어인 이름(Main 이 그 이름으로 부르므로 번역에서 바꿀 수 없다) */
+    private static final Set<String> RESERVED_METHODS = Set.of("template", "delete", "register", "operator", "union", "friend", "namespace", "typename", "auto", "inline", "signed",
+            "unsigned", "virtual", "using", "explicit", "export", "typedef", "mutable", "sizeof", "typeid", "decltype", "and", "or", "not", "xor", "bitand", "bitor", "compl",
+            "from", "pass", "global", "lambda", "def", "del", "in", "is", "as", "with", "yield", "raise", "except", "nonlocal", "async", "await", "elif");
     private static final Pattern COMMAND_NAME = Pattern.compile("[A-Z][A-Z0-9_]*");
     private static final Pattern PATH = Pattern.compile("[A-Za-z0-9_./]+");
     private static final Pattern TYPE_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
@@ -171,6 +175,8 @@ public class OutputMainService {
             require(names.add(c.name()), "명령 이름이 겹칩니다: " + c.name());
             require(c.kind() != null && c.args() != null && c.args().stream().noneMatch(java.util.Objects::isNull), c.name() + ": 종류와 인자 종류 목록이 필요합니다");
             require(c.method() != null && METHOD_NAME.matcher(c.method()).matches(), c.name() + ": 메서드 이름이 올바르지 않습니다");
+            require(!RESERVED_METHODS.contains(c.method()) && !RESERVED_METHODS.contains(snake(c.method())),
+                    c.name() + ": 메서드 이름 " + c.method() + " 은 C++ 이나 Python 의 예약어라 Main 이 부를 수 없습니다. 다른 이름을 쓰세요");
             require(c.kind() == Kind.ACTION || c.output() != null, c.name() + ": 조회 명령은 출력 변환이 필요합니다");
         }
         require(!usesDate(list) || list.cppDateHeader() != null, "날짜 인자가 있으면 cppDateHeader 가 필요합니다");

@@ -366,8 +366,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         for (var c : list) {
             String want = planned.get(c.name());
             if (c.expected() == null || want == null || want.isBlank()) continue;
-            String wantLines = String.join("\n", java.util.Arrays.stream(want.split("\\s*/\\s*")).map(String::strip).toList());
-            if (!OutputCaseService.normalize(wantLines).equals(OutputCaseService.normalize(c.expected()))) {
+            if (!OutputCaseService.normalize(OutputCaseService.plannedLines(want)).equals(OutputCaseService.normalize(c.expected()))) {
                 differ.add(c.name() + " (계획 " + want + ", 실제 " + c.expected().replace("\n", " / ") + ")");
             }
         }
