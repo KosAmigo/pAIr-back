@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 import com.pair.domain.exam.dto.VisionServerStatusResponse.State;
 
 /**
- * 추론 서버 켜기 요청 주기 점검: 종료된 회차의 요청을 지우고, 서버가 준비됨이면 대기 요청을 처리됨으로 바꾼다.
+ * 추론 서버 켜기 요청 주기 점검: 종료된 회차의 요청을 지우고, 서버가 준비됨이면 대기 요청을 처리됨으로 바꾸고 회차 생성자에게 알린다(메일 실패는 로그만 남기고 멈추지 않는다).
  * 서버 상태는 읽기만 하고 켜거나 끄지 않는다. 대기 요청이 없으면 추론 서버 상태를 묻지 않는다.
  */
 @Component
@@ -19,6 +19,7 @@ import com.pair.domain.exam.dto.VisionServerStatusResponse.State;
 public class VisionServerRequestSchedulerService {
     private final VisionServerRequestService requests;
     private final VisionServerService server;
+    private final VisionReadyMailService notices;
 
     @Scheduled(fixedDelayString = "${pair.vision.runpod.request-tick-interval-ms:30000}", initialDelay = 30_000)
     public void tick() {
@@ -32,10 +33,12 @@ public class VisionServerRequestSchedulerService {
     /** 테스트에서 직접 부른다 */
     public void tickOnce() {
         requests.purgeEnded();
-        if (!requests.hasPending()) return;
+        if (!requests.hasPending() && !notices.hasUnnotified()) return;
         if (server.status().state() == State.READY) {
             int handled = requests.markAllHandled();
-            log.info("추론 서버가 준비되어 켜기 요청 {}건을 처리됨으로 바꿈", handled);
+            if (handled > 0) log.info("추론 서버가 준비되어 켜기 요청 {}건을 처리됨으로 바꿈", handled);
+            int sent = notices.sendAllUnnotified();
+            if (sent > 0) log.info("추론 서버 준비 메일 {}건 발송", sent);
         }
     }
 }

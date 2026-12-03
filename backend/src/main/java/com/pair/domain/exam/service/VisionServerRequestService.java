@@ -48,7 +48,7 @@ public class VisionServerRequestService {
         companies.findAllById(rows.stream().map(VisionServerRequestRepository.Row::getCompanyId).distinct().toList())
                 .forEach(c -> names.put(c.getId(), c.getName()));
         return rows.stream().map(r -> new VisionServerRequestResponse(r.getSessionId(), names.get(r.getCompanyId()), r.getTitle(),
-                r.getStartsAt(), r.getRequestedAt(), r.getHandledAt() != null)).toList();
+                r.getStartsAt(), r.getRequestedAt(), r.getHandledAt() != null, r.getNotifiedAt())).toList();
     }
 
     /** 매니저 회차 화면: 요청이 없으면 NONE, 대기 중이면 WAITING, 처리됨이면 READY */

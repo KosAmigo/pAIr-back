@@ -17,7 +17,8 @@ class VisionServerRequestSchedulerServiceTest {
 
     VisionServerRequestService requests = mock(VisionServerRequestService.class);
     VisionServerService server = mock(VisionServerService.class);
-    VisionServerRequestSchedulerService scheduler = new VisionServerRequestSchedulerService(requests, server);
+    VisionReadyMailService notices = mock(VisionReadyMailService.class);
+    VisionServerRequestSchedulerService scheduler = new VisionServerRequestSchedulerService(requests, server, notices);
 
     private static VisionServerStatusResponse status(State state) {
         return new VisionServerStatusResponse(state, null, null, 0, null, null, null, 0, null, null);
@@ -39,6 +40,17 @@ class VisionServerRequestSchedulerServiceTest {
         when(server.status()).thenReturn(status(State.READY));
         scheduler.tickOnce();
         verify(requests).markAllHandled();
+        verify(notices).sendAllUnnotified();
+    }
+
+    @Test
+    @DisplayName("대기 요청은 없어도 아직 안 알린 요청이 있으면 서버가 준비됨일 때 알린다 (이전 점검에서 메일이 실패한 경우)")
+    void retriesUnnotified() {
+        when(requests.hasPending()).thenReturn(false);
+        when(notices.hasUnnotified()).thenReturn(true);
+        when(server.status()).thenReturn(status(State.READY));
+        scheduler.tickOnce();
+        verify(notices).sendAllUnnotified();
     }
 
     @Test
@@ -50,6 +62,7 @@ class VisionServerRequestSchedulerServiceTest {
             scheduler.tickOnce();
         }
         verify(requests, never()).markAllHandled();
+        verify(notices, never()).sendAllUnnotified();
         verify(server, never()).start();
         verify(server, never()).stop(org.mockito.ArgumentMatchers.anyBoolean());
     }
