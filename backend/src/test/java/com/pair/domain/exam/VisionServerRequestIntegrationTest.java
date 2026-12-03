@@ -179,13 +179,15 @@ class VisionServerRequestIntegrationTest extends ExamIntegrationTest {
                 com.pair.global.security.CurrentUser.Role.MANAGER, COMPANY + 1));
         long id = create(true);
 
-        assertThat(appNotice.notifySession(id, true)).isEqualTo(2);
+        // 같은 회사의 매니저·감독관을 다른 테스트가 남겼을 수 있어(공용 H2) 보낸 수는 2 이상, 이 테스트가 만든 계정만 정확히 센다
+        int sent = appNotice.notifySession(id, true);
+        assertThat(sent).isGreaterThanOrEqualTo(2);
         assertThat(appNotice.notifySession(id, true)).isZero();
         assertThat(notificationRecords.countByUserIdAndReadAtIsNull(manager.getId())).isEqualTo(1);
         assertThat(notificationRecords.countByUserIdAndReadAtIsNull(proctor.getId())).isEqualTo(1);
         assertThat(notificationRecords.countByUserIdAndReadAtIsNull(otherCompany.getId())).isZero();
 
-        assertThat(appNotice.notifySession(id, false)).isEqualTo(2);
+        assertThat(appNotice.notifySession(id, false)).isEqualTo(sent);
         assertThat(notificationRecords.countByUserIdAndReadAtIsNull(manager.getId())).isEqualTo(2);
         var latest = notificationRecords.findRecent(manager.getId(), org.springframework.data.domain.PageRequest.of(0, 1)).getFirst();
         assertThat(latest.getLink()).isEqualTo("/console/sessions/" + id);
