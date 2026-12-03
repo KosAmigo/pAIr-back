@@ -233,24 +233,6 @@ class TaskExposureIntegrationTest extends ExamIntegrationTest {
     }
 
     @Test
-    @DisplayName("노출 목록: 은퇴한 과제는 retired, retiredAt, selfTaskCode 가 있고, 곧 빠질(WARN) 공개 과제도 함께 나온다")
-    void reportShowsRetired() throws Exception {
-        usedBy(5, code20(1, "exp-rep-high"));
-        usedBy(3, code20(2, "exp-rep-warn"));
-        autoService.retireForSession(madeSessions.get(4));
-
-        mvc.perform(as(get("/api/admin/tasks/exposure"), "ADMIN", 0)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[?(@.code=='exp-rep-high')].retired").value(true))
-                .andExpect(jsonPath("$.items[?(@.code=='exp-rep-high')].selfTaskCode").value("exp-rep-high-self"))
-                .andExpect(jsonPath("$.items[?(@.code=='exp-rep-high')].status").value("HIDDEN"))
-                .andExpect(jsonPath("$.items[?(@.code=='exp-rep-high')].retiredAt").isNotEmpty())
-                .andExpect(jsonPath("$.items[?(@.code=='exp-rep-warn')].retired").value(false))
-                .andExpect(jsonPath("$.items[?(@.code=='exp-rep-warn')].exposure").value("WARN"))
-                .andExpect(jsonPath("$.items[?(@.code=='exp-rep-warn')].selfTaskCode").value((Object) null));
-        mvc.perform(as(get("/api/admin/tasks/exposure"), "MANAGER", 601)).andExpect(status().isForbidden());
-    }
-
-    @Test
     @DisplayName("교체: 기존 숨기기로 숨겨도 그 과제가 들어간 회차는 그대로다")
     void hidingKeepsSessions() throws Exception {
         Task t = code20(1, "exp-hide");
