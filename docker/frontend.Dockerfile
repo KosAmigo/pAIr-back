@@ -14,15 +14,15 @@ FROM nginx:1.27-alpine
 # nginx 는 location 안에 add_header 가 하나라도 있으면 server 의 add_header 를 물려받지 않으므로, add_header 를 쓰는 location 에서도 이 파일을 include 한다.
 # - HSTS: HTTPS 로 받은 응답에만 브라우저가 따른다(로컬 http 에서는 무시된다)
 # - X-Frame-Options, frame-ancestors: 남의 사이트가 우리 화면을 iframe 에 넣지 못하게(클릭재킹). 자료 PDF 를 우리 화면 iframe 에 띄우므로 SAMEORIGIN
-# - CSP 는 둘로 나눈다. 깨질 일이 없는 것(frame-ancestors, base-uri, object-src)은 바로 적용하고,
-#   스크립트·연결 출처를 묶는 전체 정책은 Report-Only 로 둔다(토스 결제, 감독 모델(jsdelivr, googleapis)을 운영에서 위반 없이 쓰는지 브라우저 콘솔로 본 뒤 적용으로 바꾼다)
+# - CSP: 우리 출처 밖에서 받는 것은 토스 결제(*.tosspayments.com), 감독 모델(jsdelivr 의 MediaPipe wasm, googleapis 의 모델 파일)뿐이다.
+#   wasm-unsafe-eval 은 MediaPipe wasm 컴파일, style 'unsafe-inline' 은 CodeMirror 가 넣는 style 때문. 인라인 스크립트와 eval 은 막는다.
+#   새 외부 주소(스크립트, API, iframe)를 쓰면 여기에 더해야 한다. 안 더하면 브라우저가 막고 콘솔에 "Refused to ..." 가 찍힌다
 COPY <<"EOF2" /etc/nginx/snippets/security-headers.conf
 add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 add_header X-Content-Type-Options "nosniff" always;
 add_header X-Frame-Options "SAMEORIGIN" always;
 add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-add_header Content-Security-Policy "frame-ancestors 'self'; base-uri 'self'; object-src 'none'" always;
-add_header Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://*.tosspayments.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' ws: wss: https://*.tosspayments.com https://cdn.jsdelivr.net https://storage.googleapis.com; frame-src 'self' blob: https://*.tosspayments.com; worker-src 'self' blob:; media-src 'self' blob:" always;
+add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://*.tosspayments.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' ws: wss: https://*.tosspayments.com https://cdn.jsdelivr.net https://storage.googleapis.com; frame-src 'self' blob: https://*.tosspayments.com; worker-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'self'; base-uri 'self'; object-src 'none'" always;
 EOF2
 # 정적 파일을 서빙하고 /api, /ws 는 백엔드 컨테이너로 넘긴다 (개발 서버의 proxy 와 같은 역할)
 COPY <<"EOF2" /etc/nginx/conf.d/default.conf
