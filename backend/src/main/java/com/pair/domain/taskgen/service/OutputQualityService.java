@@ -1,5 +1,6 @@
 package com.pair.domain.taskgen.service;
 
+import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.DevDraftDto.FileDraft;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.OutputCaseDto;
@@ -75,6 +76,11 @@ final class OutputQualityService {
                     found.add(c.name() + " 의 입력 값 " + values + " 이 \"" + clip(s) + "\" 와 같음");
                     break;
                 }
+                // 거꾸로: 문장이 보이는 값(세 개 이상)이 모두 입력에 들어 있고 같은 순서면, 이름만 바꾸고 명령을 더한 같은 시연이다
+                if (sameSequence(c.input(), s)) {
+                    found.add(c.name() + " 의 입력이 \"" + clip(s) + "\" 의 값을 같은 순서로 모두 되풀이함(명령·이름만 다름)");
+                    break;
+                }
             }
         }
         if (found.isEmpty()) return new GenCheckResultDto(CASE_OVERLAP, true, "숨은 필수 사례의 입력 값이 설명·NOTES 의 시연 문장과 겹치지 않습니다.");
@@ -82,10 +88,78 @@ final class OutputQualityService {
                 + ". 숨은 사례는 응시자가 읽은 시연을 되풀이하면 안 됩니다. 같은 규칙을 시험하되 입력 값(숫자·날짜·이름)을 모두 다른 값으로 바꿔 다시 쓰세요");
     }
 
+    /** 글의 두 자리 이상 수 순서(쉼표 뺌, 날짜는 월·일)가 세 개 이상이고 입력의 수 순서에 (사이를 건너뛰며) 그대로 들어 있는가 */
+    static boolean sameSequence(String input, String sentence) {
+        List<String> want = numberSequence(sentence);
+        if (want.size() < 3) return false;
+        List<String> have = numberSequence(input);
+        int at = 0;
+        for (String v : have) if (at < want.size() && v.equals(want.get(at))) at++;
+        return at == want.size();
+    }
+
+    private static List<String> numberSequence(String text) {
+        String s = DATE.matcher(text == null ? "" : text).replaceAll(" $2 $3 ");
+        List<String> out = new ArrayList<>();
+        Matcher m = NUMBER.matcher(s);
+        while (m.find()) {
+            if (m.end() < s.length() && s.charAt(m.end()) == '년') continue;
+            String v = m.group().replace(",", "").replaceFirst("^0+(?=\\d)", "");
+            if (v.length() >= 2) out.add(v);
+        }
+        return out;
+    }
+
     private static List<String> joined(List<String> description, String notes) {
         List<String> out = new ArrayList<>(description == null ? List.of() : description);
         if (notes != null) out.add(notes);
         return out;
+    }
+
+    // ---- 설명의 시연 개수와 결함 경계 값 ----
+
+    static final String DEMO_CHECK = "설명 시연이 1개 이하이고 경계 값이 없음";
+    /** 설명에 둘 수 있는 숫자 시연(사실 문장이 아닌, 두 자리 이상 수가 둘 이상인 문장)의 최대 개수(Q7) */
+    static final int MAX_DEMOS = 1;
+    private static final Pattern CLOCK = Pattern.compile("\\b\\d{1,2}:\\d{2}\\b");
+    private static final Pattern STAMP = Pattern.compile("\\d{4}-\\d{2}-\\d{2}(?:T\\d{2}:\\d{2})?");
+
+    /**
+     * Q7·M5: 설명(사실 문장 제외)에 숫자 시연이 2개 이상이면 걸고, 숨은 결함 사례(required 중 결함을 겨누는 것과 optional)의 입력에 쓴 시각·날짜가 설명(사실 문장 제외)에 있으면
+     * 경계 값을 설명이 알려 주는 것이니 건다. 걸리면 작성 단계만 다시 한다
+     */
+    static GenCheckResultDto demos(List<OutputCaseDto> cases, List<String> description, List<BlueprintDto.Fact> facts) {
+        Set<String> factKeys = new LinkedHashSet<>();
+        if (facts != null) facts.forEach(f -> factKeys.add(GenTextService.norm(f.text())));
+        List<String> own = new ArrayList<>();
+        for (String block : description == null ? List.<String>of() : description) {
+            for (String line : block.split("\\R")) {
+                for (String sentence : line.split("(?<=[.!?。])\\s+")) {
+                    String key = GenTextService.norm(sentence);
+                    if (key.isEmpty() || factKeys.stream().anyMatch(k -> key.contains(k) || (key.length() >= 10 && k.contains(key)))) continue;
+                    own.add(sentence.strip());
+                }
+            }
+        }
+        List<String> problems = new ArrayList<>();
+        List<String> demos = own.stream().filter(s -> numbers(s).stream().filter(v -> v.length() >= 2).count() >= 2).toList();
+        if (demos.size() > MAX_DEMOS) problems.add("설명에 숫자 시연 문장이 " + demos.size() + "개입니다(1개 이하): " + demos.stream().map(OutputQualityService::clip).toList());
+        Set<String> boundary = new LinkedHashSet<>();
+        for (OutputCaseDto c : cases) {
+            if (c.name() == null || c.input() == null || c.sample()) continue;
+            if (c.name().startsWith(OutputCaseDto.REQUIRED) && !c.targetsFlaw()) continue;
+            Matcher t = CLOCK.matcher(c.input());
+            while (t.find()) boundary.add(t.group());
+            Matcher d = STAMP.matcher(c.input());
+            while (d.find()) boundary.add(d.group());
+        }
+        for (String b : boundary) {
+            String hit = own.stream().filter(s -> s.contains(b)).findFirst().orElse(null);
+            if (hit != null) problems.add("결함 사례가 쓰는 값 " + b + " 이 설명에 있습니다: \"" + clip(hit) + "\"");
+        }
+        if (problems.isEmpty()) return new GenCheckResultDto(DEMO_CHECK, true, "설명의 숫자 시연이 " + demos.size() + "개이고 결함 사례의 시각·날짜가 설명에 없습니다.");
+        return new GenCheckResultDto(DEMO_CHECK, false, String.join(" / ", problems)
+                + ". 설명은 숫자 시연을 하나 이하로 하고, 결함이 갈리는 경계(시각·날짜)는 자료의 기록에만 두고 설명에는 쓰지 마세요");
     }
 
     // ---- ID ----
@@ -99,7 +173,12 @@ final class OutputQualityService {
         return new ArrayList<>(bad);
     }
 
-    /** 글에서 같은 이름(두 글자 이상)에 서로 다른 가나다·한자음 숫자 끝글자만 붙은 낱말 묶음(회원칠, 회원팔) */
+    /** 차례를 이루는 글자 줄(가나다 차례 둘, 한자음 숫자). 이름 끝글자가 같은 줄에서 이웃해야 차례 이름으로 본다 */
+    private static final List<String> SEQUENCES = List.of(SINGLE_SEQ.substring(0, 14), SINGLE_SEQ.substring(14), "일삼오육칠팔구십");
+    /** 같은 줄에서 이 거리(칸) 안의 두 글자만 차례로 본다(문의가·문의하, 신청자·신청서처럼 줄 안에서 먼 글자는 낱말 어미일 뿐) */
+    private static final int SEQUENCE_GAP = 2;
+
+    /** 글에서 같은 이름(두 글자 이상)에 이웃한 가나다·한자음 숫자 끝글자만 붙은 낱말 묶음(회원칠, 회원팔). 낱말 어미(문의가, 문의하)는 이웃하지 않아 걸리지 않는다 */
     static List<String> badIdsInText(String text) {
         Map<String, Set<Character>> bySuffix = new LinkedHashMap<>();
         Matcher m = HANGUL.matcher(text == null ? "" : text);
@@ -110,9 +189,21 @@ final class OutputQualityService {
         }
         List<String> bad = new ArrayList<>();
         bySuffix.forEach((prefix, suffixes) -> {
-            if (suffixes.size() >= 2) suffixes.forEach(c -> bad.add(prefix + c));
+            for (char c : suffixes) if (hasNeighbour(c, suffixes)) bad.add(prefix + c);
         });
         return bad;
+    }
+
+    private static boolean hasNeighbour(char c, Set<Character> suffixes) {
+        for (String seq : SEQUENCES) {
+            int i = seq.indexOf(c);
+            if (i < 0) continue;
+            for (char o : suffixes) {
+                int j = seq.indexOf(o);
+                if (o != c && j >= 0 && Math.abs(i - j) <= SEQUENCE_GAP) return true;
+            }
+        }
+        return false;
     }
 
     private static final String PARTICLES = "과와은는을를의도에만로";

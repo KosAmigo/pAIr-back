@@ -98,7 +98,8 @@ public class TranslationService {
             Main 이 부르는 메서드는 Java 이름의 snake_case 입니다(addItem → add_item).""";
 
     private static final String CPP_OUTPUT_RULES = """
-            C++ 규칙: C++20 이고 main() 을 쓰지 않습니다(서버가 만든 main.cpp 가 있습니다). 클래스는 src/<패키지>/x.h(#pragma once)와 x.cpp 이고, include 는 #include "<패키지>/x.h" 꼴입니다. Main 이 부르는 클래스는 namespace 없이 전역에 둡니다.
+            C++ 규칙: C++20 이고 main() 을 쓰지 않습니다(서버가 만든 main.cpp 가 있습니다). 클래스는 src/<패키지>/x.h(#pragma once)와 x.cpp 이고, include 는 #include "<패키지>/x.h" 꼴입니다. Main 이 부르는 클래스는 namespace 없이 전역에 둡니다. 파일 이름은 모든 파일이 snake_case 입니다(OrderCheckout → order_checkout.h, 필요한 파일이든 아니든 같은 규칙).
+            날짜·시각 타입(Date, DateTime)을 쓰는 헤더는 날짜 헤더를 #include 합니다.
             정답·다른 풀이·오답에서 .cpp 의 함수·생성자 선언(이름, 매개변수 타입)을 바꾸면 짝이 되는 .h 도 같은 묶음에 넣습니다. 선언을 바꾸지 않으면 .cpp 정의를 시작 코드 헤더의 선언 그대로 씁니다.
             모든 .cpp 가 한 실행 파일로 함께 컴파일되므로 파일 안에서만 쓰는 함수·상수는 익명 namespace 나 static 으로 둡니다. 금액은 long long, 목록·맵은 vector·map, 레코드는 struct + operator== 입니다.
             std 표기: 모든 .cpp 는 #include 들 바로 아래에 using namespace std; 한 줄을 두고 본문에서 std:: 를 쓰지 않습니다(vector, string, to_string, logic_error 처럼 씁니다). 헤더(.h)에는 using namespace 를 쓰지 않고 std::vector, std::string 처럼 std:: 를 그대로 붙입니다.
@@ -380,10 +381,16 @@ public class TranslationService {
     static DevDraftDto assembleOutput(DevDraftDto java, OutputTranslationDto t, SourceLanguage target, CommandListDto list, OutputMainService mains) {
         List<DevDraftDto.FileDraft> files = new ArrayList<>(nz(t.files()).stream().filter(f -> f != null && f.path() != null && f.content() != null
                 && !com.pair.infra.sandbox.OutputCases.isFixed(f.path())).toList());
+        List<DevDraftDto.FileDraft> solution = nz(t.solution()).stream().filter(f -> f != null).toList();
+        if (target == SourceLanguage.CPP) { // 파일 이름 규칙을 하나로(필요한 파일만 다른 이름꼴이면 이름으로 드러난다)와 날짜 헤더 include 를 코드가 맞춘다
+            List<List<DevDraftDto.FileDraft>> fixed = CppNameService.fixed(files, solution, list);
+            files = new ArrayList<>(fixed.get(0));
+            solution = fixed.get(1);
+        }
         files.add(target == SourceLanguage.PYTHON ? new DevDraftDto.FileDraft("src/main.py", mains.pythonMain(list)) : new DevDraftDto.FileDraft("src/main.cpp", mains.cppMain(list)));
         nz(java.files()).stream().filter(f -> f != null && f.path() != null && !SourceLanguage.isAnySource(f.path())).forEach(files::add);
         DevDraftDto assembled = new DevDraftDto(java.title(), java.summary(), java.code(), java.category(), java.description(), ioLines(java.requirements(), list, target), java.answer(),
-                files, java.hiddenTests(), nz(t.solution()).stream().filter(f -> f != null).toList(), java.difficulty(), java.competencies(), java.trapKeywords(),
+                files, java.hiddenTests(), solution, java.difficulty(), java.competencies(), java.trapKeywords(),
                 List.of(), java.taskFollowUp(), List.of(), java.judgmentPoints(), java.hiddenFlaws());
         return VariantTextService.localize(assembled, target).withOutputFields(list, java.cases());
     }

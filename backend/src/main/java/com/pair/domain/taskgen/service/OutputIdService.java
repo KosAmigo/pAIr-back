@@ -1,0 +1,115 @@
+package com.pair.domain.taskgen.service;
+
+import static com.pair.domain.taskgen.service.GenTextService.nz;
+
+import com.pair.domain.taskgen.dto.CommandListDto;
+import com.pair.domain.taskgen.dto.CommandListDto.ArgType;
+import com.pair.domain.taskgen.dto.CommandListDto.Command;
+import com.pair.domain.taskgen.dto.OutputCaseDto;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * 사례 입력의 ID 인자를 코드가 R-2031 같은 번호 꼴로 채운다(좋은_과제_기준.md Q8).
+ * 모델이 ID 자리에 낱말(우선하나, 하루전)이나 가나다 이름을 쓰던 것을, 이름이 id·번호·코드로 끝나는 문자열 인자를 찾아 같은 값은 같은 번호로 바꾼다.
+ * 이미 번호 꼴인 값은 그대로 둔다. 모델을 부르지 않는다
+ */
+final class OutputIdService {
+
+    private static final Pattern REAL = Pattern.compile("[A-Z]{1,4}-\\d{3,5}");
+    /** 매개변수 이름이 ID 인가: id, applicantId, orderNo, receiptNumber, memberCode, 접수번호 */
+    private static final Pattern ID_PARAM = Pattern.compile("^(?:id|ID)$|.*(?:[a-z0-9]Id|ID|Number|No|Code|번호)$");
+    private static final List<String> PREFIXES = List.of("R", "M", "ORD", "TK", "AP", "C", "N");
+
+    private OutputIdService() {}
+
+    /** 명령 이름 → ID 인 인자 위치들(0부터). 없으면 빈 맵 */
+    static Map<String, Set<Integer>> idArgs(CommandListDto list, List<String> api) {
+        Map<String, List<String>> names = new HashMap<>();
+        for (String a : nz(api)) {
+            var s = OutputCaseService.signature(a);
+            if (s != null) names.put(s.method(), OutputCaseService.paramNames(a));
+        }
+        Map<String, Set<Integer>> out = new LinkedHashMap<>();
+        for (Command c : nz(list.commands())) {
+            List<String> params = names.getOrDefault(c.method(), List.of());
+            Set<Integer> idx = new HashSet<>();
+            for (int i = 0; i < c.args().size() && i < params.size(); i++) {
+                if (c.args().get(i) == ArgType.STRING && ID_PARAM.matcher(params.get(i)).matches()) idx.add(i);
+            }
+            if (!idx.isEmpty()) out.put(c.name(), idx);
+        }
+        return out;
+    }
+
+    /** ID 인자의 값을 번호 꼴로 바꾼 사례들(모든 사례에서 같은 값은 같은 번호). ID 인자가 없으면 그대로 */
+    static List<OutputCaseDto> filled(CommandListDto list, List<String> api, List<OutputCaseDto> cases) {
+        Map<String, Set<Integer>> idArgs = idArgs(list, api);
+        if (idArgs.isEmpty()) return cases;
+        String prefix = PREFIXES.get(Math.floorMod(String.valueOf(list.className()).hashCode(), PREFIXES.size()));
+        Map<String, String> mapping = new LinkedHashMap<>();
+        Set<String> taken = new HashSet<>();
+        for (OutputCaseDto c : cases) if (c.input() != null) collectReal(c.input(), idArgs, taken);
+        List<OutputCaseDto> out = new ArrayList<>();
+        for (OutputCaseDto c : cases) {
+            if (c.input() == null) {
+                out.add(c);
+                continue;
+            }
+            StringBuilder sb = new StringBuilder();
+            for (String raw : c.input().replace("\r\n", "\n").split("\n", -1)) {
+                sb.append(rewritten(raw, idArgs, prefix, mapping, taken)).append('\n');
+            }
+            String text = sb.toString().replaceFirst("\\n$", "");
+            out.add(text.equals(c.input()) ? c : new OutputCaseDto(c.name(), c.target(), c.targetsFlaw(), c.basis(), text, c.expected(), c.plan()));
+        }
+        return out;
+    }
+
+    private static void collectReal(String input, Map<String, Set<Integer>> idArgs, Set<String> taken) {
+        for (String raw : input.split("\n")) {
+            List<String> t = OutputCaseService.tokens(raw.strip());
+            if (t == null || t.isEmpty() || !idArgs.containsKey(t.getFirst())) continue;
+            for (int i : idArgs.get(t.getFirst())) if (i + 1 < t.size() && REAL.matcher(t.get(i + 1)).matches()) taken.add(t.get(i + 1));
+        }
+    }
+
+    private static String rewritten(String raw, Map<String, Set<Integer>> idArgs, String prefix, Map<String, String> mapping, Set<String> taken) {
+        String s = raw.strip();
+        if (s.isEmpty() || s.startsWith("#")) return raw;
+        List<String> t = OutputCaseService.tokens(s);
+        if (t == null || t.isEmpty() || !idArgs.containsKey(t.getFirst())) return raw;
+        boolean changed = false;
+        for (int i : idArgs.get(t.getFirst())) {
+            if (i + 1 >= t.size()) continue;
+            String v = t.get(i + 1);
+            if (REAL.matcher(v).matches()) continue;
+            t.set(i + 1, mapping.computeIfAbsent(v, k -> next(k, prefix, taken)));
+            changed = true;
+        }
+        if (!changed) return raw;
+        StringBuilder sb = new StringBuilder();
+        for (String token : t) {
+            if (!sb.isEmpty()) sb.append(' ');
+            sb.append(token.isEmpty() || token.contains(" ") || token.contains("\t") ? "\"" + token + "\"" : token);
+        }
+        return sb.toString();
+    }
+
+    /** 값에서 정한 4자리 번호(1000~9999). 이미 쓴 번호면 다음 번호로 */
+    private static String next(String value, String prefix, Set<String> taken) {
+        int n = 1000 + Math.floorMod(value.hashCode() * 31 + 7, 9000);
+        String id = prefix + "-" + n;
+        while (!taken.add(id)) {
+            n = n >= 9999 ? 1000 : n + 1;
+            id = prefix + "-" + n;
+        }
+        return id;
+    }
+}

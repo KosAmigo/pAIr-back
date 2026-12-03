@@ -62,7 +62,7 @@ final class ArtifactService {
     /** 형태별 경로 예와 쓰는 법(영어 지시, 말투 예만 한국어) */
     private static final Map<String, String> GUIDE = Map.of(
             ISSUE, "issues/ISSUE-142.md — an issue thread: a title line \"# ISSUE-142: …\", a line with 상태/담당/등록일, then comments from several named people, "
-                    + "each \"**김서연** (06-12 10:20): …\". Comments about other topics are the noise.",
+                    + "each \"**<name>** (MM-DD HH:MM): …\" (different people and times in every task). Comments about other topics are the noise.",
             LOG, "logs/2026-06-orders.log — an operations log: one event per line \"2026-06-12 14:03:11 INFO  [reward] …\" with a time and a level (INFO, WARN, ERROR). "
                     + "A fact sentence sits verbatim inside one line's message. Lines about other events are the noise.",
             DATA_CSV, "data/settlement-2026-06.csv — a data export: a header line of column names, then one row per record. A fact IS one row, written verbatim "
@@ -90,6 +90,52 @@ final class ArtifactService {
         return List.copyOf(picked);
     }
 
+    /**
+     * 이 과제의 업무 자료 이름(코드가 정함): 형태별 파일 경로와 자료 안 날짜(월-일).
+     * 모델이 늘 같은 이름(ISSUE-142, meeting-0612.md, 2026-06-orders.log)을 쓰면 필요한 자료를 이름으로 외울 수 있어서 과제마다 다르게 정한다
+     */
+    record Names(Map<String, String> paths, String monthDay, String judgmentStyle) {
+
+        static final Names NONE = new Names(Map.of(), null, null);
+
+        boolean any() {
+            return !paths.isEmpty();
+        }
+    }
+
+    private static final List<String> LOG_WORDS = List.of("orders", "access", "batch", "audit", "sync", "payments", "notify", "intake", "jobs");
+    private static final List<String> DATA_WORDS = List.of("settlement", "ledger", "usage", "export", "intake", "roster", "ticket-stats", "daily-summary");
+    private static final List<String> DOC_WORDS = List.of("support-policy", "ops-guide", "handling-rules", "billing-notes", "runbook", "service-guide", "faq-internal", "release-checklist");
+
+    /** 형태마다 경로를 하나씩 정한다(같은 과제 안의 날짜는 같은 달·일). 형태의 경로 모양(PATHS)을 지킨다 */
+    static Names pickNames(List<String> kinds, Random random) {
+        if (forcedKinds != null) return Names.NONE; // 테스트가 형태를 고정하면 이름도 모델이 정한 대로 둔다
+        int month = 3 + random.nextInt(9);
+        int day = 1 + random.nextInt(27);
+        String mm = String.format("%02d", month);
+        String md = mm + String.format("%02d", day);
+        Map<String, String> paths = new LinkedHashMap<>();
+        for (String k : kinds) {
+            paths.put(k, switch (k) {
+                case ISSUE -> "issues/ISSUE-" + (200 + random.nextInt(8800)) + ".md";
+                case LOG -> "logs/2026-" + mm + "-" + LOG_WORDS.get(random.nextInt(LOG_WORDS.size())) + ".log";
+                case DATA_CSV -> "data/" + DATA_WORDS.get(random.nextInt(DATA_WORDS.size())) + "-2026-" + mm + ".csv";
+                case POLICY_DOC -> "docs/" + DOC_WORDS.get(random.nextInt(DOC_WORDS.size())) + ".md";
+                case MEETING -> "docs/meeting-" + md + ".md";
+                default -> "CHANGELOG.md";
+            });
+        }
+        return new Names(Map.copyOf(paths), mm + "-" + String.format("%02d", day), JUDGMENT_STYLES.get(random.nextInt(JUDGMENT_STYLES.size())));
+    }
+
+    /** 판단 지점(열린 질문)을 자료에 놓는 방식. 과제마다 하나를 코드가 골라 "한 팀 요청, 다른 팀 반대, 다음 회의 안건" 3줄 틀이 되풀이되지 않게 한다 */
+    private static final List<String> JUDGMENT_STYLES = List.of(
+            "one person asks a question in the thread and nobody answers it before the entries end (no agenda, no next meeting)",
+            "a clause or footnote that says the rule differs by case and does not say which applies here",
+            "one operator's remark that they handled a case by hand once and are unsure it was right, with no reply",
+            "two entries that were handled differently by two people on different days, each without comment on the other",
+            "a partner's request that conflicts with the internal habit, mentioned in a single line without a decision");
+
     /** 이 경로의 형태(경로 모양이 맞는 첫 형태). 없으면 null */
     static String kindOf(String path) {
         if (path == null) return null;
@@ -101,9 +147,17 @@ final class ArtifactService {
 
     /** 설계도 입력에 붙는 줄 */
     static String blueprintLine(List<String> kinds) {
-        StringBuilder sb = new StringBuilder("\n업무 자료 형태(코드가 정함): ").append(String.join(", ", kinds)).append(".\n")
-                .append("Plan artifacts: ").append(MIN_ARTIFACTS).append("–").append(MAX_ARTIFACTS).append(" files using only these kinds (every kind at least once; a kind may repeat with another file name). "
-                        + "Each artifact is {path, kind, role} with a realistic path of its kind; paths are unique:\n");
+        return blueprintLine(kinds, Names.NONE);
+    }
+
+    static String blueprintLine(List<String> kinds, Names names) {
+        StringBuilder sb = new StringBuilder("\n업무 자료 형태(코드가 정함): ").append(String.join(", ", kinds)).append(".\n");
+        if (names.any()) {
+            sb.append("Artifact paths chosen by code: use exactly these paths for the first file of each kind (the example paths below only show the shape; never copy them): ")
+                    .append(String.join(", ", kinds.stream().map(k -> names.paths().get(k)).toList())).append(". Entries inside the files are dated around ").append(names.monthDay()).append(".\n");
+        }
+        sb.append("Plan artifacts: ").append(MIN_ARTIFACTS).append("–").append(MAX_ARTIFACTS).append(" files using only these kinds (every kind at least once; a kind may repeat with another file name). "
+                + "Each artifact is {path, kind, role} with a realistic path of its kind; paths are unique:\n");
         for (String k : kinds) sb.append("- ").append(k).append(": ").append(GUIDE.get(k)).append('\n');
         sb.append("role: EVIDENCE = holds facts that build the flaw or separate it from a wrong fix (at least ").append(MIN_EVIDENCE)
                 .append(" such artifacts, each with at least one fact); CONFUSING = same business area (an old policy, a neighbouring rule, another feature's cases) but no fact that settles the flaw "
@@ -116,10 +170,18 @@ final class ArtifactService {
 
     /** 작성 입력에 붙는 줄: 자료마다 경로, 형태, 역할과 그 형태의 틀 */
     static String writingLine(List<Artifact> artifacts) {
-        StringBuilder sb = new StringBuilder("\n업무 자료(코드가 정함): write one file per entry below into `artifacts` as {path, content} (content = the whole file text) "
+        return writingLine(artifacts, Names.NONE);
+    }
+
+    static String writingLine(List<Artifact> artifacts, Names names) {
+        StringBuilder sb = new StringBuilder("\n업무 자료(코드가 정함):write one file per entry below into `artifacts` as {path, content} (content = the whole file text) "
                 + "and leave `notes` as an empty string. Write each file in its own kind's voice and layout. Put every fact whose place is that path into that file verbatim "
                 + "(a log fact verbatim inside one line, a CSV fact as one row), among ordinary entries of the same kind. A file without facts is an ordinary file of that kind about the same business area, "
                 + "never stating the rule that settles the flaw. Every file is at least 600 Korean characters (a CSV: at least 12 rows).\n");
+        if (names.monthDay() != null) {
+            sb.append("Date the entries around ").append(names.monthDay()).append(" of 2026 (vary the clock times; the example dates and times below only show the layout, never copy them).\n");
+            sb.append("Where an artifact holds a judgment fact, place the open point this way: ").append(names.judgmentStyle()).append(".\n");
+        }
         for (Artifact a : artifacts) {
             sb.append("- ").append(a.path()).append(" (").append(a.kind()).append(", ").append(a.role()).append("): ").append(GUIDE.getOrDefault(a.kind(), "")).append('\n');
         }
@@ -133,8 +195,17 @@ final class ArtifactService {
      * kinds 는 코드가 고른 형태. 근거 나누기는 설계도 단계에서 실패로 걸고 부분 수정으로 고친다
      */
     static List<String> problems(DevOutputBlueprintDto o, BlueprintDto b, List<String> kinds, boolean e6) {
+        return problems(o, b, kinds, Names.NONE, e6);
+    }
+
+    /** names: 코드가 정한 자료 이름. 형태마다 그 경로의 자료가 하나 있어야 한다(모델이 늘 같은 이름을 쓰지 못하게) */
+    static List<String> problems(DevOutputBlueprintDto o, BlueprintDto b, List<String> kinds, Names names, boolean e6) {
         List<String> bad = new ArrayList<>();
         List<Artifact> list = o.artifactList();
+        for (String k : kinds) {
+            String want = names.paths().get(k);
+            if (want != null && list.stream().noneMatch(a -> want.equals(a.path()))) bad.add("코드가 정한 업무 자료 경로 " + want + " (" + k + ")가 artifacts 에 없습니다. 그 경로를 그대로 쓰세요");
+        }
         if (list.size() < MIN_ARTIFACTS || list.size() > MAX_ARTIFACTS) {
             bad.add("업무 자료(artifacts)는 " + MIN_ARTIFACTS + "~" + MAX_ARTIFACTS + "개여야 합니다(지금 " + list.size() + "개). 고른 형태: " + kinds);
         }
