@@ -737,7 +737,8 @@ class ExamFlowIntegrationTest {
 
         assertThat(n).isEqualTo(1);
         // 직접 제출한 응시자도 후속 질문 단계에서 시간이 끝났을 수 있어, 시작한 응시자 전원의 응시를 마무리한다 (불참자는 제외)
-        verify(attempts).finishAll(org.mockito.ArgumentMatchers.argThat(ids -> ids.size() == 2));
+        // 참가자마다 따로 마무리한다: 2명 x 1건
+        verify(attempts, times(2)).finishAll(org.mockito.ArgumentMatchers.argThat(ids -> ids.size() == 1));
         assertThat(entry.info(solving).submittedAt()).isEqualTo(s.endsAt().plus(AttemptDeadlineService.GRACE).plusMillis(800));
         assertThat(entry.info(manual).submittedAt()).isEqualTo(s.startsAt());
         assertThat(entry.info(absent).submittedAt()).isNull();
@@ -786,6 +787,51 @@ class ExamFlowIntegrationTest {
         clock.set(clock.instant().plus(AutoSubmitService.MAX_BACKOFF).plusSeconds(1));
         assertThat(autoSubmit.dueSessionIds()).doesNotContain(s.id());
         verify(attempts, times(AutoSubmitService.MAX_FAILED_ROUNDS)).finishAll(anyCollection());
+    }
+
+    @Test
+    @DisplayName("한 참가자의 처리가 예외로 실패해도 나머지는 자동 제출되고, 회차는 닫히지 않고 다시 시도한다")
+    void autoSubmitContinuesAfterOneParticipantFails() {
+        SessionSummaryResponse s = createSession(125L, false);
+        String first = invite(s.id(), "fail1@test.dev");
+        String second = invite(s.id(), "fail2@test.dev");
+        clock.set(s.startsAt());
+        entry.start(first);
+        entry.start(second);
+        when(attempts.finishAll(anyCollection())).thenThrow(new IllegalStateException("boom")).thenReturn(0);
+
+        Instant at = s.endsAt().plus(AttemptDeadlineService.GRACE).plusMillis(100);
+        clock.set(at);
+        int n = autoSubmit.close(s.id());
+
+        assertThat(n).isEqualTo(1); // 첫 참가자는 실패(롤백), 둘째는 제출
+        assertThat(entry.info(second).submittedAt()).isEqualTo(at);
+        assertThat(autoSubmit.dueSessionIds()).doesNotContain(s.id()); // 대기 중
+        clock.set(clock.instant().plus(AutoSubmitService.MAX_BACKOFF).plusSeconds(1));
+        assertThat(autoSubmit.dueSessionIds()).contains(s.id()); // 닫히지 않았다
+
+        autoSubmit.close(s.id()); // 다시 시도: 이번엔 모두 성공해 닫는다
+
+        clock.set(clock.instant().plus(AutoSubmitService.MAX_BACKOFF).plusSeconds(1));
+        assertThat(autoSubmit.dueSessionIds()).doesNotContain(s.id());
+    }
+
+    @Test
+    @DisplayName("직접 제출한 참가자는 자동 제출이 다시 제출하지 않는다")
+    void autoSubmitDoesNotResubmitManual() {
+        SessionSummaryResponse s = createSession(126L, false);
+        String manual = invite(s.id(), "dup@test.dev");
+        clock.set(s.startsAt());
+        entry.start(manual);
+        entry.submit(manual);
+        org.mockito.Mockito.clearInvocations(attempts);
+
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE).plusMillis(100));
+        int n = autoSubmit.close(s.id());
+
+        assertThat(n).isZero();
+        verify(attempts, times(0)).submitAll(anyCollection());
+        assertThat(entry.info(manual).submittedAt()).isEqualTo(s.startsAt());
     }
 
     @Test
