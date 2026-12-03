@@ -6,6 +6,7 @@ import java.util.NoSuchElementException;
 import java.util.UUID;
 
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.ExceptionHandlerMethodResolver;
 
+import com.pair.global.security.RequestIdFilter;
 import com.pair.infra.ai.AiUnavailableException;
 
 /**
@@ -189,7 +191,9 @@ public class ApiExceptionHandler {
     }
 
     private static Map<String, String> unexpected(Exception e) {
-        String errorId = UUID.randomUUID().toString().substring(0, 8);
+        // 요청 안이면 요청 ID 를 오류 번호로 쓴다: 그 번호로 grep 하면 이 요청의 로그가 모두 나온다
+        String requestId = MDC.get(RequestIdFilter.MDC_KEY);
+        String errorId = requestId != null ? requestId : UUID.randomUUID().toString().substring(0, 8);
         log.error("처리하지 못한 오류 [{}]", errorId, e);
         return Map.of("message", "서버 오류가 발생했습니다. 계속되면 오류 번호 " + errorId + " 를 알려 주세요.", "errorId", errorId);
     }
