@@ -13,9 +13,10 @@ public record ParticipantResponse(Long id, String name, String email, ExamPartic
         String inviteError, Instant invitedAt, Instant remindedAt, Instant enteredAt, Instant startedAt,
         Instant submittedAt, Map<String, String> attempts, boolean linkExpired) {
 
-    public static ParticipantResponse from(ExamParticipant p, com.pair.domain.exam.service.ParticipantProgressService.Progress pr, Instant now) {
+    public static ParticipantResponse from(ExamParticipant p, com.pair.domain.exam.service.ParticipantProgressService.Progress pr, Instant now,
+            Instant serverStartedAt) {
         boolean live = p.getSession().phase(now) == ExamSession.Phase.LIVE;
-        boolean expired = live && com.pair.domain.exam.service.ConnectionGraceService.isExpired(p, pr.started(), pr.finished(), now);
+        boolean expired = live && com.pair.domain.exam.service.ConnectionGraceService.isExpired(p, pr.started(), pr.finished(), now, serverStartedAt);
         return new ParticipantResponse(p.getId(), p.getName(), p.getEmail(), p.getInviteStatus(), p.getInviteError(),
                 p.getInvitedAt(), p.getRemindedAt(), p.getEnteredAt(), pr.startedAt(), pr.submittedAt(), pr.attempts(), expired);
     }

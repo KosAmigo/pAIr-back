@@ -3,6 +3,7 @@ package com.pair.domain.exam.controller;
 import com.pair.domain.exam.dto.ClipResponse;
 import com.pair.domain.exam.dto.EnvCheckFailureResponse;
 import com.pair.domain.exam.dto.EnvCheckResponse;
+import com.pair.domain.exam.dto.RestoreAllResponse;
 import com.pair.domain.exam.dto.NoticeRequest;
 import com.pair.domain.exam.dto.NoticeResponse;
 import com.pair.domain.exam.dto.RetentionResponse;
@@ -198,6 +199,15 @@ public class ExamConsoleController {
     public ParticipantResponse restoreLink(CurrentUser user, @PathVariable Long sessionId, @PathVariable Long participantId) {
         access.requireSession(user, sessionId);
         return grace.restore(sessionId, participantId, user.userId());
+    }
+
+    /**
+     * 진행 중인 회차에서 만료됐고 아직 제출하지 않은 응시자의 링크를 한꺼번에 되살린다 (매니저·감독관·관리자). 한 명 복구와 권한·기록이 같다.
+     */
+    @PostMapping("/{sessionId}/restore-links")
+    public RestoreAllResponse restoreLinks(CurrentUser user, @PathVariable Long sessionId) {
+        access.requireSession(user, sessionId);
+        return grace.restoreAllExpired(sessionId, user.userId());
     }
 
     /** 회차 전체 감독 이벤트 (시간순) */

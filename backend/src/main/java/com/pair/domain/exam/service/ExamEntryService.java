@@ -141,7 +141,7 @@ public class ExamEntryService {
         ExamParticipant p = lock(token);
         ParticipantProgressService.Progress pr = progress.of(p);
         ExamSession.Phase phase = p.getSession().phase(now);
-        if (phase != ExamSession.Phase.LIVE || !pr.started() || pr.finished()) return new Heartbeat(ConnectionGraceService.isExpired(p, pr.started(), pr.finished(), now));
+        if (phase != ExamSession.Phase.LIVE || !pr.started() || pr.finished()) return new Heartbeat(ConnectionGraceService.isExpired(p, pr.started(), pr.finished(), now, grace.serverStartedAt()));
         try {
             grace.touch(p, now);
             return new Heartbeat(false);
@@ -217,7 +217,7 @@ public class ExamEntryService {
                 .toList();
         boolean serverVision = vision.isRequired(s);
         boolean serverVisionReady = serverVision && vision.isServerReady();
-        boolean linkExpired = s.phase(now) == ExamSession.Phase.LIVE && ConnectionGraceService.isExpired(p, pr.started(), pr.finished(), now);
+        boolean linkExpired = s.phase(now) == ExamSession.Phase.LIVE && ConnectionGraceService.isExpired(p, pr.started(), pr.finished(), now, grace.serverStartedAt());
         // 입장권·대기실·시험 화면 머리의 회사 이름 (응시자 한 명당 한 번 조회)
         String companyName = companies.findById(s.getCompanyId()).map(Company::getName).orElse(null);
         return new EntryInfoResponse(s.getTitle(), companyName, p.getName(), p.getEmail(), s.getStartsAt(), s.getEndsAt(), now, s.phase(now), s.isProctoring(),

@@ -95,6 +95,10 @@ public interface ExamParticipantRepository extends JpaRepository<ExamParticipant
             """)
     List<ExamParticipant> findAbsentSince(@Param("cutoff") Instant cutoff, @Param("now") Instant now);
 
+    /** 일괄 복구 대상 후보: 링크가 만료된 대상자 */
+    @Query("select p.id from ExamParticipant p where p.session.id = :sessionId and p.linkExpiredAt is not null order by p.id")
+    List<Long> findExpiredIdsBySessionId(@Param("sessionId") Long sessionId);
+
     @Query("select p.id from ExamParticipant p where p.session.id = :sessionId order by p.id")
     List<Long> findIdsBySessionId(@Param("sessionId") Long sessionId);
 
