@@ -2,6 +2,7 @@ package com.pair.domain.taskgen.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.pair.domain.exam.service.LiveSessionGateService;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.GenStepDto;
 import com.pair.domain.taskgen.dto.StepPlanDto;
@@ -36,7 +37,7 @@ import jakarta.annotation.PreDestroy;
  * 과제 생성 작업의 대기열과 실행(설계 7장). 작업 상태는 DB(task_gen_jobs)에 있어 서버를 다시 켜도 이어 간다.
  * - 시작 요청은 QUEUED 로 저장만 하고 바로 돌려준다(상한을 넘어도 거절하지 않고 대기).
  * - 워커(5초마다)가 내 env 의 QUEUED 를 오래된 순으로 (상한 - env 전체 RUNNING 수)개 조건부 UPDATE 로 집어 가상 스레드에서 돌린다.
- * - 돌리는 서버는 30초마다 heartbeat 를 갱신하고, 2분 넘게 끊긴 RUNNING 작업은 QUEUED 로 되돌려 다시 줍는다.
+ * - 돌리는 서버는 30초마다 heartbeat 를 갱신하고, 5분 넘게 끊긴 RUNNING 작업은 QUEUED 로 되돌려 다시 줍는다.
  *   다시 돌 때는 StageCallService 가 저장된 모델 호출 결과를 써서 비용 없이 끊긴 지점까지 간다(JobCallService).
  * 상한은 줍는 순간 세는 값이라 서버 여러 대가 동시에 줍는 순간에는 잠깐 넘을 수 있다.
  */
@@ -44,7 +45,8 @@ import jakarta.annotation.PreDestroy;
 @Slf4j
 public class TaskGenJobService {
 
-    static final Duration STALE_AFTER = Duration.ofMinutes(2);
+    /** heartbeat(30초)가 이 시간 넘게 끊겨야 대기로 되돌린다. 서버가 잠깐 느려지거나 DB 연결이 흔들린 것을 죽은 것으로 보면 같은 작업이 두 번 돈다 */
+    static final Duration STALE_AFTER = Duration.ofMinutes(5);
     /** 끝났는데 확인하지 않은 작업을 목록에 남겨 두는 기간. 확인하면 바로 빠진다(이 기간은 오래된 기록이 한꺼번에 쌓이지 않게 하는 안전장치) */
     static final Duration RECENT_FINISHED = Duration.ofDays(7);
     private static final Set<String> ACTIVE = Set.of(TaskGenJob.QUEUED, TaskGenJob.RUNNING);
@@ -61,13 +63,15 @@ public class TaskGenJobService {
      * finishedAt: 끝난 시각(목록의 '3분 전'). seenAt: 관리자가 확인한 시각(확인 안 했으면 null).
      * stepKey: 지금 단계 키(steps 의 key 중 하나, 옛 작업은 null). attempt: 몇 번째 시도(1부터). stepDetail: 단계 안의 세부(예: "C++ 2/3", 배치 결과를 기다리면 "결과 기다리는 중").
      * redoKeys: 다시 만드는 중이면 다시 도는 만들기 단계 키들. steps: 이 직군의 단계 계획(실제 도는 순서, group 은 BUILD, CHECK, SAVE).
+     * costCapUsd: 이 작업의 비용 상한($, 번역 허용치 포함; 폼을 읽을 수 없으면 null). 프런트가 costUsd 와 견줘 색을 정한다.
      * taskDeleted: 끝난(DONE) 작업인데 taskCode 가 비었으면 true(만든 과제를 관리자가 지움). waitingBatch: 배치 작업이 모델 호출을 배치에 맡기고 결과를 기다리는 중이면 true(프런트의 '배치 대기 중'). deadlineAt 은 배치 마감 시각
      */
     public record JobStatus(String jobId, State status, String step, String taskCode, Boolean passed,
             List<GenCheckResultDto> checks, String error, String mode, Instant deadlineAt, Integer queuePosition,
             String batchId, String topic, String track, Integer minutes, Double costUsd, Instant createdAt, Boolean waitingBatch,
             String trap, String usage, boolean taskDeleted, Instant finishedAt, Instant seenAt,
-            String stepKey, Integer attempt, String stepDetail, List<String> redoKeys, List<StepPlanDto> steps) {}
+            String stepKey, Integer attempt, String stepDetail, List<String> redoKeys, List<StepPlanDto> steps,
+            String waitingReason, Double costCapUsd) {}
 
     /** 자동 생성으로 한 번에 넣은 작업들 */
     public record Batch(String batchId, List<String> jobIds) {}
@@ -85,13 +89,64 @@ public class TaskGenJobService {
     private final String workerId = UUID.randomUUID().toString();
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private volatile boolean stopping;
+    private volatile boolean generationEnabled = true;
+    private volatile TaskGenProperties props = new TaskGenProperties(null, null, null, null, null);
+
+    /** 과제 하나가 50~70분 걸리므로, 이 시간 안에 시작하는 회차가 있으면 새 작업을 미룬다 */
+    static final int EXAM_PAUSE_MINUTES = 70;
+    static final String WAITING_EXAM = "실전 회차 진행 중이라 끝나면 시작해요";
+    private static final long EXAM_CHECK_CACHE_NANOS = java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+    private volatile LiveSessionGateService examGate;
+    private volatile boolean examPaused;
+    private volatile long examCheckedAt;
 
     @Autowired
     public TaskGenJobService(DevTaskGeneratorService dev, BizTaskGeneratorService biz, TaskGenProperties props, TaskFileStorageGuard storageGuard,
             TaskGenJobRepository jobs, TaskGenCallRepository calls, ObjectMapper json, BatchCallService batchWindow,
             @Value("${pair.env-name:local-${COMPUTERNAME:${HOSTNAME:dev}}}") String env,
-            @Value("${pair.taskgen.worker.enabled:true}") boolean workerEnabled) {
+            @Value("${pair.taskgen.worker.enabled:true}") boolean workerEnabled,
+            LiveSessionGateService examGate, @Value("${pair.run.mode:docker}") String runMode,
+            @Value("${pair.taskgen.pause-during-exams:true}") boolean pauseDuringExams) {
         this(dev, biz, storageGuard, jobs, calls, json, batchWindow, env, props.maxConcurrent(), workerEnabled);
+        this.props = props;
+        this.generationEnabled = props.generationEnabled();
+        this.examGate = pauseDuringExams && "remote".equalsIgnoreCase(runMode) ? examGate : null;
+    }
+
+    /** 비용 상한 설정을 직접 끼운다(테스트용) */
+    public TaskGenJobService withProps(TaskGenProperties p) {
+        this.props = p;
+        return this;
+    }
+
+    /** 응시자 샌드박스를 같이 쓰는 서버(pair.run.mode=remote)에서 실전 회차 때 새 작업을 미루도록 회차 확인을 직접 끼운다(테스트용) */
+    public TaskGenJobService withExamGate(LiveSessionGateService gate) {
+        this.examGate = gate;
+        return this;
+    }
+
+    /**
+     * 실전 회차가 진행 중이거나 EXAM_PAUSE_MINUTES 안에 시작하면 true(새 작업을 집지 않는다). 이미 도는 작업은 그대로 둔다.
+     * 목록을 그릴 때마다 DB 를 보지 않게 결과를 잠깐 둔다. 확인에 실패하면 미루지 않는다
+     */
+    private boolean pausedForExam() {
+        if (examGate == null) return false;
+        long now = System.nanoTime();
+        if (now - examCheckedAt < EXAM_CHECK_CACHE_NANOS && examCheckedAt != 0) return examPaused;
+        try {
+            examPaused = examGate.gate(EXAM_PAUSE_MINUTES).blocked();
+        } catch (RuntimeException e) {
+            log.warn("실전 회차 확인 실패(미루지 않고 진행): {}", e.getMessage());
+            examPaused = false;
+        }
+        examCheckedAt = now;
+        return examPaused;
+    }
+
+    /** 이 서버의 과제 생성 스위치(pair.taskgen.enabled)를 직접 정한다(테스트용). 기본은 켜짐 */
+    public TaskGenJobService withGenerationEnabled(boolean enabled) {
+        this.generationEnabled = enabled;
+        return this;
     }
 
     /** 환경 이름·동시 상한·워커 스위치를 직접 정한다(배치 창구 없음: BATCH 작업도 바로 호출로 돈다) */
@@ -131,6 +186,7 @@ public class TaskGenJobService {
 
     /** mode 는 NOW/BATCH(BATCH 는 모델 호출을 배치 창구에 맡긴다). BATCH 면 deadlineHours(3/6/12/24, 기본 3)로 마감 시각을 정한다 */
     public String start(TaskGenRequest form, long adminId, String mode, Integer deadlineHours, String batchId) {
+        if (!generationEnabled) throw new com.pair.global.error.ConflictException(TaskGenProperties.DISABLED_MESSAGE);
         storageGuard.requireSafe(form.track());
         requireLanguageSupport(form);
         String m = checkedMode(mode);
@@ -206,10 +262,11 @@ public class TaskGenJobService {
     /** 5초마다: 끊긴 작업을 되돌리고, 자리가 있으면 내 env 의 대기 작업을 집어 돌린다. 워커가 꺼져 있으면 아무것도 안 한다 */
     @Scheduled(fixedDelay = 5_000, initialDelay = 5_000)
     public void tick() {
-        if (!workerEnabled || stopping) return;
+        if (!workerEnabled || !generationEnabled || stopping) return;
         try {
             int requeued = jobs.requeueStale(env, Instant.now().minus(STALE_AFTER));
             if (requeued > 0) log.warn("heartbeat 가 끊긴 생성 작업 {}개를 대기로 되돌렸습니다(env={})", requeued, env);
+            if (pausedForExam()) return;
             long free = maxConcurrent - jobs.countByEnvAndStatus(env, TaskGenJob.RUNNING); // 상한은 env 전체의 RUNNING 으로 센다
             if (free <= 0) return;
             for (TaskGenJob j : jobs.findByEnvAndStatusOrderByCreatedAtAsc(env, TaskGenJob.QUEUED, PageRequest.of(0, (int) free))) {
@@ -240,12 +297,20 @@ public class TaskGenJobService {
             TaskGenJob job = jobs.findById(jobId).orElseThrow();
             boolean batch = TaskGenJob.BATCH.equals(job.getMode()) && batchWindow != null;
             recorder = new JobCallService(jobId, calls, json, batch ? batchWindow : null, batch ? job.getDeadlineAt() : null);
+            recorder.ownedBy(() -> jobs.existsByIdAndStatusAndWorkerIdAndTaskCodeIsNull(jobId, TaskGenJob.RUNNING, workerId));
             recorder.bind();
             TaskGenRequest form = json.readValue(job.getForm(), TaskGenRequest.class);
             TaskGeneratorService<?> generator = "BIZ".equals(form.track()) ? biz : dev;
             JobCallService rec = recorder;
             TaskGeneratorService.Outcome o = generator.generate(form, job.getAdminId(), step -> step(jobId, step, rec.costUsd()));
+            if (o.taskCode() == null) { // 저장하지 않은 실패(세 언어 번역 실패): 만든 과제가 없다
+                String why = o.checks().stream().filter(GenCheckResultDto::needsRegeneration).map(c -> c.name() + ": " + c.detail()).collect(java.util.stream.Collectors.joining(" / "));
+                jobs.finish(jobId, workerId, TaskGenJob.FAILED, null, null, false, toJson(o.checks()), "저장하지 않음 - " + why, recorder.costUsd(), Instant.now());
+                return;
+            }
             jobs.finish(jobId, workerId, TaskGenJob.DONE, "완료", o.taskCode(), o.passed(), toJson(o.checks()), null, recorder.costUsd(), Instant.now());
+        } catch (com.pair.domain.taskgen.exception.JobLostException e) {
+            log.warn("과제를 저장하지 않고 끝냅니다(다른 워커가 이어 받음): {}", e.getMessage()); // 상태는 이어 받은 워커가 정한다
         } catch (Exception e) {
             if (stopping) return; // 서버가 꺼지는 중이라 끊긴 것: RUNNING 으로 두면 다음 서버가 heartbeat 규칙으로 이어 간다
             log.warn("과제 생성 실패: {}", e.getMessage());
@@ -278,7 +343,9 @@ public class TaskGenJobService {
                 form == null ? null : form.minutes(), j.getCostUsd(), j.getCreatedAt(), waiting,
                 form == null ? null : form.trap(), form == null ? null : form.usage(),
                 TaskGenJob.DONE.equals(j.getStatus()) && j.getTaskCode() == null, j.getFinishedAt(), j.getSeenAt(),
-                j.getStepKey(), j.getAttempt(), detail, redo, plan);
+                j.getStepKey(), j.getAttempt(), detail, redo, plan,
+                TaskGenJob.QUEUED.equals(j.getStatus()) && env.equals(j.getEnv()) && pausedForExam() ? WAITING_EXAM : null,
+                form == null ? null : props.maxJobCost("DEV".equals(form.track()), form.minutes(), !TaskGenJob.BATCH.equals(j.getMode())));
     }
 
     /** 실행 중인 배치 작업이 배치에 맡긴 호출의 결과를 기다리는 중인가(task_gen_calls 에 PENDING 이 있음) */

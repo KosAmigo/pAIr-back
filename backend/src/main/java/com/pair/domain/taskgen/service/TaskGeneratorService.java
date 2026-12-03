@@ -189,6 +189,11 @@ public abstract class TaskGeneratorService<D> {
         return afterChecks(form, draft, results);
     }
 
+    /** 최종 검사 결과로 볼 때 저장해도 되는가. false 면 아무것도 저장하지 않고 code 없이 끝낸다(기본은 항상 저장) */
+    protected boolean storable(List<GenCheckResultDto> results) {
+        return true;
+    }
+
     /** extraFiles 가 있는 하위 클래스만 덮어쓴다 */
     protected String save(TaskGenRequest form, D draft, GenReport report, long adminId, java.util.Map<String, String> extraFiles) {
         return save(form, draft, report, adminId);
@@ -441,7 +446,9 @@ public abstract class TaskGeneratorService<D> {
                     failed.stream().map(c -> Map.<String, Object>of("name", c.name(), "detail", clip(c.detail()))).toList(), discardedStarted, discardedUsd));
         }
 
-        List<GenCheckResultDto> finalChecks = new ArrayList<>(results);
+        // 설계도 부분 수정을 한 번 쓴 뒤에도 필요한 자료만으로 함정이 풀리면 실패가 아니라 경고로 남긴다(BizSoloSolveService.trapDodged)
+        List<GenCheckResultDto> finalChecks = new ArrayList<>(results.stream().map(c -> !c.ok() && BizSoloSolveService.TRAP_DODGED_NAME.equals(c.name())
+                ? new GenCheckResultDto(c.name(), false, "참고(설계도 부분 수정 뒤에도 남음): " + c.detail(), GenCheckResultDto.WARN) : c).toList());
         gates.forEach(g -> finalChecks.add(g.result()));
         if (budget.capStopped()) finalChecks.add(new GenCheckResultDto(COST_CAP_CHECK, false, budget.capDetail()));
         if (budget.sameFailDetail() != null) finalChecks.add(new GenCheckResultDto(SAME_FAIL_CHECK, false, budget.sameFailDetail()));
@@ -465,6 +472,10 @@ public abstract class TaskGeneratorService<D> {
         long out = usage.stream().mapToLong(StageUsageDto::outputTokens).sum();
 
         boolean passed = results.stream().noneMatch(GenCheckResultDto::needsRegeneration);
+        if (job != null && !job.mayStore()) {
+            throw new com.pair.domain.taskgen.exception.JobLostException("작업이 다른 워커에게 넘어갔거나 이미 과제가 저장되어 저장하지 않습니다: " + job.jobId());
+        }
+        if (!storable(results)) return new Outcome(null, false, attempts, results); // 저장하지 않는 실패: 과제 code 가 없다
         onStep.accept(GenStepDto.of(GenStep.SAVE, STEP_SAVING));
         long seconds = Math.round((System.nanoTime() - started) / 1e9);
         // 요청에 역량이 있으면 그대로, 비어 있으면 모델이 정한 값(검증해서 잘못된 key 는 버림)을 쓴다. 보고서 form 에도 이 값이 남는다

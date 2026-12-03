@@ -11,4 +11,6 @@ public record SessionSummaryResponse(Long id, Long companyId, String title, Inst
         boolean serverVision,
         /* 회사 이름(화면에는 회사 번호 대신 이것을 보여 준다). 삭제한 회사도 이름은 남는다 */
         String companyName,
-        ExamSession.ScoringMode scoringMode) {}
+        ExamSession.ScoringMode scoringMode,
+        /* 빠른 구성에서 고른 중점. 직접 골라 만든 회차는 null */
+        ExamSession.Focus focus) {}

@@ -650,6 +650,10 @@ class GenFixRegressionTest {
         var same = new DevDraftDto.AltSolution("다른 풀이", List.of(new DevDraftDto.FileDraft("src/parcel/manifest.cpp",
                 "PartnerManifest::PartnerManifest(const std::vector<int>& values) {}\nlong long PartnerManifest::total() const { return 2; }\n")));
         assertThat(CppHeaderService.check(cppDraft(List.of(same))).ok()).isTrue();
+
+        var usingStd = new DevDraftDto.AltSolution("다른 풀이", List.of(new DevDraftDto.FileDraft("src/parcel/manifest.cpp",
+                "using namespace std;\nPartnerManifest::PartnerManifest(const vector<int>& values) {}\nlong long PartnerManifest::total() const { return 2; }\n")));
+        assertThat(CppHeaderService.check(cppDraft(List.of(usingStd))).ok()).as("헤더는 std::vector, .cpp 는 vector").isTrue();
     }
 
     @Test

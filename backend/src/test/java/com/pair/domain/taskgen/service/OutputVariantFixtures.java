@@ -19,12 +19,17 @@ final class OutputVariantFixtures {
             class OrderCheckout:
                 def __init__(self):
                     self._items = []
+                    self._names = []
                     self._policy = RewardPolicy()
 
                 def add_item(self, name, price, quantity):
                     if price < 0 or quantity <= 0:
                         raise ValueError(name)
                     self._items.append((price, quantity))
+                    self._names.append(name)
+
+                def item_names(self):
+                    return list(self._names)
 
                 def points(self):
                     return self._policy.points_for(self._items)
@@ -78,8 +83,9 @@ final class OutputVariantFixtures {
 
     static final String CPP_POLICY = """
             #include "order/reward_policy.h"
+            using namespace std;
 
-            long long RewardPolicy::pointsFor(const std::vector<std::pair<long long, long long>>& items) const {
+            long long RewardPolicy::pointsFor(const vector<pair<long long, long long>>& items) const {
                 long long total = 0;
                 for (const auto& item : items) total += item.first * item.second;
                 return (total + 50) / 100;
@@ -88,8 +94,9 @@ final class OutputVariantFixtures {
 
     static final String CPP_POLICY_FIXED = """
             #include "order/reward_policy.h"
+            using namespace std;
 
-            long long RewardPolicy::pointsFor(const std::vector<std::pair<long long, long long>>& items) const {
+            long long RewardPolicy::pointsFor(const vector<pair<long long, long long>>& items) const {
                 long long points = 0;
                 for (const auto& item : items) points += item.first * item.second / 100 / 10 * 10;
                 return points;
@@ -108,12 +115,14 @@ final class OutputVariantFixtures {
             class OrderCheckout {
             public:
                 void addItem(const std::string& name, long long price, long long quantity);
+                std::vector<std::string> itemNames() const;
                 long long points() const;
                 long long payable(long long usedPoints) const;
                 long long total() const;
 
             private:
                 std::vector<std::pair<long long, long long>> items;
+                std::vector<std::string> names;
                 RewardPolicy policy;
             };
             """;
@@ -121,10 +130,16 @@ final class OutputVariantFixtures {
     static final String CPP_CHECKOUT = """
             #include "order/order_checkout.h"
             #include <stdexcept>
+            using namespace std;
 
-            void OrderCheckout::addItem(const std::string& name, long long price, long long quantity) {
-                if (price < 0 || quantity <= 0) throw std::invalid_argument(name);
+            void OrderCheckout::addItem(const string& name, long long price, long long quantity) {
+                if (price < 0 || quantity <= 0) throw invalid_argument(name);
                 items.emplace_back(price, quantity);
+                names.push_back(name);
+            }
+
+            vector<string> OrderCheckout::itemNames() const {
+                return names;
             }
 
             long long OrderCheckout::points() const {
@@ -133,7 +148,7 @@ final class OutputVariantFixtures {
 
             long long OrderCheckout::payable(long long usedPoints) const {
                 (void) usedPoints;
-                throw std::logic_error("TODO");
+                throw logic_error("TODO");
             }
 
             long long OrderCheckout::total() const {
@@ -143,7 +158,7 @@ final class OutputVariantFixtures {
             }
             """;
 
-    static final String CPP_CHECKOUT_FIXED = CPP_CHECKOUT.replace("    (void) usedPoints;\n    throw std::logic_error(\"TODO\");", "    return total() - usedPoints;");
+    static final String CPP_CHECKOUT_FIXED = CPP_CHECKOUT.replace("    (void) usedPoints;\n    throw logic_error(\"TODO\");", "    return total() - usedPoints;");
 
     static OutputTranslationDto cpp() {
         List<FileDraft> solution = List.of(new FileDraft("src/order/order_checkout.cpp", CPP_CHECKOUT_FIXED), new FileDraft("src/order/reward_policy.cpp", CPP_POLICY_FIXED));

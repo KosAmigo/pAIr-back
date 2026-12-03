@@ -1,25 +1,34 @@
 package com.pair.global.error;
 
+import java.lang.reflect.Method;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.UUID;
 
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.ExceptionHandlerMethodResolver;
 
+import com.pair.global.security.RequestIdFilter;
 import com.pair.infra.ai.AiUnavailableException;
 
 /**
  * 오류를 {"message": "..."} 형태로 돌려준다. 프론트는 이 메시지를 그대로 보여 준다.
  * 응답 형식을 JSON 으로 못박는다: 채팅 스트림처럼 Accept: text/event-stream 만 보낸 요청에서도
  * 오류 본문을 쓸 수 있게(지정하지 않으면 형식 협상에 실패해 본문 없는 500 이 나간다).
+ * 처리하지 못한 오류(500)는 예외 메시지를 내보내지 않는다: 일반 문구와 오류 번호만 주고, 자세한 내용은 같은 번호로 로그에 남긴다.
  */
 @RestControllerAdvice
 @Slf4j
 public class ApiExceptionHandler {
+
+    private static final ExceptionHandlerMethodResolver HANDLERS = new ExceptionHandlerMethodResolver(ApiExceptionHandler.class);
+    private static final Method FALLBACK = HANDLERS.resolveMethodByExceptionType(Exception.class);
 
     @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
     ResponseEntity<Map<String, String>> noResource() {
@@ -169,8 +178,24 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<Map<String, String>> other(Exception e) {
-        log.error("처리하지 못한 오류", e);
-        return body(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류: " + e.getMessage());
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).contentType(MediaType.APPLICATION_JSON).body(unexpected(e));
+    }
+
+    /**
+     * 이 핸들러를 거치지 않는 응답(채팅 스트림의 error 이벤트)에 실을 오류 본문.
+     * 여기서 따로 처리하는 오류는 메시지를 그대로, 처리하지 못한 오류는 500 과 같이 일반 문구와 오류 번호만 준다.
+     */
+    public static Map<String, String> streamError(Exception e) {
+        if (FALLBACK.equals(HANDLERS.resolveMethod(e))) return unexpected(e);
+        return Map.of("message", e.getMessage() == null ? "요청을 처리하지 못했습니다." : e.getMessage());
+    }
+
+    private static Map<String, String> unexpected(Exception e) {
+        // 요청 안이면 요청 ID 를 오류 번호로 쓴다: 그 번호로 grep 하면 이 요청의 로그가 모두 나온다
+        String requestId = MDC.get(RequestIdFilter.MDC_KEY);
+        String errorId = requestId != null ? requestId : UUID.randomUUID().toString().substring(0, 8);
+        log.error("처리하지 못한 오류 [{}]", errorId, e);
+        return Map.of("message", "서버 오류가 발생했습니다. 계속되면 오류 번호 " + errorId + " 를 알려 주세요.", "errorId", errorId);
     }
 
     private static ResponseEntity<Map<String, String>> body(HttpStatus status, String message) {

@@ -12,9 +12,20 @@ public record ExamProperties(
         long snapshotRetentionDays,
         int snapshotMaxBytes,
         int maxParticipantsPerUpload,
-        boolean liveViewEnabled) {
+        boolean liveViewEnabled,
+        TaskExposure taskExposure) {
+
+    /** 과제 노출 단계 기준: 이 과제를 쓴 회사 수가 warnCompanies 이상이면 노출 많음(WARN), highCompanies 이상이면 교체 필요(HIGH) */
+    public record TaskExposure(int warnCompanies, int highCompanies) {
+
+        public TaskExposure {
+            if (warnCompanies <= 0) warnCompanies = 3;
+            if (highCompanies <= warnCompanies) highCompanies = Math.max(5, warnCompanies + 1);
+        }
+    }
 
     public ExamProperties {
+        if (taskExposure == null) taskExposure = new TaskExposure(0, 0);
         if (entryBaseUrl == null || entryBaseUrl.isBlank()) entryBaseUrl = "https://" + LanAddressService.find().orElse("localhost") + ":5173"; // 개발 서버(npm run dev)는 HTTPS, 같은 네트워크 팀원도 열 수 있게 사내 IP
         if (mailFrom == null || mailFrom.isBlank()) mailFrom = "no-reply@pair.test";
         if (autoSubmitIntervalMs <= 0) autoSubmitIntervalMs = 2000;
@@ -24,6 +35,6 @@ public record ExamProperties(
     }
 
     public static ExamProperties defaults() {
-        return new ExamProperties(null, null, 0, 0, 0, 0, false);
+        return new ExamProperties(null, null, 0, 0, 0, 0, false, null);
     }
 }

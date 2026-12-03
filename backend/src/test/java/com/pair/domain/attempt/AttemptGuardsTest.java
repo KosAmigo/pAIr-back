@@ -76,6 +76,23 @@ class AttemptGuardsTest extends BearerIntegrationTest {
     }
 
     @Test
+    void 읽기_전용_파일_목록은_규칙_경로와_과제_지정을_모두_담는다() {
+        assertThat(attempts.readOnlyFiles(devId)).contains("logs/app.log").doesNotContain("NOTES.md");
+        String path = "src/shop/Db.java";
+        TaskFile original = taskFiles.findByTaskIdAndPath(1L, path).orElseThrow();
+        taskFiles.delete(original);
+        taskFiles.save(new TaskFile(1L, path, original.getContent(), original.getMimeType(), original.getSizeBytes(),
+                original.getVisibility(), true));
+        try {
+            assertThat(attempts.readOnlyFiles(devId)).contains(path);
+        } finally {
+            taskFiles.delete(taskFiles.findByTaskIdAndPath(1L, path).orElseThrow());
+            taskFiles.save(new TaskFile(1L, path, original.getContent(), original.getMimeType(), original.getSizeBytes(),
+                    original.getVisibility(), false));
+        }
+    }
+
+    @Test
     void 과제에서_읽기_전용으로_정한_파일은_저장할_수_없다() throws Exception {
         String path = "src/shop/Db.java";
         TaskFile original = taskFiles.findByTaskIdAndPath(1L, path).orElseThrow();
@@ -105,10 +122,59 @@ class AttemptGuardsTest extends BearerIntegrationTest {
         int aiTurn = store.turns(devId).stream().filter(t -> "ai".equals(t.role())).findFirst().orElseThrow().turn();
         int index = EditProposalService.parse(reply).getFirst().index();
 
+        // 화면이 버튼을 막을 수 있게 적용 불가로 내려간다
+        assertThat(attempts.edits(devId).get(aiTurn)).singleElement().satisfies(v -> assertThat(v.applicable()).isFalse());
         assertThatThrownBy(() -> attempts.decideEdit(devId, aiTurn, index, true)).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("읽기 전용");
         assertThat(store.readFiles(devId).get("logs/app.log")).isEqualTo(before);
         assertThat(store.events(devId)).noneMatch(e -> "aiEdit".equals(e.path("type").asText()));
+    }
+
+    @Test
+    void 사례를_골라_실행하면_고른_입력만_실행기에_가고_일부_실행은_첫_유효_결과로_세지_않는다() {
+        List<TaskFile> added = new java.util.ArrayList<>();
+        for (var e : java.util.Map.of("cases/sample_1.in", "1", "cases/sample_1.out", "1", "cases/sample_2.in", "2",
+                "cases/sample_2.out", "2", "cases/my_1.in", "").entrySet()) {
+            added.add(taskFiles.save(new TaskFile(1L, e.getKey(), e.getValue(), "text/plain", e.getValue().length(), TaskFile.VISIBLE, false)));
+        }
+        try {
+            String id = attempts.startSelf(TestTasks.SELF_DEV, userId).id();
+            store.writeWorkspaceFile(id, "cases/my_1.in", "3");
+            when(runner.run(any())).thenReturn(new CodeRunner.RunResult(true, List.of(), 0, 0, List.of(), List.of(), 1));
+
+            attempts.run(id, List.of("sample_2", "my_1"));
+            var sent = org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
+            verify(runner).run(sent.capture());
+            assertThat(new java.util.HashSet<Object>(((java.util.Map<?, ?>) sent.getValue()).keySet())).filteredOn(k -> k.toString().startsWith("cases/")).containsExactlyInAnyOrder("cases/sample_2.in", "cases/my_1.in")
+                    .doesNotContain("cases/sample_1.in");
+            assertThatThrownBy(() -> attempts.run(id, List.of("my_2"))).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("실행할 사례");
+        } finally {
+            taskFiles.deleteAll(added);
+        }
+    }
+
+    @Test
+    void AI가_새로_만들_수_있는_파일은_소스와_루트_md와_내_입력으로_한정된다() {
+        List<String> paths = List.of("src/shop/Helper.java", "src/shop/Helper.py", "메모.md", "docs/메모.md", "cases/my_2.in",
+                "cases/sample_9.in", "cases/my_2/x.in", "test/ExtraTest.java", "src/../cases/sample_9.in");
+        StringBuilder reply = new StringBuilder("새 파일을 만들어 보세요.\n");
+        for (String path : paths) reply.append("```edit path=").append(path).append("\n<<<<<<< SEARCH\n=======\n내용\n>>>>>>> REPLACE\n```\n");
+        when(assistant.send(any())).thenReturn(new AssistantClient.Reply(reply.toString(), "test", 10, 20, 0, "stop", 1));
+        attempts.chat(devId, "새 파일 만들어 줘", List.of(), null);
+        int aiTurn = store.turns(devId).stream().filter(t -> "ai".equals(t.role())).findFirst().orElseThrow().turn();
+
+        var views = attempts.edits(devId).get(aiTurn);
+        assertThat(views).extracting(AttemptService.EditView::path, AttemptService.EditView::applicable).containsExactly(
+                org.assertj.core.groups.Tuple.tuple("src/shop/Helper.java", true), org.assertj.core.groups.Tuple.tuple("src/shop/Helper.py", false),
+                org.assertj.core.groups.Tuple.tuple("메모.md", true), org.assertj.core.groups.Tuple.tuple("docs/메모.md", false),
+                org.assertj.core.groups.Tuple.tuple("cases/my_2.in", true), org.assertj.core.groups.Tuple.tuple("cases/sample_9.in", false),
+                org.assertj.core.groups.Tuple.tuple("cases/my_2/x.in", false), org.assertj.core.groups.Tuple.tuple("test/ExtraTest.java", false),
+                org.assertj.core.groups.Tuple.tuple("src/../cases/sample_9.in", false));
+        int blocked = views.stream().filter(v -> v.path().equals("cases/sample_9.in")).findFirst().orElseThrow().index();
+        assertThatThrownBy(() -> attempts.decideEdit(devId, aiTurn, blocked, true)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("새 파일");
+        assertThat(store.readFiles(devId)).doesNotContainKey("cases/sample_9.in");
     }
 
     @Test

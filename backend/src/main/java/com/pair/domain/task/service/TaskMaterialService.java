@@ -109,6 +109,12 @@ public class TaskMaterialService {
         return files.findByTaskIdAndPath(attemptContentTaskId(attemptId), path).map(TaskFile::isReadOnly).orElse(false);
     }
 
+    /** 응시의 작업 파일 중 과제에서 읽기 전용으로 정해진 경로들(화면이 잠금으로 보여 주는 데 쓴다) */
+    @Transactional(readOnly = true)
+    public java.util.Set<String> readOnlyPathsForAttempt(long attemptId) {
+        return new java.util.HashSet<>(files.findReadOnlyPaths(attemptContentTaskId(attemptId)));
+    }
+
     /** 응시가 지금 쓰는 내용 과제(실전 복사본은 원본, 언어를 바꿨으면 그 언어판)의 번호 */
     private long attemptContentTaskId(long attemptId) {
         var a = attempts.findById(attemptId).orElseThrow(() -> new NoSuchElementException("없는 응시입니다: " + attemptId));

@@ -12,8 +12,9 @@
 #
 # 환경 변수(모두 선택, 로컬 리허설이 바꿔 쓴다)
 #   BACKEND_TAG            deploy 에 필요. 새 이미지 태그
-#   GATE_MODE=warn|block   warn(기본): 진행 중인 실전 회차가 있어도 경고만 하고 배포한다(감독 연결이 잠깐 끊겼다 자동으로 다시 붙는다). block: 회차가 끝나기를 기다리고 그래도 있으면 실패한다
-#                          deploy.yml 은 저장소 변수 PAIR_DEPLOY_GATE 로 정한다(block 으로 바꾸면 다시 막는다)
+#   GATE_MODE=block|warn   block(기본): 진행 중이거나 곧 시작하는 실전 회차가 있으면 끝나기를 기다리고, 그래도 있으면 배포하지 않고 실패한다.
+#                          warn: 회차가 있어도 경고만 하고 배포한다(감독 연결이 잠깐 끊겼다 자동으로 다시 붙는다).
+#                          deploy.yml, 프런트 release.yml 은 저장소 변수 PAIR_DEPLOY_GATE 로 정한다(비우면 block)
 #   SKIP_GATE=1            진행 중인 실전 회차 확인을 건너뛴다(block 일 때 옛 색이 확인 기능이 없는 옛 버전이면, 지켜보며)
 #   LEGACY_CUTOVER=1       블루그린 이전 구성(컨테이너 pair-backend-1)에서 처음 넘어갈 때 필요. 그 순간 몇 초 동안 일부 요청이 실패할 수 있다
 #   GATE_WAIT_SECONDS=600  block 일 때 진행 중인 회차가 있으면 이 시간까지 기다렸다가 실패한다
@@ -34,7 +35,7 @@ LEGACY="${LEGACY_CONTAINER:-${PROJECT}-backend-1}"
 ROUTER="${PROJECT}-backend-router-1"
 GATE_WAIT="${GATE_WAIT_SECONDS:-600}"
 # warn(기본): 진행 중인 실전 회차가 있어도 경고만 하고 배포한다. block: 회차가 끝나기를 기다리고, 그래도 있으면 실패한다
-GATE_MODE="${GATE_MODE:-warn}"
+GATE_MODE="${GATE_MODE:-block}"
 STOP_TIMEOUT="${STOP_TIMEOUT_SECONDS:-420}"
 HEALTH_TRIES="${HEALTH_TRIES:-36}"
 SETTLE="${ROUTER_SETTLE_SECONDS:-3}"
@@ -146,16 +147,16 @@ gate_check() { # port
 # 모니터링 설정 파일은 컨테이너를 새로 만들어야 읽는다(deploy.yml 이 REFRESH_MONITORING=1 로 부른다)
 refresh_monitoring() {
   [ "${REFRESH_MONITORING:-0}" = 1 ] || return 0
-  compose up -d --force-recreate --no-deps prometheus grafana > /dev/null 2>&1 || log "모니터링을 다시 띄우지 못했습니다(배포에는 영향 없음)"
+  compose up -d --force-recreate --no-deps prometheus alertmanager grafana > /dev/null 2>&1 || log "모니터링을 다시 띄우지 못했습니다(배포에는 영향 없음)"
 }
 
-# GATE_MODE=warn: 회차를 확인해 알리기만 한다(막지 않는다). 감독 연결은 자동 재연결로 이어지지만 그 사이 감독 공백이 생긴다
+# GATE_MODE=warn 일 때: 회차를 확인해 알리기만 한다(막지 않는다). 감독 연결은 자동 재연결로 이어지지만 그 사이 감독 공백이 생긴다
 warn_live_sessions() { # active color
   local body json
   body=$(gate_fetch "$(port_of "$1")") || body=""
   json=$(printf '%s' "$body" | sed '$d')
   if printf '%s' "$json" | grep -q '"blocked":true'; then
-    echo "::warning::진행 중이거나 곧 시작하는 실전 회차가 있지만 배포를 이어 갑니다(GATE_MODE=warn): $json. 감독 연결이 잠깐 끊겼다 자동으로 다시 붙고, 서버 추론 회차는 상시 저장 버퍼의 최대 10초 분 사진을 잃을 수 있습니다. 다시 막으려면 저장소 변수 PAIR_DEPLOY_GATE=block"
+    echo "::warning::진행 중이거나 곧 시작하는 실전 회차가 있지만 배포를 이어 갑니다(GATE_MODE=warn): $json. 감독 연결이 잠깐 끊겼다 자동으로 다시 붙고, 서버 추론 회차는 상시 저장 버퍼의 최대 10초 분 사진을 잃을 수 있습니다. 다시 막으려면 저장소 변수 PAIR_DEPLOY_GATE 를 지우거나 block 으로"
   elif [ -n "$json" ]; then
     log "진행 중인 실전 회차가 없습니다 ($json)"
   else
@@ -163,8 +164,8 @@ warn_live_sessions() { # active color
   fi
 }
 
-# GATE_MODE=block 일 때: 진행 중이거나 곧 시작하는 실전 회차가 없을 때만 통과한다. 백엔드·프런트 배포가 같이 쓴다(감독 WebSocket 은 옮길 수 없어 끊긴다)
-# 종료 코드: 3 회차가 끝나지 않음, 4 확인 못함(옛 버전 등), 5 받는 색이 비정상. GATE_MODE=warn(기본)이면 알리기만 하고 항상 통과한다
+# GATE_MODE=block(기본) 일 때: 진행 중이거나 곧 시작하는 실전 회차가 없을 때만 통과한다. 백엔드·프런트 배포가 같이 쓴다(감독 WebSocket 은 옮길 수 없어 끊긴다)
+# 종료 코드: 3 회차가 끝나지 않음, 4 확인 못함(옛 버전 등), 5 받는 색이 비정상. GATE_MODE=warn 이면 알리기만 하고 항상 통과한다
 require_no_live_session() { # active color
   local active=$1 rc
   if [ "$GATE_MODE" != block ]; then warn_live_sessions "$active"; return 0; fi

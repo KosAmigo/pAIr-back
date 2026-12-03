@@ -100,6 +100,7 @@ final class BlueprintService {
         if (b.code() == null || !CODE.matcher(b.code()).matches()) bad.add("code 는 영문 소문자와 하이픈만 쓴 짧은 이름이어야 합니다");
         if (b.facts().size() < 3) bad.add("사실 목록(facts)이 3개 이상 있어야 합니다");
         bad.addAll(multiSentenceFacts(b));
+        bad.addAll(LanguageRuleService.apiNameProblems(b.api()));
         if (b.flaws().isEmpty() || b.flaws().stream().anyMatch(f -> blank(f.what()) || blank(f.where()) || blank(f.caughtBy()))) {
             bad.add("숨은 결함(flaws)이 1개 이상 있어야 하고 what·where·caughtBy 가 모두 있어야 합니다");
         }

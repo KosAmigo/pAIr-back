@@ -66,6 +66,7 @@ A rule that nothing enforces is only advice. When a mistake repeats, enforce it 
 | --- | --- |
 | Package folders and class-name suffixes | `PackageRulesConfig` (build, startup, `ArchitectureTest`) |
 | Spring-context tests carry `@Tag("slow")` | `ArchitectureTest` |
+| `@Scheduled` jobs carry `@SchedulerLock` (per-server jobs go in `PER_SERVER_JOBS` with a reason) | `ArchitectureTest` |
 | Flyway file name `V<n>__snake.sql`, unique number | `MigrationFilesTest` |
 | No duplicate import line | `SourceHygieneTest` |
 | No field `@Autowired` (constructor injection) | `SourceHygieneTest` |

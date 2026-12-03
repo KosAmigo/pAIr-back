@@ -28,6 +28,9 @@ public class Task {
     /** OPEN 응시 가능 / CLOSED 목록에만 보이고 응시 막힘 / HIDDEN 숨김(검수 대기) */
     public enum Status { OPEN, CLOSED, HIDDEN }
 
+    /** CODE 개발 과제 / DOC 비개발 과제(기획안 문서와 문항이 한 과제에 같이 들어 있다) */
+    public enum Format { CODE, DOC }
+
     @Id
     @Column(name = "task_id")
     private Long id;

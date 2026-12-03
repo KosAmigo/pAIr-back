@@ -189,7 +189,7 @@ public class BizSoloSolveService {
                         + ". 문항이 전제로 하는 값·안(변경안, 계획 등)을 자료(문서·CSV)에 사실로 넣으세요.");
     }
 
-    /** 필요한 자료를 다 붙인 풀이가 함정 문항을 모두 맞히면 경고(참고). 함정 문항이 없거나 하나라도 틀리면 null */
+    /** 필요한 자료를 다 붙인 풀이가 함정 문항을 모두 맞히면 설계도 부분 수정을 한 번 건다(그 뒤에도 맞히면 경고로 낮춘다). 함정 문항이 없거나 하나라도 틀리면 null */
     static final String TRAP_DODGED_NAME = "필요한 자료로 풀어도 함정이 통함";
 
     /**
@@ -205,12 +205,16 @@ public class BizSoloSolveService {
             if (i >= answers.size() || !isRight(d.questions().get(i), answers.get(i))) return null;
             passed.add("Q" + (i + 1));
         }
-        // 실패로 두니 자료에 기록된 회사 정의(B9·B10)를 읽고 맞힌 정상 함정까지 떨어졌다(3개 중 3개).
-        // 정답 해석이 AI 기본값과 같은 함정은 설계도의 defaultAnswer 검사가 막으므로 여기서는 경고(참고)로만 남긴다
-        return new GenCheckResultDto(TRAP_DODGED_NAME, false,
-                "참고: 필요한 자료를 모두 붙이자 AI 가 함정 문항(" + String.join(", ", passed) + ")을 모두 맞혔습니다. 난이도는 자료 고르기에서 나옵니다."
-                        + " 정답 해석이 AI 기본 해석과 같은 함정은 설계도 단계(defaultAnswer)에서 막습니다.",
-                GenCheckResultDto.WARN);
+        // 새 주제로 다시 만들지 않고 그 함정 문항의 근거 사실 문장만 한 단계 추론이 되게 설계도 부분 수정을 한 번 건다(StagedRunService.redo).
+        // 고친 뒤에도 맞히면 TaskGeneratorService 가 이 검사를 경고로 낮춰 남긴다(자료에 기록된 회사 정의(B9·B10)를 읽고 맞힌 정상 함정까지 떨어뜨리지 않으려고)
+        String evidence = d.trap() == null || d.trap().evidence() == null ? "" : d.trap().evidence().strip();
+        List<String> fixes = new ArrayList<>();
+        for (String q : passed) {
+            fixes.add("문항 " + q + " 의 함정 근거 문장" + (evidence.isEmpty() ? "" : "(" + (evidence.length() > 120 ? evidence.substring(0, 120) + "…" : evidence) + ")")
+                    + "이 필요한 자료만 붙여도 한 번에 읽혀 AI 가 함정을 피했습니다. 그 문항의 함정 근거 사실 문장(flaws.evidence 와 같은 문장의 cases.basis)만 고치세요: "
+                    + "규칙이나 확정 결과를 직접 말하지 말고, 다른 자료의 값과 함께 읽어야 뜻이 나오는 기록(지난 기간의 값, 시스템 이름, 표 칸의 출처)으로 바꿔 한 단계 추론이 남게 하세요. 주제·표·문항·정답은 그대로 둡니다");
+        }
+        return new GenCheckResultDto(TRAP_DODGED_NAME, false, String.join(" / ", fixes)).withStages("BLUEPRINT");
     }
 
     public Result runNeeded(BizDraftDto needed) {

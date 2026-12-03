@@ -132,7 +132,7 @@ final class OutputCaseService {
         }
         List<Command> commands = nz(l.commands()).stream().filter(java.util.Objects::nonNull)
                 .map(c -> new Command(c.name() == null ? null : c.name().strip(), c.kind(), c.args(), c.method() == null ? null : c.method().strip(),
-                        c.kind() == Kind.ACTION ? null : c.output(), c.output() == Output.LIST ? c.order() : null)).toList();
+                        c.kind() == Kind.ACTION ? null : c.output(), c.output() == Output.LIST || c.output() == Output.STRING ? c.order() : null)).toList();
         return new CommandListDto(orNull(l.className()), javaImport, orNull(l.pythonModule()), orNull(l.cppHeader()), dateHeader,
                 orNull(l.cppDateType()), orNull(l.cppDateTimeType()), nz(l.constructorArgs()), commands);
     }
@@ -158,6 +158,8 @@ final class OutputCaseService {
         }
         if (nz(b.api()).isEmpty()) bad.add("공개 API(api)가 있어야 합니다");
         bad.addAll(commandProblems(o.commandList(), b.api()));
+        bad.addAll(stringOrderProblems(o));
+        bad.addAll(otherRuleProblems(b));
         bad.addAll(casePlanProblems(o, b, minutes));
         return bad.stream().distinct().toList();
     }
@@ -191,7 +193,7 @@ final class OutputCaseService {
         Set<String> commanded = new HashSet<>();
         for (Command c : list.commands()) {
             commanded.add(c.method());
-            if (c.kind() == Kind.QUERY && c.output() == Output.LIST) bad.addAll(orderProblems(c));
+            if (c.kind() == Kind.QUERY && ordered(c)) bad.addAll(orderProblems(c));
             Signature s = methods.get(c.method());
             if (s == null) {
                 bad.add("명령 " + c.name() + " 이 부르는 메서드 " + c.method() + " 가 api 에 없습니다");
@@ -215,6 +217,45 @@ final class OutputCaseService {
         methods.values().stream().filter(Signature::added).filter(s -> !commanded.contains(s.method()))
                 .forEach(s -> bad.add("추가 메서드 " + s.method() + " 를 부르는 명령이 명령 목록에 없습니다(응시자가 만든 기능을 사례가 확인할 수 없음)"));
         return bad;
+    }
+
+    /**
+     * M1(정답 규칙을 그럴듯한 다른 규칙과 가를 수 있다): 숨은 결함마다 다른 규칙(wrongAnswer: 반올림 대 버림, 합계 올림 대 항목별 올림 …)을 적고,
+     * 그 규칙과 정답의 출력이 갈리는 숨은 사례(separatedBy, required_·optional_)를 가리켜야 한다. 공개 예시는 응시자가 보니 가르는 사례가 될 수 없다
+     */
+    static List<String> otherRuleProblems(BlueprintDto b) {
+        List<String> bad = new ArrayList<>();
+        Set<String> hidden = new HashSet<>();
+        for (var c : nz(b.cases())) if (c.name() != null && !c.name().startsWith(OutputCaseDto.SAMPLE)) hidden.add(c.name().strip());
+        for (var f : nz(b.flaws())) {
+            if (f.wrongAnswer() == null || f.wrongAnswer().isBlank()) {
+                bad.add("결함 '" + f.what() + "' 에 그럴듯한 다른 규칙(wrongAnswer)이 없습니다. 정답 규칙과 다른 규칙(반올림 대 버림, 합계 올림 대 항목별 올림, 상한 먼저 대 나중, 이상 대 초과 등)을 적으세요");
+            } else if (f.separatedBy() == null || !hidden.contains(f.separatedBy().strip())) {
+                bad.add("결함 '" + f.what() + "' 의 다른 규칙(" + f.wrongAnswer() + ")과 정답의 출력이 갈리는 숨은 사례가 필요합니다: separatedBy 는 required_ 나 optional_ 사례의 name 이어야 합니다");
+            }
+        }
+        return bad;
+    }
+
+    /**
+     * 순서 문장과 순서 확인 대상인 명령: 목록(LIST)이거나, 여러 항목을 이은 문자열(STRING)이라 설계도가 순서를 적은 것.
+     * LIST 는 순서가 필수이고, STRING 은 order 가 있을 때만 대상이다(없으면 stringOrderProblems 가 사례 계획에서 걸러 낸다)
+     */
+    static boolean ordered(Command c) {
+        return c.kind() == Kind.QUERY && (c.output() == Output.LIST || (c.output() == Output.STRING && c.order() != null));
+    }
+
+    /**
+     * 여러 항목을 ";" 로 이은 문자열을 출력하는데 order 가 없는 STRING 명령(사례 계획의 기대 출력에 ";" 로 이은 줄이 있을 때). 순서를 안 적으면 응시자가 순서를 알 수 없다(M1)
+     */
+    static List<String> stringOrderProblems(DevOutputBlueprintDto o) {
+        CommandListDto list = normalized(o.commandList());
+        if (list == null) return List.of();
+        boolean joined = nz(o.plans()).stream().anyMatch(p -> p.expected() != null && p.expected().contains(";"));
+        if (!joined) return List.of();
+        List<String> strings = nz(list.commands()).stream().filter(c -> c.kind() == Kind.QUERY && c.output() == Output.STRING && c.order() == null).map(Command::name).toList();
+        if (strings.isEmpty()) return List.of();
+        return List.of("사례 계획의 기대 출력에 \";\" 로 이은 여러 항목이 있는데 STRING 명령 " + strings + " 에 order 가 없습니다. 여러 항목을 한 줄로 잇는 출력은 order(by, VALUE_* 이면 tie)를 적어야 합니다. 순서는 코드가 요구사항에 한 문장으로 적습니다");
     }
 
     /** 목록을 출력하는 명령은 순서 칸(order)이 있어야 하고, 값 순이면 같을 때의 기준(tie)도 있어야 한다. 요구사항 문장과 정답 출력 확인을 코드가 하므로 AI 가 글로 적지 않는다 */
@@ -265,7 +306,7 @@ final class OutputCaseService {
             if (lines.size() != queries.size()) continue;
             for (int i = 0; i < lines.size(); i++) {
                 Command c = queries.get(i);
-                if (c.output() != Output.LIST || c.order() == null || c.order().by() == null || c.order().by() == OrderBy.INPUT) continue;
+                if (!ordered(c) || c.order() == null || c.order().by() == null || c.order().by() == OrderBy.INPUT) continue;
                 String problem = orderBroken(c, lines.get(i));
                 if (problem != null) bad.add("사례 " + oc.name() + " 의 " + c.name() + " 출력 `" + clip(lines.get(i)) + "` " + problem);
             }
@@ -277,7 +318,7 @@ final class OutputCaseService {
 
     private static String orderBroken(Command c, String line) {
         if (line.equals("-") || line.equals("ERROR")) return null;
-        List<String> items = java.util.Arrays.stream(line.split(",")).map(String::strip).filter(x -> !x.isEmpty()).toList();
+        List<String> items = java.util.Arrays.stream(line.split("[,;]")).map(String::strip).filter(x -> !x.isEmpty()).toList();
         if (items.size() < 2) return null;
         OrderBy by = c.order().by();
         if (by == OrderBy.NAME) {
@@ -475,6 +516,17 @@ final class OutputCaseService {
         return new Outputs(true, null, out, failed);
     }
 
+    /**
+     * 설계도가 계획한 기대 결과(" / " 로 이은 줄)를 출력 규칙의 모양으로 바꾼다: 목록은 쉼표로 잇고 대괄호가 없다.
+     * 대괄호로 싼 줄은 대괄호를 벗기고 쉼표 뒤 공백을 지운다. 값 자체는 건드리지 않는다
+     */
+    static String plannedLines(String want) {
+        return String.join("\n", java.util.Arrays.stream(want.split("\\s*/\\s*")).map(String::strip).map(line -> {
+            if (line.length() >= 2 && line.startsWith("[") && line.endsWith("]")) return line.substring(1, line.length() - 1).strip().replaceAll(",\\s+", ",");
+            return line;
+        }).toList());
+    }
+
     /** OutputCases 비교 규칙과 같게: 줄 끝 공백, 마지막 빈 줄, CRLF 는 무시. 저장하는 .out 은 끝에 줄바꿈 하나 */
     static String normalize(String s) {
         return String.join("\n", s.replace("\r\n", "\n").lines().map(String::stripTrailing).toList()).stripTrailing();
@@ -558,7 +610,7 @@ final class OutputCaseService {
         }
         out.add("출력 형식: 조회 명령마다 한 줄을 출력합니다. 정수는 그대로, 참거짓은 true 또는 false, 여러 값은 쉼표로 잇고(A,B,C), 값이 없으면 - 입니다. "
                 + "날짜는 YYYY-MM-DD, 날짜와 시각은 YYYY-MM-DDTHH:MM 입니다. 명령이 오류로 끝나거나 모르는 명령이면 그 줄에 ERROR 를 출력하고 다음 명령을 계속합니다.");
-        list.commands().stream().filter(c -> c.kind() == Kind.QUERY && c.output() == Output.LIST && c.order() != null && c.order().by() != null)
+        list.commands().stream().filter(c -> ordered(c) && c.order() != null && c.order().by() != null)
                 .forEach(c -> out.add(orderSentence(c)));
         int n = 0;
         for (var c : cases) {

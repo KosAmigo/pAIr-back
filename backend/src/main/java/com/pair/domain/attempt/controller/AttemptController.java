@@ -21,6 +21,7 @@ import com.pair.domain.attempt.dto.CheckpointLabelRequest;
 import com.pair.domain.attempt.dto.StartAttemptRequest;
 import com.pair.domain.attempt.dto.SaveFileRequest;
 import com.pair.domain.attempt.dto.ChatRequest;
+import com.pair.domain.attempt.dto.RunRequest;
 import com.pair.domain.attempt.dto.FollowUpRequest;
 import com.pair.domain.attempt.dto.TurnResponse;
 import com.pair.domain.attempt.dto.EditDecisionRequest;
@@ -39,6 +40,7 @@ import com.pair.infra.sandbox.CodeRunner;
 import com.pair.infra.sandbox.JavaDiagnostics;
 import com.pair.domain.task.service.TaskCatalogService;
 import com.pair.domain.task.dto.TaskDefDto;
+import com.pair.global.error.ApiExceptionHandler;
 import com.pair.global.security.CurrentUser;
 import com.pair.domain.task.repository.TaskDefRepository;
 
@@ -167,6 +169,7 @@ public class AttemptController {
         ai.put("contextChars", lim == null ? chatAttachments.defaultMaxChars() : lim.contextChars());
         m.put("aiLimits", ai);
         m.put("files", store.readFiles(id).keySet());
+        m.put("readOnlyFiles", attempts.readOnlyFiles(id));
         var edits = attempts.edits(id);
         var attached = chatAttachments.views(Long.parseLong(id));
         m.put("turns", store.turns(id).stream().map(t -> view(a, t, edits.getOrDefault(t.turn(), List.of()), attached)).toList());
@@ -228,8 +231,8 @@ public class AttemptController {
     }
 
     @PostMapping("/attempts/{id}/run")
-    public CodeRunner.RunResult run(@PathVariable String id) {
-        return attempts.run(id);
+    public CodeRunner.RunResult run(@PathVariable String id, @RequestBody(required = false) RunRequest req) {
+        return attempts.run(id, req == null ? null : req.cases());
     }
 
     @PostMapping("/attempts/{id}/chat")
@@ -283,8 +286,7 @@ public class AttemptController {
                 emitter.complete();
             } catch (Exception e) {
                 try {
-                    String msg = e.getMessage() == null ? e.toString() : e.getMessage();
-                    emitter.send(org.springframework.web.servlet.mvc.method.annotation.SseEmitter.event().name("error").data(Map.of("message", msg)));
+                    emitter.send(org.springframework.web.servlet.mvc.method.annotation.SseEmitter.event().name("error").data(ApiExceptionHandler.streamError(e)));
                     emitter.complete();
                 } catch (Exception ignored) {
                     emitter.completeWithError(e);

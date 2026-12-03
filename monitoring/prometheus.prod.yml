@@ -7,6 +7,12 @@ global:
 rule_files:
   - /etc/prometheus/alerts.yml
 
+# 울린 경고를 Alertmanager 로 보내고, Alertmanager 가 Slack 으로 보낸다 (alertmanager.yml)
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
 scrape_configs:
   # 블루·그린 둘 다 읽는다. 꺼 둔 색은 up=0 으로 보이지만 경고 규칙에 up 을 쓰는 것이 없어 영향이 없다.
   # 두 색이 같이 떠 있는 동안(드레인, 최대 7분)은 DB 에서 세는 지표(pair_grading_pending 등)가 두 번 나온다
