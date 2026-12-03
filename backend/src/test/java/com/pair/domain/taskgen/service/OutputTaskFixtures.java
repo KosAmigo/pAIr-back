@@ -60,11 +60,17 @@ final class OutputTaskFixtures {
 
             public class OrderCheckout {
                 private final List<long[]> items = new ArrayList<>();
+                private final List<String> names = new ArrayList<>();
                 private final RewardPolicy policy = new RewardPolicy();
 
                 public void addItem(String name, long price, long quantity) {
                     if (price < 0 || quantity <= 0) throw new IllegalArgumentException(name);
                     items.add(new long[] {price, quantity});
+                    names.add(name);
+                }
+
+                public List<String> itemNames() {
+                    return new ArrayList<>(names);
                 }
 
                 public long points() {

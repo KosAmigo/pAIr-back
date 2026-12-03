@@ -38,9 +38,26 @@ class LanguageStyleServiceTest {
     @Test
     void goodCppPasses() {
         var cpp = draft(new FileDraft("src/shop/order.h", "#pragma once\n#include <map>\n#include <string>\nstruct Order { long long amount; };\nlong long total(const std::map<std::string, long long>& prices, const std::string& name, long long n);\n"),
-                new FileDraft("src/shop/order.cpp", "#include \"shop/order.h\"\nlong long total(const std::map<std::string, long long>& prices, const std::string& name, long long n) { return prices.at(name) * n; }\nstatic void f() { for (const auto& p : prices) {} }  // new delete in comment\nstruct S { S(const S&) = delete; };\n"));
+                new FileDraft("src/shop/order.cpp", "#include \"shop/order.h\"\nusing namespace std;\nlong long total(const map<string, long long>& prices, const string& name, long long n) { return prices.at(name) * n; }\nstatic void f() { for (const auto& p : prices) {} }  // new delete in comment\nstruct S { S(const S&) = delete; };\n"));
         var r = LanguageStyleService.check(JAVA, cpp);
         assertThat(r.ok()).as(r.detail()).isTrue();
+    }
+
+    @Test
+    void stdQualifiedCppBodyAndUsingInHeaderAreWarned() {
+        var cpp = draft(new FileDraft("src/shop/order.h", "#pragma once\n#include <string>\nusing namespace std;\nstd::string label();\n"),
+                new FileDraft("src/shop/order.cpp", "#include \"shop/order.h\"\nstd::string label() { return std::string(\"a\"); }\n"));
+        var r = LanguageStyleService.check(JAVA, cpp);
+        assertThat(r.ok()).isFalse();
+        assertThat(r.detail()).contains("order.h: 헤더에는 using namespace").contains("order.cpp: .cpp 는 include 아래에 using namespace std;");
+    }
+
+    @Test
+    void cppWithoutUsingNamespaceStdIsWarned() {
+        var cpp = draft(new FileDraft("src/shop/order.cpp", "#include \"shop/order.h\"\nstring label() { return \"a\"; }\n"));
+        var r = LanguageStyleService.check(JAVA, cpp);
+        assertThat(r.ok()).isFalse();
+        assertThat(r.detail()).contains("using namespace std; 한 줄을 둡니다");
     }
 
     @Test

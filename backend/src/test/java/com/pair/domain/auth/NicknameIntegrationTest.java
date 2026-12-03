@@ -97,7 +97,8 @@ class NicknameIntegrationTest extends BearerIntegrationTest {
         String email = email();
         AuthTestSupport.prepareMail(mail);
         auth.requestEmailVerification(email);
-        return auth.signup(new SignupRequest("닉네임", email, "password123", AuthTestSupport.sentCode(mail), nickname));
+        return auth.signup(new SignupRequest("닉네임", email, "password123", AuthTestSupport.sentCode(mail), nickname,
+                AuthTestSupport.LEGAL_VERSION, AuthTestSupport.LEGAL_VERSION));
     }
 
     private static String email() {

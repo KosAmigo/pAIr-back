@@ -65,4 +65,19 @@ class ChatRateLimitServiceTest {
         assertThatThrownBy(() -> new ChatRateLimitService(clock, 0, 300)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new ChatRateLimitService(clock, 10, 0)).isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void 답을_못_받은_질문은_되돌리면_횟수와_전체_한도에서_빠진다() {
+        var limiter = new ChatRateLimitService(clock, 2, 2);
+        var first = limiter.check("user:1");
+        limiter.check("user:1");
+        assertThatThrownBy(() -> limiter.check("user:1")).isInstanceOf(TooManyChatsException.class);
+
+        limiter.refund("user:1", first);
+        assertThatCode(() -> limiter.check("user:1")).doesNotThrowAnyException();
+        // 1분이 지나 이미 빠진 기록을 되돌려도 오류 없이 넘어간다
+        clock.advance(Duration.ofSeconds(61));
+        assertThatCode(() -> limiter.refund("user:1", first)).doesNotThrowAnyException();
+        assertThatCode(() -> limiter.refund("user:none", first)).doesNotThrowAnyException();
+    }
 }
