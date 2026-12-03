@@ -42,7 +42,8 @@ public class AttemptOwnerInterceptor implements HandlerInterceptor {
             BASE + "/chat", BASE + "/chat/stream", BASE + "/attachments/{attachmentId}", BASE + "/edits",
             BASE + "/questions", BASE + "/questions/{questionId}/answer",
             BASE + "/materials", BASE + "/materials/file", BASE + "/materials/pages",
-            BASE + "/submit", BASE + "/followups", BASE + "/summary");
+            BASE + "/submit", BASE + "/followups", BASE + "/summary",
+            BASE + "/language");
 
     private final AttemptRepository records;
     private final CurrentUserResolver currentUser;
