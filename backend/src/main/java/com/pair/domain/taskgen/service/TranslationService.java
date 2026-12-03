@@ -57,11 +57,12 @@ public class TranslationService {
             C++ 규칙: C++20 이고 테스트는 GoogleTest(#include <gtest/gtest.h>)의 TEST(스위트, 케이스)입니다. main() 을 쓰지 않습니다(gtest_main 이 붙습니다). 시작 코드는 src/<패키지>/x.h(#pragma once)와 x.cpp,
             테스트는 test/<패키지>/x_test.cpp 이고 Java 테스트 클래스 하나마다 파일 하나, 스위트 이름은 Java 테스트 클래스 이름입니다. include 는 #include "<패키지>/x.h" 꼴입니다.
             정답에서 .cpp 의 함수·생성자 선언(이름, 매개변수 타입)을 바꾸면 짝이 되는 .h 도 같은 묶음에 넣습니다(.cpp 만 내면 헤더와 안 맞아 컴파일되지 않습니다). 선언을 바꾸지 않으면 .cpp 정의를 시작 코드 헤더의 선언 그대로 씁니다.
-            모든 .cpp 가 한 실행 파일로 함께 컴파일되므로 파일 안에서만 쓰는 함수·상수는 익명 namespace 나 static 으로 둡니다. 금액은 long long, 목록·맵은 std::vector·std::map, 레코드는 struct + operator==,
+            모든 .cpp 가 한 실행 파일로 함께 컴파일되므로 파일 안에서만 쓰는 함수·상수는 익명 namespace 나 static 으로 둡니다. 금액은 long long, 목록·맵은 vector·map, 레코드는 struct + operator==,
+            std 표기: 모든 .cpp(테스트 파일 포함)는 #include 들 바로 아래에 using namespace std; 한 줄을 두고 본문에서 std:: 를 쓰지 않습니다(vector, string, to_string, invalid_argument 처럼 씁니다). 헤더(.h)에는 using namespace 를 쓰지 않고 std::vector, std::string 처럼 std:: 를 그대로 붙입니다.
             날짜는 (y, m, d) 를 가진 직접 만든 struct 이고, 시각은 (y, m, d, h, min) 을 가진 직접 만든 struct 입니다.
             날짜 계산(더하기·빼기·요일·월말·영업일)은 std::chrono 달력 연산(year_month, year_month_day 의 operator/, sys_days 산술, 월 더하기)을 쓰지 않고, 정수 일수(1970-01-01부터 며칠)로 바꾸는 직접 만든 작은 함수(daysFromCivil·civilFromDays 꼴)로 계산합니다.
             이 컴파일러에서는 chrono 달력 연산이 컴파일되지 않습니다.
-            C++ 다운 코드로 씁니다: vector·map·string 같은 큰 인자는 const& 로 받고(값만 읽을 때), 컨테이너는 STL 을 쓰며 반복은 range-for 를 씁니다. new·delete 를 직접 쓰지 않습니다(값 타입이나 std::vector 를 씁니다).
+            C++ 다운 코드로 씁니다: vector·map·string 같은 큰 인자는 const& 로 받고(값만 읽을 때), 컨테이너는 STL 을 쓰며 반복은 range-for 를 씁니다. new·delete 를 직접 쓰지 않습니다(값 타입이나 vector 를 씁니다).
             getTotal() 같은 Java식 getter 를 만들지 말고 struct 의 멤버나 total() 처럼 이름만 씁니다. 테스트가 부르는 함수·클래스 이름은 원본과 같은 이름(대소문자·밑줄 변환만)이어야 합니다.""";
 
     /** 출력 비교형: 클래스만 옮긴다. Main 과 사례는 서버가 만들고, 같은 입력에서 Java 와 같은 출력이 나와야 한다 */
@@ -72,7 +73,7 @@ public class TranslationService {
             규칙:
             - 클래스만 옮깁니다. 진입 파일(Main), 사례 파일은 쓰지 않습니다. 시작 코드는 files, 정답은 solution(바뀐 src 파일 전체)으로 옮깁니다. 다른 풀이와 오답은 옮기지 않습니다.
             - 아래 [Main 이 부르는 모양]을 정확히 지킵니다: 파일 경로, 클래스 이름, 생성자 인자, 메서드 이름과 인자 타입, 반환 타입. 어기면 Main 과 함께 컴파일되지 않습니다.
-            - 시작 코드는 원본과 같은 결함을 같은 방식으로 갖습니다. 결함을 고치거나 새 결함을 만들지 않습니다. 원본 시작 코드에서 예외(UnsupportedOperationException "TODO")만 던지는 아직 만들지 않은 기능은 번역 시작 코드에서도 몸체 첫 문장에서 예외를 던집니다(Python raise NotImplementedError("TODO"), C++ throw std::logic_error("TODO"); 와 #include <stdexcept>). 빈 목록·0·기본값을 돌려주게 채우지 않습니다(Main 이 그 줄에 ERROR 를 내야 원본과 같습니다).
+            - 시작 코드는 원본과 같은 결함을 같은 방식으로 갖습니다. 결함을 고치거나 새 결함을 만들지 않습니다. 원본 시작 코드에서 예외(UnsupportedOperationException "TODO")만 던지는 아직 만들지 않은 기능은 번역 시작 코드에서도 몸체 첫 문장에서 예외를 던집니다(Python raise NotImplementedError("TODO"), C++ throw logic_error("TODO"); 와 #include <stdexcept>). 빈 목록·0·기본값을 돌려주게 채우지 않습니다(Main 이 그 줄에 ERROR 를 내야 원본과 같습니다).
             - 정답은 Java 정답과 같은 출력을, 시작 코드는 Java 시작 코드와 같은 출력(같은 입력에서 같은 값으로 틀림, 같은 ERROR)을 냅니다.
             - 출력에 보이는 목록의 순서는 Java 와 같게 합니다(정렬 기준, 넣은 순서 유지). 순서 없는 모음(Python set, C++ unordered_map·unordered_set)의 순서를 출력에 쓰지 않습니다.
             - 원본 이름이 그 언어의 예약어(C++ register·delete·default·new·union, Python pass·from·global·lambda 등)라 쓸 수 없으면 끝에 밑줄 하나만 붙입니다(register → register_). Main 이 부르는 메서드 이름은 바꾸지 않습니다.
@@ -92,7 +93,8 @@ public class TranslationService {
     private static final String CPP_OUTPUT_RULES = """
             C++ 규칙: C++20 이고 main() 을 쓰지 않습니다(서버가 만든 main.cpp 가 있습니다). 클래스는 src/<패키지>/x.h(#pragma once)와 x.cpp 이고, include 는 #include "<패키지>/x.h" 꼴입니다. Main 이 부르는 클래스는 namespace 없이 전역에 둡니다.
             정답·다른 풀이·오답에서 .cpp 의 함수·생성자 선언(이름, 매개변수 타입)을 바꾸면 짝이 되는 .h 도 같은 묶음에 넣습니다. 선언을 바꾸지 않으면 .cpp 정의를 시작 코드 헤더의 선언 그대로 씁니다.
-            모든 .cpp 가 한 실행 파일로 함께 컴파일되므로 파일 안에서만 쓰는 함수·상수는 익명 namespace 나 static 으로 둡니다. 금액은 long long, 목록·맵은 std::vector·std::map, 레코드는 struct + operator== 입니다.
+            모든 .cpp 가 한 실행 파일로 함께 컴파일되므로 파일 안에서만 쓰는 함수·상수는 익명 namespace 나 static 으로 둡니다. 금액은 long long, 목록·맵은 vector·map, 레코드는 struct + operator== 입니다.
+            std 표기: 모든 .cpp 는 #include 들 바로 아래에 using namespace std; 한 줄을 두고 본문에서 std:: 를 쓰지 않습니다(vector, string, to_string, logic_error 처럼 씁니다). 헤더(.h)에는 using namespace 를 쓰지 않고 std::vector, std::string 처럼 std:: 를 그대로 붙입니다.
             날짜는 날짜 헤더의 struct(멤버 int y, m, d 순서), 시각은 struct(멤버 int y, m, d, h, min 순서)이고 Main 이 집합 초기화({y, m, d})로 만듭니다. 원본에 날짜 헤더 파일이 없으면 [Main 이 부르는 모양]의 경로에 만들어 files 에 넣습니다.
             날짜 계산(더하기·빼기·요일·월말·영업일)은 std::chrono 달력 연산(year_month, year_month_day 의 operator/, sys_days 산술, 월 더하기)을 쓰지 않고, 정수 일수(1970-01-01부터 며칠)로 바꾸는 직접 만든 작은 함수(daysFromCivil·civilFromDays 꼴)로 계산합니다. 이 컴파일러에서는 chrono 달력 연산이 컴파일되지 않습니다.
             C++ 다운 코드로 씁니다: vector·map·string 같은 큰 인자는 const& 로 받고(값만 읽을 때), 반복은 range-for 를 씁니다. new·delete 를 직접 쓰지 않습니다. getTotal() 같은 Java식 getter 를 만들지 않습니다(Main 이 부르는 메서드 이름은 Java 그대로).""";
@@ -214,7 +216,7 @@ public class TranslationService {
         }
         return LanguageRuleService.RULES_TABLE
                 .replace(testRow, "| Main | src/Main.java (서버가 만듦) | src/main.py (서버가 만듦) | src/main.cpp (서버가 만듦) |")
-                .replace(exceptionRow, "| 예외 | 아직 만들지 않은 기능의 틀만 | 같음(NotImplementedError) | 같음(std::logic_error) |");
+                .replace(exceptionRow, "| 예외 | 아직 만들지 않은 기능의 틀만 | 같음(NotImplementedError) | 같음(logic_error) |");
     }
 
     /** Python 모듈·C++ 헤더 경로를 Java 패키지에서 정한 명령 목록(비어 있으면 패키지.snake_case 이름, 패키지/snake_case.h) */
