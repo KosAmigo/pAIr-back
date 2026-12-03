@@ -8,6 +8,8 @@ import com.pair.domain.taskgen.dto.CommandListDto;
 import com.pair.domain.taskgen.dto.CommandListDto.ArgType;
 import com.pair.domain.taskgen.dto.CommandListDto.Command;
 import com.pair.domain.taskgen.dto.CommandListDto.Kind;
+import com.pair.domain.taskgen.dto.CommandListDto.Order;
+import com.pair.domain.taskgen.dto.CommandListDto.OrderBy;
 import com.pair.domain.taskgen.dto.CommandListDto.Output;
 import com.pair.domain.taskgen.dto.DevDraftDto.FileDraft;
 import com.pair.domain.taskgen.dto.DevOutputBlueprintDto;
@@ -45,7 +47,8 @@ final class OutputCaseService {
     static final String ANSWER_RUN_CHECK = "정답으로 기대 출력을 만듦";
     static final String REPRO_CHECK = "기대 출력이 실행마다 같음";
     static final String START_COMPILE_CHECK = "시작 코드가 Main 과 함께 컴파일됨";
-    static final String PLAN_CHECK = "계획한 기대 결과와 실제 출력";
+    static final String ORDER_CHECK = "목록 출력이 정한 순서임";
+    static final String PLAN_CHECK ="계획한 기대 결과와 실제 출력";
 
     private static final Pattern SAMPLE_NAME = Pattern.compile("sample_\\d+");
     private static final Pattern HIDDEN_NAME = Pattern.compile("(required|optional)_\\d+");
@@ -129,7 +132,7 @@ final class OutputCaseService {
         }
         List<Command> commands = nz(l.commands()).stream().filter(java.util.Objects::nonNull)
                 .map(c -> new Command(c.name() == null ? null : c.name().strip(), c.kind(), c.args(), c.method() == null ? null : c.method().strip(),
-                        c.kind() == Kind.ACTION ? null : c.output())).toList();
+                        c.kind() == Kind.ACTION ? null : c.output(), c.output() == Output.LIST ? c.order() : null)).toList();
         return new CommandListDto(orNull(l.className()), javaImport, orNull(l.pythonModule()), orNull(l.cppHeader()), dateHeader,
                 orNull(l.cppDateType()), orNull(l.cppDateTimeType()), nz(l.constructorArgs()), commands);
     }
@@ -188,6 +191,7 @@ final class OutputCaseService {
         Set<String> commanded = new HashSet<>();
         for (Command c : list.commands()) {
             commanded.add(c.method());
+            if (c.kind() == Kind.QUERY && c.output() == Output.LIST) bad.addAll(orderProblems(c));
             Signature s = methods.get(c.method());
             if (s == null) {
                 bad.add("명령 " + c.name() + " 이 부르는 메서드 " + c.method() + " 가 api 에 없습니다");
@@ -211,6 +215,88 @@ final class OutputCaseService {
         methods.values().stream().filter(Signature::added).filter(s -> !commanded.contains(s.method()))
                 .forEach(s -> bad.add("추가 메서드 " + s.method() + " 를 부르는 명령이 명령 목록에 없습니다(응시자가 만든 기능을 사례가 확인할 수 없음)"));
         return bad;
+    }
+
+    /** 목록을 출력하는 명령은 순서 칸(order)이 있어야 하고, 값 순이면 같을 때의 기준(tie)도 있어야 한다. 요구사항 문장과 정답 출력 확인을 코드가 하므로 AI 가 글로 적지 않는다 */
+    static List<String> orderProblems(Command c) {
+        Order o = c.order();
+        if (o == null || o.by() == null) {
+            return List.of("목록을 출력하는 명령 " + c.name() + " 에 order(by: INPUT, NAME, VALUE_DESC, VALUE_ASC)가 있어야 합니다. 목록 순서는 코드가 요구사항에 한 문장으로 적습니다");
+        }
+        boolean value = o.by() == OrderBy.VALUE_DESC || o.by() == OrderBy.VALUE_ASC;
+        if (value && blank(o.tie())) {
+            return List.of("명령 " + c.name() + " 의 order 가 값 순서(" + o.by() + ")이면 값이 같을 때의 기준(tie, 예: \"이름순\")도 적어야 합니다");
+        }
+        return List.of();
+    }
+
+    /** 요구사항 끝에 코드가 넣는 목록 순서 문장 */
+    static String orderSentence(Command c) {
+        Order o = c.order();
+        String how = switch (o.by()) {
+            case INPUT -> "입력된 순서대로";
+            case NAME -> "이름순(문자 순서 오름차순)으로";
+            case VALUE_DESC -> "값이 큰 순서로, 값이 같으면 " + o.tie().strip() + " 으로";
+            case VALUE_ASC -> "값이 작은 순서로, 값이 같으면 " + o.tie().strip() + " 으로";
+        };
+        return "`" + c.name() + "` 결과 목록은 " + how + " 출력합니다.";
+    }
+
+    /**
+     * 정답 실행 출력이 명령 목록의 order 를 지키는지: 사례마다 입력의 조회 명령을 차례로 출력 줄과 맞춰, 이름순은 항목 문자열이 오름차순인지,
+     * 값 순은 항목마다 처음 나오는 수가 내림·오름차순인지 본다(수가 없는 항목이 있으면 확인하지 않는다). 입력순은 확인할 수 없다
+     */
+    static List<String> orderRunProblems(CommandListDto list, List<OutputCaseDto> cases, Map<String, String> outputs) {
+        List<String> bad = new ArrayList<>();
+        Map<String, Command> byName = new LinkedHashMap<>();
+        list.commands().forEach(c -> byName.put(c.name(), c));
+        for (var oc : cases) {
+            String out = outputs.get(oc.name());
+            if (out == null || oc.input() == null) continue;
+            List<Command> queries = new ArrayList<>();
+            for (String raw : oc.input().replace("\r\n", "\n").split("\n")) {
+                String s = raw.strip();
+                if (s.isEmpty() || s.startsWith("#")) continue;
+                List<String> t = tokens(s);
+                Command c = t == null || t.isEmpty() ? null : byName.get(t.getFirst());
+                if (c != null && c.kind() == Kind.QUERY) queries.add(c);
+            }
+            List<String> lines = out.replace("\r\n", "\n").lines().map(String::strip).filter(l -> !l.isEmpty()).toList();
+            if (lines.size() != queries.size()) continue;
+            for (int i = 0; i < lines.size(); i++) {
+                Command c = queries.get(i);
+                if (c.output() != Output.LIST || c.order() == null || c.order().by() == null || c.order().by() == OrderBy.INPUT) continue;
+                String problem = orderBroken(c, lines.get(i));
+                if (problem != null) bad.add("사례 " + oc.name() + " 의 " + c.name() + " 출력 `" + clip(lines.get(i)) + "` " + problem);
+            }
+        }
+        return bad;
+    }
+
+    private static final Pattern FIRST_NUMBER = Pattern.compile("-?\\d[\\d]*(?:\\.\\d+)?");
+
+    private static String orderBroken(Command c, String line) {
+        if (line.equals("-") || line.equals("ERROR")) return null;
+        List<String> items = java.util.Arrays.stream(line.split(",")).map(String::strip).filter(x -> !x.isEmpty()).toList();
+        if (items.size() < 2) return null;
+        OrderBy by = c.order().by();
+        if (by == OrderBy.NAME) {
+            for (int i = 1; i < items.size(); i++) {
+                if (items.get(i - 1).compareTo(items.get(i)) > 0) return "이(가) 이름순(오름차순)이 아닙니다: " + items.get(i - 1) + " 다음에 " + items.get(i);
+            }
+            return null;
+        }
+        List<Double> values = new ArrayList<>();
+        for (String it : items) {
+            Matcher m = FIRST_NUMBER.matcher(it);
+            if (!m.find()) return null;
+            values.add(Double.parseDouble(m.group()));
+        }
+        for (int i = 1; i < values.size(); i++) {
+            boolean wrong = by == OrderBy.VALUE_DESC ? values.get(i - 1) < values.get(i) : values.get(i - 1) > values.get(i);
+            if (wrong) return "이(가) 값 순서(" + by + ")가 아닙니다: " + items.get(i - 1) + " 다음에 " + items.get(i);
+        }
+        return null;
     }
 
     private static List<String> casePlanProblems(DevOutputBlueprintDto o, BlueprintDto b, int minutes) {
@@ -472,6 +558,8 @@ final class OutputCaseService {
         }
         out.add("출력 형식: 조회 명령마다 한 줄을 출력합니다. 정수는 그대로, 참거짓은 true 또는 false, 여러 값은 쉼표로 잇고(A,B,C), 값이 없으면 - 입니다. "
                 + "날짜는 YYYY-MM-DD, 날짜와 시각은 YYYY-MM-DDTHH:MM 입니다. 명령이 오류로 끝나거나 모르는 명령이면 그 줄에 ERROR 를 출력하고 다음 명령을 계속합니다.");
+        list.commands().stream().filter(c -> c.kind() == Kind.QUERY && c.output() == Output.LIST && c.order() != null && c.order().by() != null)
+                .forEach(c -> out.add(orderSentence(c)));
         int n = 0;
         for (var c : cases) {
             if (!c.sample()) continue;

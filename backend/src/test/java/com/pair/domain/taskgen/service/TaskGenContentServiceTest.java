@@ -111,8 +111,8 @@ class TaskGenContentServiceTest {
                 call("WRITING", new BizWritingDto(List.of("요청"), List.of("요구"), List.of(), "후속"), 3),
                 call("QUESTIONS", new BizQuestionsDto(List.of(new BizQuestionsDto.Question("Q1", "결론은?", List.of("가", "나")),
                         new BizQuestionsDto.Question("Q2", "얼마?", List.of()))), 4),
-                call("ANSWER", new BizAnswerDto("채점", List.of(new BizAnswerDto.Key("Q1", List.of(), "", List.of(), List.of()),
-                        new BizAnswerDto.Key("Q2", List.of("10"), "", List.of(), List.of()))), 5),
+                call("ANSWER", new BizAnswerDto("채점", List.of(new BizAnswerDto.Key("Q1", List.of(), "", List.of()),
+                        new BizAnswerDto.Key("Q2", List.of("10"), "", List.of()))), 5),
                 call("FILLER", new FillerDto(List.of(file("자료/b.csv", "a,b"))), 6));
 
         TaskGenContentResponse r = service.summarize(job("BIZ"), calls);

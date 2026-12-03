@@ -558,7 +558,6 @@ final class TaskPromptService {
                 - keys: one per question (id = case name, e.g. Q2). Same number of questions as the blueprint cases. Size: see [Task parameters] at the end.
                 - Short answer: accepted = the blueprint case's expected, checked against the material numbers (first item = the number only, in the unit of the question wording, no commas); calc = a check formula from the materials. For multiple-choice and judgment questions leave accepted and calc empty.
                 - calc: v("자료/file.csv", "column=value;column=value", "column name") is the cell of exactly one matching row. Use only the ASCII operators + - * /, parentheses and round(x, digits) (never −, ×, ÷).
-                - sources: per question ≥ 2 sources (different documents or CSVs, path and page number; for a CSV, pages is ""). The answer needs the sources together.
                 - commonWrongAnswers: for each short answer, 1–2 trapped values (value = number only, reason). They differ from the answer by more than 0.5%. Multiple choice: [].
                 - checklist: Korean markdown with '## 필수 항목' (numbered: conclusion, 3 reasons citing material numbers, the trap-related calculation, the judgment choice and its reason, risks and responses), '## 참고 계산', '## 흔한 함정'.
                 """ + KOREAN_STYLE + "\n[Task parameters]\n" + depth + "\n";

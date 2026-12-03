@@ -333,10 +333,72 @@ final class BizBlueprintService {
     /** 함정 근거 사실(결함 근거 문장 + 문항 사례의 근거 문장) 2개 이상이 문서 한 곳에만 있으면 그 문서 하나만 붙여도 풀린다(기준 M6: 근거는 2개 이상 문서에 나뉨) */
     static final int TRAP_FACTS_SPLIT_MIN = 2;
 
-    static List<String> trapFactProblems(BlueprintDto b) {
+    /** 함정 근거 문장(정규화): 결함 근거와 판단 아닌 문항 사례의 근거 */
+    private static Set<String> trapSentences(BlueprintDto b) {
         Set<String> trap = new LinkedHashSet<>();
         nz(b.flaws()).forEach(f -> trap.add(GenTextService.norm(f.evidence())));
         nz(b.cases()).stream().filter(c -> !c.judgment()).forEach(c -> trap.add(GenTextService.norm(c.basis())));
+        return trap;
+    }
+
+    /**
+     * 부분 수정이 못 고친 설계도 문제 중 코드가 고칠 수 있는 것을 고친다(내용을 새로 쓰지 않고 자리만 옮긴다).
+     * 함정 사실이 한 문서에 몰림 → 결함 근거 사실 하나를 다른 필요한 문서로 옮김, 필요한 묶음 초과 → 사실 근거가 없는 문서를 관련 적은 자료로 내림.
+     * 고칠 게 없으면 같은 설계도를 돌려준다
+     */
+    static BlueprintDto codeFixed(BlueprintDto b, int minutes) {
+        return trimNeeded(spreadTrapFacts(b), minutes);
+    }
+
+    private static BlueprintDto spreadTrapFacts(BlueprintDto b) {
+        if (trapFactProblems(b).isEmpty()) return b;
+        Set<String> trap = trapSentences(b);
+        String crowded = nz(b.facts()).stream().filter(f -> f.place() != null && trap.contains(GenTextService.norm(f.text()))).map(BlueprintDto.Fact::place).findFirst().orElse(null);
+        List<String> docs = nz(b.docs()).stream().map(BlueprintDto.Doc::path).filter(p -> !p.equals(crowded)).toList();
+        String target = docs.stream().filter(p -> nz(b.neededFiles()).contains(p)).findFirst().orElse(docs.isEmpty() ? null : docs.getFirst());
+        if (crowded == null || target == null) return b;
+        Set<String> evidence = new LinkedHashSet<>();
+        nz(b.flaws()).forEach(f -> evidence.add(GenTextService.norm(f.evidence())));
+        List<BlueprintDto.Fact> facts = new ArrayList<>(b.facts());
+        for (int i = 0; i < facts.size(); i++) {
+            BlueprintDto.Fact f = facts.get(i);
+            if (crowded.equals(f.place()) && evidence.contains(GenTextService.norm(f.text()))) {
+                facts.set(i, new BlueprintDto.Fact(f.text(), target));
+                return b.withPlan(facts, b.docs(), b.neededFiles(), b.fillers());
+            }
+        }
+        return b;
+    }
+
+    /** 필요한 묶음이 상한보다 많으면, 사례 근거·결함 근거·판단 근거 사실이 하나도 없는 문서(표는 항상 쓰임)를 관련 적은 자료로 내린다. 그 문서의 사실은 남는 필요한 문서로 옮긴다 */
+    private static BlueprintDto trimNeeded(BlueprintDto b, int minutes) {
+        int max = BlueprintService.materialRange(true, minutes)[1];
+        List<String> needed = new ArrayList<>(nz(b.neededFiles()));
+        if (needed.size() <= max) return b;
+        Set<String> used = new LinkedHashSet<>(trapSentences(b));
+        nz(b.judgments()).forEach(j -> {
+            used.add(GenTextService.norm(j.basis()));
+            nz(j.options()).forEach(o -> used.add(GenTextService.norm(o.fact())));
+        });
+        List<BlueprintDto.Doc> docs = new ArrayList<>(nz(b.docs()));
+        List<BlueprintDto.Fact> facts = new ArrayList<>(nz(b.facts()));
+        List<BlueprintDto.Filler> fillers = new ArrayList<>(nz(b.fillers()));
+        for (BlueprintDto.Doc d : List.copyOf(docs)) {
+            if (needed.size() <= max) break;
+            if (!needed.contains(d.path()) || docs.size() <= 2) continue;
+            if (facts.stream().anyMatch(f -> d.path().equals(f.place()) && used.contains(GenTextService.norm(f.text())))) continue;
+            String keep = docs.stream().map(BlueprintDto.Doc::path).filter(p -> !p.equals(d.path()) && needed.contains(p)).findFirst().orElse(null);
+            if (keep == null) continue;
+            docs.remove(d);
+            needed.remove(d.path());
+            facts.replaceAll(f -> d.path().equals(f.place()) ? new BlueprintDto.Fact(f.text(), keep) : f);
+            fillers.add(new BlueprintDto.Filler(d.path(), blank(d.role()) ? "일반 업무 문서" : d.role(), false));
+        }
+        return needed.size() > max ? b : b.withPlan(facts, docs, needed, fillers);
+    }
+
+    static List<String> trapFactProblems(BlueprintDto b) {
+        Set<String> trap = trapSentences(b);
         Set<String> places = new LinkedHashSet<>();
         int n = 0;
         for (var f : nz(b.facts())) {

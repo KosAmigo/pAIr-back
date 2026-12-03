@@ -1,6 +1,7 @@
 package com.pair.domain.taskgen.service;
 
 import com.pair.domain.task.dto.AiLimitsDto;
+import com.pair.domain.taskgen.dto.BizSentenceFixDto;
 import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.BlueprintPatchDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
@@ -12,6 +13,7 @@ import com.pair.domain.taskgen.service.TaskPipelineService.Stage;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -87,7 +89,7 @@ abstract class StagedRunService<D> implements Run<D> {
 
     @Override
     public boolean restartsFrom(List<GenCheckResultDto> failed) {
-        return plan(failed).fromBlueprint();
+        return plan(failed).fromBlueprint() && factLeaks(failed).isEmpty(); // 사실 문장만 고치는 경우는 재시작 예산을 쓰지 않는다
     }
 
     @Override
@@ -102,9 +104,51 @@ abstract class StagedRunService<D> implements Run<D> {
         StageRouteService.Plan plan = plan(failed);
         redone = plan.stages().stream().map(Enum::name).toList();
         previous = failed;
-        patchProblems = plan.fromBlueprint() && !failed.isEmpty() && failed.stream().allMatch(c -> c.name().equals(TaskPipelineService.BLUEPRINT_CHECK))
+        List<String> factLeaks = factLeaks(failed);
+        patchProblems = !factLeaks.isEmpty() ? factLeaks
+                : plan.fromBlueprint() && !failed.isEmpty() && failed.stream().allMatch(c -> c.name().equals(TaskPipelineService.BLUEPRINT_CHECK))
                 ? failed.stream().flatMap(c -> java.util.Arrays.stream(String.valueOf(c.detail()).split(" / "))).toList() : null;
         return execute(plan, onStep);
+    }
+
+    /**
+     * 답 노출 관문(1차, 2차)이 지적한 글이 모두 설계도 사실 문장 그대로면(정규화 비교) 그 사실만 고치면 된다: 새 주제로 처음부터가 아니라 설계도 부분 수정 뒤 작성부터 이어 간다.
+     * 고칠 사실을 말하는 문제 목록(부분 수정에 줄 글)을 돌려주고, 이 경우가 아니면 빈 목록
+     */
+    List<String> factLeaks(List<GenCheckResultDto> failed) {
+        if (bp == null || failed.isEmpty()) return List.of();
+        Set<String> facts = new java.util.LinkedHashSet<>();
+        bp.facts().forEach(f -> facts.add(GenTextService.norm(f.text())));
+        List<String> out = new ArrayList<>();
+        for (GenCheckResultDto c : failed) {
+            if (!c.name().equals(TaskPipelineService.LEAK_A_GATE) && !c.name().equals(TaskPipelineService.LEAK_B_GATE)) return List.of();
+            List<String> raws = StageRouteService.rawQuotes(c.detail());
+            if (raws.isEmpty()) return List.of();
+            for (String q : raws) {
+                if (!facts.contains(GenTextService.norm(q))) return List.of();
+                out.add("사실 '" + q + "' 이(가) 응시자 글에 그대로 들어가는데 함정의 결론(제외, 미달, 틀림, 맞는 해석)까지 말해 답이 드러납니다([" + c.name() + "] 지적). "
+                        + "기준이나 기록만 남기고 결론은 빼서 다시 쓰세요. 같은 문장을 쓴 칸(flaws.evidence, cases.basis, judgments 의 basis·fact)도 같은 문장으로 함께 바꿉니다");
+            }
+        }
+        return out;
+    }
+
+    @Override
+    public D fixLeakSentences(List<GenCheckResultDto> failed) {
+        if (bp == null || !factLeaks(failed).isEmpty()) return null;
+        Map<String, String> targets = GateSentenceFixService.targets(failed, StageRouteService.blueprintSentences(bp));
+        if (targets.isEmpty()) return null;
+        var result = calls.call(Stage.WRITING, "LEAKFIX", GateSentenceFixService.SYSTEM, GateSentenceFixService.input(targets), BizSentenceFixDto.class);
+        Map<String, String> fixes = GateSentenceFixService.accepted(targets, result);
+        if (fixes.isEmpty()) return null;
+        D fixed = replaceSentences(fixes);
+        if (fixed != null) blueprintFixes.add("답 노출 문장 " + fixes.size() + "개만 고침(단계는 다시 만들지 않음)");
+        return fixed;
+    }
+
+    /** 글 단계 결과에서 문장(before → after)을 바꾸고 Draft 와 검사를 새로 만든다. 바뀐 곳이 없으면 null. 기본은 지원 안 함 */
+    D replaceSentences(Map<String, String> fixes) {
+        return null;
     }
 
     /** 이번에 돌릴 단계들 */
@@ -124,6 +168,29 @@ abstract class StagedRunService<D> implements Run<D> {
      * fix: 직군별 기계적 규칙(개발 출력 비교형은 OutputBlueprintFixService, 없으면 UnaryOperator.identity())
      */
     <T> BlueprintDto blueprintWithRetries(String system, String user, Class<T> type, UnaryOperator<T> fix, Function<T, BlueprintDto> toBlueprint, boolean biz) {
+        BlueprintDto b = blueprintAttempt(system, user, type, fix, toBlueprint, biz);
+        List<String> left = blueprintProblems(b);
+        // 부분 수정을 다 쓰고도 설계도 형식 실패가 남았다: 글, 코드, 문항을 만들면 마지막에 버리게 되니 바로 처음부터 다시 받는다(남은 재시작 예산 안에서)
+        if (!left.isEmpty() && restartAllowed != null && restartAllowed.test(left)) {
+            blueprintFixes.add("설계도 형식 실패가 남아 글을 만들지 않고 설계도를 처음부터 다시 받음");
+            b = blueprintAttempt(system, user, type, fix, toBlueprint, biz);
+        }
+        return b;
+    }
+
+    private java.util.function.Predicate<List<String>> restartAllowed;
+
+    @Override
+    public void earlyRestart(java.util.function.Predicate<List<String>> allow) {
+        this.restartAllowed = allow;
+    }
+
+    /** 설계도 코드 고침: 부분 수정이 못 고친 문제 중 코드가 자리를 옮겨 고칠 수 있는 것(없으면 같은 설계도) */
+    BlueprintDto codeFixed(BlueprintDto b) {
+        return b;
+    }
+
+    private <T> BlueprintDto blueprintAttempt(String system, String user, Class<T> type, UnaryOperator<T> fix, Function<T, BlueprintDto> toBlueprint, boolean biz) {
         T raw = null;
         List<String> carried = patchProblems;
         patchProblems = null;
@@ -142,6 +209,14 @@ abstract class StagedRunService<D> implements Run<D> {
             b = BlueprintService.normalized(toBlueprint.apply(raw), biz);
             problems = blueprintProblems(b);
             if (problems.isEmpty()) problems = blueprintOnlyProblems(b);
+        }
+        if (!blueprintProblems(b).isEmpty()) {
+            BlueprintDto fixed = codeFixed(b);
+            if (fixed != b && blueprintProblems(fixed).size() < blueprintProblems(b).size()) {
+                blueprintFixes.add("남은 설계도 문제를 코드가 고침: " + blueprintProblems(b).size() + "개 → " + blueprintProblems(fixed).size() + "개");
+                b = fixed;
+                problems = blueprintProblems(b);
+            }
         }
         // 설계도만 보는 검사의 남은 문제는 그 검사의 최종 결과(경고 또는 실패)로 남으므로 설계도 형식 실패 기록에는 넣지 않는다
         if (!problems.isEmpty() && !blueprintProblems(b).isEmpty()) blueprintRetries.add(List.copyOf(problems));
