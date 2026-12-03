@@ -475,6 +475,17 @@ final class OutputCaseService {
         return new Outputs(true, null, out, failed);
     }
 
+    /**
+     * 설계도가 계획한 기대 결과(" / " 로 이은 줄)를 출력 규칙의 모양으로 바꾼다: 목록은 쉼표로 잇고 대괄호가 없다.
+     * 대괄호로 싼 줄은 대괄호를 벗기고 쉼표 뒤 공백을 지운다. 값 자체는 건드리지 않는다
+     */
+    static String plannedLines(String want) {
+        return String.join("\n", java.util.Arrays.stream(want.split("\\s*/\\s*")).map(String::strip).map(line -> {
+            if (line.length() >= 2 && line.startsWith("[") && line.endsWith("]")) return line.substring(1, line.length() - 1).strip().replaceAll(",\\s+", ",");
+            return line;
+        }).toList());
+    }
+
     /** OutputCases 비교 규칙과 같게: 줄 끝 공백, 마지막 빈 줄, CRLF 는 무시. 저장하는 .out 은 끝에 줄바꿈 하나 */
     static String normalize(String s) {
         return String.join("\n", s.replace("\r\n", "\n").lines().map(String::stripTrailing).toList()).stripTrailing();

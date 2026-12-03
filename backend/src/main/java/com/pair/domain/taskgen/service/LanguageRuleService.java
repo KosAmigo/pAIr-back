@@ -44,6 +44,25 @@ final class LanguageRuleService {
             | 없는 값 | 쓰지 않음 (null 금지) | None 금지 | 쓰지 않음 |
             | 예외 | 쓰지 않음 | 쓰지 않음 | 쓰지 않음 |""";
 
+    /** 공개 api 메서드 이름으로 쓰지 않는 C++ 표준 함수 이름(C++ 번역에서 멤버가 std 함수를 가린다. api 는 세 언어 이름이 같아야 해서 설계도에서 막는다) */
+    static final java.util.Set<String> STD_API_NAMES = java.util.Set.of("remove", "find", "count", "sort", "min", "max", "swap", "distance", "size", "begin", "end", "erase",
+            "insert", "clear", "empty", "fill", "copy", "move", "reverse", "merge", "accumulate", "unique", "replace", "search", "transform", "rotate", "equal", "data");
+    private static final Pattern API_METHOD = Pattern.compile("\\.(\\w+)\\s*\\(");
+
+    /** api 항목의 메서드 이름이 C++ 표준 함수 이름이면 고칠 방향과 함께 문제로 돌려준다(설계도 부분 수정으로 바로 고쳐진다) */
+    static List<String> apiNameProblems(List<String> api) {
+        List<String> bad = new java.util.ArrayList<>();
+        for (String a : api == null ? List.<String>of() : api) {
+            if (a == null) continue;
+            var m = API_METHOD.matcher(a);
+            if (m.find() && STD_API_NAMES.contains(m.group(1))) {
+                bad.add("api 메서드 이름 " + m.group(1) + " 은 C++ 표준 함수 이름과 같아 C++ 번역에서 겹칩니다. 대상 단어를 붙인 이름(" + m.group(1) + " → " + m.group(1) + "Item, "
+                        + "count → countMatching, find → findByName 꼴)으로 바꾸고 commandList.method·사례도 맞추세요: " + a);
+            }
+        }
+        return bad;
+    }
+
     private static final String BLUEPRINT_LINE = "[세 언어 출제] 이 과제는 같은 문제를 Java·Python·C++ 세 언어로 냅니다. 결함(flaws)은 업무 규칙(경계 포함, 적용 순서, 포함·제외, 파일 형식)에서만 나오게 하고 언어 차이에서 나오게 하지 않습니다. "
             + "시간 결함(R2)은 시간대·서머타임 계산 없이 시간대 없는 날짜·시각(예: 17시 이후 = 다음 영업일)으로만, 반올림·절사 결함(R3)은 정수 연산(원 단위 정수, 비율은 정수 퍼밀)으로만 만듭니다"
             + "(round()·Math.round 금지: 언어마다 결과가 다릅니다). 소수, 음수의 나눗셈·나머지, 정수 넘침, 문자열 ==, null 이 결과를 가르는 결함은 만들지 않습니다. "

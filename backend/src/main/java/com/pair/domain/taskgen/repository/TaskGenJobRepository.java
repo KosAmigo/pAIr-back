@@ -93,6 +93,9 @@ public interface TaskGenJobRepository extends JpaRepository<TaskGenJob, String> 
             @Param("taskCode") String taskCode, @Param("passed") Boolean passed, @Param("checks") String checks,
             @Param("error") String error, @Param("cost") Double cost, @Param("now") Instant now);
 
+    /** 이 작업이 아직 그 워커의 것(RUNNING)이고 과제가 저장되지 않았는가(저장 직전 확인) */
+    boolean existsByIdAndStatusAndWorkerIdAndTaskCodeIsNull(String id, String status, String workerId);
+
     /** 관리자 통계: 기간 안에 만든 과제 생성 작업 수와 기록된 비용 합계 */
     interface JobCost {
         long getJobs();
