@@ -11,7 +11,7 @@ import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 
 /**
  * 주기 작업: 종료된 회차 자동 제출, 시작 하루 전 알림 메일, 보관 기간 지난 감독 사진 삭제.
- * 서버가 여러 대가 되면 ShedLock 같은 분산 잠금이 필요하다 (지금은 한 대 기준).
+ * 블루그린 배포 중 두 대가 같이 돌지 않게 작업마다 ShedLock 을 건다.
  * 테스트에서는 pair.exam.scheduler-enabled=false 로 끄고 서비스를 직접 부른다.
  */
 @Component
