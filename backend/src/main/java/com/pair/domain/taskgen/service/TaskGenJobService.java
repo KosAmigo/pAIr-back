@@ -85,6 +85,7 @@ public class TaskGenJobService {
     private final String workerId = UUID.randomUUID().toString();
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private volatile boolean stopping;
+    private volatile boolean generationEnabled = true;
 
     @Autowired
     public TaskGenJobService(DevTaskGeneratorService dev, BizTaskGeneratorService biz, TaskGenProperties props, TaskFileStorageGuard storageGuard,
@@ -92,6 +93,13 @@ public class TaskGenJobService {
             @Value("${pair.env-name:local-${COMPUTERNAME:${HOSTNAME:dev}}}") String env,
             @Value("${pair.taskgen.worker.enabled:true}") boolean workerEnabled) {
         this(dev, biz, storageGuard, jobs, calls, json, batchWindow, env, props.maxConcurrent(), workerEnabled);
+        this.generationEnabled = props.generationEnabled();
+    }
+
+    /** 이 서버의 과제 생성 스위치(pair.taskgen.enabled)를 직접 정한다(테스트용). 기본은 켜짐 */
+    public TaskGenJobService withGenerationEnabled(boolean enabled) {
+        this.generationEnabled = enabled;
+        return this;
     }
 
     /** 환경 이름·동시 상한·워커 스위치를 직접 정한다(배치 창구 없음: BATCH 작업도 바로 호출로 돈다) */
@@ -131,6 +139,7 @@ public class TaskGenJobService {
 
     /** mode 는 NOW/BATCH(BATCH 는 모델 호출을 배치 창구에 맡긴다). BATCH 면 deadlineHours(3/6/12/24, 기본 3)로 마감 시각을 정한다 */
     public String start(TaskGenRequest form, long adminId, String mode, Integer deadlineHours, String batchId) {
+        if (!generationEnabled) throw new com.pair.global.error.ConflictException(TaskGenProperties.DISABLED_MESSAGE);
         storageGuard.requireSafe(form.track());
         requireLanguageSupport(form);
         String m = checkedMode(mode);
@@ -206,7 +215,7 @@ public class TaskGenJobService {
     /** 5초마다: 끊긴 작업을 되돌리고, 자리가 있으면 내 env 의 대기 작업을 집어 돌린다. 워커가 꺼져 있으면 아무것도 안 한다 */
     @Scheduled(fixedDelay = 5_000, initialDelay = 5_000)
     public void tick() {
-        if (!workerEnabled || stopping) return;
+        if (!workerEnabled || !generationEnabled || stopping) return;
         try {
             int requeued = jobs.requeueStale(env, Instant.now().minus(STALE_AFTER));
             if (requeued > 0) log.warn("heartbeat 가 끊긴 생성 작업 {}개를 대기로 되돌렸습니다(env={})", requeued, env);

@@ -288,6 +288,8 @@ pair:
 
   # AI 과제 생성 (코드 기본값과 같은 값)
   taskgen:
+    # 이 서버에서 과제 생성을 하는지. false 면 생성 API 는 409 로 거절하고 워커도 작업을 줍지 않는다(운영 서버: 생성기 코드 실행이 응시자 실행 자리를 뺏지 않게)
+    enabled: ${PAIR_TASKGEN_ENABLED:true}
     # 과제 PDF 저장소: local = pilot-data/ 아래(혼자 쓰는 로컬 DB용), s3 = 공용 RDS·배포
     # 따로 안 정하면 감독 사진 설정(PAIR_SNAPSHOT_STORAGE)을 따라간다
     # local 인데 DB 가 공용(원격)이면 비개발 과제 생성이 막힌다

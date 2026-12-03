@@ -3,7 +3,9 @@ package com.pair.domain.taskgen.controller;
 import com.pair.domain.taskgen.dto.AutoTopicDto;
 import com.pair.domain.taskgen.dto.TaskGenAutoRequest;
 import com.pair.domain.taskgen.dto.TaskGenAutoResponse;
+import com.pair.domain.taskgen.dto.TaskGenConfigResponse;
 import com.pair.domain.taskgen.dto.TaskGenContentResponse;
+import com.pair.global.config.TaskGenProperties;
 import com.pair.domain.taskgen.dto.TaskGenCostEstimateResponse;
 import com.pair.domain.taskgen.dto.TaskGenPreviewRequest;
 import com.pair.domain.taskgen.dto.TaskGenStartRequest;
@@ -44,11 +46,20 @@ public class TaskGenController {
     private final TaskGenContentService content;
     private final TaskGenCostService cost;
     private final VariantBackfillService backfill;
+    private final TaskGenProperties props;
 
-    /** 폼(+ mode, batchDeadlineHours)을 받아 생성 작업을 대기열에 넣는다. 202 {jobId}. 입력이 잘못되면 400. 동시 상한을 넘어도 거절하지 않고 대기한다 */
+    /** 이 서버가 과제를 생성하는지: {enabled}. false 면 아래 생성 API 는 모두 409 */
+    @GetMapping("/task-gen/config")
+    public TaskGenConfigResponse config(CurrentUser user) {
+        user.requireAdmin();
+        return new TaskGenConfigResponse(props.generationEnabled());
+    }
+
+    /** 폼(+ mode, batchDeadlineHours)을 받아 생성 작업을 대기열에 넣는다. 202 {jobId}. 입력이 잘못되면 400. 동시 상한을 넘어도 거절하지 않고 대기한다. 이 서버에서 생성을 끄면 409 */
     @PostMapping("/task-gen")
     public ResponseEntity<TaskGenStartResponse> start(CurrentUser user, @RequestBody TaskGenStartRequest req) {
         user.requireAdmin();
+        props.requireGenerationEnabled();
         String jobId = jobs.start(req.toForm().validated(), user.userId(), req.mode(), req.batchDeadlineHours(), null);
         return ResponseEntity.accepted().body(new TaskGenStartResponse(jobId));
     }
@@ -57,6 +68,7 @@ public class TaskGenController {
     @PostMapping("/task-gen/auto/preview")
     public List<AutoTopicDto> preview(CurrentUser user, @RequestBody TaskGenPreviewRequest req) {
         user.requireAdmin();
+        props.requireGenerationEnabled();
         return auto.preview(req, user.userId());
     }
 
@@ -72,6 +84,7 @@ public class TaskGenController {
     @PostMapping("/task-gen/auto")
     public ResponseEntity<TaskGenAutoResponse> startAuto(CurrentUser user, @RequestBody TaskGenAutoRequest req) {
         user.requireAdmin();
+        props.requireGenerationEnabled();
         TaskGenJobService.Batch b = auto.start(req, user.userId());
         return ResponseEntity.accepted().body(new TaskGenAutoResponse(b.batchId(), b.jobIds()));
     }
@@ -138,6 +151,7 @@ public class TaskGenController {
     @PostMapping("/task-gen/variants")
     public ResponseEntity<VariantBackfillService.Progress> startVariants(CurrentUser user, @RequestBody VariantBackfillRequest req) {
         user.requireAdmin();
+        props.requireGenerationEnabled();
         backfill.start(req.codes(), user.userId());
         return ResponseEntity.accepted().body(backfill.progress());
     }

@@ -33,6 +33,8 @@ x-backend: &backend
     PAIR_TRUSTED_PROXY_HOPS: "2"
     # AI 과제 생성 작업의 환경 이름. 두 색이 같은 값을 써야 서로의 작업을 이어 간다(공용 RDS 에서 로컬 서버 작업과 나눔). ShedLock 잠금 이름에도 붙는다
     PAIR_ENV_NAME: prod
+    # 운영 서버는 과제를 생성하지 않는다(과제는 개발용 서버에서 만들어 풀에서 고른다). 생성기 코드 실행이 응시자 실행 자리를 뺏지 않게 끈다
+    PAIR_TASKGEN_ENABLED: "false"
     # 코드보다 새 마이그레이션이 DB 에 있어도 뜬다: 옛 색(드레인 중)과 되돌리기 때 옛 이미지가 새 스키마에서 뜨게.
     # application.yml 에도 있지만, 그 설정이 들어가기 전에 만든 이전 이미지에도 적용되도록 여기 둔다
     SPRING_FLYWAY_IGNOREMIGRATIONPATTERNS: "*:missing,*:future"
