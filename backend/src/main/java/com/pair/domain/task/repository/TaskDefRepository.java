@@ -190,12 +190,7 @@ public class TaskDefRepository {
                 lines(t.getDescription()), lines(t.getRequirements()), dev ? NOTES_DEV : NOTES_BIZ, followUps,
                 s.openFile, s.d4Minutes == null ? List.of() : s.d4Minutes,
                 s.requiredHeadings == null ? List.of() : s.requiredHeadings, s.editableFile,
-                AiLimitsDto.ofOrNull(s.aiTurns, s.aiMaxAttach, s.aiContextChars), null, dev ? null : deliverableOf(s));
-    }
-
-    /** settings 에 deliverable 이 없는 옛 비개발 과제는 기획안으로 본다 */
-    private static DeliverableDto deliverableOf(Settings s) {
-        return s.deliverable != null && s.deliverable.kind() != null ? s.deliverable : DeliverableDto.planOf(s.editableFile);
+                AiLimitsDto.ofOrNull(s.aiTurns, s.aiMaxAttach, s.aiContextChars), null, s.deliverable);
     }
 
     private static List<String> lines(String text) {

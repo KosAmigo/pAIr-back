@@ -193,17 +193,6 @@ class BizFlowTest {
     }
 
     @Test
-    @DisplayName("settings 에 deliverable 이 없는 옛 비개발 과제는 응답에서 기획안으로 본다")
-    void oldTaskIsPlan() {
-        Task t = new Task(990_001L, "biz-old", "옛 과제", "BIZ", 40, Task.Usage.SELF, Task.Status.HIDDEN, null, 1L, java.time.Instant.now());
-        t.setContent("설명", "요구", "{\"openFile\":\"기획안.md\",\"editableFile\":\"기획안.md\",\"requiredHeadings\":[\"## 결론\",\"## 근거\",\"## 리스크\"],\"d4Minutes\":[20,30,40,50]}");
-        records.save(t);
-        TaskDefDto def = tasks.get("biz-old");
-        assertThat(def.deliverable()).isEqualTo(com.pair.domain.task.dto.DeliverableDto.plan());
-        assertThat(def.editableFile()).isEqualTo("기획안.md");
-    }
-
-    @Test
     @DisplayName("통과하면 AI 1번 호출로 검수 전(HIDDEN)에 저장하고, 문항·보기·정답·근거·쪽 글·PDF 가 모두 들어간다")
     void passAndSave() throws Exception {
         BizDraftDto d = BizFixtures.good("biz-pass");

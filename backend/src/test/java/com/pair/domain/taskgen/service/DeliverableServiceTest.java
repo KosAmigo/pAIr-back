@@ -122,7 +122,6 @@ class DeliverableServiceTest {
     void unknownIsPlan() {
         assertThat(DeliverableService.kindOf(null)).isEqualTo(Kind.PLAN);
         assertThat(DeliverableService.kindOf(new DeliverableDto("???", "x.md", null))).isEqualTo(Kind.PLAN);
-        assertThat(DeliverableDto.planOf(null).file()).isEqualTo("기획안.md");
-        assertThat(DeliverableDto.planOf("기획안.md").kind()).isEqualTo("PLAN");
+        assertThat(DeliverableDto.plan().file()).isEqualTo("기획안.md");
     }
 }
