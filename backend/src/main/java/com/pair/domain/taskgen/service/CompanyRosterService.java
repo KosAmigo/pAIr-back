@@ -67,10 +67,25 @@ public final class CompanyRosterService {
      * 과제 하나의 인물 설정: 회사 이름, 부서 목록(설계도 문서 이름·역할에 나온 부서 먼저, 모자라면 기본 부서), 문서별로 정해진 작성 부서.
      * 같은 입력이면 늘 같은 목록이다
      */
-    public record Cast(String company, List<String> depts, Map<String, String> wantByPath) {
+    public record Cast(String company, List<String> depts, Map<String, String> wantByPath, Map<String, String> dateByPath) {
+
+        /** 문서별 날짜 없이 만든다(테스트·옛 코드용: 머리 날짜는 모델이 쓴 대로 둔다) */
+        public Cast(String company, List<String> depts, Map<String, String> wantByPath) {
+            this(company, depts, wantByPath, Map.of());
+        }
 
         public static Cast of(String company) {
             return new Cast(company, List.of(), Map.of());
+        }
+
+        /** 코드가 정한 이 문서의 작성일(yyyy-MM-dd). 정하지 않았으면 null */
+        String date(String path) {
+            return dateByPath.get(path);
+        }
+
+        /** 문서별 날짜를 더한 복사본 */
+        Cast withDates(Map<String, String> dates) {
+            return new Cast(company, depts, wantByPath, dates);
         }
 
         /** 이 문서를 쓴 부서(문서 이름에 부서가 있으면 그 부서). 없으면 null */

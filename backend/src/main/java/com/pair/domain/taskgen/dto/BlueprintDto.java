@@ -112,11 +112,17 @@ public record BlueprintDto(
     public record ExampleSetup(String method, String text) {}
 
     /** 숨은 결함(DEV 는 wrongAnswer: 이 결함을 놓친 흔한 오답 방식, separatedBy: 그 오답을 정답과 가르는 사례 name). evidence 는 응시자가 대조하면 결함이 보이는 사실 문장(facts 에 있는 그대로). caughtBy: DEV 숨은 테스트 메서드 이름, BIZ "Q2" 또는 "결론" */
-    public record Flaw(String what, String where, String evidence, String caughtBy, String wrongAnswer, String separatedBy) {
+    public record Flaw(String what, String where, String evidence, String caughtBy, String wrongAnswer, String separatedBy,
+            String altRule, String pastResult, String altPastResult) {
 
         /** 오답 정보 없이 만든다(BIZ·테스트용) */
         public Flaw(String what, String where, String evidence, String caughtBy) {
             this(what, where, evidence, caughtBy, null, null);
+        }
+
+        /** 대안 해석 칸 없이 만든다(DEV·옛 코드·테스트용) */
+        public Flaw(String what, String where, String evidence, String caughtBy, String wrongAnswer, String separatedBy) {
+            this(what, where, evidence, caughtBy, wrongAnswer, separatedBy, null, null, null);
         }
     }
 

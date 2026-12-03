@@ -441,7 +441,9 @@ public abstract class TaskGeneratorService<D> {
                     failed.stream().map(c -> Map.<String, Object>of("name", c.name(), "detail", clip(c.detail()))).toList(), discardedStarted, discardedUsd));
         }
 
-        List<GenCheckResultDto> finalChecks = new ArrayList<>(results);
+        // 설계도 부분 수정을 한 번 쓴 뒤에도 필요한 자료만으로 함정이 풀리면 실패가 아니라 경고로 남긴다(BizSoloSolveService.trapDodged)
+        List<GenCheckResultDto> finalChecks = new ArrayList<>(results.stream().map(c -> !c.ok() && BizSoloSolveService.TRAP_DODGED_NAME.equals(c.name())
+                ? new GenCheckResultDto(c.name(), false, "참고(설계도 부분 수정 뒤에도 남음): " + c.detail(), GenCheckResultDto.WARN) : c).toList());
         gates.forEach(g -> finalChecks.add(g.result()));
         if (budget.capStopped()) finalChecks.add(new GenCheckResultDto(COST_CAP_CHECK, false, budget.capDetail()));
         if (budget.sameFailDetail() != null) finalChecks.add(new GenCheckResultDto(SAME_FAIL_CHECK, false, budget.sameFailDetail()));

@@ -191,7 +191,7 @@ public final class DocKindService {
         List<String[]> docs = new ArrayList<>();
         if (bp != null && bp.docs() != null) for (var d : bp.docs()) docs.add(new String[] {d.path(), d.role() == null ? "" : d.role()});
         if (bp != null && bp.fillers() != null) for (var f : bp.fillers()) docs.add(new String[] {f.path(), ""});
-        return CompanyRosterService.cast(company(bp), docs);
+        return bp == null ? CompanyRosterService.cast(company(bp), docs) : CompanyRosterService.cast(company(bp), docs).withDates(DocDateService.schedule(bp));
     }
 
     /** 과제 하나의 가상 회사 이름: 설계도 code 에서 정해 모든 문서가 같이 쓴다 */
@@ -282,11 +282,11 @@ public final class DocKindService {
             meta.remove("작성자");
             meta.put("받는 사람", personWithDept(CompanyRosterService.other(cast, meta.get("받는 사람"), path + "to", from)));
             meta.put("참조", blank(meta.get("참조")) || "없음".equals(meta.get("참조").strip()) ? "없음" : personWithDept(CompanyRosterService.other(cast, meta.get("참조"), path + "cc", from)));
-            meta.put("보낸 날짜", normDate(meta.get("보낸 날짜") != null ? meta.get("보낸 날짜") : meta.get("작성일"), year, path));
+            meta.put("보낸 날짜", cast.date(path) != null ? cast.date(path) : normDate(meta.get("보낸 날짜") != null ? meta.get("보낸 날짜") : meta.get("작성일"), year, path));
             meta.remove("작성일");
             if (blank(meta.get("제목"))) meta.put("제목", BizCheckService.titleOf(path));
         } else {
-            String date = normDate(meta.get("작성일"), year, path);
+            String date = cast.date(path) != null ? cast.date(path) : normDate(meta.get("작성일"), year, path);
             meta.put("작성일", date);
             CompanyRosterService.Person by = CompanyRosterService.pick(cast, meta.get("작성자"), path);
             meta.put("작성자", by.label());
@@ -294,7 +294,7 @@ public final class DocKindService {
             CompanyRosterService.roster(cast).stream().filter(p -> p.role().equals("LEAD") && p.dept().equals(by.dept())).findFirst().ifPresent(l -> meta.put(CompanyRosterService.LEAD_KEY, l.name()));
             meta.put("문서번호", deptCode(meta.get("작성 부서")) + "-" + date.substring(0, 4) + "-" + String.format("%04d", Math.floorMod(path.hashCode(), 9000) + 1000));
             if (meta.containsKey("참석자")) meta.put("참석자", CompanyRosterService.attendees(cast, meta.get("참석자"), by, path));
-            if (meta.containsKey("일시")) meta.put("일시", normDate(meta.get("일시"), year, path + "t"));
+            if (meta.containsKey("일시")) meta.put("일시", cast.date(path) != null ? date + " " + DocDateService.timeFor(path) : normDate(meta.get("일시"), year, path + "t"));
             if (meta.containsKey("제목") && blank(meta.get("제목"))) meta.put("제목", BizCheckService.titleOf(path));
             if (meta.containsKey("참조") && blank(meta.get("참조"))) meta.put("참조", "없음");
         }
