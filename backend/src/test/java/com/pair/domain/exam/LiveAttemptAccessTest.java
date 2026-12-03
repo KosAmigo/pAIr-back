@@ -3,11 +3,13 @@ package com.pair.domain.exam;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import org.hamcrest.Matchers;
@@ -54,6 +56,8 @@ class LiveAttemptAccessTest extends BearerIntegrationTest {
     @Autowired ExamParticipantRepository participants;
     @Autowired TaskRepository tasks;
     @Autowired JdbcTemplate jdbc;
+    @Autowired @org.springframework.beans.factory.annotation.Qualifier("requestMappingHandlerMapping")
+    org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping handlerMapping;
 
     ExamSession session;
     ExamParticipant participant;
@@ -132,6 +136,53 @@ class LiveAttemptAccessTest extends BearerIntegrationTest {
             "POST|/followups", "POST|/language" }, delimiter = '|')
     void 풀이에_쓰는_경로는_주인_토큰이면_권한_검사를_통과한다(String method, String path) throws Exception {
         mvc.perform(as(call(method, path), invite)).andExpect(status().is(Matchers.not(Matchers.in(List.of(401, 403)))));
+    }
+
+    @Test
+    void 실전_응시자는_언어_전환을_쓸_수_있고_자가진단은_여전히_막힌다() throws Exception {
+        // 같은 언어를 고르면 서버는 아무것도 바꾸지 않고 현재 언어를 돌려준다
+        mvc.perform(as(post("/api/attempts/{id}/language", id).contentType(MediaType.APPLICATION_JSON).content("{\"language\":\"java\"}"), invite))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.language").value("java"));
+
+        AuthResponse user = AuthTestSupport.signup(auth, mail, "회원", UUID.randomUUID() + "@example.com");
+        String self = registry.save(Attempt.self(user.user().id(), 1L, "test", Instant.now())).getId().toString();
+        store.create(new AttemptStateDto(self, TestTasks.SELF_DEV, "openai", "test", Instant.now(), null, null, null,
+                AttemptStateDto.Status.SOLVING, List.of(), null, null), Map.of("src/A.java", "class A {}"));
+        mvc.perform(post("/api/attempts/{id}/language", self).header("Authorization", "Bearer " + user.token())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"language\":\"java\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    /**
+     * /api/attempts/{id}/** 경로를 새로 만들면 여기서 실전 응시자에게 열지 막을지 정해야 한다.
+     * 정하지 않으면 실전에서 조용히 403 이 난다(언어 전환이 그랬다). 열기로 한 경로는 AttemptOwnerInterceptor.LIVE_PATHS 에도 있어야 한다.
+     */
+    @Test
+    void 응시_경로는_실전에서_열지_막을지_모두_정해져_있다() throws Exception {
+        Set<String> live = Set.of("", "/file", "/language", "/build", "/run", "/diagnostics", "/complete", "/definition", "/chat", "/chat/stream",
+                "/attachments/{}", "/edits", "/questions", "/questions/{}/answer", "/materials", "/materials/file", "/materials/pages",
+                "/submit", "/followups", "/summary");
+        Set<String> blocked = Set.of("/active", "/checkpoints", "/tree", "/compare", "/compare/files", "/rescore", "/report", "/stars", "/rating");
+        Set<String> known = new java.util.TreeSet<>(live);
+        known.addAll(blocked);
+        Set<String> found = new java.util.TreeSet<>();
+        for (var info : handlerMapping.getHandlerMethods().keySet()) {
+            for (String pattern : info.getPathPatternsCondition().getPatternValues()) {
+                if (pattern.startsWith("/api/attempts/{")) found.add(pattern.replaceAll("\\{[^/}]+}", "{}").replaceFirst("^/api/attempts/\\{}", ""));
+            }
+        }
+        Set<String> unclassified = new java.util.TreeSet<>(found);
+        unclassified.removeAll(known);
+        org.junit.jupiter.api.Assertions.assertTrue(unclassified.isEmpty(), "실전에서 열지 막을지 정하지 않은 응시 경로: " + unclassified);
+        // 여기서 "연다"고 한 경로와 인터셉터의 허용 목록이 같아야 한다
+        var field = AttemptOwnerInterceptor.class.getDeclaredField("LIVE_PATHS");
+        field.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        Set<String> allowed = (Set<String>) field.get(null);
+        Set<String> allowedSuffixes = new java.util.TreeSet<>();
+        for (String p : allowed) allowedSuffixes.add(p.replaceAll("\\{[^/}]+}", "{}").replaceFirst("^/api/attempts/\\{}", ""));
+        org.junit.jupiter.api.Assertions.assertEquals(new java.util.TreeSet<>(live), allowedSuffixes);
     }
 
     @Test
