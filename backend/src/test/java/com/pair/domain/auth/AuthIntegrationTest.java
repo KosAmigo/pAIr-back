@@ -11,6 +11,7 @@ import com.pair.domain.auth.dto.WithdrawalRequest;
 import com.pair.domain.auth.entity.AuthAccount;
 import com.pair.domain.auth.repository.AuthAccountRepository;
 import com.pair.domain.auth.service.AuthService;
+import com.pair.domain.auth.service.RefreshCookieService;
 import com.pair.domain.company.entity.Company;
 import com.pair.domain.company.repository.CompanyRepository;
 import com.pair.global.error.ConflictException;
@@ -20,6 +21,7 @@ import com.pair.global.security.JwtTokens;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.mockito.Mockito.clearInvocations;
@@ -116,6 +118,46 @@ class AuthIntegrationTest extends BearerIntegrationTest {
                 .andExpect(status().isUnauthorized());
         mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + refreshedBody.path("token").asText()))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void refreshTokenTravelsInHttpOnlyCookie() throws Exception {
+        String email = "refresh-cookie@example.com";
+        signupAccount(email);
+        MvcResult loggedIn = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(new LoginRequest(email, "secure-pass-123"))))
+                .andExpect(status().isOk()).andReturn();
+        String setCookie = loggedIn.getResponse().getHeader("Set-Cookie");
+        // 스크립트가 못 읽고(HttpOnly), HTTPS 로만, 다른 사이트 요청에는 안 붙고, 인증 API 에만 붙는다
+        assertThat(setCookie).startsWith(RefreshCookieService.NAME + "=").contains("HttpOnly", "Secure", "SameSite=Strict", "Path=/api/auth", "Max-Age=604800");
+        String cookie = loggedIn.getResponse().getCookie(RefreshCookieService.NAME).getValue();
+        // 1차: 옛 프런트를 위해 본문에도 같은 값을 준다
+        assertThat(json.readTree(loggedIn.getResponse().getContentAsString()).path("refreshToken").asText()).isEqualTo(cookie);
+
+        // 본문 없이 쿠키만으로 갱신되고, 새 쿠키로 바뀐다(옛 쿠키는 다시 못 쓴다)
+        MvcResult refreshed = mvc.perform(post("/api/auth/refresh").cookie(new jakarta.servlet.http.Cookie(RefreshCookieService.NAME, cookie)))
+                .andExpect(status().isOk()).andReturn();
+        String next = refreshed.getResponse().getCookie(RefreshCookieService.NAME).getValue();
+        assertThat(next).isNotEqualTo(cookie);
+        String access = json.readTree(refreshed.getResponse().getContentAsString()).path("token").asText();
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + access)).andExpect(status().isOk());
+        mvc.perform(post("/api/auth/refresh").cookie(new jakarta.servlet.http.Cookie(RefreshCookieService.NAME, cookie)))
+                .andExpect(status().isUnauthorized());
+
+        // 쿠키로 로그아웃: 세션을 지우고 쿠키도 지운다
+        MvcResult out = mvc.perform(post("/api/auth/logout").cookie(new jakarta.servlet.http.Cookie(RefreshCookieService.NAME, next)))
+                .andExpect(status().isNoContent()).andReturn();
+        assertThat(out.getResponse().getHeader("Set-Cookie")).startsWith(RefreshCookieService.NAME + "=;").contains("Max-Age=0");
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + access)).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/auth/refresh").cookie(new jakarta.servlet.http.Cookie(RefreshCookieService.NAME, next)))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void refreshWithoutAnyTokenIsUnauthorizedAndLogoutJustClearsCookie() throws Exception {
+        mvc.perform(post("/api/auth/refresh")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/auth/logout")).andExpect(status().isNoContent())
+                .andExpect(header().string("Set-Cookie", org.hamcrest.Matchers.containsString("Max-Age=0")));
     }
 
     @Test

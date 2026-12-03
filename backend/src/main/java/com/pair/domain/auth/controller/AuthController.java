@@ -16,13 +16,14 @@ import com.pair.domain.auth.dto.UserResponse;
 import com.pair.domain.auth.dto.WithdrawalRequest;
 import com.pair.domain.auth.service.AuthService;
 import com.pair.domain.auth.service.LoginAttemptService;
+import com.pair.domain.auth.service.RefreshCookieService;
 import com.pair.global.error.UnauthorizedException;
 import com.pair.global.security.ClientIpResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -72,14 +73,14 @@ public class AuthController {
     /** 이메일 인증 코드를 확인한 뒤 일반 회원 계정을 만들고 로그인 토큰을 반환한다. */
     @PostMapping("/signup")
     public ResponseEntity<AuthResponse> signup(@Valid @RequestBody SignupRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(auth.signup(request));
+        return RefreshCookieService.issue(HttpStatus.CREATED, auth.signup(request));
     }
 
     /** 이메일과 비밀번호를 확인하고 새 로그인 세션을 발급한다. 실패가 너무 많으면 429 */
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
         AuthResponse response = loginAttempts.guard(request.email(), clientIp.resolve(http), () -> auth.login(request));
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(response);
+        return RefreshCookieService.issue(HttpStatus.OK, response);
     }
 
     /** bearer 토큰에 연결된 현재 회원 정보를 반환한다. */
@@ -117,17 +118,25 @@ public class AuthController {
         return auth.updateRanking(bearerToken(authorization), request);
     }
 
-    /** Refresh Token을 교체하고 새로운 토큰 쌍을 반환한다. */
+    /** Refresh Token(쿠키, 옛 프런트는 본문)을 교체하고 새 토큰을 반환한다. 새 갱신 토큰은 쿠키로 내려간다 */
     @PostMapping("/refresh")
-    public ResponseEntity<AuthResponse> refresh(@Valid @RequestBody RefreshRequest request) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(auth.refresh(request.refreshToken()));
+    public ResponseEntity<AuthResponse> refresh(@Valid @RequestBody(required = false) RefreshRequest request,
+            @CookieValue(name = RefreshCookieService.NAME, required = false) String cookie) {
+        String token = RefreshCookieService.tokenOf(request, cookie);
+        if (token == null) throw new UnauthorizedException("로그인이 만료되었습니다. 다시 로그인해 주세요.");
+        return RefreshCookieService.issue(HttpStatus.OK, auth.refresh(token));
     }
 
-    /** Refresh Token과 로그인 세션을 폐기한다. 그 세션의 Access Token도 바로 무효가 되고 다른 기기는 그대로다. */
+    /**
+     * Refresh Token과 로그인 세션을 폐기하고 쿠키를 지운다. 그 세션의 Access Token도 바로 무효가 되고 다른 기기는 그대로다.
+     * 갱신 토큰이 아예 없으면(쿠키가 이미 만료) 지울 세션이 없으므로 쿠키만 지운다.
+     */
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(@Valid @RequestBody RefreshRequest request) {
-        auth.logout(request.refreshToken());
-        return ResponseEntity.noContent().build();
+    public ResponseEntity<Void> logout(@Valid @RequestBody(required = false) RefreshRequest request,
+            @CookieValue(name = RefreshCookieService.NAME, required = false) String cookie) {
+        String token = RefreshCookieService.tokenOf(request, cookie);
+        if (token != null) auth.logout(token);
+        return RefreshCookieService.cleared();
     }
 
     @PatchMapping("/password")
