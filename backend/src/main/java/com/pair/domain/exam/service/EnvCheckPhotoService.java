@@ -19,13 +19,14 @@ import com.pair.domain.exam.entity.ExamParticipant;
 import com.pair.domain.exam.entity.ExamSession;
 import com.pair.domain.exam.repository.EnvCheckPhotoRepository;
 import com.pair.domain.exam.repository.ExamParticipantRepository;
-import com.pair.global.config.ExamProperties;
+import com.pair.domain.exam.repository.ExamSessionRepository;
+import com.pair.domain.exam.repository.SnapshotRetentionExtensionRepository;
 
 /**
  * 환경 점검 사진(귀 왼쪽·오른쪽, 손목): 이어폰·스마트워치는 자동으로 분석하지 않고 감독관이 사진으로 확인한다.
  * 점검 화면이 찍은 사진을 올리면 대상자·단계마다 한 장을 두고, 다시 찍으면 덮어쓴다.
  * 시험 시작 전(입장 단계)에 올리므로 시작 여부는 묻지 않는다. 시험이 끝난 뒤(잠깐의 여유 제외)에는 받지 않는다.
- * 보관 기간은 감독 사진과 같다 (회차 종료 후 기본 7일, 지나면 파일만 지우고 기록은 남긴다).
+ * 보관 기간은 감독 사진과 같다 (SnapshotRetentionService: 서버 추론 회차는 종료 후 3일, 아니면 7일, 연장 횟수만큼 늘어난다. 지나면 파일만 지우고 기록은 남긴다).
  */
 @Service
 @RequiredArgsConstructor
@@ -37,7 +38,9 @@ public class EnvCheckPhotoService {
     private final EnvCheckPhotoRepository photos;
     private final SnapshotValidationService validator;
     private final SnapshotStorage storage;
-    private final ExamProperties props;
+    private final SnapshotRetentionService retention;
+    private final ExamSessionRepository sessions;
+    private final SnapshotRetentionExtensionRepository extensions;
     private final Clock clock;
 
     @Transactional
@@ -96,22 +99,27 @@ public class EnvCheckPhotoService {
         return storage.get(f.getStorageKey()).orElseThrow(() -> new NoSuchElementException("사진 파일이 없습니다."));
     }
 
-    /** 회차 종료 뒤 보관 기간이 지난 점검 사진 파일을 지우고 기록만 남긴다. @return 지운 장수 */
+    /** 회차 종료 뒤 보관 기간(회차별 기본 일수, 연장 반영)이 지난 점검 사진 파일을 지우고 기록만 남긴다. @return 지운 장수 */
     @Transactional
     public int purgeExpired() {
         Instant now = clock.instant();
-        Instant before = now.minus(Duration.ofDays(props.snapshotRetentionDays()));
+        // 서버 추론 회차는 보관이 더 짧아서 가장 짧은 기본 일수로 후보 회차를 모은 뒤 회차별 삭제 예정 시각으로 거른다 (ProctorService.purgeExpiredSnapshots 와 같다)
+        Instant baseBefore = now.minus(Duration.ofDays(retention.shortestBaseDays()));
         int total = 0;
-        List<EnvCheckPhoto> batch;
-        do {
-            batch = photos.findExpired(before, PageRequest.of(0, PURGE_BATCH));
-            for (EnvCheckPhoto f : batch) {
-                storage.delete(f.getStorageKey());
-                f.markDeleted(now);
-            }
-            photos.flush();
-            total += batch.size();
-        } while (batch.size() == PURGE_BATCH);
+        for (Long sessionId : photos.findSessionIdsWithLive(baseBefore)) {
+            ExamSession ended = sessions.findById(sessionId).orElse(null);
+            if (ended == null || retention.expiryOf(ended, extensions.findBySessionIdOrderBySeqAsc(sessionId).size()).isAfter(now)) continue;
+            List<EnvCheckPhoto> batch;
+            do {
+                batch = photos.findLiveOfSession(sessionId, PageRequest.of(0, PURGE_BATCH));
+                for (EnvCheckPhoto f : batch) {
+                    storage.delete(f.getStorageKey());
+                    f.markDeleted(now);
+                }
+                photos.flush();
+                total += batch.size();
+            } while (batch.size() == PURGE_BATCH);
+        }
         return total;
     }
 }
