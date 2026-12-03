@@ -30,13 +30,13 @@ import com.pair.domain.task.repository.TaskRepository;
 @RequiredArgsConstructor
 public class TaskConsoleService {
 
-    /** generated: AI 가 만든 과제(_gen/report.json 있음). checksOk: 확인 검사가 모두 통과했는지(report 가 없으면 null). competencies: settings.competencies, 없으면 빈 목록. languages: 개발 과제의 언어(java|python|cpp, 기준 과제가 먼저), 개발이 아니면 빈 목록. variants: 언어판 code(기준 과제 줄에만). usage: SELF 자가진단 / LIVE 기업 실전. parentId: 실전 복사본이면 원본 code */
+    /** generated: AI 가 만든 과제(_gen/report.json 있음). checksOk: 확인 검사가 모두 통과했는지(report 가 없으면 null). competencies: settings.competencies, 없으면 빈 목록. languages: 개발 과제의 언어(java|python|cpp, 기준 과제가 먼저), 개발이 아니면 빈 목록. variants: 언어판 code(기준 과제 줄에만). usage: SELF 자가진단 / LIVE 기업 실전. parentId: 실전 복사본이면 원본 code. origin: 실전에서 은퇴해 자가진단으로 옮긴 복사본이면 "LIVE_RETIRED"(아니면 null), originTaskCode: 그 원본 실전 과제 code */
     public record TaskSummary(String id, String type, String title, int minutes, Task.Usage usage, String parentId,
             Task.Status status, Instant publishedAt, Instant updatedAt, String track, String difficulty, String category,
             String summary, Instant createdAt, boolean generated, Boolean checksOk, List<String> competencies,
             List<String> languages, List<String> variants,
             Task.Format format, int otherCompanyUses, boolean usedByMyCompany,
-            TaskExposureService.Level exposure, int exposureCompanies) {}
+            TaskExposureService.Level exposure, int exposureCompanies, String origin, String originTaskCode) {}
 
     private final TaskRepository records;
     private final TaskCatalogService catalog;
@@ -54,13 +54,14 @@ public class TaskConsoleService {
     public List<TaskSummary> list(Long myCompanyId) {
         List<Task> all = records.findAllByOrderByIdAsc();
         Map<Long, TaskExposureService.Exposure> exposure = exposures.byBaseTask(myCompanyId);
-        var codes = catalog.codes(all.stream().map(Task::getParentTaskId).filter(java.util.Objects::nonNull).toList());
+        Map<Long, Task> byId = new HashMap<>();
+        all.forEach(t -> byId.put(t.getId(), t));
         Map<Long, Boolean> reports = new HashMap<>();  // 키가 있으면 AI 생성 과제(값은 null 일 수 있음)
         for (TaskFile f : files.findByPath(GeneratedTaskRepository.REPORT_PATH)) reports.put(f.getTaskId(), checksOk(f.getContent()));
         Map<Long, List<Task>> variants = all.stream().filter(t -> t.getBaseTaskId() != null)
                 .collect(java.util.stream.Collectors.groupingBy(Task::getBaseTaskId));
         return all.stream().filter(t -> t.getBaseTaskId() == null)
-                .map(t -> summary(t, t.getParentTaskId() == null ? null : codes.get(t.getParentTaskId()), reports, competenciesOf(t),
+                .map(t -> summary(t, t.getParentTaskId() == null ? null : byId.get(t.getParentTaskId()), reports, competenciesOf(t),
                         variants.getOrDefault(t.getId(), List.of()), exposure.getOrDefault(t.getId(), TaskExposureService.Exposure.NONE)))
                 .toList();
     }
@@ -142,7 +143,7 @@ public class TaskConsoleService {
     }
 
     private TaskSummary summary(Task t) {
-        String parent = t.getParentTaskId() == null ? null : catalog.require(t.getParentTaskId()).getCode();
+        Task parent = t.getParentTaskId() == null ? null : catalog.require(t.getParentTaskId());
         Map<Long, Boolean> reports = new HashMap<>();
         files.findByTaskIdAndPath(t.getId(), GeneratedTaskRepository.REPORT_PATH).ifPresent(f -> reports.put(t.getId(), checksOk(f.getContent())));
         List<Task> others = t.getBaseTaskId() == null ? records.findByBaseTaskId(t.getId()) : List.of();
@@ -163,15 +164,16 @@ public class TaskConsoleService {
         }
     }
 
-    private TaskSummary summary(Task t, String parentCode, Map<Long, Boolean> reports, List<String> competencies, List<Task> others,
+    private TaskSummary summary(Task t, Task parent, Map<Long, Boolean> reports, List<String> competencies, List<Task> others,
             TaskExposureService.Exposure exposure) {
         boolean dev = t.getBaseTaskId() == null && "DEV".equalsIgnoreCase(t.getTrack());
         List<String> languages = dev ? catalog.languages(t, others) : List.of();
         Task.Format format = "DEV".equalsIgnoreCase(t.getTrack()) ? Task.Format.CODE : Task.Format.DOC;
-        return new TaskSummary(t.getCode(), t.getTrack().toLowerCase(), t.getTitle(), t.getTimeLimitMin(), t.getUsage(), parentCode,
+        String origin = TaskCatalogService.originOf(t, parent);
+        return new TaskSummary(t.getCode(), t.getTrack().toLowerCase(), t.getTitle(), t.getTimeLimitMin(), t.getUsage(), parent == null ? null : parent.getCode(),
                 t.getStatus(), t.getPublishedAt(), t.getUpdatedAt(), t.getTrack(), t.getDifficulty(), t.getCategory(), t.getSummary(),
                 t.getCreatedAt(), reports.containsKey(t.getId()), reports.get(t.getId()), competencies,
                 languages, others.stream().map(Task::getCode).toList(), format, exposure.otherCompanyUses(), exposure.usedByMyCompany(),
-                exposure.level(), exposure.companies());
+                exposure.level(), exposure.companies(), origin, origin == null ? null : parent.getCode());
     }
 }

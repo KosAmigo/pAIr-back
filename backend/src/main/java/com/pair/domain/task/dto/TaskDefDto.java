@@ -16,7 +16,23 @@ public record TaskDefDto(
         List<Integer> d4Minutes,  // D4 환산 구간 상한(분). 예: [20,30,40,50] → 100/85/70/55, 그 이상 40
         List<String> requiredHeadings,  // 비개발: 첫 유효 결과 판정에 쓰는 필수 제목
         String editableFile,
-        AiLimitsDto aiLimits) {  // 없으면 null → 전역 pair.assistant.*
+        AiLimitsDto aiLimits,  // 없으면 null → 전역 pair.assistant.*
+        String origin) {  // 실전에서 은퇴해 자가진단으로 옮긴 복사본이면 "LIVE_RETIRED", 아니면 null. 회사·회차 정보는 담지 않는다
+
+    public static final String LIVE_RETIRED = "LIVE_RETIRED";
+
+    /** origin 없이(null) 만든다 */
+    public TaskDefDto(String id, String type, String title, int minutes, List<String> description, List<String> requirements,
+            List<String> notes, List<String> followUps, String openFile, List<Integer> d4Minutes, List<String> requiredHeadings,
+            String editableFile, AiLimitsDto aiLimits) {
+        this(id, type, title, minutes, description, requirements, notes, followUps, openFile, d4Minutes, requiredHeadings, editableFile, aiLimits, null);
+    }
+
+    /** 응시자 화면용: 복사본 자신의 id(code)와 출신을 붙인다 */
+    public TaskDefDto forCopy(String copyId, String origin) {
+        return new TaskDefDto(copyId, type, title, minutes, description, requirements, notes, followUps, openFile, d4Minutes,
+                requiredHeadings, editableFile, aiLimits, origin);
+    }
 
     public boolean isDev() {
         return "dev".equals(type);

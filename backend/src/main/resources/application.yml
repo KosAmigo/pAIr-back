@@ -320,6 +320,10 @@ pair:
     task-exposure:
       warn-companies: 3
       high-companies: 5
+      # 자동 은퇴: 실전 회차가 끝날 때마다, 그 회차에 들어간 과제 중 교체 필요(HIGH)인 공개 과제를 숨기고 자가진단 복사본으로 연습용 공개한다.
+      # 이미 회차에 넣은 과제는 그 회차에서 그대로 쓰인다
+      auto:
+        enabled: ${PAIR_TASK_EXPOSURE_AUTO_ENABLED:true}
 
   # AI 과제 생성 (코드 기본값과 같은 값)
   taskgen:

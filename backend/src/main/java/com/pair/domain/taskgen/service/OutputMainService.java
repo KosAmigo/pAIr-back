@@ -468,11 +468,11 @@ public class OutputMainService {
                 return r;
             }
 
-            static void need(const vector<string>& t, size_t count) {
+            [[maybe_unused]] static void need(const vector<string>& t, size_t count) {
                 if (t.size() != count + 1) throw invalid_argument("arg count");
             }
 
-            static long long toLong(const string& s) {
+            [[maybe_unused]] static long long toLong(const string& s) {
                 size_t from = (!s.empty() && s[0] == '-') ? 1 : 0;
                 if (s.size() == from) throw invalid_argument("int");
                 for (size_t k = from; k < s.size(); k++) {
@@ -481,20 +481,20 @@ public class OutputMainService {
                 return stoll(s);
             }
 
-            static bool toBool(const string& s) {
+            [[maybe_unused]] static bool toBool(const string& s) {
                 if (s == "true") return true;
                 if (s == "false") return false;
                 throw invalid_argument("bool");
             }
 
             @@DATEHELPERS@@
-            static string fmt(const string& v) { return v; }
-            static string fmt(const char* v) { return v; }
-            static string fmt(bool v) { return v ? "true" : "false"; }
+            [[maybe_unused]] static string fmt(const string& v) { return v; }
+            [[maybe_unused]] static string fmt(const char* v) { return v; }
+            [[maybe_unused]] static string fmt(bool v) { return v ? "true" : "false"; }
             template <typename T, typename = enable_if_t<is_integral_v<T> && !is_same_v<T, bool>>>
-            static string fmt(T v) { return to_string(v); }
+            [[maybe_unused]] static string fmt(T v) { return to_string(v); }
             template <typename T>
-            static string fmt(const vector<T>& v) {
+            [[maybe_unused]] static string fmt(const vector<T>& v) {
                 if (v.empty()) return "-";
                 string r;
                 for (size_t i = 0; i < v.size(); i++) {
@@ -541,7 +541,7 @@ public class OutputMainService {
                 return v;
             }
 
-            static @@DATE@@ toDate(const string& s) {
+            [[maybe_unused]] static @@DATE@@ toDate(const string& s) {
                 if (s.size() != 10 || s[4] != '-' || s[7] != '-') throw invalid_argument("date");
                 int y = digits(s, 0, 4);
                 int m = digits(s, 5, 7);
@@ -554,7 +554,7 @@ public class OutputMainService {
                 return @@DATE@@{y, m, d};
             }
 
-            static @@DATETIME@@ toDateTime(const string& s) {
+            [[maybe_unused]] static @@DATETIME@@ toDateTime(const string& s) {
                 if (s.size() != 16 || s[10] != 'T' || s[13] != ':') throw invalid_argument("datetime");
                 @@DATE@@ d = toDate(s.substr(0, 10));
                 int h = digits(s, 11, 13);
