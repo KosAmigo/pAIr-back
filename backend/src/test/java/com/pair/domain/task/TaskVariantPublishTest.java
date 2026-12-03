@@ -88,7 +88,7 @@ class TaskVariantPublishTest extends ExamIntegrationTest {
 
     @Test
     void consoleListShowsOnlyBaseTasksWithTheirVariants() {
-        var list = console.list();
+        var list = console.list(null);
 
         assertThat(list).extracting(TaskConsoleService.TaskSummary::id).doesNotContain(VARIANT).contains(TestTasks.SELF_DEV);
         var base = list.stream().filter(t -> t.id().equals(TestTasks.SELF_DEV)).findFirst().orElseThrow();

@@ -24,6 +24,16 @@ public interface ExamSessionRepository extends JpaRepository<ExamSession, Long> 
     @Query("select s.companyId from ExamSession s where s.id = :id")
     Optional<Long> findCompanyIdById(@Param("id") Long id);
 
+    /** 과제 노출 집계: 취소하지 않은 회차에 걸린 (과제, 회사) 쌍. 회차 내용은 읽지 않는다 */
+    @Query("select distinct t.taskId as taskId, s.companyId as companyId from ExamSession s join s.tasks t where s.canceledAt is null")
+    List<TaskCompany> findTaskCompanies();
+
+    interface TaskCompany {
+        Long getTaskId();
+
+        Long getCompanyId();
+    }
+
     boolean existsByCompanyIdAndCanceledAtIsNullAndEndsAtAfter(Long companyId, Instant now);
 
     /** 종료 시각이 지났는데 아직 자동 제출 처리가 안 된 회차 (취소한 회차는 닫을 것이 없다) */
