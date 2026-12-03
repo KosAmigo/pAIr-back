@@ -1365,6 +1365,76 @@ class ExamFlowIntegrationTest {
         }
     }
 
+    // ── 끝난 시험의 입장 정보 (공용 PC 브라우저 기록에 남은 링크로 개인정보가 보이지 않게) ──
+
+    @Test
+    @DisplayName("종료 전에는 입장 정보에 이름·이메일·회사명이 들어 있다")
+    void infoBeforeEndShowsPersonalData() {
+        var company = companies.saveAndFlush(new com.pair.domain.company.entity.Company("개인정보테크", null, null, T0));
+        SessionSummaryResponse s = createSession(company.getId(), false);
+        String token = invite(s.id(), "keep@test.dev");
+
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE)); // 유예 끝 시각까지는 아직 보인다
+        EntryInfoResponse info = entry.info(token);
+
+        assertThat(info.name()).isEqualTo("응시자");
+        assertThat(info.email()).isEqualTo("keep@test.dev");
+        assertThat(info.companyName()).isEqualTo("개인정보테크");
+    }
+
+    @Test
+    @DisplayName("종료 + 유예가 지나면 입장 정보는 개인정보 없이 끝난 시험 상태만 돌려준다")
+    void infoAfterEndAndGraceHidesPersonalData() {
+        var company = companies.saveAndFlush(new com.pair.domain.company.entity.Company("개인정보테크", null, null, T0));
+        SessionSummaryResponse s = createSession(company.getId(), false);
+        String token = invite(s.id(), "gone@test.dev");
+
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE).plusSeconds(1));
+        EntryInfoResponse info = entry.info(token);
+
+        assertThat(info.phase()).isEqualTo(ExamSession.Phase.ENDED);
+        assertThat(info.name()).isNull();
+        assertThat(info.email()).isNull();
+        assertThat(info.companyName()).isNull();
+    }
+
+    @Test
+    @DisplayName("취소한 회차의 입장 정보에도 개인정보가 없다")
+    void infoOfCanceledSessionHidesPersonalData() {
+        var company = companies.saveAndFlush(new com.pair.domain.company.entity.Company("개인정보테크", null, null, T0));
+        SessionSummaryResponse s = createSession(company.getId(), false);
+        String token = invite(s.id(), "canceled@test.dev");
+        sessions.cancel(s.id());
+
+        EntryInfoResponse info = entry.info(token);
+
+        assertThat(info.phase()).isEqualTo(ExamSession.Phase.CANCELED);
+        assertThat(info.name()).isNull();
+        assertThat(info.email()).isNull();
+        assertThat(info.companyName()).isNull();
+    }
+
+    @Test
+    @DisplayName("종료 뒤에는 쓰기 API 도 개인정보 없이 답하거나 거절한다 (이미 제출한 사람의 제출 재요청 포함)")
+    void writesAfterEndAreRejectedOrRedacted() {
+        SessionSummaryResponse s = createSession(150L, false);
+        String token = invite(s.id(), "late@test.dev");
+        clock.set(s.startsAt());
+        entry.start(token);
+        entry.submit(token); // 모든 과제 제출
+
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE).plusSeconds(1));
+
+        assertThatThrownBy(() -> entry.enter(token)).hasMessageContaining("끝난");
+        assertThatThrownBy(() -> entry.start(token)).hasMessageContaining("끝난");
+        assertThatThrownBy(() -> entry.consent(token, new com.pair.domain.exam.dto.ConsentRequest("v2", json.createObjectNode()))).hasMessageContaining("끝난");
+        EntryInfoResponse again = entry.submit(token); // 이미 제출했으면 예외 없이 현재 상태를 돌려준다
+        assertThat(again.submittedAt()).isNotNull();
+        assertThat(again.name()).isNull();
+        assertThat(again.email()).isNull();
+        assertThat(entry.submitTask(token, TASK).email()).isNull();
+    }
+
     private static List<String> recipientsOf(MimeMessage m) {
         try {
             Address[] to = m.getRecipients(Message.RecipientType.TO);

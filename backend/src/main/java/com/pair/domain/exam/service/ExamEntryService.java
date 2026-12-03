@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.domain.attempt.entity.Attempt;
+import com.pair.domain.attempt.service.AttemptDeadlineService;
 import com.pair.domain.attempt.service.AttemptRegistryService;
 import com.pair.global.config.PairProperties;
 import com.pair.domain.company.entity.Company;
@@ -208,6 +209,15 @@ public class ExamEntryService {
         if (s.phase(now) == ExamSession.Phase.ENDED) throw new IllegalStateException("이미 끝난 시험입니다.");
     }
 
+    /** 취소됐거나, 종료 시각 + 유예(마지막 저장을 보내는 시간)가 지났다. 이 뒤의 입장 정보에는 이름·이메일·회사명을 싣지 않는다 */
+    static boolean isOver(ExamSession s, Instant now) {
+        return switch (s.phase(now)) {
+            case CANCELED -> true;
+            case ENDED -> now.isAfter(s.getEndsAt().plus(AttemptDeadlineService.GRACE));
+            case UPCOMING, LIVE -> false;
+        };
+    }
+
     private EntryInfoResponse view(ExamParticipant p, Instant now) {
         ExamSession s = p.getSession();
         ParticipantProgressService.Progress pr = progress.of(p);
@@ -218,9 +228,11 @@ public class ExamEntryService {
         boolean serverVision = vision.isRequired(s);
         boolean serverVisionReady = serverVision && vision.isServerReady();
         boolean linkExpired = s.phase(now) == ExamSession.Phase.LIVE && ConnectionGraceService.isExpired(p, pr.started(), pr.finished(), now, grace.serverStartedAt());
+        // 끝난(취소된) 시험의 링크는 공용 PC 브라우저 기록에 남아 있을 수 있으므로 개인정보를 내려 주지 않는다
+        boolean over = isOver(s, now);
         // 입장권·대기실·시험 화면 머리의 회사 이름 (응시자 한 명당 한 번 조회)
-        String companyName = companies.findById(s.getCompanyId()).map(Company::getName).orElse(null);
-        return new EntryInfoResponse(s.getTitle(), companyName, p.getName(), p.getEmail(), s.getStartsAt(), s.getEndsAt(), now, s.phase(now), s.isProctoring(),
+        String companyName = over ? null : companies.findById(s.getCompanyId()).map(Company::getName).orElse(null);
+        return new EntryInfoResponse(s.getTitle(), companyName, over ? null : p.getName(), over ? null : p.getEmail(), s.getStartsAt(), s.getEndsAt(), now, s.phase(now), s.isProctoring(),
                 consents.existsById(p.getId()), pr.startedAt(), pr.submittedAt(), codes, pr.attempts(), tasks, linkExpired,
                 serverVision, serverVisionReady, serverVision ? VisionSessionService.CONSENT_VERSION : "v2");
     }
