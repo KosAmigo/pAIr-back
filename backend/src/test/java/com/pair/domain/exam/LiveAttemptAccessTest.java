@@ -129,7 +129,7 @@ class LiveAttemptAccessTest extends BearerIntegrationTest {
     @CsvSource(value = {
             "PUT|/file", "POST|/build", "POST|/run", "POST|/diagnostics", "POST|/complete", "POST|/definition", "POST|/chat",
             "GET|/attachments/1", "POST|/edits", "PUT|/questions/1/answer", "GET|/materials/file", "GET|/materials/pages",
-            "POST|/followups" }, delimiter = '|')
+            "POST|/followups", "POST|/language" }, delimiter = '|')
     void 풀이에_쓰는_경로는_주인_토큰이면_권한_검사를_통과한다(String method, String path) throws Exception {
         mvc.perform(as(call(method, path), invite)).andExpect(status().is(Matchers.not(Matchers.in(List.of(401, 403)))));
     }
