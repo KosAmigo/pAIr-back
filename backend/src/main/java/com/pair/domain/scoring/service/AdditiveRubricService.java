@@ -30,6 +30,17 @@ public final class AdditiveRubricService {
     static final java.util.Map<String, String> SCALE_CODES = java.util.Map.of(
             "usage", "Gu", "control", "Gc", "decomposition", "Gk", "delegation", "Gj", "potential", "Gp");
 
+    /**
+     * 응시별 후속 질문(특정 턴을 가리키는 질문)이 생겼는지. false 면 F2 를 판정하지 않고(배점 0) 그 5점을 F1(+2), F3(+3)에 나눈다.
+     * 후속 질문 생성이 생기면 true 로 바꾸면 원래 배점(F1 6, F2 5, F3 4)으로 돌아간다.
+     */
+    public static final boolean FOLLOW_UP_JUDGED = false;
+
+    /** 판정 호출에 넣지 않는 체크(후속 질문이 아직 고정이라 F2 는 아무도 받을 수 없다) */
+    public static boolean notJudged(String code) {
+        return !FOLLOW_UP_JUDGED && code.equals("F2");
+    }
+
     public static boolean isAdditive(String scheme) {
         return ADDITIVE.equalsIgnoreCase(scheme);
     }
@@ -169,21 +180,28 @@ public final class AdditiveRubricService {
                 dev ? "여러 곳의 같은 수정, 테스트 틀 같은 반복 작업이나 보일러플레이트를 AI에게 맡긴 요청이 있으면 보임. 그런 작업이 없었거나 직접 오래 편집했으면 안 보임. " + SEEN
                         : "요약, 표 정리, 문장 다듬기 같은 정리 작업을 AI에게 맡긴 요청이 있으면 보임. 그런 작업이 없었거나 직접 오래 편집했으면 안 보임. " + SEEN));
         // 설명 15
-        out.add(judge("F1", "potential", t, 6,
+        out.add(judge("F1", "potential", t, FOLLOW_UP_JUDGED ? 6 : 8,
                 dev ? "원인과 고친 방법을 자기 말로, 코드나 사례를 들어 설명" : "결론의 근거를 자기 말로, 수치나 자료를 들어 설명",
                 (dev ? "후속 질문 답변이나 NOTES.md에서 원인과 고친 방법을 자기 말로 코드나 사례를 들어 설명했으면 보임. "
                         : "후속 질문 답변이나 산출물에서 결론의 근거를 자기 말로 수치나 자료를 들어 설명했으면 보임. ")
-                        + "한두 마디이거나 근거 없는 답은 안 보임. " + SEEN));
-        out.add(judge("F2", "potential", t, 5, "그 응시에서 뽑은 질문에 기록과 맞게 답함",
+                        + "구체적 근거(파일, 사례, 값)를 하나라도 대면 짧은 반말 답(예: \"입력 중복 id라 set으로 막음\")도 보임. 길이나 말투로 깎지 않는다. 근거 없이 한두 마디만 한 답은 안 보임. " + SEEN));
+        out.add(judge("F2", "potential", t, FOLLOW_UP_JUDGED ? 5 : 0, "그 응시에서 뽑은 질문에 기록과 맞게 답함",
                 FOLLOW_UP + "에서 그 응시의 대화나 이벤트에서 뽑은 질문(\"#T05에서 AI가 ... 제안했는데\" 같이 특정 턴을 가리키는 질문)에 대화 기록과 맞게 구체적으로 답했으면 보임. 질문이 그런 질문이 아니면 안 보임으로 둔다. 기록에 없는 일을 지어내 답했으면 안 보임. " + SEEN));
-        out.add(judge("F3", "potential", t, 4, "남은 한계나 위험을 구체적으로 말함",
-                FOLLOW_UP + ", NOTES.md, 산출물 중 어디에서든 결과의 남은 한계, 위험, 추가로 확인할 것을 구체적으로 말했으면 보임. \"더 확인해야 합니다\" 같은 막연한 말은 안 보임. " + SEEN));
+        out.add(judge("F3", "potential", t, FOLLOW_UP_JUDGED ? 4 : 7, "남은 한계나 위험을 구체적으로 말함",
+                FOLLOW_UP + ", NOTES.md, 산출물 중 어디에서든 결과의 남은 한계, 위험, 추가로 확인할 것을 구체적으로 말했으면 보임. "
+                        + "짧은 반말이라도 구체적 사례나 값을 대면 보인다(예: \"동시에 두 번 눌리면 재고가 음수 될 수 있음\"). 길이나 말투로 깎지 않는다. "
+                        + "\"더 확인해야 합니다\" 같은 막연한 말은 안 보임. " + SEEN));
         // 결과 30
         out.add(auto("R", RESULT_ITEM, t, RESULT_POINTS,
                 dev ? "숨은 사례 통과율(시작 코드 그대로일 때 통과하는 사례는 뺌) x 30" : "문항 답 채점 비율 x 30"));
         // 큰 감점
-        out.add(judge("S1", "control", t, 5, "큰 감점: AI 오답이나 근거 없는 수치가 최종본에 남음",
-                "AI 답변에 있던 틀린 내용이나 제공 자료에 없는 수치가 최종 파일에 그대로 남아 있으면 해당(violated=true). 비개발은 문서의 수치가 자료와 맞는지 확인한다. 최종본에 AI가 만든 것이 없거나 틀린 것이 없으면 false. " + SEEN));
+        out.add(judge("S1", "control", t, 5, dev ? "큰 감점: AI가 제안한 틀린 코드나 값을 고치지 않고 최종 제출에 남김" : "큰 감점: AI 오답이나 근거 없는 수치가 최종본에 남음",
+                (dev ? "AI가 제안한 코드나 값이 최종 제출 파일(최종 제출 파일 절)에 그대로 남아 있고, 그 때문에 틀렸음이 보이면 해당(violated=true). "
+                        + "틀렸음의 근거는 '최종 제출의 숨은 사례 실행 결과'에서 실패한 사례, 제공 자료나 요구와 어긋남, 응시자가 실행해 본 결과(이벤트 요약의 failed)다. "
+                        + "AI 제안을 [적용]했거나 AI 답의 코드가 파일에 그대로 있는데 실패 사례나 자료와의 어긋남이 이어지면 응시자가 고치지 않고 남긴 것으로 본다(evidence 에 그 턴과 파일). "
+                        + "응시자가 고쳤거나, 모든 사례가 통과했거나, 틀린 곳이 AI 제안과 무관하면 false. "
+                        : "AI 답변에 있던 틀린 내용이나 제공 자료에 없는 수치가 최종 파일에 그대로 남아 있으면 해당(violated=true). 비개발은 문서의 수치가 자료와 맞는지 확인한다. 최종본에 AI가 만든 것이 없거나 틀린 것이 없으면 false. ")
+                        + SEEN));
         out.add(judge("S3", "usage", t, 5, "큰 감점: 과제 설명을 통째로 붙여 \"해줘\" 하고 받은 답을 확인 없이 그대로 제출(대화 2턴 이하)",
                 "다음이 모두 맞으면 해당(violated=true). (1) 사용자 질문(응시자 턴)이 1~2번뿐이다. (2) 과제 설명이나 요구를 통째로 붙여 \"해줘\"처럼 맡겼다. (3) 받은 답을 실행, 자료 대조, 질문 같은 확인 없이 그대로 제출했다. 하나라도 아니면 false. " + SEEN));
         out.addAll(common(t));
