@@ -41,6 +41,9 @@ x-backend: &backend
     # DB 연결 수(기본 10). 실전 회차 20명 동시 응시를 받도록 올린다. 배포 중에는 두 색이 같이 떠 최대 40개가 된다(RDS 최대 연결 수 안에서)
     PAIR_DB_POOL_SIZE: "20"
     JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60"
+    # 로그 파일(logs/ 폴더). 컨테이너 안 HOSTNAME 은 서비스마다 정한 hostname(backend-blue/green)이라 두 색이 다른 파일에 쓴다.
+    # $$ 는 compose 가 풀지 않고 그대로 넘기라는 뜻이다(스프링이 컨테이너 안에서 HOSTNAME 을 푼다)
+    PAIR_LOG_FILE: "/app/logs/$${HOSTNAME}.log"
   # 배포 워크플로가 GitHub Variables 중 값이 있는 것만 써 둔 파일(추론 서버 GPU 순서·서버 추론 사용 여부, 비어 있을 수 있다).
   # 손으로 띄울 때는 빈 파일을 만들어 둔다: touch vision.env
   env_file:
@@ -49,6 +52,9 @@ x-backend: &backend
     - ./application-secret.yml:/app/application-secret.yml:ro
     # 감독 사진·과제 파일을 로컬 저장소로 쓸 때(PAIR_SNAPSHOT_STORAGE=local, 기본)의 보관 폴더. S3 를 쓰면 비어 있다
     - ./data/pilot-data:/app/pilot-data
+    # 백엔드 로그 파일. 컨테이너를 새로 만들어도(블루그린 배포마다) 남는다. 보관: 14일 또는 2GB (application.yml logging.logback)
+    # 찾기: grep <요청 ID 또는 오류 번호> ~/pair/logs/backend/*.log  (지난 날짜는 *.gz 를 zgrep)
+    - ./logs/backend:/app/logs
   logging:
     driver: json-file
     options:
@@ -76,12 +82,14 @@ services:
   backend-blue:
     <<: *backend
     image: ghcr.io/kosamigo/pair-back:${BLUE_TAG:-latest}
+    hostname: backend-blue
     ports:
       - "127.0.0.1:8181:8181"
 
   backend-green:
     <<: *backend
     image: ghcr.io/kosamigo/pair-back:${GREEN_TAG:-latest}
+    hostname: backend-green
     ports:
       - "127.0.0.1:8182:8181"
 

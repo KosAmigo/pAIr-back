@@ -39,6 +39,20 @@ management:
       percentiles-histogram:
         http.server.requests: true
 
+# 로그 줄마다 요청 ID 를 붙인다(RequestIdFilter, 응답 헤더 X-Request-Id 와 같은 값). 주기 작업처럼 요청 밖이면 [] 로 빈다
+logging:
+  pattern:
+    correlation: "[%X{requestId:-}] "
+  # 운영은 PAIR_LOG_FILE 로 파일에도 남긴다(docker-compose.prod.yml). 비우면(로컬 기본) 콘솔에만 쓴다.
+  # 컨테이너를 새로 만들어도(배포마다) 지워지지 않게 호스트 폴더에 두고, 50MB 마다 나눠 14일 또는 2GB 까지 보관한다
+  file:
+    name: ${PAIR_LOG_FILE:}
+  logback:
+    rollingpolicy:
+      max-file-size: 50MB
+      max-history: 14
+      total-size-cap: 2GB
+
 spring:
   application:
     name: pair-backend

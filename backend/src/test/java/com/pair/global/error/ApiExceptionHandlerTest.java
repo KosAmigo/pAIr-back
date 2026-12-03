@@ -21,6 +21,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.pair.global.security.RequestIdFilter;
+
 class ApiExceptionHandlerTest {
 
     @RestController
@@ -44,7 +46,8 @@ class ApiExceptionHandlerTest {
 
     @BeforeEach
     void setUp() {
-        mvc = MockMvcBuilders.standaloneSetup(new SampleController()).setControllerAdvice(new ApiExceptionHandler()).build();
+        mvc = MockMvcBuilders.standaloneSetup(new SampleController()).setControllerAdvice(new ApiExceptionHandler())
+                .addFilters(new RequestIdFilter()).build();
     }
 
     @Test
@@ -72,6 +75,15 @@ class ApiExceptionHandlerTest {
                 .andExpect(jsonPath("$.errorId").isString())
                 .andReturn().getResponse().getContentAsString();
         assertThat(body).contains("서버 오류가 발생했습니다").doesNotContain("Secret", "jdbc", "NullPointer");
+    }
+
+    @Test
+    @DisplayName("오류 번호는 요청 ID 와 같아서, 그 번호로 이 요청의 로그를 모두 찾을 수 있다")
+    void errorIdIsRequestId() throws Exception {
+        mvc.perform(get("/broken").header(RequestIdFilter.HEADER, "nginx0request0id0000000000000001"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(header().string(RequestIdFilter.HEADER, "nginx0request0id0000000000000001"))
+                .andExpect(jsonPath("$.errorId").value("nginx0request0id0000000000000001"));
     }
 
     @Test
