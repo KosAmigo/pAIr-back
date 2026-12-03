@@ -38,6 +38,8 @@ server {
     location /api/ {
         proxy_pass $backend;
         proxy_set_header Host $host;
+        # 요청 ID: nginx 가 요청마다 만든 값을 백엔드 로그(RequestIdFilter)와 응답 헤더 X-Request-Id 에 쓴다. 응답자가 보낸 값은 덮어쓴다
+        proxy_set_header X-Request-Id $request_id;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         # AI 답변은 글자가 오는 대로 흘려 보내므로 버퍼링을 끈다
