@@ -21,6 +21,8 @@ import lombok.NoArgsConstructor;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class AuthAccount {
+    /** 탈퇴하면 이름을 이 값으로 바꾼다 */
+    public static final String WITHDRAWN_NAME = "UNKNOWN";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -169,7 +171,7 @@ public class AuthAccount {
 
     public void withdraw(String anonymousEmail, String invalidPasswordHash, Instant now) {
         email = anonymousEmail;
-        name = "UNKOWN";
+        name = WITHDRAWN_NAME;
         passwordHash = invalidPasswordHash;
         memberStatus = "WITHDRAWN";
         deletedAt = now;
