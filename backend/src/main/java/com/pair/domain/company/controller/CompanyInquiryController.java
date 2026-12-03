@@ -51,11 +51,12 @@ public class CompanyInquiryController {
             @RequestParam String contactName,
             @RequestParam String contactEmail,
             @RequestParam(required = false) String message,
+            @RequestParam(required = false) String privacyVersion,
             @RequestParam("members") MultipartFile membersFile) {
         CompanyInquiryService.requireRosterFile(membersFile);
         try {
             return ResponseEntity.status(201).body(inquiries.submit(companyName, businessNo, contactName, contactEmail,
-                    message, membersFile.getBytes()));
+                    message, privacyVersion, membersFile.getBytes()));
         } catch (java.io.IOException e) {
             throw new IllegalArgumentException("회원 명단 파일을 읽지 못했습니다.");
         }

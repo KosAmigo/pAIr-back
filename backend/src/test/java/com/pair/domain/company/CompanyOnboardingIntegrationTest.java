@@ -61,6 +61,8 @@ import org.mockito.ArgumentCaptor;
 
 import com.pair.domain.auth.entity.AuthAccount;
 import com.pair.domain.auth.repository.AuthAccountRepository;
+import com.pair.domain.auth.repository.UserConsentRepository;
+import com.pair.domain.company.repository.CompanyInquiryRepository;
 import com.pair.domain.auth.service.AuthService;
 import com.pair.global.security.CurrentUser;
 
@@ -77,6 +79,8 @@ class CompanyOnboardingIntegrationTest {
     @Autowired CorporateAccountService corporateAccounts;
     @Autowired CorporateCredentialService credentials;
     @Autowired AuthAccountRepository accounts;
+    @Autowired UserConsentRepository consents;
+    @Autowired CompanyInquiryRepository inquiryRecords;
     @Autowired AuthService auth;
     @Autowired JdbcTemplate jdbc;
     @MockitoBean CompanyAccountMailService mailer;
@@ -87,9 +91,10 @@ class CompanyOnboardingIntegrationTest {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         AuthAccount admin = admin(suffix);
         var inquiry = inquiries.submit("회사 " + suffix, "사업자" + suffix, "담당자", "contact-" + suffix + "@test.dev",
-                "문의", csv("manager-" + suffix + "@test.dev,MANAGER"));
+                "문의", AuthTestSupport.LEGAL_VERSION, csv("manager-" + suffix + "@test.dev,MANAGER"));
 
         assertThat(inquiry.members()).hasSize(1);
+        assertThat(inquiryRecords.findById(inquiry.id()).orElseThrow().getPrivacyVersion()).isEqualTo(AuthTestSupport.LEGAL_VERSION);
         var approved = inquiries.approve(inquiry.id(), admin.getId());
         AuthAccount manager = account("manager-" + suffix + "@test.dev");
         assertThat(manager.getRole()).isEqualTo(CurrentUser.Role.MANAGER);
@@ -99,9 +104,17 @@ class CompanyOnboardingIntegrationTest {
         assertThat(manager.getOnboardingMailStatus()).isEqualTo("SENT");
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> inquiries.submit("회사", "사업자", "담당자",
-                "bad-" + suffix + "@test.dev", null, csv("proctor-" + suffix + "@test.dev,PROCTOR")))
+                "bad-" + suffix + "@test.dev", null, AuthTestSupport.LEGAL_VERSION, csv("proctor-" + suffix + "@test.dev,PROCTOR")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("MANAGER가 정확히 1명");
+    }
+
+    @Test
+    void inquiryWithoutPrivacyConsentIsRejected() {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        assertThatThrownBy(() -> inquiries.submit("회사 " + suffix, "사업자" + suffix, "담당자", "contact-" + suffix + "@test.dev",
+                null, " ", csv("manager-" + suffix + "@test.dev,MANAGER")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("개인정보 처리방침에 동의해 주세요.");
     }
 
     @Test
@@ -109,7 +122,7 @@ class CompanyOnboardingIntegrationTest {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         AuthAccount admin = admin(suffix);
         var inquiry = inquiries.submit("회사 " + suffix, "사업자" + suffix, "담당자", "contact-" + suffix + "@test.dev",
-                null, csv("manager-" + suffix + "@test.dev,MANAGER"));
+                null, AuthTestSupport.LEGAL_VERSION, csv("manager-" + suffix + "@test.dev,MANAGER"));
         Long companyId = inquiries.approve(inquiry.id(), admin.getId()).id();
         AuthAccount manager = account("manager-" + suffix + "@test.dev");
         String proctorEmail = "new-proctor-" + suffix + "@test.dev";
@@ -130,16 +143,17 @@ class CompanyOnboardingIntegrationTest {
 
         String wrong = "000000".equals(code) ? "000001" : "000000";
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> invites.accept(
-                new InviteAcceptRequest(token, "감독관", "new-password-123", wrong)))
+                new InviteAcceptRequest(token, "감독관", "new-password-123", wrong, AuthTestSupport.LEGAL_VERSION, AuthTestSupport.LEGAL_VERSION)))
                 .isInstanceOf(EmailVerificationException.class);
         assertThat(failedAttempts(proctorEmail)).isEqualTo(1);
         // 코드는 맞지만 비밀번호가 72바이트를 넘어 실패하면, 코드를 다시 쓸 수 있어야 한다
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> invites.accept(
-                new InviteAcceptRequest(token, "감독관", "가".repeat(25), code)))
+                new InviteAcceptRequest(token, "감독관", "가".repeat(25), code, AuthTestSupport.LEGAL_VERSION, AuthTestSupport.LEGAL_VERSION)))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("72바이트");
 
-        var session = invites.accept(new InviteAcceptRequest(token, "감독관", "new-password-123", code));
+        var session = invites.accept(new InviteAcceptRequest(token, "감독관", "new-password-123", code, AuthTestSupport.LEGAL_VERSION, AuthTestSupport.LEGAL_VERSION));
         assertThat(session.user().role()).isEqualTo(CurrentUser.Role.PROCTOR);
+        assertThat(consents.findByUserIdOrderByAgreedAtDesc(session.user().id())).hasSize(1);
         assertThat(session.user().companyId()).isEqualTo(companyId);
         assertThat(session.user().emailVerified()).isTrue();
         assertThat(session.user().passwordChangeRequired()).isFalse();
@@ -228,7 +242,7 @@ class CompanyOnboardingIntegrationTest {
             throw new MailDeliveryException(new MailSendException("smtp down"));
         }).when(mailer).sendCredentials(any(AuthAccount.class), anyString());
         var inquiry = inquiries.submit("회사 " + suffix, "사업자" + suffix, "담당자", "contact-" + suffix + "@test.dev",
-                null, csv(managerEmail + ",MANAGER\n" + proctorEmail + ",PROCTOR"));
+                null, AuthTestSupport.LEGAL_VERSION, csv(managerEmail + ",MANAGER\n" + proctorEmail + ",PROCTOR"));
         try {
             inquiries.approve(inquiry.id(), admin(suffix).getId());
             assertThat(sending.await(10, TimeUnit.SECONDS)).isTrue();
@@ -245,7 +259,7 @@ class CompanyOnboardingIntegrationTest {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         AuthAccount admin = admin(suffix);
         var inquiry = inquiries.submit("회사 " + suffix, "사업자" + suffix, "담당자", "contact-" + suffix + "@test.dev",
-                null, csv("manager-" + suffix + "@test.dev,MANAGER\n" + admin.getEmail().toUpperCase() + ",PROCTOR"));
+                null, AuthTestSupport.LEGAL_VERSION, csv("manager-" + suffix + "@test.dev,MANAGER\n" + admin.getEmail().toUpperCase() + ",PROCTOR"));
         assertThatThrownBy(() -> inquiries.approve(inquiry.id(), admin.getId()))
                 .isInstanceOf(com.pair.global.error.ConflictException.class).hasMessageContaining(admin.getEmail());
         assertThat(accounts.existsByEmailIgnoreCase("manager-" + suffix + "@test.dev")).isFalse();
@@ -315,7 +329,7 @@ class CompanyOnboardingIntegrationTest {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         AuthAccount admin = admin(suffix);
         var inquiry = inquiries.submit("회사 " + suffix, "사업자" + suffix, "담당자", "contact-" + suffix + "@test.dev",
-                null, csv("manager-" + suffix + "@test.dev,MANAGER"));
+                null, AuthTestSupport.LEGAL_VERSION, csv("manager-" + suffix + "@test.dev,MANAGER"));
         inquiries.approve(inquiry.id(), admin.getId());
         AuthAccount manager = account("manager-" + suffix + "@test.dev");
         ArgumentCaptor<String> temporaryPassword = ArgumentCaptor.forClass(String.class);
@@ -350,11 +364,20 @@ class CompanyOnboardingIntegrationTest {
                                 + "\",\"newPassword\":\"" + temporaryPassword.getValue() + "\"}"))
                 .andExpect(status().isBadRequest());
         assertThat(accounts.findById(manager.getId()).orElseThrow().isPasswordChangeRequired()).isTrue();
+        // 온보딩 비밀번호 변경은 이용약관·개인정보 처리방침 동의가 있어야 끝난다
         mvc.perform(patch("/api/auth/password").header("Authorization", "Bearer " + login.token())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"currentPassword\":\"" + temporaryPassword.getValue()
                                 + "\",\"newPassword\":\"changed-password-123\"}"))
+                .andExpect(status().isBadRequest());
+        assertThat(accounts.findById(manager.getId()).orElseThrow().isPasswordChangeRequired()).isTrue();
+        mvc.perform(patch("/api/auth/password").header("Authorization", "Bearer " + login.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"" + temporaryPassword.getValue()
+                                + "\",\"newPassword\":\"changed-password-123\",\"termsVersion\":\"t1\",\"privacyVersion\":\"p1\"}"))
                 .andExpect(status().isNoContent());
+        assertThat(consents.findByUserIdOrderByAgreedAtDesc(manager.getId())).singleElement()
+                .satisfies(c -> assertThat(c.getTermsVersion() + "/" + c.getPrivacyVersion()).isEqualTo("t1/p1"));
         var completed = auth.login(new com.pair.domain.auth.dto.LoginRequest(manager.getEmail(), "changed-password-123"));
         assertThat(completed.user().passwordChangeRequired()).isFalse();
         mvc.perform(get("/api/console/sessions").header("Authorization", "Bearer " + completed.token()))
@@ -366,7 +389,7 @@ class CompanyOnboardingIntegrationTest {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         AuthAccount admin = admin(suffix);
         var inquiry = inquiries.submit("회사 " + suffix, "사업자" + suffix, "담당자", "contact-" + suffix + "@test.dev",
-                null, csv("manager-" + suffix + "@test.dev,MANAGER\nproctor-" + suffix + "@test.dev,PROCTOR"));
+                null, AuthTestSupport.LEGAL_VERSION, csv("manager-" + suffix + "@test.dev,MANAGER\nproctor-" + suffix + "@test.dev,PROCTOR"));
         Long companyId = inquiries.approve(inquiry.id(), admin.getId()).id();
         AuthAccount manager = account("manager-" + suffix + "@test.dev");
         AuthAccount proctor = account("proctor-" + suffix + "@test.dev");
@@ -387,7 +410,7 @@ class CompanyOnboardingIntegrationTest {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         AuthAccount admin = admin(suffix);
         var inquiry = inquiries.submit("회사 " + suffix, "사업자" + suffix, "담당자", "contact-" + suffix + "@test.dev",
-                null, csv("manager-" + suffix + "@test.dev,MANAGER"));
+                null, AuthTestSupport.LEGAL_VERSION, csv("manager-" + suffix + "@test.dev,MANAGER"));
         long companyId = inquiries.approve(inquiry.id(), admin.getId()).id();
         AuthAccount oldManager = account("manager-" + suffix + "@test.dev");
         long oldTokenVersion = oldManager.getTokenVersion();
@@ -419,7 +442,7 @@ class CompanyOnboardingIntegrationTest {
 
     private AuthAccount approvedManager(String suffix, AuthAccount admin) {
         var inquiry = inquiries.submit("회사 " + suffix, "사업자" + suffix, "담당자", "contact-" + suffix + "@test.dev",
-                null, csv("manager-" + suffix + "@test.dev,MANAGER"));
+                null, AuthTestSupport.LEGAL_VERSION, csv("manager-" + suffix + "@test.dev,MANAGER"));
         inquiries.approve(inquiry.id(), admin.getId());
         return account("manager-" + suffix + "@test.dev");
     }

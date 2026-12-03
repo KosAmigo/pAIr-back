@@ -25,13 +25,16 @@ public final class AuthTestSupport {
 
     private static final Pattern CODE_PATTERN = Pattern.compile("인증 코드: ([0-9]{6})");
 
+    /** 테스트 가입이 동의했다고 보내는 이용약관·개인정보 처리방침 버전 */
+    public static final String LEGAL_VERSION = "test-v1";
+
     private AuthTestSupport() {}
 
     public static AuthResponse signup(AuthService auth, JavaMailSender mail, String name, String email) {
         prepareMail(mail);
         clearInvocations(mail);
         auth.requestEmailVerification(email);
-        return auth.signup(new SignupRequest(name, email, "password123", sentCode(mail), null));
+        return auth.signup(new SignupRequest(name, email, "password123", sentCode(mail), null, LEGAL_VERSION, LEGAL_VERSION));
     }
 
     /** 가짜 메일 발송기가 빈 메일(MimeMessage)을 만들어 주도록 한다. 인증 메일이 HTML 메일이라 요청 전에 부른다 */
