@@ -381,9 +381,9 @@ class TaskPipelineServiceTest {
 
     static BizAnswerDto bizAnswer() {
         return new BizAnswerDto("## 필수 항목\n1. 결론", List.of(
-                new BizAnswerDto.Key("Q1", List.of(), "", List.of(), List.of()),
-                new BizAnswerDto.Key("Q2", List.of("25%"), "1", List.of(), List.of()),
-                new BizAnswerDto.Key("Q3", List.of(), "", List.of(), List.of())));
+                new BizAnswerDto.Key("Q1", List.of(), "", List.of()),
+                new BizAnswerDto.Key("Q2", List.of("25%"), "1", List.of()),
+                new BizAnswerDto.Key("Q3", List.of(), "", List.of())));
     }
 
     private static TaskPipelineService.Run<BizDraftDto> bizRun(StageAi ai) {
@@ -566,7 +566,7 @@ class TaskPipelineServiceTest {
             BlueprintDto bp = new BlueprintDto(b.title(), b.summary(), b.code(), b.category(), b.competencies(), b.scenario(), b.api(), b.facts(), b.examples(),
                     b.flaws(), b.judgments(), b.trapKeywords(), b.conclusion(), tables, b.figures(), b.docs(), b.questionPlan());
             BizWritingDto w = new BizWritingDto(List.of("설명"), List.of("요구"), docs);
-            BizDraftDto d = TaskAssemblyService.biz(BIZ_FORM, bp, w, BizQuestionService.assemble(bp, bizQuestions(), bizAnswer()), bizAnswer());
+            BizDraftDto d = TaskAssemblyService.biz(BIZ_FORM, bp, w, BizQuestionService.assemble(bp, bizQuestions(), bizAnswer(), w), bizAnswer());
             List<String> paths = new ArrayList<>(d.csvFiles().stream().map(DevDraftDto.FileDraft::path).toList());
             d.documents().forEach(x -> paths.add(x.path()));
             paths.addAll(List.of("기획안.md", "checklist.md", "_gen/report.json"));
@@ -628,10 +628,9 @@ class TaskPipelineServiceTest {
         BizWritingDto w = bizWriting("");
         var q = new BizDraftDto.QuestionDraft(BizDraftDto.Type.SHORT, "Q?", List.of(), List.of("25"), "1",
                 List.of(new BizDraftDto.Source("캠페인실적.csv", ""), new BizDraftDto.Source("자료/검토 안내", "1"), new BizDraftDto.Source("자료/예약 매출.csv", "")));
-        var badSources = List.of(new BizDraftDto.Source("캠페인실적.csv", ""), new BizDraftDto.Source("자료/검토 안내", "1"), new BizDraftDto.Source("자료/예약 매출.csv", ""));
         BizAnswerDto answer = new BizAnswerDto("## 필수 항목\n1. 결론", List.of(
-                new BizAnswerDto.Key("Q1", List.of(), "", badSources, List.of()), new BizAnswerDto.Key("Q2", List.of("25"), "1", List.of(), List.of()),
-                new BizAnswerDto.Key("Q3", List.of(), "", List.of(), List.of())));
+                new BizAnswerDto.Key("Q1", List.of(), "", List.of()), new BizAnswerDto.Key("Q2", List.of("25"), "1", List.of()),
+                new BizAnswerDto.Key("Q3", List.of(), "", List.of())));
 
         BizDraftDto d = TaskAssemblyService.biz(BIZ_FORM, b, w, List.of(q), answer);
         assertThat(d.questions().getFirst().sources()).extracting(BizDraftDto.Source::path).containsExactly("자료/캠페인 실적.csv", "자료/검토 안내.pdf");
@@ -646,8 +645,8 @@ class TaskPipelineServiceTest {
         var run = bizRun(ai);
         run.create(s -> {});
         var check = run.checks().stream().filter(c -> c.name().equals(TaskPipelineService.SOURCE_PATH_CHECK)).findFirst().orElseThrow();
-        assertThat(check.needsRegeneration()).isTrue();
-        assertThat(BizPipelineService.owners(check)).containsExactly(TaskPipelineService.Stage.ANSWER);
+        assertThat(check.ok()).as("문항 근거는 코드가 설계도 사실의 문서에서 정하므로 경로 문제가 없다").isTrue();
+        assertThat(BizPipelineService.owners(new GenCheckResultDto(TaskPipelineService.SOURCE_PATH_CHECK, false, "없는 경로"))).containsExactly(TaskPipelineService.Stage.BLUEPRINT);
         var good = new BizDraftDto.QuestionDraft(BizDraftDto.Type.SHORT, "Q?", List.of(), List.of("25"), "1", List.of(new BizDraftDto.Source("캠페인 실적.csv", "")));
         assertThat(TaskAssemblyService.bizSourceProblems(b, w, List.of(good))).isEmpty();
     }

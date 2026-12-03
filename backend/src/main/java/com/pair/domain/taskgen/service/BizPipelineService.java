@@ -59,7 +59,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         if (n.equals(BizCheckService.SOLVE)) return EnumSet.of(Stage.WRITING);
         if (n.equals(BizSoloSolveService.NO_DATA_NAME)) return EnumSet.of(Stage.WRITING);
         // 계산식 숫자는 자료의 숫자표에서만 나오므로 글이 아니라 정답 쪽(계산식)이 틀린 것이다
-        if (n.equals(BizCheckService.CALC) || n.equals(BizCheckService.CALC_NUMBERS) || n.equals(BizCheckService.SOURCES) || n.equals(BizCheckService.WRONG_ANSWERS)
+        if (n.equals(BizCheckService.CALC) || n.equals(BizCheckService.CALC_NUMBERS) || n.equals(BizCheckService.WRONG_ANSWERS)
                 || n.equals(BizCheckService.HIDDEN_FLAW) || n.equals(BizCheckService.TRAP_QUESTION)) return EnumSet.of(Stage.ANSWER);
         if (n.equals(TaskPipelineService.MENTION_CHECK) || n.equals(TaskPipelineService.FILLER_CHECK) || n.equals(TaskPipelineService.GEN_META_CHECK)) return EnumSet.of(Stage.WRITING);
         if (n.equals(TaskWritingService.CIRCULAR_CHECK)) return EnumSet.of(Stage.WRITING);
@@ -70,7 +70,8 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 || n.equals(TaskPipelineService.BASIS_CHECK) || n.equals(BizNumbersService.NAME)) return EnumSet.of(Stage.WRITING);
         if (n.equals(TaskPipelineService.CHOICE_CHECK)) return EnumSet.of(Stage.BLUEPRINT); // 보기는 설계도 사례와 코드가 만든다
         if (n.equals(BizQuestionService.CHECK)) return EnumSet.of(Stage.QUESTIONS);
-        if (n.equals(TaskPipelineService.SOURCE_PATH_CHECK)) return EnumSet.of(Stage.ANSWER);
+        // 문항 근거는 코드가 설계도 사실의 문서에서 정하므로, 근거가 모자라거나 없는 경로면 설계도의 사실 자리 문제다
+        if (n.equals(TaskPipelineService.SOURCE_PATH_CHECK) || n.equals(BizCheckService.SOURCES)) return EnumSet.of(Stage.BLUEPRINT);
         return EnumSet.noneOf(Stage.class);
     }
 
@@ -176,7 +177,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 }
                 filler = polishFiller(filler);
             }
-            List<BizDraftDto.QuestionDraft> assembled = BizQuestionService.assemble(bp, questions, answer);
+            List<BizDraftDto.QuestionDraft> assembled = BizQuestionService.assemble(bp, questions, answer, writing);
             BizDraftDto draft = TaskAssemblyService.biz(form, bp, writing, assembled, answer, filler);
             checks = preChecks(assembled, draft);
             return draft;
@@ -312,8 +313,14 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 if (problems.isEmpty()) problems.addAll(BizLengthService.plan(b, form.minutes()).problems()); // 목록이 맞을 때만 분량을 계산한다
             }
             problems.addAll(BizBlueprintService.csvBudgetProblems(b, form.minutes()));
+            problems.addAll(BizQuestionService.sourceProblems(b));
             problems.addAll(BizBlueprintService.qualityProblems(b, form.minutes(), form.trap()));
             return problems;
+        }
+
+        @Override
+        BlueprintDto codeFixed(BlueprintDto b) {
+            return BizBlueprintService.codeFixed(b, form.minutes());
         }
 
         private BlueprintDto blueprint(String feedback) {
@@ -447,7 +454,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             List<String> opened = BizSentenceFixService.fix(calls, stage, kindGuide(kind), out, facts);
             if (opened != null) out = opened;
             List<String> filled = BizSentenceFixService.fixEmpty(calls, stage, kindGuide(kind), out, facts);
-            return filled != null ? filled : out;
+            return DocShapeFixService.fixed(kind, filled != null ? filled : out); // 항목 수, 긴 문단은 코드가 먼저 고친다
         }
 
         private List<String> fillerNarration() {

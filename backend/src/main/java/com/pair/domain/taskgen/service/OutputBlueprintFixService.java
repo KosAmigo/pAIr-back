@@ -149,7 +149,7 @@ final class OutputBlueprintFixService {
                 plans.replaceAll(p -> p == null || p.situation() == null ? p
                         : new CasePlan(p.name(), word.matcher(p.situation()).replaceAll(Matcher.quoteReplacement(upper)), p.expected(), p.basis(), p.targetsFlaw()));
                 notes.add("명령 이름 " + name + " 을 " + upper + " 로 바꿈");
-                out.add(new CommandListDto.Command(upper, c.kind(), c.args(), c.method(), c.output()));
+                out.add(new CommandListDto.Command(upper, c.kind(), c.args(), c.method(), c.output(), c.order()));
             } else out.add(c);
         }
         return new CommandListDto(l.className(), l.javaImport(), l.pythonModule(), l.cppHeader(), l.cppDateHeader(), l.cppDateType(), l.cppDateTimeType(),

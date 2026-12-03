@@ -65,6 +65,12 @@ public record BlueprintDto(
                 tables, figures, docs, questionPlan, cases, neededFiles, fillers, exampleSetups, exampleNote);
     }
 
+    /** 사실, 문서 계획, 필요한 묶음, 관련 적은 자료만 바꾼 복사본(설계도 기계적 수정용) */
+    public BlueprintDto withPlan(List<Fact> newFacts, List<Doc> newDocs, List<String> newNeeded, List<Filler> newFillers) {
+        return new BlueprintDto(title, summary, code, category, competencies, scenario, api, newFacts, examples, flaws, judgments, trapKeywords, conclusion,
+                tables, figures, newDocs, questionPlan, cases, newNeeded, newFillers, exampleSetups, exampleNote);
+    }
+
     /** 관련 적은 자료 하나: path 는 파일 이름(DEV src/…java, BIZ 자료/…pdf·csv), summary 는 한 줄 내용(결함·답과 상관없는 일반 업무 내용) */
     public record Filler(String path, String summary, Boolean confusing) {
 

@@ -252,7 +252,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
             String user = StageCallService.json(bp) + (feedback.isEmpty() ? "" : "\n\n" + feedback) + LanguageRuleService.codeLine();
             int notesChars = writing == null || writing.notes() == null ? TaskPromptService.ASSUMED_NOTES_CHARS : writing.notes().length();
             DevCodeDto c = calls.call(Stage.CODE, TaskPromptService.code(TaskPromptService.stageDepth(false, form.minutes(), e6), e6, form.minutes(), notesChars), user, DevCodeDto.class);
-            return new DevCodeDto(nz(c.files()));
+            return new DevCodeDto(FeatureCheckService.withStubs(bp.api(), nz(c.files())));
         }
 
         private DevAnswerDto answer(String feedback) {

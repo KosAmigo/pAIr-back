@@ -219,7 +219,9 @@ class TaskTextCheckTest {
                 .start(new com.pair.domain.taskgen.dto.TaskGenRequest("DEV", "결제 할인 계산", "소수 금액 누적 오차", "SELF", 20));
         run.create(s -> {});
 
-        assertThat(run.restartsFrom(List.of(leak(TaskPipelineServiceTest.F_SETTLE)))).isTrue();
+        // 설계도 사실 문장 그대로 걸리면 설계도(그 사실)부터 다시 돌지만 재시작 예산은 쓰지 않는다
+        assertThat(run.restartsFrom(List.of(leak(TaskPipelineServiceTest.F_SETTLE)))).isFalse();
+        assertThat(run.plannedStages(List.of(leak(TaskPipelineServiceTest.F_SETTLE)))).contains("BLUEPRINT");
         var own = leak("작성자가 쓴 문장으로 설계도에는 없는 같은 위반 문장");
         assertThat(run.restartsFrom(List.of(own))).isFalse();
         ai.order.clear();
@@ -289,7 +291,7 @@ class TaskTextCheckTest {
     @DisplayName("한자 검사는 응시자에게 안 보이는 칸(정답 키의 흔한 오답 사유 등)까지 모든 글 칸을 본다")
     void ideographsInHiddenFields() {
         var answer = new com.pair.domain.taskgen.dto.BizAnswerDto("## 필수 항목", List.of(new com.pair.domain.taskgen.dto.BizAnswerDto.Key("Q2", List.of("100"), "",
-                List.of(), List.of(new com.pair.domain.taskgen.dto.BizDraftDto.WrongAnswer("100", "地域별 합계를 그대로 썼다")))));
+                List.of(new com.pair.domain.taskgen.dto.BizDraftDto.WrongAnswer("100", "地域별 합계를 그대로 썼다")))));
         var r = TaskWritingService.hanCheck(Map.of("[정답]", StageCallService.json(answer)));
         assertThat(r.ok()).isFalse();
         assertThat(r.detail()).contains("地域");

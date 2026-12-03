@@ -261,7 +261,8 @@
         "because" : [ {
           "detail" : "M5 [description] 원인을 찾아 고치세요. → 원인 문장을 지운다",
           "name" : "답 노출 점검(1차)"
-        } ]
+        } ],
+        "costUsd" : 0.0023
       }, {
         "n" : 2,
         "kind" : "stages",
@@ -269,7 +270,8 @@
         "because" : [ {
           "detail" : "M5 [description] 원인을 찾아 고치세요. → 원인 문장을 지운다",
           "name" : "답 노출 점검(1차)"
-        } ]
+        } ],
+        "costUsd" : 0.0022
       }, {
         "n" : 3,
         "kind" : "stages",
@@ -277,7 +279,8 @@
         "because" : [ {
           "detail" : "실행 실패: EXEC",
           "name" : "시험 실행 검사"
-        } ]
+        } ],
+        "costUsd" : 0.0
       }, {
         "n" : 4,
         "kind" : "stages",
@@ -285,7 +288,8 @@
         "because" : [ {
           "detail" : "실행 실패: EXEC",
           "name" : "시험 실행 검사"
-        } ]
+        } ],
+        "costUsd" : 0.0
       } ],
       "budget" : {
         "textRegens" : 2,

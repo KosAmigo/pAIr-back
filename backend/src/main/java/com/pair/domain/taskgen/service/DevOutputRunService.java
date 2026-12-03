@@ -79,7 +79,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         Set<Stage> s = EnumSet.noneOf(Stage.class);
         s.addAll(switch (c.name()) {
             case OutputCaseService.CASE_INPUT_CHECK -> EnumSet.of(Stage.CASES);
-            case OutputCaseService.ANSWER_RUN_CHECK, OutputCaseService.REPRO_CHECK -> EnumSet.of(Stage.ANSWER);
+            case OutputCaseService.ANSWER_RUN_CHECK, OutputCaseService.REPRO_CHECK, OutputCaseService.ORDER_CHECK -> EnumSet.of(Stage.ANSWER);
             case OutputCaseService.START_COMPILE_CHECK -> EnumSet.of(Stage.CODE);
             case OutputCheckService.FAKE -> EnumSet.of(Stage.BLUEPRINT);
             default -> OutputCheckService.CODE_OWNED.contains(c.name()) ? EnumSet.of(Stage.CODE)
@@ -204,7 +204,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
                 + (feedback.isEmpty() ? "" : "\n\n" + feedback) + LanguageRuleService.codeLine();
         int notesChars = writing == null || writing.notes() == null ? TaskPromptService.ASSUMED_NOTES_CHARS : writing.notes().length();
         DevCodeDto c = calls.call(Stage.CODE, TaskPromptService.outputCode(TaskPromptService.outputDepth(form.minutes(), e6), e6, form.minutes(), notesChars), user, DevCodeDto.class);
-        return new DevCodeDto(classesOnly(c.files()));
+        return new DevCodeDto(FeatureCheckService.withStubs(bp.api(), classesOnly(c.files())));
     }
 
     private List<DevOutputBlueprintDto.CasePlan> samplePlans() {
@@ -270,10 +270,18 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
                     : new GenCheckResultDto(OutputCaseService.CASE_INPUT_CHECK, false, describe(bad)));
             found.add(reproducible(current, main, first));
             found.add(planMatch(current));
+            found.add(listOrder(current, first));
         }
         found.add(startCompiles(main, current));
         cases = current;
         caseChecks = found;
+    }
+
+    /** 정답 출력의 목록 줄이 명령 목록의 order(이름순, 값 순)를 지키는지(순서는 요구사항에 코드가 적으므로 정답이 어기면 정답 쪽 문제) */
+    private GenCheckResultDto listOrder(List<OutputCaseDto> list, OutputCaseService.Outputs run) {
+        List<String> bad = OutputCaseService.orderRunProblems(commands(), list, run.outputs());
+        return bad.isEmpty() ? new GenCheckResultDto(OutputCaseService.ORDER_CHECK, true, "목록 출력이 정한 순서(이름순, 값 순)와 같습니다.")
+                : new GenCheckResultDto(OutputCaseService.ORDER_CHECK, false, String.join(" / ", bad) + ". 정답이 목록을 명령 목록의 order 대로 정렬해 돌려줘야 합니다");
     }
 
     /** 계획에서 만든 빈 사례 목록(입력·기대 출력 없음) */
