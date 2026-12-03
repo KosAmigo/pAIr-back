@@ -131,6 +131,30 @@ class AttemptGuardsTest extends BearerIntegrationTest {
     }
 
     @Test
+    void 사례를_골라_실행하면_고른_입력만_실행기에_가고_일부_실행은_첫_유효_결과로_세지_않는다() {
+        List<TaskFile> added = new java.util.ArrayList<>();
+        for (var e : java.util.Map.of("cases/sample_1.in", "1", "cases/sample_1.out", "1", "cases/sample_2.in", "2",
+                "cases/sample_2.out", "2", "cases/my_1.in", "").entrySet()) {
+            added.add(taskFiles.save(new TaskFile(1L, e.getKey(), e.getValue(), "text/plain", e.getValue().length(), TaskFile.VISIBLE, false)));
+        }
+        try {
+            String id = attempts.startSelf(TestTasks.SELF_DEV, userId).id();
+            store.writeWorkspaceFile(id, "cases/my_1.in", "3");
+            when(runner.run(any())).thenReturn(new CodeRunner.RunResult(true, List.of(), 0, 0, List.of(), List.of(), 1));
+
+            attempts.run(id, List.of("sample_2", "my_1"));
+            var sent = org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
+            verify(runner).run(sent.capture());
+            assertThat(new java.util.HashSet<Object>(((java.util.Map<?, ?>) sent.getValue()).keySet())).filteredOn(k -> k.toString().startsWith("cases/")).containsExactlyInAnyOrder("cases/sample_2.in", "cases/my_1.in")
+                    .doesNotContain("cases/sample_1.in");
+            assertThatThrownBy(() -> attempts.run(id, List.of("my_2"))).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("실행할 사례");
+        } finally {
+            taskFiles.deleteAll(added);
+        }
+    }
+
+    @Test
     void 빌드와_실행을_너무_자주_누르면_429이고_다른_응시자는_영향이_없다() throws Exception {
         when(runner.build(any())).thenReturn(new CodeRunner.BuildResult(true, List.of(), List.of(), 1));
         // 빌드와 실행을 합쳐 1분에 10번(기본값)까지
