@@ -53,7 +53,7 @@ if [ -d /workspace/src/cases ]; then
   else
     echo '$ g++'
     find /workspace/src -name '*.cpp' -exec sh -c \
-      'g++ -std=c++20 -Wall -pthread -I /workspace/src/src -o "$0" "$@"' "$OUT/app" {} + 2>&1 || compile_failed
+      'g++ -std=c++20 -Wall -Wno-unused-function -pthread -I /workspace/src/src -o "$0" "$@"' "$OUT/app" {} + 2>&1 || compile_failed
     [ -x "$OUT/app" ] || { echo '[ERROR] 컴파일할 .cpp 파일이 없습니다.'; compile_failed; }
     compiled "$1"
     run_cases timeout -k 1 5 "$OUT/app"
@@ -82,7 +82,7 @@ elif [ -n "$(find /workspace/src -name '*.py')" ]; then
 else
   echo '$ g++'
   find /workspace/src -name '*.cpp' -exec sh -c \
-    'g++ -std=c++20 -Wall -pthread -I /workspace/src/src -o "$0" "$@" -lgtest_main -lgtest' "$OUT/tests" {} + 2>&1 || compile_failed
+    'g++ -std=c++20 -Wall -Wno-unused-function -pthread -I /workspace/src/src -o "$0" "$@" -lgtest_main -lgtest' "$OUT/tests" {} + 2>&1 || compile_failed
   [ -x "$OUT/tests" ] || { echo '[ERROR] 컴파일할 .cpp 파일이 없습니다.'; compile_failed; }
   compiled "$1"
   echo '$ googletest'
