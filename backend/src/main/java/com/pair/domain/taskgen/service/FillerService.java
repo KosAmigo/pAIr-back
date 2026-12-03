@@ -20,6 +20,9 @@ final class FillerService {
 
     private FillerService() {}
 
+    /** DEV 필러 크기 균형 검사 이름(경고만) */
+    static final String SIZE_CHECK = "필러 크기 균형";
+
     /** 단계 입력(파일 하나 약 3000자 기준) */
     static String input(BlueprintDto bp) {
         StringBuilder sb = new StringBuilder("[상황]\n").append(bp.scenario()).append("\n\n[만들 파일]\n");
@@ -28,6 +31,42 @@ final class FillerService {
         for (String n : bp.neededFiles()) sb.append("- ").append(n).append('\n');
         sb.append("\n[파일 하나의 분량] 한글·코드 합쳐 약 3000자(이보다 짧으면 안 된다)\n");
         return sb.toString();
+    }
+
+    /**
+     * DEV 필러 파일마다 쓸 글자 수. 필러가 모두 필요한 파일보다 크면 크기만 보고 필요한 파일을 고를 수 있다(M6 정신).
+     * 그래서 필러의 절반은 필요한 파일 크기 분포에서 뽑은 크기(필요한 파일의 1.1배)로 쓰고, 나머지가 남은 분량(합계는 그대로)을 나눠 쓴다.
+     * 필러가 1개거나 평균(per)이 이미 필요한 파일 최대 이하면 모두 per 이다
+     */
+    static Map<String, Integer> devSizes(List<String> fillerPaths, List<Integer> neededSizes, int per) {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        int n = fillerPaths.size();
+        int maxNeeded = neededSizes.stream().mapToInt(Integer::intValue).max().orElse(0);
+        if (n < 2 || maxNeeded <= 0 || per <= maxNeeded) {
+            fillerPaths.forEach(p -> out.put(p, per));
+            return out;
+        }
+        List<Integer> sorted = neededSizes.stream().sorted().toList();
+        int smallCount = n / 2;
+        int[] small = new int[n];
+        int used = 0;
+        int made = 0;
+        for (int j = 0; j < n && made < smallCount; j += 2) {
+            int idx = Math.min(sorted.size() - 1, (int) ((made + 0.5) * sorted.size() / smallCount));
+            small[j] = Math.max(800, (int) Math.ceil(sorted.get(idx) * 1.1 / 100.0) * 100);
+            used += small[j];
+            made++;
+        }
+        int rest = n - smallCount;
+        int each = Math.max(per, (int) Math.ceil((per * (double) n - used) / rest / 100.0) * 100);
+        for (int j = 0; j < n; j++) out.put(fillerPaths.get(j), small[j] > 0 ? small[j] : each);
+        return out;
+    }
+
+    /** 필요한 파일 최대 크기가 필러 최소 크기보다 작은가(필러가 둘 이상일 때): 크기만 보고 필요한 파일이 가려진다 */
+    static boolean neededHiddenBySize(List<Integer> neededSizes, List<Integer> fillerSizes) {
+        if (neededSizes.isEmpty() || fillerSizes.size() < 2) return false;
+        return neededSizes.stream().mapToInt(Integer::intValue).max().getAsInt() < fillerSizes.stream().mapToInt(Integer::intValue).min().getAsInt();
     }
 
     /** 파일마다 따로 부를 입력들(동시 호출용). 같은 시나리오·필요한 묶음 이름에 파일 하나씩만 만들게 한다. 헷갈리는 자료는 표시한다 */

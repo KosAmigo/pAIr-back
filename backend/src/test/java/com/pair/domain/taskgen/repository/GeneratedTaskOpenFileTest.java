@@ -28,6 +28,18 @@ class GeneratedTaskOpenFileTest {
     }
 
     @Test
+    @DisplayName("언어판은 Java 판이 여는 클래스의 파일(C++ .h, Python .py)을 처음 연다. date.h 같은 파일이 아니다")
+    void variantOpensTheSameClassAsJava() {
+        DevDraftDto cpp = draft(List.of("src/returns/date.h", "src/returns/return_desk.cpp", "src/returns/return_desk.h", "src/main.cpp"), "x", "y");
+        assertThat(GeneratedTaskRepository.variantOpenFile("src/returns/ReturnDesk.java", cpp)).isEqualTo("src/returns/return_desk.h");
+        DevDraftDto py = draft(List.of("src/returns/date_util.py", "src/returns/return_desk.py", "src/main.py"), "x", "y");
+        assertThat(GeneratedTaskRepository.variantOpenFile("src/returns/ReturnDesk.java", py)).isEqualTo("src/returns/return_desk.py");
+        // 짝이 없으면 기준 과제와 같은 규칙, 기준 파일을 모르면(null)도 같다
+        assertThat(GeneratedTaskRepository.variantOpenFile("src/returns/Missing.java", py)).isEqualTo(GeneratedTaskRepository.openFile(py));
+        assertThat(GeneratedTaskRepository.variantOpenFile(null, py)).isEqualTo(GeneratedTaskRepository.openFile(py));
+    }
+
+    @Test
     @DisplayName("설명이 이름을 대는 파일이 없으면 결함과 상관없는 첫 src 파일, 그것도 없으면 첫 src 파일")
     void fallbacks() {
         DevDraftDto d = draft(List.of("src/order/RewardPolicy.java", "src/order/Other.java"), "RewardPolicy.pointsFor", "결제액 조회를 더하세요.");

@@ -8,6 +8,7 @@ import com.pair.domain.taskgen.dto.LanguageVariantDto;
 import com.pair.domain.taskgen.service.BizCheckService;
 import com.pair.domain.taskgen.service.PdfService;
 import com.pair.domain.taskgen.service.TaskGeneratorService;
+import com.pair.domain.taskgen.service.TranslationService;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import com.pair.infra.sandbox.SourceLanguage;
 import com.pair.infra.storage.TaskFileStorage;
@@ -171,7 +172,7 @@ public class GeneratedTaskRepository {
         files.saveAll(rows);
         saveDevFollowUps(id, d);
         for (LanguageVariantDto v : variants) {
-            if (v.passed() && v.draft() != null) saveVariant(id, code, form, v, adminId, now, attempt, Task.Status.HIDDEN, Map.of());
+            if (v.passed() && v.draft() != null) saveVariant(id, code, openFile(d), form, v, adminId, now, attempt, Task.Status.HIDDEN, Map.of());
         }
         return code;
     }
@@ -223,14 +224,14 @@ public class GeneratedTaskRepository {
     }
 
     /** 언어판 한 행: 기준 과제와 글·설정이 같고(번역하지 않음), 코드·숨은 테스트·정답은 그 언어 것이다. 기준 과제를 base_task_id 로 가리킨다 */
-    private String saveVariant(long baseId, String baseCode, TaskGenRequest form, LanguageVariantDto v, long adminId, Instant now, int attempt,
+    private String saveVariant(long baseId, String baseCode, String baseOpen, TaskGenRequest form, LanguageVariantDto v, long adminId, Instant now, int attempt,
             Task.Status status, Map<String, Object> reportExtra) {
         DevDraftDto d = v.draft();
         String code = uniqueCode(baseCode + "-" + variantSuffix(v.language()), d.title(), "dev-task", attempt);
         long id = nextTaskId();
         Task t = new Task(id, code, cut(d.title(), 200), "DEV", form.minutes(), form.usageValue(), status, null, adminId, now);
         t.setCard(cut(orElse(d.summary(), d.title()), 200), cut(orElse(d.category(), "기능 구현"), 30), TaskGenRequest.difficultyOf(form.minutes()));
-        t.setContent(String.join("\n", d.description()), String.join("\n", d.requirements()), settings(d, form));
+        t.setContent(String.join("\n", d.description()), String.join("\n", d.requirements()), settings(d, form, variantOpenFile(baseOpen, d)));
         t.setBaseTaskId(baseId);
         records.save(t);
         List<TaskFile> rows = devRows(id, d);
@@ -254,10 +255,20 @@ public class GeneratedTaskRepository {
             List<String> saved = new ArrayList<>();
             for (LanguageVariantDto v : variants) {
                 if (!v.passed() || v.draft() == null) continue;
-                saved.add(saveVariant(base.getId(), baseCode, form, v, adminId, now, attempt, base.getStatus(), reportExtra));
+                saved.add(saveVariant(base.getId(), baseCode, baseOpenFile(base), form, v, adminId, now, attempt, base.getStatus(), reportExtra));
             }
             return saved;
         }));
+    }
+
+    /** 저장된 기준 과제의 settings 에서 처음 여는 파일을 읽는다. 읽지 못하면 null */
+    private String baseOpenFile(Task base) {
+        try {
+            var open = json.readTree(base.getSettings()).get("openFile");
+            return open == null || open.isNull() ? null : open.asText();
+        } catch (com.fasterxml.jackson.core.JsonProcessingException | RuntimeException e) {
+            return null;
+        }
     }
 
     private List<String> withCodeRetryList(IntFunction<List<String>> attemptSave) {
@@ -433,7 +444,10 @@ public class GeneratedTaskRepository {
     }
 
     private String settings(DevDraftDto d, TaskGenRequest form) {
-        String open = openFile(d);
+        return settings(d, form, openFile(d));
+    }
+
+    private String settings(DevDraftDto d, TaskGenRequest form, String open) {
         Map<String, Object> s = new LinkedHashMap<>();
         s.put("openFile", open);
         s.put("editableFile", null);
@@ -457,6 +471,21 @@ public class GeneratedTaskRepository {
         if (test.isPresent()) return test.get();
         List<String> clean = src.stream().filter(p -> !named(flaws, p)).toList();
         return clean.stream().filter(p -> named(text, p)).findFirst().orElse(clean.stream().findFirst().orElse(src.stream().findFirst().orElse(null)));
+    }
+
+    /**
+     * 언어판이 처음 여는 파일: 기준(Java) 과제가 여는 파일과 같은 클래스의 파일(C++ 은 .h, Python 은 .py).
+     * 파일 순서나 날짜 헤더(date.h) 때문에 다른 파일이 열리지 않게 코드가 정한다. 짝을 못 찾으면 기준 과제와 같은 규칙(openFile)
+     */
+    static String variantOpenFile(String baseOpen, DevDraftDto variant) {
+        if (baseOpen != null) {
+            String key = TranslationService.fileKey(baseOpen);
+            List<String> same = variant.files().stream().map(DevDraftDto.FileDraft::path)
+                    .filter(p -> p.startsWith("src/") && SourceLanguage.isAnySource(p) && TranslationService.fileKey(p).equals(key)).toList();
+            java.util.Optional<String> pick = same.stream().filter(p -> p.endsWith(".h")).findFirst().or(() -> same.stream().findFirst());
+            if (pick.isPresent()) return pick.get();
+        }
+        return openFile(variant);
     }
 
     /** 글에 파일 경로나 클래스 이름(파일 이름에서 .java 뺀 것)이 단어로 있는가 */

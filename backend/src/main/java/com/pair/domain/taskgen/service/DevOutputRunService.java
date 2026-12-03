@@ -78,7 +78,8 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
     static Set<Stage> owners(GenCheckResultDto c, List<String> fillers) {
         Set<Stage> s = EnumSet.noneOf(Stage.class);
         s.addAll(switch (c.name()) {
-            case OutputCaseService.CASE_INPUT_CHECK -> EnumSet.of(Stage.CASES);
+            case OutputCaseService.CASE_INPUT_CHECK, OutputQualityService.CASE_OVERLAP, OutputQualityService.ID_CASE_CHECK -> EnumSet.of(Stage.CASES);
+            case OutputQualityService.ID_TEXT_CHECK -> EnumSet.of(Stage.WRITING);
             case OutputCaseService.ANSWER_RUN_CHECK, OutputCaseService.REPRO_CHECK, OutputCaseService.ORDER_CHECK -> EnumSet.of(Stage.ANSWER);
             case OutputCaseService.START_COMPILE_CHECK -> EnumSet.of(Stage.CODE);
             case OutputCheckService.FAKE -> EnumSet.of(Stage.BLUEPRINT);
@@ -121,7 +122,8 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         if (st.contains(Stage.CASES) || st.contains(Stage.CODE) || st.contains(Stage.ANSWER) || cases == null) {
             onStep.accept(GenStepDto.of(GenStep.CASES, TaskPipelineService.STEP_CASES));
             List<GenCheckResultDto> inputFailed = p == null ? List.of() : p.byStage().getOrDefault(Stage.CASES, List.of()).stream()
-                    .filter(c -> c.name().equals(OutputCaseService.CASE_INPUT_CHECK)).toList();
+                    .filter(c -> c.name().equals(OutputCaseService.CASE_INPUT_CHECK) || c.name().equals(OutputQualityService.CASE_OVERLAP)
+                            || c.name().equals(OutputQualityService.ID_CASE_CHECK)).toList();
             boolean onlyCases = st.contains(Stage.CASES) && !st.contains(Stage.CODE) && !st.contains(Stage.ANSWER); // 사례 단계부터 이어 만들기 등
             boolean rewrite = cases == null || st.contains(Stage.BLUEPRINT) || !inputFailed.isEmpty() || onlyCases;
             cases(rewrite, restart || inputFailed.isEmpty() ? "" : StageRouteService.feedback(inputFailed));
@@ -387,10 +389,28 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
 
     private FillerDto fill(String feedback) {
         if (bp.fillers().isEmpty()) return new FillerDto(List.of());
-        int neededChars = MaterialGateService.bundleChars(materials(assemble(null)), bp.neededFiles());
+        Map<String, String> mats = materials(assemble(null));
+        int neededChars = MaterialGateService.bundleChars(mats, bp.neededFiles());
         int per = MaterialGateService.perFillerChars(bp, neededChars, limits);
-        FillerDto raw = FillerService.merge(calls.callParallel(Stage.FILLER, TaskPromptService.filler(false), FillerService.inputs(bp, per, feedback), FillerDto.class));
+        Map<String, Integer> sizes = FillerService.devSizes(bp.fillers().stream().map(BlueprintDto.Filler::path).toList(), neededSizes(mats), per);
+        FillerDto raw = FillerService.merge(calls.callParallel(Stage.FILLER, TaskPromptService.filler(false), FillerService.inputs(bp, sizes, feedback), FillerDto.class));
         return FillerService.sanitized(raw, bp);
+    }
+
+    /** 필요한 묶음 파일 중 클래스 파일(src/…)의 글자 수들 */
+    private List<Integer> neededSizes(Map<String, String> mats) {
+        return MaterialGateService.bundle(bp.neededFiles()).stream().filter(p -> p.startsWith("src/") && mats.containsKey(p)).map(p -> mats.get(p).length()).toList();
+    }
+
+    /** 필요한 클래스 파일 최대 크기가 필러 최소 크기보다 작으면 경고(크기만 보고 필요한 파일이 가려진다) */
+    private GenCheckResultDto fillerSizes(Map<String, String> mats) {
+        List<Integer> fillerSizes = FillerService.devFiles(filler).stream().map(f -> f.content() == null ? 0 : f.content().length()).toList();
+        List<Integer> needed = neededSizes(mats);
+        if (FillerService.neededHiddenBySize(needed, fillerSizes)) {
+            return new GenCheckResultDto(FillerService.SIZE_CHECK, false, "필요한 클래스 파일 최대 " + needed.stream().max(Integer::compare).orElse(0) + "자가 관련 적은 파일 최소 "
+                    + fillerSizes.stream().min(Integer::compare).orElse(0) + "자보다 작아 크기만 보고 필요한 파일이 가려집니다. 필러 크기가 필요한 파일 크기와 비슷해야 합니다", GenCheckResultDto.WARN);
+        }
+        return new GenCheckResultDto(FillerService.SIZE_CHECK, true, "필요한 클래스 파일 크기와 관련 적은 파일 크기가 겹칩니다.", GenCheckResultDto.WARN);
     }
 
     private static Map<String, String> materials(DevDraftDto d) {
@@ -454,6 +474,10 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         if (e6 && filler != null) han.put("[관련 적은 자료]", StageCallService.json(filler));
         out.add(TaskWritingService.hanCheck(han));
         out.add(FeatureCheckService.check(bp, instructions, code.files()));
+        out.add(OutputQualityService.caseOverlap(cases, writing.description(), writing.notes()));
+        out.add(OutputQualityService.idsInCases(cases));
+        out.add(OutputQualityService.idsInText(instructions + "\n" + writing.notes()));
+        out.add(OutputQualityService.rewrite(code.files(), answer.solution()));
         if (e6) {
             var mats = materials(draft);
             out.add(MaterialGateService.needed(bp, mats, limits));
@@ -461,6 +485,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             out.add(MaterialGateService.evidence(bp));
             out.add(MaterialGateService.confusing(bp));
             out.add(MaterialGateService.total(bp, mats, limits));
+            out.add(fillerSizes(mats));
         }
         return out;
     }
