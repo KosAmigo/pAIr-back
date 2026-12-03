@@ -37,6 +37,7 @@ final class LanguageStyleService {
     private static final Pattern CPP_DELETE = Pattern.compile("\\bdelete\\s*(?:\\[\\s*\\]\\s*)?[A-Za-z_(*]");
     private static final Pattern CPP_GETTER = Pattern.compile("\\bget(?:[A-Z]|_)\\w*\\s*\\(\\s*\\)");
     private static final Pattern USING_NAMESPACE = Pattern.compile("\\busing\\s+namespace\\b");
+    private static final Pattern USING_NAMESPACE_STD = Pattern.compile("\\busing\\s+namespace\\s+std\\s*;");
     private static final Pattern CPP_STD_QUALIFIED = Pattern.compile("\\bstd::");
     private static final Pattern PARAMS = Pattern.compile("\\(([^()]*)\\)");
     private static final Pattern BIG_BY_VALUE = Pattern.compile("^(?:std::)?(?:vector|map|unordered_map|set|unordered_set|string|list|deque)\\b.*\\s\\w+$");
@@ -79,6 +80,7 @@ final class LanguageStyleService {
     private static void cpp(String path, String code, Set<String> out) {
         boolean header = path.endsWith(".h") || path.endsWith(".hpp");
         if (header && USING_NAMESPACE.matcher(code).find()) out.add(path + ": 헤더에는 using namespace 를 쓰지 않습니다(std:: 를 그대로 씁니다)");
+        if (!header && !USING_NAMESPACE_STD.matcher(code).find()) out.add(path + ": .cpp 는 include 아래에 using namespace std; 한 줄을 둡니다");
         if (!header && CPP_STD_QUALIFIED.matcher(code).find()) out.add(path + ": .cpp 는 include 아래에 using namespace std; 를 두고 std:: 를 붙이지 않습니다");
         if (CPP_NEW.matcher(code).find()) out.add(path + ": new 를 직접 쓰지 않습니다(값 타입·std::vector·std::make_unique)");
         if (CPP_DELETE.matcher(code).find()) out.add(path + ": delete 를 직접 쓰지 않습니다");
