@@ -32,7 +32,7 @@ import com.pair.global.config.ExamIntegrationTest;
 import com.pair.global.security.HeaderCurrentUserResolver;
 
 /**
- * 빠른 구성 API. 시드 과제는 모두 60분이라, 여기서는 시드와 겹치지 않는 20분(CODE20, QUIZ20)과 40분(DOC40) 과제를 직접 만들어 쓴다.
+ * 빠른 구성 API. 시드 과제는 모두 60분이라, 여기서는 시드와 겹치지 않는 20분(CODE20, DOC20)과 40분(DOC40) 과제를 직접 만들어 쓴다.
  * 내 회사는 601, 다른 회사는 602·603.
  */
 class SessionComposeIntegrationTest extends ExamIntegrationTest {
@@ -82,7 +82,7 @@ class SessionComposeIntegrationTest extends ExamIntegrationTest {
         return task(n, code, "DEV", 20, "{\"competencies\":" + json(competencies) + "}");
     }
 
-    private Task quiz20(long n, String code, String... competencies) {
+    private Task doc20(long n, String code, String... competencies) {
         return task(n, code, "BIZ", 20, "{\"editableFile\":null,\"competencies\":" + json(competencies) + "}");
     }
 
@@ -131,10 +131,11 @@ class SessionComposeIntegrationTest extends ExamIntegrationTest {
                 .andExpect(jsonPath("$.slots.DEV['120'][0].minutes").value(60))
                 .andExpect(jsonPath("$.slots.DEV['120'][2].minutes").value(20))
                 .andExpect(jsonPath("$.slots.BIZ['80'][0].format").value("DOC"))
-                .andExpect(jsonPath("$.slots.BIZ['80'][1].format").value("QUIZ"))
-                .andExpect(jsonPath("$.slots.BIZ['120'][2].format").value("QUIZ"))
+                .andExpect(jsonPath("$.slots.BIZ['80'][1].format").value("DOC"))
+                .andExpect(jsonPath("$.slots.BIZ['80'][1].minutes").value(20))
+                .andExpect(jsonPath("$.slots.BIZ['120'][2].format").value("DOC"))
                 .andExpect(jsonPath("$.slots.MIX['40'][0].format").value("CODE"))
-                .andExpect(jsonPath("$.slots.MIX['40'][1].format").value("QUIZ"))
+                .andExpect(jsonPath("$.slots.MIX['40'][1].format").value("DOC"))
                 .andExpect(jsonPath("$.slots.MIX['80'][1].format").value("DOC"))
                 .andExpect(jsonPath("$.slots.MIX['80'][1].minutes").value(40))
                 .andExpect(jsonPath("$.slots.MIX['120'][0].minutes").value(60));
@@ -144,7 +145,7 @@ class SessionComposeIntegrationTest extends ExamIntegrationTest {
     @DisplayName("칸마다 직무·형식·시간에 맞는 과제를 고른다. 후보가 없는 칸은 task 가 null")
     void suggestFillsSlotsByFormatAndMinutes() throws Exception {
         code20(1, "cmp-code-a");
-        quiz20(2, "cmp-quiz-a");
+        doc20(2, "cmp-doc-b");
         doc40(3, "cmp-doc-a");
         mvc.perform(manager(post("/api/console/session-compose/suggest")).contentType(MediaType.APPLICATION_JSON)
                         .content(suggest("MIX", 40, "BALANCE")))
@@ -157,8 +158,8 @@ class SessionComposeIntegrationTest extends ExamIntegrationTest {
                 .andExpect(jsonPath("$.slots[0].task.format").value("CODE"))
                 .andExpect(jsonPath("$.slots[0].task.minutes").value(20))
                 .andExpect(jsonPath("$.slots[0].candidates").value(1))
-                .andExpect(jsonPath("$.slots[1].task.code").value("cmp-quiz-a"))
-                .andExpect(jsonPath("$.slots[1].task.format").value("QUIZ"));
+                .andExpect(jsonPath("$.slots[1].task.code").value("cmp-doc-b"))
+                .andExpect(jsonPath("$.slots[1].task.format").value("DOC"));
         mvc.perform(manager(post("/api/console/session-compose/suggest")).contentType(MediaType.APPLICATION_JSON)
                         .content(suggest("BIZ", 40, "BALANCE")))
                 .andExpect(jsonPath("$.slots[0].task.code").value("cmp-doc-a"))
@@ -168,13 +169,16 @@ class SessionComposeIntegrationTest extends ExamIntegrationTest {
                         .content(suggest("DEV", 80, "BALANCE")))
                 .andExpect(jsonPath("$.slots[0].task.code").value(TestTasks.LIVE_DEV))
                 .andExpect(jsonPath("$.slots[1].task.code").value("cmp-code-a"));
-        // 시드의 비개발 과제는 고칠 문서가 없어 DOC 가 아니고, 여기서 만든 DOC 는 40분이라 DOC60 칸에는 안 맞는다
+        // 비개발 과제는 모두 DOC: 시드의 60분 비개발 과제가 DOC60 칸에 들어간다
         mvc.perform(manager(post("/api/console/session-compose/suggest")).contentType(MediaType.APPLICATION_JSON)
                         .content(suggest("MIX", 120, "BALANCE")))
                 .andExpect(jsonPath("$.slots[0].task.code").value(TestTasks.LIVE_DEV))
                 .andExpect(jsonPath("$.slots[1].format").value("DOC"))
-                .andExpect(jsonPath("$.slots[1].task").doesNotExist())
-                .andExpect(jsonPath("$.slots[1].candidates").value(0));
+                .andExpect(jsonPath("$.slots[1].task.code").value(TestTasks.LIVE_BIZ));
+        // 비개발 80분의 두 번째 칸은 DOC20: 여기서 만든 20분 과제만 후보
+        mvc.perform(manager(post("/api/console/session-compose/suggest")).contentType(MediaType.APPLICATION_JSON)
+                        .content(suggest("BIZ", 80, "BALANCE")))
+                .andExpect(jsonPath("$.slots[1].task.code").value("cmp-doc-b"));
     }
 
     @Test
@@ -295,12 +299,12 @@ class SessionComposeIntegrationTest extends ExamIntegrationTest {
     @DisplayName("과제 목록 응답에 format, competencies, otherCompanyUses, usedByMyCompany 가 더해졌다")
     void taskListExtraFields() throws Exception {
         Task a = doc40(1, "cmp-l-doc", "control");
-        quiz20(2, "cmp-l-quiz");
+        doc20(2, "cmp-l-nofile");
         code20(3, "cmp-l-code");
         used(602, "남의 회차", a);
         String list = mvc.perform(manager(get("/api/console/tasks"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.id=='cmp-l-doc')].format").value("DOC"))
-                .andExpect(jsonPath("$[?(@.id=='cmp-l-quiz')].format").value("QUIZ"))
+                .andExpect(jsonPath("$[?(@.id=='cmp-l-nofile')].format").value("DOC"))
                 .andExpect(jsonPath("$[?(@.id=='cmp-l-code')].format").value("CODE"))
                 .andExpect(jsonPath("$[?(@.id=='cmp-l-doc')].competencies[0]").value("control"))
                 .andExpect(jsonPath("$[?(@.id=='cmp-l-doc')].otherCompanyUses").value(1))
