@@ -227,9 +227,11 @@ class TaskSuggestionServiceTest {
         mvc.perform(call("ADMIN", "{\"track\":\"DEV\"}")).andExpect(status().isServiceUnavailable());
 
         ai.script.clear();
+        // AI 실패의 내부 내용(키가 없다는 사정)은 응답에 내보내지 않고 일반 문구와 오류 번호만 준다
         ai.script.add(new AiUnavailableException("키가 없습니다"));
         mvc.perform(call("ADMIN", "{\"track\":\"DEV\"}")).andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.message").value("키가 없습니다"));
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("AI 서비스를 잠시 쓸 수 없습니다")))
+                .andExpect(jsonPath("$.errorId").isString());
     }
 
     @Test
