@@ -171,17 +171,23 @@ class DevReview4Test {
     void artifactNamesVaryAndAreRequired() {
         List<String> kinds = List.of(ArtifactService.ISSUE, ArtifactService.LOG, ArtifactService.MEETING, ArtifactService.POLICY_DOC, ArtifactService.DATA_CSV);
         java.util.Set<String> seen = new java.util.HashSet<>();
-        for (int seed = 0; seed < 30; seed++) {
-            ArtifactService.Names n = ArtifactService.pickNames(kinds, new Random(seed));
-            for (String k : kinds) {
-                assertThat(ArtifactService.kindOf(n.paths().get(k))).isEqualTo(k);
-                seen.add(n.paths().get(k));
+        List<String> before = ArtifactService.forcedKinds; // 다른 테스트가 형태를 고정해 둘 수 있다
+        ArtifactService.forcedKinds = null;
+        try {
+            for (int seed = 0; seed < 30; seed++) {
+                ArtifactService.Names n = ArtifactService.pickNames(kinds, new Random(seed));
+                for (String k : kinds) {
+                    assertThat(ArtifactService.kindOf(n.paths().get(k))).isEqualTo(k);
+                    seen.add(n.paths().get(k));
+                }
+                assertThat(n.paths().get(ArtifactService.ISSUE)).isNotEqualTo("issues/ISSUE-142.md");
+                assertThat(n.monthDay()).matches("\\d{2}-\\d{2}");
             }
-            assertThat(n.paths().get(ArtifactService.ISSUE)).isNotEqualTo("issues/ISSUE-142.md");
-            assertThat(n.monthDay()).matches("\\d{2}-\\d{2}");
+            assertThat(seen.size()).isGreaterThan(40);
+            assertThat(ArtifactService.pickNames(List.of(ArtifactService.CHANGELOG), new Random(1)).paths().get(ArtifactService.CHANGELOG)).isEqualTo("CHANGELOG.md");
+        } finally {
+            ArtifactService.forcedKinds = before;
         }
-        assertThat(seen.size()).isGreaterThan(40);
-        assertThat(ArtifactService.pickNames(List.of(ArtifactService.CHANGELOG), new Random(1)).paths().get(ArtifactService.CHANGELOG)).isEqualTo("CHANGELOG.md");
     }
 
     @Test
