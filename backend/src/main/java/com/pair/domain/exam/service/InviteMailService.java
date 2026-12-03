@@ -5,8 +5,10 @@ import com.pair.domain.exam.dto.SessionNoticeDto;
 import com.pair.global.security.InviteTokenService;
 import com.pair.infra.mail.MailClient;
 import com.pair.infra.mail.MailLayout;
+import java.time.Duration;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 
 
@@ -37,6 +39,8 @@ import com.pair.domain.exam.repository.ExamParticipantRepository;
 public class InviteMailService {
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(KST);
+    /** 응시자가 시작 몇 분 전까지 들어와 환경을 세팅해야 하는지 (운영 규칙). 안내 문구와 입장 가능 시각이 이 값으로 정해진다 */
+    private static final Duration ENTRY_LEAD = Duration.ofMinutes(30);
 
     private final MailClient mail;
     private final ExamParticipantRepository participants;
@@ -110,16 +114,60 @@ public class InviteMailService {
                 이 메일을 다시 받았다면 이전 메일의 링크는 더 이상 쓸 수 없습니다.
                 %s
 
-                시작 시각 전에 미리 입장해 카메라 점검을 마쳐 주세요.
-                """.formatted(p.getName(), s.getTitle(), when, url);
+                %s
+                """.formatted(p.getName(), s.getTitle(), when, url, entryGuide(s).text());
         String html = MailLayout.html(s.getTitle() + " 시험에 초대되었습니다", p.getName() + "님, 안녕하세요.",
-                List.of("아래 단추로 시험에 입장하세요."),
-                List.of(new MailLayout.Fact("시험 시간", when)),
+                withGuide(List.of("아래 단추로 시험에 입장하세요."), s),
+                facts(s, when),
                 new MailLayout.Button("시험 입장하기", url),
                 List.of("입장 링크는 본인에게만 발급되었습니다. 다른 사람과 공유하지 마세요.",
-                        "이 메일을 다시 받았다면 이전 메일의 링크는 더 이상 쓸 수 없습니다.",
-                        "시작 시각 전에 미리 입장해 카메라 점검을 마쳐 주세요."));
+                        "이 메일을 다시 받았다면 이전 메일의 링크는 더 이상 쓸 수 없습니다."));
         return message(p, "[pAIr] " + s.getTitle() + " 시험 안내", text, html);
+    }
+
+    /** 응시자가 입장해 환경을 세팅해야 하는 시각 (시작 시각 − 30분) */
+    private static String entryOpensAt(ExamSession s) {
+        return WHEN.format(s.getStartsAt().minus(ENTRY_LEAD)) + " (한국 시간)";
+    }
+
+    /** 시험 시간 표와 입장 가능 시각 표. 글자 본문의 안내(entryGuide)와 같은 값이다 */
+    private static List<MailLayout.Fact> facts(ExamSession s, String when) {
+        return List.of(new MailLayout.Fact("시험 시간", when), new MailLayout.Fact("입장 가능 시각 (시작 30분 전)", entryOpensAt(s)));
+    }
+
+    private static List<String> withGuide(List<String> lead, ExamSession s) {
+        List<String> all = new ArrayList<>(lead);
+        all.addAll(entryGuide(s).lines());
+        return List.copyOf(all);
+    }
+
+    /** 입장 안내 문구. 글자 본문(text)과 HTML 이 같은 줄을 쓰도록 한 곳에서 만든다. HTML 은 입장 가능 시각을 표(facts)로 따로 보여 준다 */
+    private record EntryGuide(String opensAt, List<String> lines) {
+        String text() {
+            return "입장 가능 시각: " + opensAt + " (시험 시작 30분 전)\n" + String.join("\n", lines);
+        }
+    }
+
+    /**
+     * 시작 30분 전까지 입장해 환경을 세팅하라는 안내. 절차는 프런트 입장 화면(Entry.tsx)과 같다.
+     * 감독 없음: 정보 확인·동의 후 대기실. 감독(서버 추론 끔): 같은 흐름에 전체 화면·이탈 기록.
+     * 서버 추론 감독: 웹캠·휴대폰 보조 캠 연결과 환경 점검(귀·손목 사진, 책상)까지 마쳐야 시작할 수 있다.
+     */
+    private static EntryGuide entryGuide(ExamSession s) {
+        String opens = entryOpensAt(s);
+        if (s.isProctoring() && s.isServerVision()) {
+            return new EntryGuide(opens, List.of(
+                    "시험 시작 30분 전까지 입장해 주세요. 입장 후 감독 동의, 웹캠과 휴대폰 보조 캠 연결, 응시 환경 점검(귀·손목 사진, 책상)을 마쳐야 시험을 시작할 수 있습니다.",
+                    "준비물: 웹캠이 있는 PC(크롬 권장), 카메라가 있는 휴대폰, 휴대폰 거치대.",
+                    "휴대폰은 입장 화면의 QR 코드로 연결합니다. 휴대폰이 연결되지 않으면 시험을 시작할 수 없습니다. 이어폰·스마트워치 착용 여부는 점검 때 찍는 귀·손목 사진으로 확인합니다."));
+        }
+        if (s.isProctoring()) {
+            return new EntryGuide(opens, List.of(
+                    "시험 시작 30분 전까지 입장해 주세요. 입장 후 응시자 정보 확인과 필수 동의를 마치고 대기실에서 기다리면 됩니다.",
+                    "시험 중에는 전체 화면을 유지해 주세요. 다른 탭이나 창으로 이동하면 이탈로 기록됩니다."));
+        }
+        return new EntryGuide(opens, List.of(
+                "시험 시작 30분 전까지 입장해 주세요. 입장 후 응시자 정보 확인과 필수 동의를 마치고 대기실에서 기다리면, 시작 시각에 시험 화면으로 이동합니다."));
     }
 
     Mail notice(ExamParticipant p, SessionNoticeDto.Kind kind) {
@@ -133,10 +181,13 @@ public class InviteMailService {
                     바뀐 시험 시간: %s
 
                     입장은 처음 받은 초대 메일의 링크를 그대로 쓰면 됩니다.
-                    """.formatted(p.getName(), s.getTitle(), when),
+
+                    %s
+                    """.formatted(p.getName(), s.getTitle(), when, entryGuide(s).text()),
                     MailLayout.html(s.getTitle() + " 시험 일정이 변경되었습니다", p.getName() + "님, 안녕하세요.",
-                            List.of("시험 내용이 바뀌었습니다."),
-                            List.of(new MailLayout.Fact("바뀐 시험 시간", when)), null,
+                            withGuide(List.of("시험 내용이 바뀌었습니다."), s),
+                            List.of(new MailLayout.Fact("바뀐 시험 시간", when),
+                                    new MailLayout.Fact("입장 가능 시각 (시작 30분 전)", entryOpensAt(s))), null,
                             List.of("입장은 처음 받은 초대 메일의 링크를 그대로 쓰면 됩니다.")));
             case CANCELED -> message(p, "[pAIr] " + s.getTitle() + " 시험 취소 안내", """
                     %s님, 안녕하세요.
@@ -160,13 +211,13 @@ public class InviteMailService {
                 시험 시간: %s
 
                 초대 메일의 입장 링크로 들어오세요. 링크를 찾을 수 없으면 시험 담당자에게 다시 보내 달라고 요청하세요.
-                시작 시각 전에 미리 입장해 카메라 점검을 마쳐 주세요.
-                """.formatted(p.getName(), s.getTitle(), when),
+
+                %s
+                """.formatted(p.getName(), s.getTitle(), when, entryGuide(s).text()),
                 MailLayout.html("내일 " + s.getTitle() + " 시험이 있습니다", p.getName() + "님, 안녕하세요.",
-                        List.of(s.getTitle() + " 시험이 곧 시작합니다."),
-                        List.of(new MailLayout.Fact("시험 시간", when)), null,
-                        List.of("초대 메일의 입장 링크로 들어오세요. 링크를 찾을 수 없으면 시험 담당자에게 다시 보내 달라고 요청하세요.",
-                                "시작 시각 전에 미리 입장해 카메라 점검을 마쳐 주세요.")));
+                        withGuide(List.of(s.getTitle() + " 시험이 곧 시작합니다."), s),
+                        facts(s, when), null,
+                        List.of("초대 메일의 입장 링크로 들어오세요. 링크를 찾을 수 없으면 시험 담당자에게 다시 보내 달라고 요청하세요.")));
     }
 
     private Mail message(ExamParticipant p, String subject, String text, String html) {
