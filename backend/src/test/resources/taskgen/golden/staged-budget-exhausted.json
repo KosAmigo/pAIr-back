@@ -186,7 +186,8 @@
         "because" : [ {
           "detail" : "M5 [description] 원인을 찾아 고치세요. → 원인 문장을 지운다",
           "name" : "답 노출 점검(1차)"
-        } ]
+        } ],
+        "costUsd" : 1.0E-4
       }, {
         "n" : 2,
         "kind" : "stages",
@@ -194,7 +195,8 @@
         "because" : [ {
           "detail" : "M5 [description] 원인을 찾아 고치세요. → 원인 문장을 지운다",
           "name" : "답 노출 점검(1차)"
-        } ]
+        } ],
+        "costUsd" : 0.0
       }, {
         "n" : 3,
         "kind" : "blueprint",
@@ -202,7 +204,8 @@
         "because" : [ {
           "detail" : "M5 [description] 원인을 찾아 고치세요. → 원인 문장을 지운다",
           "name" : "답 노출 점검(1차)"
-        } ]
+        } ],
+        "costUsd" : 0.0
       } ],
       "budget" : {
         "textRegens" : 2,

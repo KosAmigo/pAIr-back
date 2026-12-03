@@ -66,7 +66,7 @@ class OutputCaseServiceTest {
     @DisplayName("조회 명령의 출력 변환이 반환형과 안 맞으면 걸린다(LIST 인데 Set)")
     void outputMustFitReturnType() {
         CommandListDto l = new CommandListDto("Shop", "shop.Shop", null, null, null, null, null, List.of(),
-                List.of(new Command("NAMES", Kind.QUERY, List.of(), "names", Output.LIST)));
+                List.of(new Command("NAMES", Kind.QUERY, List.of(), "names", Output.LIST, new CommandListDto.Order(CommandListDto.OrderBy.NAME, ""))));
         assertThat(OutputCaseService.commandProblems(l, List.of("기존: Shop.names(): Set<String>"))).anyMatch(p -> p.contains("NAMES"));
         assertThat(OutputCaseService.commandProblems(l, List.of("기존: Shop.names(): List<String>"))).isEmpty();
     }

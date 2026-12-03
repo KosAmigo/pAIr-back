@@ -173,6 +173,75 @@ final class FeatureCheckService {
                 : wanted + " 가 시작 코드에 없습니다";
     }
 
+    private static final String STUB_BODY = "throw new UnsupportedOperationException(\"TODO\");";
+
+    /**
+     * 시작 코드(Java)의 "추가:" 메서드 틀을 코드가 맞춘다: 설계도 시그니처로 선언된 메서드가 없으면 그 클래스 끝에 틀로 넣고,
+     * 있는데 구현돼 있으면 본문을 throw new UnsupportedOperationException("TODO"); 로 바꾼다. 이름만 같고 매개변수 타입이 다른 것은 건드리지 않는다(검사가 알린다).
+     * 파일을 바꾸지 않았으면 같은 목록을 돌려준다
+     */
+    static List<DevDraftDto.FileDraft> withStubs(List<String> api, List<DevDraftDto.FileDraft> code) {
+        List<DevDraftDto.FileDraft> files = new ArrayList<>(code);
+        for (String a : api == null ? List.<String>of() : api) {
+            Object[] sig = addedSignature(a);
+            if (sig == null) continue;
+            String name = (String) sig[0];
+            @SuppressWarnings("unchecked")
+            List<String> want = (List<String>) sig[1];
+            boolean named = false, matched = false;
+            for (int i = 0; i < files.size() && !matched; i++) {
+                var f = files.get(i);
+                if (f == null || f.path() == null || f.content() == null || !f.path().startsWith("src/")) continue;
+                Matcher m = ANY_DECL.matcher(f.content());
+                while (m.find()) {
+                    if (!m.group(1).equals(name)) continue;
+                    named = true;
+                    if (!paramTypes(m.group(2)).equals(want)) continue;
+                    matched = true;
+                    String body = body(f.content(), m.end());
+                    if (body != null && !isStub(body)) {
+                        String text = f.content();
+                        int ws = m.start();
+                        while (ws < m.end() && (text.charAt(ws) == ' ' || text.charAt(ws) == '\t')) ws++;
+                        String indent = text.substring(m.start(), ws);
+                        files.set(i, new DevDraftDto.FileDraft(f.path(), text.substring(0, m.end()) + "\n" + indent + "    " + STUB_BODY + "\n" + indent + text.substring(m.end() + body.length())));
+                    }
+                    break;
+                }
+            }
+            if (!named) addStub(files, a);
+        }
+        return files;
+    }
+
+    /** api "추가: 클래스.이름(타입 이름): 반환형" 의 클래스 끝에 틀 메서드를 넣는다. 그 클래스를 못 찾으면 그대로 */
+    private static void addStub(List<DevDraftDto.FileDraft> files, String api) {
+        String sig = stripBody(api.substring(api.indexOf(':') + 1).strip());
+        int open = sig.indexOf('('), close = sig.lastIndexOf(')');
+        if (open < 0 || close < open) return;
+        String head = sig.substring(0, open).strip();
+        int dot = head.lastIndexOf('.');
+        if (dot < 0) return;
+        String cls = head.substring(0, dot).strip();
+        cls = cls.substring(cls.lastIndexOf('.') + 1);
+        String name = head.substring(dot + 1).strip();
+        String ret = sig.substring(close + 1).strip();
+        ret = ret.startsWith(":") ? ret.substring(1).strip() : ret;
+        Pattern classDecl = Pattern.compile("\\bclass\\s+" + Pattern.quote(cls) + "\\b[^{;]*\\{");
+        for (int i = 0; i < files.size(); i++) {
+            var f = files.get(i);
+            if (f == null || f.path() == null || f.content() == null || !f.path().startsWith("src/")) continue;
+            Matcher m = classDecl.matcher(f.content());
+            if (!m.find()) continue;
+            String body = body(f.content(), m.end());
+            if (body == null) return;
+            int end = m.end() + body.length();
+            String stub = "\n    public " + (ret.isEmpty() ? "void" : ret) + " " + name + "(" + sig.substring(open + 1, close).strip() + ") {\n        " + STUB_BODY + "\n    }\n";
+            files.set(i, new DevDraftDto.FileDraft(f.path(), f.content().substring(0, end).stripTrailing() + "\n" + stub + f.content().substring(end)));
+            return;
+        }
+    }
+
     /** open 은 '{' 바로 뒤. 짝이 맞는 '}' 까지의 본문 */
     static String bodyOf(String s, int open) {
         return body(s, open);

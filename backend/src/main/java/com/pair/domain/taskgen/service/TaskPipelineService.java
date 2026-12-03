@@ -77,6 +77,20 @@ public interface TaskPipelineService<D> {
             return StageRouteService.kinds(failed, c -> StageRouteService.gateOwners(c, false));
         }
 
+        /**
+         * 설계도 형식 실패가 부분 수정 뒤에도 남았을 때 글, 코드, 문항을 만들지 않고 바로 설계도부터 다시 시작해도 되는지 묻는 쪽을 알린다(남은 재시작 예산이 있고 쓰면 true).
+         * 인자는 남은 문제 목록. 단계별 생성이 아니면 쓰지 않는다
+         */
+        default void earlyRestart(java.util.function.Predicate<List<String>> allow) {}
+
+        /**
+         * 답 노출 관문이 설계도 사실이 아닌 문장만 지적했으면 단계를 다시 만들지 않고 그 문장만 고친 Draft 를 돌려준다(검사 결과도 새로 만든다).
+         * 고칠 것이 없거나 못 고치면 null. 단계별 생성이 아니면 null
+         */
+        default D fixLeakSentences(List<GenCheckResultDto> failed) {
+            return null;
+        }
+
         /** 출력 한도 끊김(StageOutputLimitException)으로 stage 에서 멈췄을 때 그 단계부터 끝까지 이어 만든다. 단계별 생성이 아니면 지원하지 않는다 */
         default D resumeFrom(Stage stage, Consumer<GenStepDto> onStep) {
             throw new UnsupportedOperationException("단계별 생성만 이어 만들 수 있습니다");

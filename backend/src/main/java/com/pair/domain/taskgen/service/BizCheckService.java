@@ -886,7 +886,7 @@ public final class BizCheckService {
     /** 회의록 발언 한 줄의 상한: 2~3문장, 200자 */
     static final int MAX_TALK_SENTENCES = 3;
     static final int MAX_TALK_CHARS = 200;
-    private static final Pattern ITEM_LINE = Pattern.compile("^(-\\s+|\\d+\\.\\s+|[가-하]\\.\\s+).*");
+    static final Pattern ITEM_LINE =Pattern.compile("^(-\\s+|\\d+\\.\\s+|[가-하]\\.\\s+).*");
 
     /** 종류별 구성 문제(공문은 소제목 없이 번호 문단, 회의록 발언은 굵은 발언자로 시작하고 짧게)와 분량 상한, 없으면 null */
     static String kindProblem(String kind, List<String> pages) {
