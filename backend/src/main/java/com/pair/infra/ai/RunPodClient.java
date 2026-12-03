@@ -31,6 +31,7 @@ import com.pair.global.config.RunPodProperties;
 @Slf4j
 public class RunPodClient {
     private static final int DETAIL_MAX = 200;
+    static final String NO_GPU_MESSAGE = "지금 사용할 수 있는 GPU 가 없습니다. 잠시 후 다시 켜 주세요.";
     /** RunPod Pod 한 대의 필요한 정보. status 는 PROVISIONING, STARTING, RUNNING, EXITED, ERROR, TERMINATED */
     public record Pod(String id, String name, String status, Double costPerHour, String gpuName, Instant createdAt, Instant startedAt) { }
 
@@ -75,12 +76,12 @@ public class RunPodClient {
                 return pod;
             } catch (RunPodException e) {
                 if (e.status() != 400) throw e;
-                log.warn("RunPod Pod 생성 거절 (gpu={}): {}", gpu, e.getMessage());
+                log.warn("RunPod Pod 생성 거절 (gpu={}): {}", gpu, e.logDetail());
                 last = e;
             }
         }
         if (last == null) throw new RunPodException("설정된 GPU 종류가 없습니다", 0);
-        throw new RunPodException("모든 GPU 종류로 Pod 를 만들지 못했습니다. 마지막 사유: " + last.getMessage(), last.status());
+        throw new RunPodException(NO_GPU_MESSAGE, last.status(), "모든 GPU 종류로 Pod 를 만들지 못했습니다. 마지막 사유: " + last.logDetail());
     }
 
     /** Pod 조회. 없으면(404) 빈 값 */
@@ -150,10 +151,22 @@ public class RunPodClient {
             return result;
         } catch (RestClientResponseException e) {
             int status = e.getStatusCode().value();
-            throw new RunPodException(what + " 실패 (HTTP " + status + ")" + detail(e.getResponseBodyAsString()), status);
+            throw new RunPodException(screenMessage(status), status, what + " 실패 (HTTP " + status + ")" + detail(e.getResponseBodyAsString()));
         } catch (RestClientException e) {
-            throw new RunPodException(what + " 중 RunPod 에 연결하지 못했습니다", 0);
+            throw new RunPodException("RunPod 에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.", 0, what + " 중 RunPod 에 연결하지 못했습니다");
         }
+    }
+
+    /** 화면에 보일 짧은 한국어 사유. HTTP 코드와 RunPod 원문은 넣지 않는다 */
+    private static String screenMessage(int status) {
+        return switch (status) {
+            case 400 -> "RunPod 가 요청을 받아들이지 않았습니다. 잠시 후 다시 시도해 주세요.";
+            case 401, 403 -> "RunPod 인증에 실패했습니다. API 키를 확인해 주세요.";
+            case 402 -> "RunPod 잔액이 부족합니다. 충전한 뒤 다시 켜 주세요.";
+            case 429 -> "RunPod 요청 한도를 넘었습니다. 잠시 후 다시 시도해 주세요.";
+            default -> status >= 500 ? "RunPod 서버에 문제가 있습니다. 잠시 후 다시 시도해 주세요."
+                    : "RunPod 요청에 실패했습니다. 잠시 후 다시 시도해 주세요.";
+        };
     }
 
     /** 오류 본문의 detail 만 짧게 쓴다. 키가 섞여 있으면 지운다 */

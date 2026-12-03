@@ -115,13 +115,41 @@ class RunPodClientTest {
         server.expect(requestTo("https://runpod.test/v2/pods")).andRespond(withStatus(HttpStatus.BAD_REQUEST)
                 .contentType(MediaType.APPLICATION_PROBLEM_JSON).body("{\"detail\":\"no capacity either\"}"));
         assertThatThrownBy(() -> client.create(List.of("GPU-A", "GPU-B"), "https://cb"))
-                .isInstanceOf(RunPodException.class).hasMessageContaining("모든 GPU").hasMessageContaining("no capacity either");
+                .isInstanceOf(RunPodException.class)
+                .hasMessage("지금 사용할 수 있는 GPU 가 없습니다. 잠시 후 다시 켜 주세요.")
+                .satisfies(e -> {
+                    assertThat(e.getMessage()).doesNotContain("400").doesNotContain("no capacity");
+                    assertThat(((RunPodException) e).logDetail()).contains("모든 GPU").contains("HTTP 400").contains("no capacity either");
+                });
 
         server.reset();
         server.expect(requestTo("https://runpod.test/v2/pods")).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
         assertThatThrownBy(() -> client.create(List.of("GPU-A", "GPU-B"), "https://cb"))
-                .isInstanceOf(RunPodException.class).hasMessageContaining("401");
+                .isInstanceOf(RunPodException.class).hasMessage("RunPod 인증에 실패했습니다. API 키를 확인해 주세요.")
+                .satisfies(e -> assertThat(((RunPodException) e).logDetail()).contains("HTTP 401"));
         server.verify();
+    }
+
+    @Test
+    @DisplayName("그 밖의 실패(잔액·한도·서버 오류)도 화면 메시지에는 HTTP 코드와 영어 원문이 없고 원문은 logDetail 에만 있다")
+    void otherFailuresHaveShortKoreanMessage() {
+        server.expect(requestTo("https://runpod.test/v2/pods")).andRespond(withStatus(HttpStatus.PAYMENT_REQUIRED)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON).body("{\"detail\":\"insufficient balance\"}"));
+        assertThatThrownBy(() -> client.create(List.of("GPU-A"), "https://cb")).isInstanceOf(RunPodException.class)
+                .hasMessage("RunPod 잔액이 부족합니다. 충전한 뒤 다시 켜 주세요.")
+                .satisfies(e -> assertThat(((RunPodException) e).logDetail()).contains("HTTP 402").contains("insufficient balance"));
+
+        server.reset();
+        server.expect(requestTo("https://runpod.test/v2/pods")).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
+        assertThatThrownBy(() -> client.create(List.of("GPU-A"), "https://cb")).isInstanceOf(RunPodException.class)
+                .hasMessage("RunPod 요청 한도를 넘었습니다. 잠시 후 다시 시도해 주세요.");
+
+        server.reset();
+        server.expect(requestTo("https://runpod.test/v2/pods/abc123")).andRespond(withStatus(HttpStatus.BAD_GATEWAY)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON).body("{\"detail\":\"upstream down\"}"));
+        assertThatThrownBy(() -> client.get("abc123")).isInstanceOf(RunPodException.class)
+                .hasMessage("RunPod 서버에 문제가 있습니다. 잠시 후 다시 시도해 주세요.")
+                .satisfies(e -> assertThat(e.getMessage()).doesNotContain("502").doesNotContain("upstream"));
     }
 
     @Test
@@ -130,7 +158,10 @@ class RunPodClientTest {
         server.expect(requestTo("https://runpod.test/v2/pods/abc123")).andRespond(withStatus(HttpStatus.FORBIDDEN)
                 .contentType(MediaType.APPLICATION_PROBLEM_JSON).body("{\"detail\":\"bad token " + KEY + "\"}"));
         assertThatThrownBy(() -> client.get("abc123")).isInstanceOf(RunPodException.class)
-                .satisfies(e -> assertThat(e.getMessage()).doesNotContain(KEY).contains("***"));
+                .satisfies(e -> {
+                    assertThat(e.getMessage()).doesNotContain(KEY);
+                    assertThat(((RunPodException) e).logDetail()).doesNotContain(KEY).contains("***");
+                });
     }
 
     @Test
