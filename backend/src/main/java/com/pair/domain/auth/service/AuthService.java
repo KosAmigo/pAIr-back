@@ -12,9 +12,11 @@ import com.pair.domain.auth.dto.UserResponse;
 import com.pair.domain.auth.dto.WithdrawalRequest;
 import com.pair.domain.auth.entity.AuthAccount;
 import com.pair.domain.auth.entity.RefreshSession;
+import com.pair.domain.auth.entity.UserConsent;
 import com.pair.domain.auth.exception.EmailVerificationException;
 import com.pair.domain.auth.repository.AuthAccountRepository;
 import com.pair.domain.auth.repository.RefreshSessionRepository;
+import com.pair.domain.auth.repository.UserConsentRepository;
 import com.pair.domain.company.entity.Company;
 import com.pair.domain.company.repository.CompanyRepository;
 import com.pair.global.error.ConflictException;
@@ -48,6 +50,7 @@ public class AuthService {
 
     private final AuthAccountRepository accounts;
     private final RefreshSessionRepository sessions;
+    private final UserConsentRepository consents;
     private final JwtTokens tokens;
     private final CreditService credits;
     private final EmailVerificationService emailVerification;
@@ -117,6 +120,7 @@ public class AuthService {
             }
             throw new ConflictException("이미 가입된 이메일입니다.");
         }
+        consents.save(new UserConsent(account.getId(), request.termsVersion().trim(), request.privacyVersion().trim(), Instant.now()));
         if (newAccount) credits.grantSignup(account.getId());
         return createSession(account);
     }

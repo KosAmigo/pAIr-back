@@ -635,7 +635,8 @@ class AuthIntegrationTest extends BearerIntegrationTest {
     private boolean trySignup(String email, String code, CountDownLatch start) throws InterruptedException {
         start.await();
         try {
-            auth.signup(new SignupRequest("재가입 사용자", email, "secure-pass-123", code, null));
+            auth.signup(new SignupRequest("재가입 사용자", email, "secure-pass-123", code, null,
+                    AuthTestSupport.LEGAL_VERSION, AuthTestSupport.LEGAL_VERSION));
             return true;
         } catch (ConflictException | IllegalArgumentException e) {
             return false;
@@ -661,6 +662,7 @@ class AuthIntegrationTest extends BearerIntegrationTest {
             String name, String email, String password, String code) throws Exception {
         return post("/api/auth/signup")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(new SignupRequest(name, email, password, code, null)));
+                .content(json.writeValueAsString(new SignupRequest(name, email, password, code, null,
+                        AuthTestSupport.LEGAL_VERSION, AuthTestSupport.LEGAL_VERSION)));
     }
 }
