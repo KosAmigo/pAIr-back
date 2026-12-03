@@ -39,6 +39,7 @@ import com.pair.infra.sandbox.CodeRunner;
 import com.pair.infra.sandbox.JavaDiagnostics;
 import com.pair.domain.task.service.TaskCatalogService;
 import com.pair.domain.task.dto.TaskDefDto;
+import com.pair.global.error.ApiExceptionHandler;
 import com.pair.global.security.CurrentUser;
 import com.pair.domain.task.repository.TaskDefRepository;
 
@@ -283,8 +284,7 @@ public class AttemptController {
                 emitter.complete();
             } catch (Exception e) {
                 try {
-                    String msg = e.getMessage() == null ? e.toString() : e.getMessage();
-                    emitter.send(org.springframework.web.servlet.mvc.method.annotation.SseEmitter.event().name("error").data(Map.of("message", msg)));
+                    emitter.send(org.springframework.web.servlet.mvc.method.annotation.SseEmitter.event().name("error").data(ApiExceptionHandler.streamError(e)));
                     emitter.complete();
                 } catch (Exception ignored) {
                     emitter.completeWithError(e);
