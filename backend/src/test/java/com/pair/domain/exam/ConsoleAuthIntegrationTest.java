@@ -115,6 +115,20 @@ class ConsoleAuthIntegrationTest extends ExamIntegrationTest {
     }
 
     @Test
+    @DisplayName("일괄 복구: 매니저·감독관·관리자는 권한을 통과하고(시험 전이라 400), 응시자 역할은 403, 다른 회사는 404")
+    void restoreAllLinksPermission() throws Exception {
+        long id = createAsManager(505);
+        String url = "/api/console/sessions/" + id + "/restore-links";
+
+        mvc.perform(as(post(url), 2, "USER", null)).andExpect(status().isForbidden());
+        mvc.perform(as(post(url), 9, "MANAGER", 777L)).andExpect(status().isNotFound());
+        for (var who : java.util.List.of(new Object[] {4L, "MANAGER", 505L}, new Object[] {6L, "PROCTOR", 505L}, new Object[] {1L, "ADMIN", null})) {
+            mvc.perform(as(post(url), (Long) who[0], (String) who[1], (Long) who[2]))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("진행 중인 시험")));
+        }
+    }
+
+    @Test
     @DisplayName("관리자는 회차를 생성할 수 없다")
     void adminCannotCreateSession() throws Exception {
         mvc.perform(as(post("/api/console/sessions"), 1, "ADMIN", null).contentType(MediaType.APPLICATION_JSON).content(sessionBody(503L)))

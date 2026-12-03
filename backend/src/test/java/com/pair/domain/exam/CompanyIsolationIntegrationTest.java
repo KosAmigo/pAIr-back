@@ -85,6 +85,7 @@ class CompanyIsolationIntegrationTest extends ExamIntegrationTest {
                 post(base + "/participants").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"participants\":[{\"name\":\"침입\",\"email\":\"intruder@test.dev\"}]}"),
                 post(base + "/participants/" + p + "/invite"), post(base + "/participants/" + p + "/restore-link"),
+                post(base + "/restore-links"),
                 get(base + "/events"), get(base + "/participants/" + p + "/events"),
                 put(base + "/events/1/review").contentType(MediaType.APPLICATION_JSON).content(review),
                 get(base + "/events/1/snapshot"), get(base + "/events/1/clip"), get(base + "/clips"),

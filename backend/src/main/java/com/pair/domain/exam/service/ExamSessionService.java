@@ -60,6 +60,7 @@ public class ExamSessionService {
     private final ParticipantProgressService progress;
     private final ExamProperties props;
     private final Clock clock;
+    private final ConnectionGraceService grace;
     private final AuthAccountRepository accounts;
     private final com.pair.domain.company.repository.CompanyRepository companies;
     private final VisionServerRequestService visionRequests;
@@ -154,7 +155,7 @@ public class ExamSessionService {
         SessionSummaryResponse sum = new SessionSummaryResponse(s.getId(), s.getCompanyId(), s.getTitle(), s.getStartsAt(), s.getEndsAt(), s.isProctoring(),
                 s.phase(now), tasks.codesInOrder(s.getTaskIds()), ps.size(), entered, submitted, s.getCanceledAt(), 0, s.getCreatedAt(), s.isServerVision(),
                 companyName(s.getCompanyId()), s.getScoringMode(), s.getFocus());
-        return new SessionDetailResponse(sum, now, s.getClosedAt(), ps.stream().map(p -> ParticipantResponse.from(p, states.get(p.getId()), now)).toList());
+        return new SessionDetailResponse(sum, now, s.getClosedAt(), ps.stream().map(p -> ParticipantResponse.from(p, states.get(p.getId()), now, grace.serverStartedAt())).toList());
     }
 
     /**
