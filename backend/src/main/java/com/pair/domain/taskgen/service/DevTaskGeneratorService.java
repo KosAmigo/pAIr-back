@@ -214,6 +214,9 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
                     shown.add(languageCheck(v));
                 });
                 o.usage().forEach(TaskGeneratorService::recordUsage);
+                // 번역 호출은 StageCallService 를 거치지 않아 작업 비용(task_gen_jobs.cost_usd)에 안 잡혔다: 보고서 합계와 같게 더한다
+                JobCallService job = JobCallService.current();
+                if (job != null) o.usage().forEach(u -> job.addCost(budget.cost().applyAsDouble(u)));
             } catch (RuntimeException e) { // 번역 단계가 통째로 실패하면 세 언어가 되지 않으므로 실패로 두고 저장하지 않는다
                 languages.put("skipped", "번역 단계 오류: " + e.getMessage());
                 shown.add(new GenCheckResultDto(LANGUAGES_CHECK, false, "번역 단계 오류: " + e.getMessage()));

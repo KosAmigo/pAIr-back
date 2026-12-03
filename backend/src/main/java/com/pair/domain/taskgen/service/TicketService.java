@@ -30,7 +30,15 @@ final class TicketService {
     private static final Pattern REQUESTER = Pattern.compile("[가-힣]{2,4}\\([가-힣A-Za-z0-9 ]{2,15}\\)");
     private static final int MIN_LINKS = 2;
 
+    /** 판단 지점 수용 기준 줄이 "어디에 남기는가"로 쓸 수 있는 말(과제마다 하나를 코드가 정해 같은 문장 틀이 되풀이되지 않게) */
+    static final List<String> JUDGMENT_TAILS = List.of("PR 설명", "리뷰 코멘트", "작업 메모", "머지 요청 본문", "커밋 메시지 본문");
+
     private TicketService() {}
+
+    /** 이 과제의 판단 지점 줄이 쓸 말: 과제 code 로 정한다 */
+    static String tailFor(String code) {
+        return JUDGMENT_TAILS.get(Math.floorMod(String.valueOf(code).hashCode() / 7, JUDGMENT_TAILS.size()));
+    }
 
     /** 티켓 번호: 과제 code 로 정한다(같은 과제면 늘 같은 번호, PAIR-100~999) */
     static String keyOf(String code) {
@@ -92,7 +100,9 @@ final class TicketService {
             if (a.length() < 8 || a.length() > 140) bad.add("수용 기준 한 줄은 8~140자여야 함: " + a);
             if (a.contains("→")) bad.add("수용 기준에 입력→출력 예를 쓰지 않음: " + a);
         }
-        if (!nz(bp.judgments()).isEmpty() && acceptance.stream().noneMatch(a -> a.contains("PR 설명"))) bad.add("판단 지점은 \"…처리 방식을 정하고 PR 설명에 적는다\" 꼴의 한 줄로 적어야 함");
+        if (!nz(bp.judgments()).isEmpty() && acceptance.stream().noneMatch(a -> JUDGMENT_TAILS.stream().anyMatch(a::contains))) {
+            bad.add("판단 지점은 \"…처리 방식을 정해 " + tailFor(bp.code()) + "에 남긴다\" 꼴의 한 줄로 적어야 함(" + JUDGMENT_TAILS + " 중 하나가 들어감)");
+        }
         for (String cls : DevBlueprintService.flawClasses(bp)) {
             if (acceptance.stream().anyMatch(a -> Pattern.compile("(?<!\\w)" + Pattern.quote(cls) + "(?!\\w)").matcher(a).find())) bad.add("수용 기준에 결함 클래스 " + cls + " 이름이 있음");
         }
@@ -115,7 +125,8 @@ final class TicketService {
                 .append("requester: a person of the business side as \"박민호(운영지원팀)\" (name, then the team in parentheses). ")
                 .append("acceptance: a checklist of exactly ").append(expectedAcceptance(bp)).append(" lines: one line per \"추가:\" feature saying what it must do for the user, in business words ")
                 .append("(no class names of existing code, no inputs and outputs, no \"→\"); ")
-                .append(nz(bp.judgments()).isEmpty() ? "" : "plus one line for the judgment points in the shape \"…처리 방식을 정하고 PR 설명에 적는다\". ")
+                .append(nz(bp.judgments()).isEmpty() ? "" : "plus one line for the judgment points that says the choice is written down in \"" + tailFor(bp.code())
+                        + "\" (your own wording, e.g. \"…는 어떻게 할지 정해 " + tailFor(bp.code()) + "에 한 줄로 남긴다\"; never the stock ending \"…처리 방식을 정하고 PR 설명에 적는다\" unless the place above is PR 설명). ")
                 .append("Never name where the flaw is or how to fix it, never hint at a rule the artifacts settle. ")
                 .append("links: 2 or more artifact paths from this list, mixing the ones that matter with the ones that do not, so the list does not show which is evidence: ");
         sb.append(String.join(", ", artifacts.stream().map(DevOutputBlueprintDto.Artifact::path).toList())).append(".\n");

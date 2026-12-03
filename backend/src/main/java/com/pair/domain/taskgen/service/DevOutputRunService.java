@@ -47,6 +47,8 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
     private final OutputMainService mains;
     /** 이 과제의 업무 자료 형태 2~3가지(코드가 고른다). 설계도·작성 입력에 붙고 설계도 검사가 지켰는지 본다 */
     private final List<String> artifactKinds = ArtifactService.pickKinds(new Random());
+    /** 업무 자료 파일 이름과 날짜(코드가 과제마다 다르게 정한다) */
+    private final ArtifactService.Names artifactNames = ArtifactService.pickNames(artifactKinds, new Random());
 
     private DevOutputBlueprintDto plan;
     /** 번호 이름 → 설계도에서 모델이 지은 이름 */
@@ -80,10 +82,11 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         Set<Stage> s = EnumSet.noneOf(Stage.class);
         s.addAll(switch (c.name()) {
             case OutputCaseService.CASE_INPUT_CHECK, OutputQualityService.CASE_OVERLAP, OutputQualityService.ID_CASE_CHECK -> EnumSet.of(Stage.CASES);
-            case OutputQualityService.ID_TEXT_CHECK -> EnumSet.of(Stage.WRITING);
-            case OutputCaseService.ANSWER_RUN_CHECK, OutputCaseService.REPRO_CHECK, OutputCaseService.ORDER_CHECK -> EnumSet.of(Stage.ANSWER);
+            case OutputQualityService.ID_TEXT_CHECK, OutputQualityService.DEMO_CHECK -> EnumSet.of(Stage.WRITING);
+            case AnswerScopeService.CHECK, OutputCaseService.ANSWER_RUN_CHECK, OutputCaseService.REPRO_CHECK, OutputCaseService.ORDER_CHECK -> EnumSet.of(Stage.ANSWER);
             case OutputCaseService.START_COMPILE_CHECK -> EnumSet.of(Stage.CODE);
             case OutputCheckService.FAKE -> EnumSet.of(Stage.BLUEPRINT);
+            case FillerService.SIZE_CHECK -> EnumSet.of(Stage.FILLER);
             default -> OutputCheckService.CODE_OWNED.contains(c.name()) ? EnumSet.of(Stage.CODE)
                     : OutputCheckService.ANSWER_OWNED.contains(c.name()) ? EnumSet.of(Stage.ANSWER)
                     : DevPipelineService.owners(c, fillers);
@@ -162,7 +165,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
 
     private BlueprintDto blueprint(String feedback) {
         String system = TaskPromptService.devOutputBlueprint(form.minutes(), TaskPromptService.outputDepth(form.minutes(), e6), e6);
-        String user = "제한 시간: " + form.minutes() + "분\n주제: " + form.topic() + "\n함정: " + form.trap() + ArtifactService.blueprintLine(artifactKinds)
+        String user = "제한 시간: " + form.minutes() + "분\n주제: " + form.topic() + "\n함정: " + form.trap() + ArtifactService.blueprintLine(artifactKinds, artifactNames)
                 + (feedback.isEmpty() ? "" : "\n\n" + feedback) + LanguageRuleService.blueprintLine();
         return blueprintWithRetries(system, user, DevOutputBlueprintDto.class, this::fixed, this::received, false);
     }
@@ -184,7 +187,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
     @Override
     List<String> blueprintProblems(BlueprintDto b) {
         List<String> problems = new ArrayList<>(OutputCaseService.blueprintProblems(plan, b, form.minutes()));
-        problems.addAll(ArtifactService.problems(plan, b, artifactKinds, e6));
+        problems.addAll(ArtifactService.problems(plan, b, artifactKinds, artifactNames, e6));
         if (e6) problems.addAll(BlueprintService.materialProblems(b, false, form.minutes()));
         return problems;
     }
@@ -213,7 +216,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
 
     private DevWritingDto write(String feedback) {
         DevWritingDto w = calls.call(Stage.WRITING, OutputPromptService.writing(),
-                TaskWritingService.input(bp, false, form.minutes(), feedback) + ArtifactService.writingLine(plan.artifactList())
+                TaskWritingService.input(bp, false, form.minutes(), feedback) + ArtifactService.writingLine(plan.artifactList(), artifactNames)
                         + TicketService.writingLine(bp, plan.artifactList()) + LanguageRuleService.writingLine(), DevWritingDto.class);
         // 모델이 쓴 예 줄(→)은 뺀다. 입출력 형식과 공개 예시는 조립 때 코드가 붙인다
         List<String> requirements = ExampleLineService.withExamples(bp, nz(w.requirements()));
@@ -279,7 +282,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
      */
     private void cases(boolean rewrite, String feedback) {
         List<OutputCaseDto> current = rewrite ? planned() : cases.stream().map(c -> c.withInput(c.input())).toList();
-        if (rewrite) current = merge(current, writeInputs(current, feedback));
+        if (rewrite) current = withIds(merge(current, writeInputs(current, feedback)));
         String main = mains.javaMain(commands());
         List<GenCheckResultDto> found = new ArrayList<>();
         OutputCaseService.Outputs run = null;
@@ -294,7 +297,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             bad = problems;
             if (problems.isEmpty() || round == CASE_REWRITES) break;
             List<OutputCaseDto> redo = current.stream().filter(c -> problems.containsKey(c.name())).toList();
-            current = merge(current, writeInputs(redo, rewriteFeedback(redo, problems)));
+            current = withIds(merge(current, writeInputs(redo, rewriteFeedback(redo, problems))));
         }
         if (!run.compiled()) {
             found.add(new GenCheckResultDto(OutputCaseService.ANSWER_RUN_CHECK, false, "정답 코드가 생성한 Main 과 함께 컴파일되지 않아 기대 출력을 만들지 못했습니다: " + run.compileProblem()
@@ -336,6 +339,11 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         for (var f : code.files()) sb.append("\n[시작 코드 ").append(f.path()).append("]\n").append(f.content()).append('\n');
         if (!feedback.isEmpty()) sb.append("\n\n").append(feedback);
         return calls.call(Stage.CASES, OutputPromptService.CASES, sb.toString(), CaseInputDto.class);
+    }
+
+    /** 입력의 ID 인자(이름이 id·번호·코드로 끝나는 문자열 인자)를 코드가 R-2031 꼴 번호로 채운다 */
+    private List<OutputCaseDto> withIds(List<OutputCaseDto> list) {
+        return OutputIdService.filled(commands(), bp.api(), list);
     }
 
     /** 받은 입력을 이름으로 맞춰 넣는다(계획에 없는 이름은 버리고, 받지 못한 사례는 이전 입력을 둔다) */
@@ -423,15 +431,14 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         return MaterialGateService.bundle(bp.neededFiles()).stream().filter(p -> p.startsWith("src/") && mats.containsKey(p)).map(p -> mats.get(p).length()).toList();
     }
 
-    /** 필요한 클래스 파일 최대 크기가 필러 최소 크기보다 작으면 경고(크기만 보고 필요한 파일이 가려진다) */
+    /** 필요한 클래스 파일 최대 크기가 필러 최소 크기보다 작으면 실패(크기만 보고 필요한 파일이 가려진다): 관련 적은 자료 단계를 다시 돌린다 */
     private GenCheckResultDto fillerSizes(Map<String, String> mats) {
         List<Integer> fillerSizes = FillerService.devFiles(filler).stream().map(f -> f.content() == null ? 0 : f.content().length()).toList();
         List<Integer> needed = neededSizes(mats);
         if (FillerService.neededHiddenBySize(needed, fillerSizes)) {
-            return new GenCheckResultDto(FillerService.SIZE_CHECK, false, "필요한 클래스 파일 최대 " + needed.stream().max(Integer::compare).orElse(0) + "자가 관련 적은 파일 최소 "
-                    + fillerSizes.stream().min(Integer::compare).orElse(0) + "자보다 작아 크기만 보고 필요한 파일이 가려집니다. 필러 크기가 필요한 파일 크기와 비슷해야 합니다", GenCheckResultDto.WARN);
+            return new GenCheckResultDto(FillerService.SIZE_CHECK, false, FillerService.sizeProblem(needed, fillerSizes));
         }
-        return new GenCheckResultDto(FillerService.SIZE_CHECK, true, "필요한 클래스 파일 크기와 관련 적은 파일 크기가 겹칩니다.", GenCheckResultDto.WARN);
+        return new GenCheckResultDto(FillerService.SIZE_CHECK, true, "필요한 클래스 파일 크기와 관련 적은 파일 크기가 겹칩니다.");
     }
 
     private static Map<String, String> materials(DevDraftDto d) {
@@ -504,7 +511,9 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         out.add(OutputQualityService.caseOverlap(cases, writing.description(), writing.notes() + "\n" + writing.artifactText()));
         out.add(OutputQualityService.idsInCases(cases));
         out.add(OutputQualityService.idsInText(instructions + "\n" + writing.notes() + "\n" + writing.artifactText() + "\n" + ticketText));
+        out.add(OutputQualityService.demos(cases, writing.description(), bp.facts()));
         out.add(OutputQualityService.rewrite(code.files(), answer.solution()));
+        out.add(AnswerScopeService.check(bp, code.files(), answer.solution()));
         if (e6) {
             var mats = materials(draft);
             out.add(MaterialGateService.needed(bp, mats, limits));
