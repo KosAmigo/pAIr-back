@@ -36,8 +36,10 @@ public class AuthWebConfig implements WebMvcConfigurer {
         // 로그인 없이 부를 수 있는 인증 메일·가입·기업 문의는 IP별로 횟수를 제한한다
         registry.addInterceptor(ipRateLimit).addPathPatterns(ipRateLimit.paths());
         registry.addInterceptor(onboardingAccess).addPathPatterns("/api/**");
-        // 채점 툴은 관리자만 (응시 기록 조회, 채점 프롬프트 변경, AI 비용이 드는 실험 채점)
-        registry.addInterceptor(adminAccess).addPathPatterns("/api/grader/**");
+        // 관리자 전용: 관리자 API, 채점 툴, 과제 콘솔. 과제 목록(GET /api/console/tasks)만 매니저도 본다
+        registry.addInterceptor(adminAccess)
+                .addPathPatterns("/api/admin/**", "/api/grader/**", "/api/console/tasks/**")
+                .excludePathPatterns("/api/console/tasks");
         // 자가진단 시작·롤백과 크레딧 구매·환불은 기업 계정이 쓸 수 없다 (조회는 허용)
         registry.addInterceptor(companyAccountAccess).addPathPatterns("/api/attempts", "/api/credits/**", "/api/checkpoints/**");
         registry.addInterceptor(attemptOwner).addPathPatterns("/api/attempts/{id}/**");
