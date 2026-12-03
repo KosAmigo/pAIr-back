@@ -57,11 +57,11 @@ public class SessionComposeService {
             Job.BIZ, Map.of(
                     40, slots(doc(40)),
                     60, slots(doc(60)),
-                    80, slots(doc(60), quiz(20)),
-                    120, slots(doc(60), doc(40), quiz(20))),
+                    80, slots(doc(60), doc(20)),
+                    120, slots(doc(60), doc(40), doc(20))),
             Job.MIX, Map.of(
-                    40, slots(code(20), quiz(20)),
-                    60, slots(code(40), quiz(20)),
+                    40, slots(code(20), doc(20)),
+                    60, slots(code(40), doc(20)),
                     80, slots(code(40), doc(40)),
                     120, slots(code(60), doc(60))));
 
@@ -73,10 +73,6 @@ public class SessionComposeService {
 
     private static ComposeSlotDto doc(int minutes) {
         return new ComposeSlotDto(Task.Format.DOC, minutes);
-    }
-
-    private static ComposeSlotDto quiz(int minutes) {
-        return new ComposeSlotDto(Task.Format.QUIZ, minutes);
     }
 
     private static List<ComposeSlotDto> slots(ComposeSlotDto... slots) {
