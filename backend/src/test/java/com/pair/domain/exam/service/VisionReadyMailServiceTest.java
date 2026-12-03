@@ -52,8 +52,9 @@ class VisionReadyMailServiceTest {
     AuthAccountRepository accounts = mock(AuthAccountRepository.class);
     VisionServerRequestService requestService = mock(VisionServerRequestService.class);
     VisionServerService server = mock(VisionServerService.class);
+    VisionReadyAppNoticeService appNotice = mock(VisionReadyAppNoticeService.class);
     MailClient mail = mock(MailClient.class);
-    VisionReadyMailService service = new VisionReadyMailService(requests, sessions, companies, accounts, requestService, server, mail,
+    VisionReadyMailService service = new VisionReadyMailService(requests, sessions, companies, accounts, requestService, server, appNotice, mail,
             ExamProperties.defaults(), new TransactionTemplate(mock(PlatformTransactionManager.class)), Clock.fixed(NOW, ZoneOffset.UTC));
 
     private static VisionServerStatusResponse status(State state) {
@@ -93,6 +94,7 @@ class VisionReadyMailServiceTest {
     @DisplayName("자동 발송: 아직 안 알린 요청에 한 번 보내고, 선점에 실패하면(이미 보냄) 보내지 않는다")
     void autoSendsOnceAndSkipsClaimed() {
         assertThat(service.sendAllUnnotified()).isEqualTo(1);
+        verify(appNotice).notifySession(10L, true);
         verify(mail).send(anyString(), eq("mgr@pair.test"), anyString(), anyString(), anyString());
 
         when(requests.claimNotice(10L, NOW)).thenReturn(0);
@@ -115,6 +117,7 @@ class VisionReadyMailServiceTest {
         assertThat(service.sendAllUnnotified()).isZero();
         verify(requests).releaseNotice(10L, NOW);
         verifyNoInteractions(mail);
+        verify(appNotice).notifySession(10L, true); // 메일을 못 보내도 앱 알림은 나간다
     }
 
     @Test
@@ -139,6 +142,7 @@ class VisionReadyMailServiceTest {
         assertThat(service.resend(10L)).isEqualTo(NOW);
         verify(mail, times(2)).send(anyString(), anyString(), anyString(), anyString(), anyString());
         verify(requests, times(2)).setNotified(10L, NOW);
+        verify(appNotice, times(2)).notifySession(10L, false); // 다시 알리기는 앱 알림도 새로 만든다
     }
 
     @Test
