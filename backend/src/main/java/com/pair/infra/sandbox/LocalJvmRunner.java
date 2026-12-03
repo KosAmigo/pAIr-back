@@ -47,6 +47,11 @@ public class LocalJvmRunner implements CodeRunner {
         this.jvmArgs = List.copyOf(jvmArgs);
     }
 
+    @Override
+    public Map<String, String> versions() {
+        return RuntimeVersions.serverJvm();
+    }
+
     /**
      * @param sources 컴파일할 .java 파일들 (상대 경로 → 내용)
      */
@@ -74,8 +79,8 @@ public class LocalJvmRunner implements CodeRunner {
             List<String> cmd = new ArrayList<>();
             cmd.add(javaBin);
             cmd.addAll(jvmArgs);
+            cmd.addAll(SandboxOptions.JVM_ARGS);
             cmd.addAll(List.of(
-                    "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
                     "-jar", junitJar, "execute",
                     "--class-path", out.toString(),
                     "--scan-class-path",
@@ -179,8 +184,9 @@ public class LocalJvmRunner implements CodeRunner {
         DiagnosticCollector<JavaFileObject> diags_ = new DiagnosticCollector<>();
         try (StandardJavaFileManager fm = compiler.getStandardFileManager(diags_, null, StandardCharsets.UTF_8)) {
             StringWriter w = new StringWriter();
-            boolean ok = compiler.getTask(w, fm, diags_,
-                    List.of("-encoding", "UTF-8", "-d", out.toString(), "-cp", classpath, "-proc:none"),
+            List<String> options = new ArrayList<>(SandboxOptions.JAVAC_ARGS);
+            options.addAll(List.of("-d", out.toString(), "-cp", classpath));
+            boolean ok = compiler.getTask(w, fm, diags_, options,
                     null, fm.getJavaFileObjectsFromPaths(files)).call();
             diagnosticsOf(diags_, srcRoot, lines, diags);
             if (!ok) lines.add("[ERROR] 컴파일에 실패했습니다.");

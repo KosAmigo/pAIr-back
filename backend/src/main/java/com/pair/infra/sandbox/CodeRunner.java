@@ -40,6 +40,11 @@ public interface CodeRunner {
 
     BuildResult build(Map<String, String> sources);
 
+    /** 이 실행기가 코드를 돌리는 환경의 언어 버전(java, python, gpp ...). 알 수 없으면 빈 맵 */
+    default Map<String, String> versions() {
+        return Map.of();
+    }
+
     static Map<String, Object> summary(RunResult r) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("compiled", r.compiled());

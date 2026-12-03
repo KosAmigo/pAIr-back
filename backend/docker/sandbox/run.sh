@@ -43,7 +43,7 @@ if [ -d /workspace/src/cases ]; then
     echo '$ javac'
     javac -encoding UTF-8 -proc:none -d "$OUT" @/tmp/files.txt 2>&1 || compile_failed
     compiled "$1"
-    run_cases timeout -k 1 5 java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp "$OUT" Main
+    run_cases timeout -k 1 5 java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -Duser.timezone=UTC -Duser.language=en -Duser.country=US -cp "$OUT" Main
   elif [ -n "$(find /workspace/src -name '*.py')" ]; then
     echo '$ python syntax check'
     env -u PAIR_MARK python3 -I /opt/pycheck.py /workspace/src 2>&1 || compile_failed
@@ -64,7 +64,7 @@ elif [ -n "$(find /workspace/src -name '*.java')" ]; then
   javac -encoding UTF-8 -proc:none -d "$OUT" -cp /opt/junit.jar @/tmp/files.txt 2>&1 || compile_failed
   compiled "$1"
   echo '$ junit execute --scan-class-path'
-  env -u PAIR_MARK java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
+  env -u PAIR_MARK java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -Duser.timezone=UTC -Duser.language=en -Duser.country=US \
     -jar /opt/junit.jar execute --class-path "$OUT" --scan-class-path --disable-banner --disable-ansi-colors \
     --details=tree --details-theme=ascii --reports-dir /tmp/reports 2>&1
   finish $?

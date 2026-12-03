@@ -226,6 +226,8 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
         m.put("judgmentPoints", draft.judgmentPoints());
         m.put("hiddenFlaws", draft.hiddenFlaws());
         if (draft.wrongFixes() != null) m.put("wrongFixReasons", draft.wrongFixes().stream().map(DevDraftDto.WrongFix::reason).toList());
+        Map<String, String> environment = runner.versions(); // 이 과제를 검사한 실행 환경의 언어 버전(운영 샌드박스와 맞는지 나중에 볼 수 있게)
+        if (!environment.isEmpty()) m.put("environment", environment);
         if (draft.outputTask()) { // 복원(DevDraftRestoreService)이 다시 읽는다. 입력·기대 출력은 사례 파일에 있어 계획 정보만 둔다
             m.put("commandList", draft.commandList());
             m.put("outputCases", draft.cases().stream().map(OutputCaseDto::planOnly).toList());
