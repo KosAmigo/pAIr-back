@@ -17,7 +17,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.entity.Attempt;
 import com.pair.domain.attempt.repository.AttemptRepository;
-import com.pair.domain.attempt.repository.AttemptStateRepository;
+import com.pair.domain.attempt.repository.AttemptReportRepository;
 import com.pair.domain.rating.dto.AttemptRatingResponse;
 import com.pair.domain.rating.service.RankingService;
 import com.pair.domain.rating.service.RatingService;
@@ -41,7 +41,7 @@ public class ReportCoachingService {
 
     private final AttemptRepository attempts;
     private final TaskRepository tasks;
-    private final AttemptStateRepository store;
+    private final AttemptReportRepository reportRows;
     private final RatingService ratings;
     private final RankingService rankings;
     private final CoachingPickService picker;
@@ -66,13 +66,14 @@ public class ReportCoachingService {
         for (JsonNode it : report.path("items")) current.add(new Score(it.path("key").asText(), it.path("score").asInt(), it.path("max").asInt()));
         JsonNode text = report.path("coachingText");
 
-        List<Attempt> recent = recentDone(a.getUserId());
+        List<Attempt> mine = attempts.findByUserIdAndModeOrderByStartedAtDesc(a.getUserId(), Attempt.Mode.SELF);
+        List<Attempt> recent = recentDone(mine);
         Map<Long, JsonNode> recentReports = reportsOf(recent);
         List<CoachingResponse.History> history = history(recent, recentReports);
         Map<String, Integer> repeats = repeats(recentReports, a.getId());
 
         List<CoachingResponse.Grow> grow = new ArrayList<>();
-        List<TaskCandidate> candidates = candidates(a.getUserId());
+        List<TaskCandidate> candidates = candidates(mine);
         for (String key : picker.pickGrow(current, repeats)) {
             JsonNode t = text.path(key);
             List<String> practice = null;
@@ -102,8 +103,8 @@ public class ReportCoachingService {
     }
 
     /** 이 사용자의 채점이 끝난 자가진단 응시, 최신순으로 HISTORY_SIZE 개 */
-    private List<Attempt> recentDone(Long userId) {
-        return attempts.findByUserIdAndModeOrderByStartedAtDesc(userId, Attempt.Mode.SELF).stream()
+    private static List<Attempt> recentDone(List<Attempt> mine) {
+        return mine.stream()
                 .filter(x -> x.getDeletedAt() == null && x.getStatus() == AttemptStateDto.Status.DONE)
                 .limit(HISTORY_SIZE).toList();
     }
@@ -141,26 +142,32 @@ public class ReportCoachingService {
         return out;
     }
 
-    /** 최근 응시의 리포트(점수와 체크). 채점 표가 있으면 표 기준으로 덧씌운 값, 옛 응시는 저장된 JSON 그대로 */
+    /** 최근 응시의 저장된 리포트(점수와 체크)를 쿼리 한 번으로 읽는다. 응시마다 읽으면 리포트를 볼 때마다 쿼리가 응시 수만큼 늘어난다 */
     private Map<Long, JsonNode> reportsOf(List<Attempt> recent) {
         Map<Long, JsonNode> out = new LinkedHashMap<>();
+        Map<Long, String> stored = new HashMap<>();
+        reportRows.findAllById(recent.stream().map(Attempt::getId).toList()).forEach(r -> stored.put(r.getAttemptId(), r.getReport()));
         for (Attempt x : recent) {
-            JsonNode r = store.readReport(String.valueOf(x.getId()));
-            if (r != null && r.path("items").isArray()) out.put(x.getId(), r);
+            try {
+                String raw = stored.get(x.getId());
+                JsonNode r = raw == null ? null : json.readTree(raw);
+                if (r != null && r.path("items").isArray()) out.put(x.getId(), r);
+            } catch (java.io.IOException e) {
+                log.warn("저장된 리포트를 읽지 못해 비교에서 뺍니다 attempt={}", x.getId());
+            }
         }
         return out;
     }
 
     /** 공개 자가진단 기준 과제(언어판 제외) 중 후보. solved: 이 사용자가 어느 언어로든 푼 과제 */
-    private List<TaskCandidate> candidates(Long userId) {
+    private List<TaskCandidate> candidates(List<Attempt> mine) {
         List<Task> open = tasks.findByUsageAndStatusInOrderByIdAsc(Task.Usage.SELF, List.of(Task.Status.OPEN)).stream()
                 .filter(t -> t.getBaseTaskId() == null).toList();
         if (open.isEmpty()) return List.of();
         Map<Long, Long> baseOf = new HashMap<>();
         tasks.findByBaseTaskIdNotNull().forEach(t -> baseOf.put(t.getId(), t.getBaseTaskId()));
         Set<Long> solved = new HashSet<>();
-        attempts.findByUserIdAndModeOrderByStartedAtDesc(userId, Attempt.Mode.SELF)
-                .forEach(x -> solved.add(baseOf.getOrDefault(x.getTaskId(), x.getTaskId())));
+        mine.forEach(x -> solved.add(baseOf.getOrDefault(x.getTaskId(), x.getTaskId())));
         Map<Long, Task> parents = new HashMap<>();
         tasks.findAllById(open.stream().map(Task::getParentTaskId).filter(java.util.Objects::nonNull).distinct().toList())
                 .forEach(t -> parents.put(t.getId(), t));
