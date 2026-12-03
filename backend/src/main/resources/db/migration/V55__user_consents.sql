@@ -9,3 +9,7 @@ CREATE TABLE user_consents (
 );
 CREATE INDEX idx_user_consents_user ON user_consents (user_id);
 COMMENT ON TABLE user_consents IS '회원가입 때 동의한 이용약관·개인정보 처리방침 버전과 시각';
+
+-- 기업 도입 문의 때 동의한 개인정보 처리방침 버전(동의 시각은 created_at). 널 허용 새 열이라 옛 코드와 함께 돌아도 안전하다
+ALTER TABLE company_inquiries ADD COLUMN privacy_version VARCHAR(20);
+COMMENT ON COLUMN company_inquiries.privacy_version IS '문의할 때 동의한 개인정보 처리방침 버전(이 열 전 문의는 비어 있음)';

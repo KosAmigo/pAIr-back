@@ -612,7 +612,7 @@ class AuthIntegrationTest extends BearerIntegrationTest {
             String token, String current, String replacement) throws Exception {
         return patch("/api/auth/password").header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(new PasswordChangeRequest(current, replacement)));
+                .content(json.writeValueAsString(new PasswordChangeRequest(current, replacement, null, null)));
     }
 
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder withdrawal(
