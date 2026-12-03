@@ -1,131 +1,118 @@
 package com.pair.domain.task.service;
 
+import java.time.Clock;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import com.pair.domain.exam.dto.ExamSessionClosedDto;
+import com.pair.domain.exam.entity.ExamSession;
+import com.pair.domain.exam.repository.ExamSessionRepository;
 import com.pair.domain.task.entity.Task;
-import com.pair.domain.task.service.TaskConsoleService.TaskSummary;
-import com.pair.domain.taskgen.dto.TaskGenAutoRequest;
-import com.pair.domain.taskgen.entity.TaskGenJob;
-import com.pair.domain.taskgen.service.TaskAutoService;
-import com.pair.domain.taskgen.service.TaskGenJobService;
+import com.pair.domain.task.repository.TaskRepository;
+import com.pair.domain.taskgen.repository.GeneratedTaskRepository;
 import com.pair.global.config.ExamProperties;
-import com.pair.global.config.TaskGenProperties;
 
 /**
- * 하루 한 번 과제 노출을 시스템이 알아서 관리한다.
- * 1) 교체 필요(HIGH, 5곳 이상)인 공개 과제를 숨긴다. 숨김은 새 회차 후보에서만 빠지고, 이미 회차에 넣은 과제는 그 회차에서 그대로 쓰인다.
- * 2) 칸(직군 x 시간)마다 회차에 쓸 수 있는(공개, LIVE, 노출 LOW) 과제가 목표보다 적으면 모자란 만큼 생성 작업을 대기열에 넣는다.
- *    이미 그 칸에 대기·진행 중인 생성 작업은 뺀다. 하루 상한이 있다. 새 과제는 검수 대기(숨김)로 저장되고 공개는 사람이 한다.
+ * 자동 은퇴: 실전 회차가 닫힐 때마다, 그 회차에 들어간 기준 과제의 노출을 다시 세서 교체 필요(HIGH, 5곳 이상)인 공개 과제를 숨긴다(언어판 함께).
+ * 숨김은 새 회차 후보에서만 빠지고, 이미 회차에 넣은 과제는 그 회차에서 그대로 쓰인다.
+ * 은퇴한 실전 과제는 자가진단 복사본(usage SELF, 원본을 가리킴, 언어판 함께)을 만들어 연습용으로 공개한다.
+ * 원본의 용도는 바꾸지 않는다(exam_session_tasks 가 (task_id, usage)로 참조한다). 내용은 원본에서 읽으므로 회차·감독 정보는 따라가지 않는다.
+ * 회차를 닫는 트랜잭션이 커밋된 뒤 따로 처리하고, 실패해도 회차 종료에는 영향이 없다(로그만 남긴다).
  */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class TaskExposureAutoService {
 
-    static final List<Integer> MINUTES = List.of(20, 40, 60);
-    static final List<String> TRACKS = List.of("DEV", "BIZ");
-
-    /** 칸: 직군(DEV/BIZ) x 제한 시간. 형식(CODE/DOC)은 직군으로 정해진다 */
-    public record Slot(String track, int minutes) {}
-
-    /** 한 번 돈 결과: hidden 숨긴 기준 과제 code, queued 칸마다 대기열에 넣은 작업 수 */
-    public record Result(List<String> hidden, Map<Slot, Integer> queued) {}
+    static final String SELF_SUFFIX = "-self";
 
     private final TaskConsoleService console;
-    private final TaskAutoService auto;
-    private final TaskGenJobService jobs;
-    private final TaskGenProperties taskGen;
+    private final TaskExposureService exposures;
+    private final TaskRepository records;
+    private final ExamSessionRepository sessions;
+    private final GeneratedTaskRepository ids;
+    private final Clock clock;
     private final ExamProperties props;
+    private final PlatformTransactionManager txManager;
 
-    @Scheduled(cron = "${pair.exam.task-exposure.auto.cron:0 30 4 * * *}")
-    @SchedulerLock(name = "taskExposureAuto", lockAtMostFor = "PT30M", lockAtLeastFor = "PT5M")
-    public void runDaily() {
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onSessionClosed(ExamSessionClosedDto event) {
         if (!props.taskExposure().auto().enabled()) return;
         try {
-            Result r = run();
-            log.info("과제 노출 자동 관리: 숨김 {}개, 생성 작업 {}개 넣음", r.hidden().size(), r.queued().values().stream().mapToInt(Integer::intValue).sum());
+            TransactionTemplate tx = new TransactionTemplate(txManager);
+            tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            List<String> retired = tx.execute(status -> retireForSession(event.sessionId()));
+            if (retired != null && !retired.isEmpty()) log.info("회차 {} 종료: 노출 5곳 이상 자동 은퇴 {}", event.sessionId(), retired);
         } catch (RuntimeException e) {
-            log.error("과제 노출 자동 관리 실패", e);
+            log.error("회차 {} 종료 뒤 과제 자동 은퇴 실패(회차 종료에는 영향 없음)", event.sessionId(), e);
         }
     }
 
-    /** 교체와 보충을 한 번 한다(켜짐 여부는 보지 않는다) */
-    public Result run() {
-        List<String> hidden = hideHigh();
-        return new Result(hidden, refill());
+    /** 그 회차에 들어간 기준 과제만 검사해서 HIGH 이면서 공개(OPEN)인 실전 과제를 은퇴시킨다. 은퇴한 기준 과제 code 목록 */
+    @Transactional
+    public List<String> retireForSession(long sessionId) {
+        ExamSession session = sessions.findById(sessionId).orElse(null);
+        if (session == null) return List.of();
+        Set<Long> baseIds = new LinkedHashSet<>();
+        for (Task t : records.findAllById(session.getTaskIds())) baseIds.add(t.groupId());
+        if (baseIds.isEmpty()) return List.of();
+        Map<Long, TaskExposureService.Exposure> exposure = exposures.byBaseTask(null);
+        List<String> retired = new ArrayList<>();
+        for (Task base : records.findAllById(baseIds)) {
+            var e = exposure.get(base.getId());
+            if (e == null || e.level() != TaskExposureService.Level.HIGH) continue;
+            if (base.getUsage() != Task.Usage.LIVE || base.getStatus() != Task.Status.OPEN) continue;
+            retire(base, e.companies());
+            retired.add(base.getCode());
+        }
+        return retired;
     }
 
-    /** 공개(OPEN) 상태인 기준 과제 중 노출이 HIGH 인 것을 숨긴다(언어판도 함께). 숨긴 code 목록 */
-    public List<String> hideHigh() {
-        List<String> hidden = new ArrayList<>();
-        for (TaskSummary t : console.list(null)) {
-            if (t.status() != Task.Status.OPEN || t.exposure() != TaskExposureService.Level.HIGH) continue;
-            console.changeStatus(t.id(), Task.Status.HIDDEN);
-            log.info("노출 {}곳 이상 자동 교체: 과제 {} 숨김", t.exposureCompanies(), t.id());
-            hidden.add(t.id());
-        }
-        return hidden;
+    private void retire(Task base, int companies) {
+        console.changeStatus(base.getCode(), Task.Status.HIDDEN);  // 언어판도 같이 숨는다
+        log.info("노출 {}곳 이상 자동 은퇴: 과제 {} 숨김", companies, base.getCode());
+        copyToSelf(base);
     }
 
-    /** 칸마다 모자란 만큼 생성 작업을 넣는다. 생성이 꺼진 서버, 시스템 관리자 계정이 없을 때는 넣지 않는다 */
-    public Map<Slot, Integer> refill() {
-        var cfg = props.taskExposure().auto();
-        if (!taskGen.generationEnabled()) return Map.of();
-        if (cfg.systemAdminId() <= 0) {
-            log.warn("pair.exam.task-exposure.auto.system-admin-id 가 없어 과제 보충을 건너뜁니다");
-            return Map.of();
+    /** 기준 과제와 언어판의 자가진단 복사본을 만들어 공개한다. 이미 복사본이 있는 것은 다시 만들지 않는다 */
+    private void copyToSelf(Task base) {
+        List<Task> variants = records.findByBaseTaskId(base.getId());
+        List<Long> sources = new ArrayList<>();
+        sources.add(base.getId());
+        variants.forEach(v -> sources.add(v.getId()));
+        Set<Long> copied = new LinkedHashSet<>();
+        Long baseCopyId = null;
+        for (Task c : records.findByParentTaskIdIn(sources)) {
+            if (c.getUsage() != Task.Usage.SELF) continue;
+            copied.add(c.getParentTaskId());
+            if (base.getId().equals(c.getParentTaskId())) baseCopyId = c.getId();
         }
-        Map<Slot, Integer> usable = new LinkedHashMap<>();
-        for (String track : TRACKS) for (int m : MINUTES) usable.put(new Slot(track, m), 0);
-        for (TaskSummary t : console.list(null)) {
-            if (t.status() != Task.Status.OPEN || t.usage() != Task.Usage.LIVE || t.exposure() != TaskExposureService.Level.LOW) continue;
-            usable.computeIfPresent(slotOf(t), (k, n) -> n + 1);
+        if (baseCopyId == null) baseCopyId = records.save(selfCopy(base, null)).getId();
+        for (Task v : variants) {
+            if (!copied.contains(v.getId())) records.save(selfCopy(v, baseCopyId));
         }
-        Map<Slot, Integer> pending = new LinkedHashMap<>();
-        for (TaskGenJobService.JobStatus j : jobs.active()) {
-            if (j.status() != TaskGenJobService.State.QUEUED && j.status() != TaskGenJobService.State.RUNNING) continue;
-            if (!"LIVE".equals(j.usage()) || j.track() == null || j.minutes() == null) continue;
-            pending.merge(new Slot(j.track(), j.minutes()), 1, Integer::sum);
-        }
-        Map<Slot, Integer> plan = plan(usable, pending, cfg.poolTarget(), cfg.dailyGenerateCap());
-        Map<Slot, Integer> queued = new LinkedHashMap<>();
-        plan.forEach((slot, n) -> {
-            try {
-                auto.start(new TaskGenAutoRequest(slot.track(), slot.minutes(), "LIVE", n, TaskGenJob.BATCH, null, null), cfg.systemAdminId());
-                queued.put(slot, n);
-            } catch (RuntimeException e) {
-                log.warn("과제 보충 작업을 넣지 못했습니다({} {}분 {}개): {}", slot.track(), slot.minutes(), n, e.getMessage());
-            }
-        });
-        return queued;
     }
 
-    /**
-     * 칸마다 넣을 작업 수. 모자란 수 = 목표 - 쓸 수 있는 과제 - 대기·진행 중인 작업. 칸 순서대로 하루 상한(cap)까지만 채운다
-     */
-    public static Map<Slot, Integer> plan(Map<Slot, Integer> usable, Map<Slot, Integer> pending, int target, int cap) {
-        Map<Slot, Integer> out = new LinkedHashMap<>();
-        int left = cap;
-        for (var e : usable.entrySet()) {
-            int need = target - e.getValue() - pending.getOrDefault(e.getKey(), 0);
-            int n = Math.min(need, left);
-            if (n <= 0) continue;
-            out.put(e.getKey(), n);
-            left -= n;
-        }
-        return out;
-    }
-
-    private static Slot slotOf(TaskSummary t) {
-        return new Slot("DEV".equalsIgnoreCase(t.track()) ? "DEV" : "BIZ", t.minutes());
+    private Task selfCopy(Task original, Long baseCopyId) {
+        String code = original.getCode();
+        if (code.length() + SELF_SUFFIX.length() > 50) code = code.substring(0, 50 - SELF_SUFFIX.length());
+        Task c = new Task(ids.nextTaskId(), code + SELF_SUFFIX, original.getTitle(), original.getTrack(), original.getTimeLimitMin(),
+                Task.Usage.SELF, Task.Status.OPEN, original.getId(), original.getCreatedBy(), clock.instant());
+        c.setCard(original.getSummary(), original.getCategory(), original.getDifficulty());
+        c.setBaseTaskId(baseCopyId);
+        return c;
     }
 }

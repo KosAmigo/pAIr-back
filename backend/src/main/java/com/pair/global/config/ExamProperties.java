@@ -21,22 +21,15 @@ public record ExamProperties(
         public TaskExposure {
             if (warnCompanies <= 0) warnCompanies = 3;
             if (highCompanies <= warnCompanies) highCompanies = Math.max(5, warnCompanies + 1);
-            if (auto == null) auto = new Auto(null, null, 0, 0, 0);
+            if (auto == null) auto = new Auto(null);
         }
     }
 
-    /**
-     * 하루 한 번 도는 자동 교체·보충(TaskExposureAutoService). enabled: 기본 켜짐. cron: 기본 새벽 4시 30분.
-     * poolTarget: 칸마다 회차에 쓸 수 있는(공개, 노출 LOW) 과제 목표 수. dailyGenerateCap: 하루에 대기열에 넣는 생성 작업 상한.
-     * systemAdminId: 생성 작업을 넣는 시스템 관리자 계정(0 이하면 보충하지 않는다)
-     */
-    public record Auto(Boolean enabled, String cron, int poolTarget, int dailyGenerateCap, long systemAdminId) {
+    /** 실전 회차가 끝날 때마다 하는 자동 은퇴(TaskExposureAutoService). enabled: 기본 켜짐 */
+    public record Auto(Boolean enabled) {
 
         public Auto {
             if (enabled == null) enabled = true;
-            if (cron == null || cron.isBlank()) cron = "0 30 4 * * *";
-            if (poolTarget <= 0) poolTarget = 5;
-            if (dailyGenerateCap <= 0) dailyGenerateCap = 6;
         }
     }
 

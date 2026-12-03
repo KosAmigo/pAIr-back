@@ -317,16 +317,10 @@ pair:
     task-exposure:
       warn-companies: 3
       high-companies: 5
-      # 자동 교체·보충(하루 한 번): 교체 필요(HIGH)인 공개 과제를 숨기고(이미 회차에 넣은 과제는 그 회차에서 그대로 쓰임),
-      # 칸(직군 x 시간)마다 쓸 수 있는 과제가 pool-target 보다 적으면 모자란 만큼 LIVE 생성 작업을 대기열에 넣는다(하루 daily-generate-cap 개까지).
-      # 새로 만든 과제는 검수 대기(숨김)로 저장되고, 공개는 사람이 한다. 생성은 pair.taskgen.enabled=true 인 서버에서만 넣는다
+      # 자동 은퇴: 실전 회차가 끝날 때마다, 그 회차에 들어간 과제 중 교체 필요(HIGH)인 공개 과제를 숨기고 자가진단 복사본으로 연습용 공개한다.
+      # 이미 회차에 넣은 과제는 그 회차에서 그대로 쓰인다
       auto:
         enabled: ${PAIR_TASK_EXPOSURE_AUTO_ENABLED:true}
-        cron: "0 30 4 * * *"
-        pool-target: 5
-        daily-generate-cap: 6
-        # 생성 작업을 넣는 시스템 관리자 계정 id. 0 이면 보충하지 않고 숨기기만 한다
-        system-admin-id: ${PAIR_TASK_EXPOSURE_AUTO_ADMIN_ID:0}
 
   # AI 과제 생성 (코드 기본값과 같은 값)
   taskgen:

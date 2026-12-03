@@ -54,6 +54,9 @@ class TaskExposureIntegrationTest extends ExamIntegrationTest {
     @AfterEach
     void clean() {
         sessions.deleteAllById(madeSessions);
+        List<Task> copies = taskRecords.findByParentTaskIdIn(madeTasks);
+        taskRecords.deleteAll(copies.stream().filter(c -> c.getBaseTaskId() != null).toList());  // 언어판 복사본이 먼저
+        taskRecords.deleteAll(copies.stream().filter(c -> c.getBaseTaskId() == null).toList());
         taskRecords.deleteAllById(madeTasks);
         madeSessions.clear();
         madeTasks.clear();
@@ -150,23 +153,101 @@ class TaskExposureIntegrationTest extends ExamIntegrationTest {
                 .andExpect(jsonPath("$.slots[1].task.code").value("exp-only-high")).andExpect(jsonPath("$.slots[1].task.exposure").value("HIGH"));
     }
 
+    private Task reload(Task t) {
+        return taskRecords.findById(t.getId()).orElseThrow();
+    }
+
     @Test
-    @DisplayName("자동 교체: 5곳 이상이 쓴 공개 과제를 언어판과 함께 숨기고, 이미 들어간 회차는 그대로이며, 4곳 과제는 그대로")
-    void autoHidesHighWithVariants() {
+    @DisplayName("자동 은퇴: 닫힌 회차의 5곳 이상 공개 과제만 언어판과 함께 숨기고 자가진단 복사본을 연다. 지난 회차 참조는 그대로")
+    void retiresHighOfClosedSession() {
         Task high = code20(1, "exp-auto-high");
         Task variant = code20(2, "exp-auto-high-py");
         variant.setBaseTaskId(high.getId());
         taskRecords.save(variant);
         usedBy(5, high);
         Task warn = code20(3, "exp-auto-warn");
-        usedBy(4, warn);
+        usedBy(3, warn);
+        Task other = code20(4, "exp-auto-other-high");  // 이 회차에는 없는 HIGH 과제: 검사하지 않는다
+        usedBy(5, other);
+        // 닫힌 회차에 warn 도 넣는다(여기까지 4곳이라 은퇴 아님)
+        sessions.save(new ExamSession(699L, "닫힌 회차", AT.plusSeconds(86400), AT.plusSeconds(90000), false,
+                List.of(high.getId(), warn.getId()), 1L, AT));
 
-        assertThat(autoService.hideHigh()).contains("exp-auto-high").doesNotContain("exp-auto-warn");
+        List<Long> sessionIds = sessions.findAll().stream().filter(s -> "닫힌 회차".equals(s.getTitle())).map(ExamSession::getId).toList();
+        madeSessions.addAll(sessionIds);
+        assertThat(autoService.retireForSession(sessionIds.getFirst())).containsExactly("exp-auto-high");
 
-        assertThat(taskRecords.findById(high.getId()).orElseThrow().getStatus()).isEqualTo(Task.Status.HIDDEN);
-        assertThat(taskRecords.findById(variant.getId()).orElseThrow().getStatus()).isEqualTo(Task.Status.HIDDEN);
-        assertThat(taskRecords.findById(warn.getId()).orElseThrow().getStatus()).isEqualTo(Task.Status.OPEN);
-        assertThat(sessions.findTaskCompanies()).filteredOn(r -> r.getTaskId().equals(high.getId())).hasSize(5);
+        assertThat(reload(high).getStatus()).isEqualTo(Task.Status.HIDDEN);
+        assertThat(reload(high).getUsage()).isEqualTo(Task.Usage.LIVE);
+        assertThat(reload(variant).getStatus()).isEqualTo(Task.Status.HIDDEN);
+        assertThat(reload(warn).getStatus()).isEqualTo(Task.Status.OPEN);
+        assertThat(reload(other).getStatus()).isEqualTo(Task.Status.OPEN);
+        assertThat(sessions.findTaskCompanies()).filteredOn(r -> r.getTaskId().equals(high.getId())).hasSize(6);
+
+        Task copy = taskRecords.findByCode("exp-auto-high-self").orElseThrow();
+        Task variantCopy = taskRecords.findByCode("exp-auto-high-py-self").orElseThrow();
+        assertThat(copy.getUsage()).isEqualTo(Task.Usage.SELF);
+        assertThat(copy.getStatus()).isEqualTo(Task.Status.OPEN);
+        assertThat(copy.getParentTaskId()).isEqualTo(high.getId());
+        assertThat(variantCopy.getBaseTaskId()).isEqualTo(copy.getId());
+        assertThat(variantCopy.getParentTaskId()).isEqualTo(variant.getId());
+        assertThat(variantCopy.getStatus()).isEqualTo(Task.Status.OPEN);
+        assertThat(taskRecords.findByCode("exp-auto-warn-self")).isEmpty();
+        assertThat(taskRecords.findByCode("exp-auto-other-high-self")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("자동 은퇴: 이미 같은 원본의 자가진단 복사본이 있으면 다시 만들지 않는다")
+    void retireDoesNotDuplicateCopy() {
+        Task high = code20(1, "exp-dup-high");
+        usedBy(5, high);
+        Task existing = taskRecords.save(new Task(BASE_ID + 50, "exp-dup-high-old", "먼저 만든 복사본", "DEV", 20, Task.Usage.SELF,
+                Task.Status.OPEN, high.getId(), 1L, AT));
+        madeTasks.add(existing.getId());
+
+        autoService.retireForSession(madeSessions.getLast());
+
+        assertThat(taskRecords.findByParentTaskIdIn(List.of(high.getId()))).extracting(Task::getCode).containsExactly("exp-dup-high-old");
+    }
+
+    @Test
+    @DisplayName("은퇴한 복사본: 자가진단 목록·상세에 origin, 콘솔에는 originTaskCode, 응시자 응답에는 회사·회차 정보가 없다")
+    void originShownOnRetiredCopy() throws Exception {
+        Task high = code20(1, "exp-org-high");
+        usedBy(5, high);
+        autoService.retireForSession(madeSessions.getLast());
+
+        String list = mvc.perform(as(get("/api/tasks"), "USER", 0)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id=='exp-org-high-self')].origin").value("LIVE_RETIRED"))
+                .andExpect(jsonPath("$[?(@.id=='exp-org-high')]").isEmpty())
+                .andReturn().getResponse().getContentAsString();
+        String detail = mvc.perform(as(get("/api/tasks/exp-org-high-self"), "USER", 0)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.origin").value("LIVE_RETIRED")).andExpect(jsonPath("$.id").value("exp-org-high-self"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(list + detail).doesNotContain("회차 61", "companyId", "\"611\"");
+        mvc.perform(as(get("/api/tasks/exp-org-high"), "USER", 0)).andExpect(status().isNotFound());
+        mvc.perform(as(get("/api/console/tasks"), "ADMIN", 0)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id=='exp-org-high-self')].origin").value("LIVE_RETIRED"))
+                .andExpect(jsonPath("$[?(@.id=='exp-org-high-self')].originTaskCode").value("exp-org-high"))
+                .andExpect(jsonPath("$[?(@.id=='exp-org-high')].origin").value((Object) null));
+    }
+
+    @Test
+    @DisplayName("노출 목록: 은퇴한 과제는 retired, retiredAt, selfTaskCode 가 있고, 곧 빠질(WARN) 공개 과제도 함께 나온다")
+    void reportShowsRetired() throws Exception {
+        usedBy(5, code20(1, "exp-rep-high"));
+        usedBy(3, code20(2, "exp-rep-warn"));
+        autoService.retireForSession(madeSessions.get(4));
+
+        mvc.perform(as(get("/api/admin/tasks/exposure"), "ADMIN", 0)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.code=='exp-rep-high')].retired").value(true))
+                .andExpect(jsonPath("$.items[?(@.code=='exp-rep-high')].selfTaskCode").value("exp-rep-high-self"))
+                .andExpect(jsonPath("$.items[?(@.code=='exp-rep-high')].status").value("HIDDEN"))
+                .andExpect(jsonPath("$.items[?(@.code=='exp-rep-high')].retiredAt").isNotEmpty())
+                .andExpect(jsonPath("$.items[?(@.code=='exp-rep-warn')].retired").value(false))
+                .andExpect(jsonPath("$.items[?(@.code=='exp-rep-warn')].exposure").value("WARN"))
+                .andExpect(jsonPath("$.items[?(@.code=='exp-rep-warn')].selfTaskCode").value((Object) null));
+        mvc.perform(as(get("/api/admin/tasks/exposure"), "MANAGER", 601)).andExpect(status().isForbidden());
     }
 
     @Test

@@ -11,10 +11,12 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.pair.domain.attempt.dto.AttemptStateDto;
+import com.pair.domain.exam.dto.ExamSessionClosedDto;
 import com.pair.domain.exam.entity.ExamParticipant;
 import com.pair.domain.exam.entity.ExamSession;
 import com.pair.domain.exam.repository.ExamParticipantRepository;
@@ -53,6 +55,7 @@ public class AutoSubmitService {
     private final com.pair.domain.attempt.service.AttemptRegistryService registry;
     private final ParticipantProgressService progress;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     @Transactional(readOnly = true)
     public List<Long> dueSessionIds() {
@@ -103,6 +106,7 @@ public class AutoSubmitService {
         }
         retries.remove(sessionId);
         s.close(now);
+        events.publishEvent(new ExamSessionClosedDto(sessionId));
         long lagMs = Duration.between(s.getEndsAt(), now).toMillis();
         log.info("회차 {} 종료: 자동 제출 {}명, 종료 시각 대비 {}ms 뒤 처리", sessionId, submitted, lagMs);
         return submitted;
@@ -129,7 +133,10 @@ public class AutoSubmitService {
                 .forEach(r -> pending.add(String.valueOf(r.getId())));
         int failed = attempts.finishAll(pending);
         retries.remove(sessionId);
-        if (failed == 0 && s.getClosedAt() == null) s.close(now);
+        if (failed == 0 && s.getClosedAt() == null) {
+            s.close(now);
+            events.publishEvent(new ExamSessionClosedDto(sessionId));
+        }
         log.info("회차 {} 복구: 멈춘 응시 {}건 중 {}건을 넘기지 못했습니다", sessionId, pending.size(), failed);
         return new RescueResult(pending.size(), failed);
     }

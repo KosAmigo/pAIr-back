@@ -37,13 +37,8 @@ class TaskExposureTest {
     }
 
     @Test
-    @DisplayName("자동 교체 기본값: 켜짐, 목표 5, 하루 6개, 새벽 4시 30분")
+    @DisplayName("자동 은퇴는 기본으로 켜져 있다")
     void autoDefaults() {
-        var auto = ExamProperties.defaults().taskExposure().auto();
-        assertThat(auto.enabled()).isTrue();
-        assertThat(auto.cron()).isEqualTo("0 30 4 * * *");
-        assertThat(auto.poolTarget()).isEqualTo(5);
-        assertThat(auto.dailyGenerateCap()).isEqualTo(6);
-        assertThat(auto.systemAdminId()).isZero();
+        assertThat(ExamProperties.defaults().taskExposure().auto().enabled()).isTrue();
     }
 }
