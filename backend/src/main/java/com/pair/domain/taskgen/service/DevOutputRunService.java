@@ -150,7 +150,9 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         DevWritingDto w = writing;
         DevWritingDto nw = new DevWritingDto(GateSentenceFixService.replacedAll(w.description(), fixes), GateSentenceFixService.replacedAll(w.requirements(), fixes),
                 GateSentenceFixService.replaced(w.notes(), fixes), GateSentenceFixService.replaced(w.taskFollowUp(), fixes),
-                w.artifactList().stream().map(a -> new DevWritingDto.Artifact(a.path(), GateSentenceFixService.replaced(a.content(), fixes))).toList());
+                w.artifactList().stream().map(a -> new DevWritingDto.Artifact(a.path(), GateSentenceFixService.replaced(a.content(), fixes))).toList(),
+                w.ticket() == null ? null : new DevWritingDto.TicketDraft(GateSentenceFixService.replaced(w.ticket().title(), fixes), w.ticket().priority(), w.ticket().requester(),
+                        w.ticket().acceptance() == null ? List.of() : w.ticket().acceptance().stream().map(a -> GateSentenceFixService.replaced(a, fixes)).toList(), w.ticket().links()));
         if (nw.equals(w)) return null;
         writing = nw;
         return build();
@@ -211,18 +213,20 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
 
     private DevWritingDto write(String feedback) {
         DevWritingDto w = calls.call(Stage.WRITING, OutputPromptService.writing(),
-                TaskWritingService.input(bp, false, form.minutes(), feedback) + ArtifactService.writingLine(plan.artifactList()) + LanguageRuleService.writingLine(), DevWritingDto.class);
+                TaskWritingService.input(bp, false, form.minutes(), feedback) + ArtifactService.writingLine(plan.artifactList())
+                        + TicketService.writingLine(bp, plan.artifactList()) + LanguageRuleService.writingLine(), DevWritingDto.class);
         // 모델이 쓴 예 줄(→)은 뺀다. 입출력 형식과 공개 예시는 조립 때 코드가 붙인다
         List<String> requirements = ExampleLineService.withExamples(bp, nz(w.requirements()));
         List<String> description = ExampleLineService.descriptionWithoutExamples(bp, TaskWritingService.withoutRequirementLines(nz(w.description()), requirements));
         // 업무 자료는 설계도 artifacts 의 경로로만 받고, NOTES.md 는 만들지 않는다(notes 는 늘 빈 문자열)
-        return new DevWritingDto(description, requirements, "", w.taskFollowUp() == null ? "" : w.taskFollowUp(), ArtifactService.sanitized(plan, w));
+        return new DevWritingDto(description, requirements, "", w.taskFollowUp() == null ? "" : w.taskFollowUp(), ArtifactService.sanitized(plan, w),
+                TicketService.sanitized(plan, w.ticket()));
     }
 
     /** 모델이 쓴 글(코드가 붙인 입출력 형식 제외): 글 검사와 작성 단계 피드백에 쓴다 */
     private String modelText() {
         if (writing == null) return "";
-        return String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()) + "\n" + writing.notes() + "\n" + writing.artifactText();
+        return String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()) + "\n" + writing.notes() + "\n" + writing.artifactText() + "\n" + TicketService.draftText(writing.ticket());
     }
 
     // ---- 3. 시작 코드 ----
@@ -446,12 +450,12 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         DevAnswerDto a = new DevAnswerDto(answer.answer(), List.of(), answer.solution(), answer.altSolutions(), answer.wrongFixes());
         List<String> requirements = new ArrayList<>(writing.requirements());
         requirements.addAll(OutputCaseService.ioLines(commands(), bp.api(), cases));
-        DevWritingDto shown = new DevWritingDto(writing.description(), requirements, writing.notes(), writing.taskFollowUp(), writing.artifacts());
+        DevWritingDto shown = new DevWritingDto(writing.description(), requirements, writing.notes(), writing.taskFollowUp(), writing.artifacts(), writing.ticket());
         DevDraftDto base = TaskAssemblyService.dev(form, bp, shown, code, a, withFiller);
         List<FileDraft> visible = new ArrayList<>();
         visible.add(new FileDraft(OutputCaseService.JAVA_MAIN, mains.javaMain(commands())));
         visible.addAll(OutputCaseService.visibleFiles(cases));
-        return base.withOutput(commands(), cases, visible, OutputCaseService.hiddenFiles(cases));
+        return base.withOutput(commands(), cases, visible, OutputCaseService.hiddenFiles(cases)).withTicket(TicketService.build(bp, bp.title(), writing));
     }
 
     /**
@@ -460,7 +464,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
      */
     private void earlyWritingGate() {
         List<GenCheckResultDto> failed = List.of(TaskWritingService.factsCheck(bp, modelText(), String.join("\n", writing.requirements())),
-                TaskWritingService.basisCheck(bp, modelText()), ArtifactService.writtenCheck(plan, bp, writing)).stream().filter(GenCheckResultDto::needsRegeneration).toList();
+                TaskWritingService.basisCheck(bp, modelText()), ArtifactService.writtenCheck(plan, bp, writing), TicketService.check(plan, bp, writing)).stream().filter(GenCheckResultDto::needsRegeneration).toList();
         if (failed.isEmpty()) return;
         blueprintFixes.add("작성 직후 검사에 걸려 시작 코드·정답 쪽을 만들기 전에 작성만 다시 함: " + failed.stream().map(GenCheckResultDto::name).collect(java.util.stream.Collectors.joining(", ")));
         writing = write(TaskWritingService.writerFeedback(failed, modelText()));
@@ -480,8 +484,12 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         writing.artifactList().forEach(a -> visible.add(a.path()));
         out.add(TaskWritingService.mentionedFilesCheck(instructions, visible));
         out.add(ArtifactService.writtenCheck(plan, bp, writing));
-        out.add(TaskWritingService.genMetaCheck(instructions + "\n" + writing.notes() + "\n" + writing.artifactText()));
-        out.add(TaskWritingService.flawPointerCheck(bp, writing.description(), writing.requirements()));
+        out.add(TicketService.check(plan, bp, writing));
+        String ticketText = TicketService.draftText(writing.ticket());
+        out.add(TaskWritingService.genMetaCheck(instructions + "\n" + writing.notes() + "\n" + writing.artifactText() + "\n" + ticketText));
+        List<String> requirementsAndAcceptance = new ArrayList<>(writing.requirements());
+        if (writing.ticket() != null && writing.ticket().acceptance() != null) requirementsAndAcceptance.addAll(writing.ticket().acceptance());
+        out.add(TaskWritingService.flawPointerCheck(bp, writing.description(), requirementsAndAcceptance));
         out.add(TaskWritingService.descriptionStyleCheck(writing.description()));
         out.add(TaskWritingService.featureLinesCheck(bp, writing.requirements()));
         Map<String, String> han = new LinkedHashMap<>();
@@ -495,7 +503,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         out.add(FeatureCheckService.check(bp, instructions, code.files()));
         out.add(OutputQualityService.caseOverlap(cases, writing.description(), writing.notes() + "\n" + writing.artifactText()));
         out.add(OutputQualityService.idsInCases(cases));
-        out.add(OutputQualityService.idsInText(instructions + "\n" + writing.notes() + "\n" + writing.artifactText()));
+        out.add(OutputQualityService.idsInText(instructions + "\n" + writing.notes() + "\n" + writing.artifactText() + "\n" + ticketText));
         out.add(OutputQualityService.rewrite(code.files(), answer.solution()));
         if (e6) {
             var mats = materials(draft);
