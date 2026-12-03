@@ -303,6 +303,11 @@ public class TaskGenJobService {
             TaskGeneratorService<?> generator = "BIZ".equals(form.track()) ? biz : dev;
             JobCallService rec = recorder;
             TaskGeneratorService.Outcome o = generator.generate(form, job.getAdminId(), step -> step(jobId, step, rec.costUsd()));
+            if (o.taskCode() == null) { // 저장하지 않은 실패(세 언어 번역 실패): 만든 과제가 없다
+                String why = o.checks().stream().filter(GenCheckResultDto::needsRegeneration).map(c -> c.name() + ": " + c.detail()).collect(java.util.stream.Collectors.joining(" / "));
+                jobs.finish(jobId, workerId, TaskGenJob.FAILED, null, null, false, toJson(o.checks()), "저장하지 않음 - " + why, recorder.costUsd(), Instant.now());
+                return;
+            }
             jobs.finish(jobId, workerId, TaskGenJob.DONE, "완료", o.taskCode(), o.passed(), toJson(o.checks()), null, recorder.costUsd(), Instant.now());
         } catch (com.pair.domain.taskgen.exception.JobLostException e) {
             log.warn("과제를 저장하지 않고 끝냅니다(다른 워커가 이어 받음): {}", e.getMessage()); // 상태는 이어 받은 워커가 정한다

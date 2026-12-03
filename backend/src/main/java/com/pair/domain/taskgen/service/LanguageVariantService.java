@@ -99,13 +99,15 @@ public class LanguageVariantService {
         if (java.outputTask()) { // 출력 비교형: 클래스만 번역하고 Main 은 명령 목록으로 만든다. M8 은 같은 입력 → 같은 출력
             OutputRunService javaRuns = new OutputRunService(runner, java);
             for (SourceLanguage target : TARGETS) {
-                variants.add(one(java, target, onStep, usage, spend, fb -> translation.translateOutput(java, target, fb, mains), t -> verifyOutput(javaRuns, t, runner)));
+                TranslationService.OutputRetry retry = new TranslationService.OutputRetry();
+                variants.add(one(java, target, onStep, usage, spend, fb -> translation.translateOutput(java, target, fb, mains, retry), t -> verifyOutput(javaRuns, t, runner),
+                        retry::simplerTryLeft));
             }
             return new Outcome(variants, usage, null);
         }
         EquivalenceCheckService.Runs javaRuns = runs(new DevRunService(runner, java));
         for (SourceLanguage target : TARGETS) {
-            variants.add(one(java, target, onStep, usage, spend, fb -> translation.translate(java, target, fb), t -> verify(form, java, javaRuns, t, runner)));
+            variants.add(one(java, target, onStep, usage, spend, fb -> translation.translate(java, target, fb), t -> verify(form, java, javaRuns, t, runner), fb -> false));
         }
         return new Outcome(variants, usage, null);
     }
@@ -139,7 +141,8 @@ public class LanguageVariantService {
     }
 
     private LanguageVariantDto one(DevDraftDto java, SourceLanguage target, Consumer<GenStepDto> onStep, List<StageUsageDto> usage, Spend spend,
-            Function<String, TranslationService.Translated> translate, Function<DevDraftDto, List<GenCheckResultDto>> verify) {
+            Function<String, TranslationService.Translated> translate, Function<DevDraftDto, List<GenCheckResultDto>> verify,
+            java.util.function.Predicate<String> simplerTryLeft) {
         String label = LanguageRuleService.label(target);
         List<Map<String, Object>> attemptLog = new ArrayList<>();
         String feedback = "";
@@ -179,12 +182,14 @@ public class LanguageVariantService {
                 attemptLog.add(entry);
                 if (failed.isEmpty()) return new LanguageVariantDto(target.name(), true, attempt, last, List.of(), attemptLog);
                 String signature = signature(failed);
-                if (signature.equals(previous)) { // 같은 검사가 같은 오류로 두 번 연속 실패하면 세 번째는 같은 결과라 비용만 든다
+                String nextFeedback = feedback(failed, style);
+                // 같은 검사가 같은 오류로 두 번 연속 실패하면 세 번째는 같은 결과라 비용만 든다. 다만 필러 파일만 고치는 재시도는 아직 "더 단순하게" 한 번이 남았으면 계속한다
+                if (signature.equals(previous) && !simplerTryLeft.test(nextFeedback)) {
                     entry.put("stoppedEarly", "같은 검사가 같은 오류로 2번 연속 실패해 더 번역하지 않음");
                     return new LanguageVariantDto(target.name(), false, attempt, last, problems, attemptLog);
                 }
                 previous = signature;
-                feedback = feedback(failed, style);
+                feedback = nextFeedback;
             } catch (RuntimeException e) { // 호출·실행이 실패해도 다른 언어와 Java 원본은 그대로 간다
                 log.warn("{} 번역 {}번째 시도 실패: {}", label, attempt, e.toString());
                 problems = List.of("번역·검사 중 오류: " + clip(String.valueOf(e.getMessage())));
