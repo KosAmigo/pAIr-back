@@ -111,7 +111,7 @@ final class OutputPromptService {
         return w.replace(WRITING_FROM, WRITING_TO).replace(WRITING_TABLE_FROM, WRITING_TABLE_TO) + WRITING_EXTRA;
     }
 
-    /** 검토 3차: 설명 길이, 시연 중복, 문장 틀, ID (좋은_과제_기준.md Q2·Q7·M3·M5) */
+    /** 검토 3차: 설명 길이, 시연 중복, 문장 틀, ID (좋은_과제_기준.md Q7·Q8) */
     static final String WRITING_EXTRA = """
 
             Extra rules for this task type (they override anything above that conflicts):

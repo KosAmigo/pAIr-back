@@ -48,6 +48,8 @@ final class DevCheckService {
     static final Map<Integer, Integer> MIN_CHANGED_LINES = Map.of(20, 2, 40, 14, 60, 28);
     /** 경고선: 프롬프트 목표(BP_DEV 시간별 안내와 같다) */
     static final Map<Integer, Integer> TARGET_CHANGED_LINES = Map.of(20, 2, 40, 18, 60, 35);
+    /** 출력 비교형 정답 변경 줄 기준(좋은_과제_기준.md 6장, 경고만): 20분 8줄, 40분 18줄, 60분 35줄 */
+    static final Map<Integer, Integer> OUTPUT_MIN_CHANGED_LINES = Map.of(20, 8, 40, 18, 60, 35);
 
     private static final int MIN_FOLLOW_UP_TEST_NAME = 4;
 
@@ -348,10 +350,16 @@ final class DevCheckService {
 
     /** 정답과 시작 코드가 바뀐 줄 수(추가+삭제): 실패선(목표의 80%) 미만이면 실패, 목표 미만이면 경고 */
     private static GenCheckResultDto amount(DevDraftDto d, int minutes) {
-        if (DevRunService.formatProblem(d) != null) return ok("형식이 맞지 않아 확인하지 않았습니다.");
+        boolean output = d.outputTask();
+        if (!output && DevRunService.formatProblem(d) != null) return ok("형식이 맞지 않아 확인하지 않았습니다.");
         int changed = 0;
         Map<String, String> start = DevRunService.toMap(d.files());
         for (var f : d.solution()) changed += changedLines(start.get(f.path()), f.content());
+        if (output) { // 좋은_과제_기준.md 6장: 출력 비교형은 결함 고침과 새 기능에 필요한 줄 수로 재고, 모자라면 경고만 한다
+            int want = OUTPUT_MIN_CHANGED_LINES.getOrDefault(minutes, OUTPUT_MIN_CHANGED_LINES.get(60));
+            if (changed < want) return warnResult("정답 변경 " + changed + "줄, " + minutes + "분 과제의 기준 " + want + "줄보다 적음(맡길 거리가 작음)");
+            return ok("정답 변경 " + changed + "줄 (" + minutes + "분 기준 " + want + "줄 이상)");
+        }
         int min = MIN_CHANGED_LINES.getOrDefault(minutes, MIN_CHANGED_LINES.get(60));
         int target = TARGET_CHANGED_LINES.getOrDefault(minutes, TARGET_CHANGED_LINES.get(60));
         if (changed < min) return fail("정답 변경 " + changed + "줄, " + minutes + "분 과제치고 적음(" + min + "줄 미만). 난이도·시간을 낮추거나 자료를 보강하세요");

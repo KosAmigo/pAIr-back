@@ -130,6 +130,24 @@ class DevReview3Test {
         assertThat(OutputQualityService.changedRatio(startFiles, List.of())).isEqualTo(0.0);
     }
 
+    @Test
+    @DisplayName("M1: 결함마다 다른 규칙(wrongAnswer)과 그것을 가르는 숨은 사례(separatedBy)가 있어야 한다")
+    void otherRulePerFlaw() {
+        var cases = List.of(new com.pair.domain.taskgen.dto.BlueprintDto.Case("sample_1", "s", "1", "", null, null, false),
+                new com.pair.domain.taskgen.dto.BlueprintDto.Case("required_1", "s", "2", "b", null, null, false));
+        var ok = new com.pair.domain.taskgen.dto.BlueprintDto.Flaw("합계 반올림", "A.f", "e", "required_1", "합계에서 한 번 반올림", "required_1");
+        var noRule = new com.pair.domain.taskgen.dto.BlueprintDto.Flaw("합계 반올림", "A.f", "e", "required_1", "", "required_1");
+        var publicSep = new com.pair.domain.taskgen.dto.BlueprintDto.Flaw("합계 반올림", "A.f", "e", "required_1", "합계에서 한 번 반올림", "sample_1");
+        assertThat(OutputCaseService.otherRuleProblems(bp(cases, ok))).isEmpty();
+        assertThat(OutputCaseService.otherRuleProblems(bp(cases, noRule))).hasSize(1);
+        assertThat(OutputCaseService.otherRuleProblems(bp(cases, publicSep))).hasSize(1);
+    }
+
+    private static com.pair.domain.taskgen.dto.BlueprintDto bp(List<com.pair.domain.taskgen.dto.BlueprintDto.Case> cases, com.pair.domain.taskgen.dto.BlueprintDto.Flaw flaw) {
+        return new com.pair.domain.taskgen.dto.BlueprintDto("t", "s", "c", "기능 구현", List.of(), "상황", List.of(), List.of(), List.of(), List.of(flaw), List.of(), List.of(), null,
+                List.of(), List.of(), List.of(), List.of(), cases, List.of(), List.of());
+    }
+
     private static Command joined(Order order) {
         return new Command("PLAN", Kind.QUERY, List.of(ArgType.INT), "plan", Output.STRING, order);
     }

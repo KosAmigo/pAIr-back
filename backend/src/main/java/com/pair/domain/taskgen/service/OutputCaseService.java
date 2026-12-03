@@ -159,6 +159,7 @@ final class OutputCaseService {
         if (nz(b.api()).isEmpty()) bad.add("공개 API(api)가 있어야 합니다");
         bad.addAll(commandProblems(o.commandList(), b.api()));
         bad.addAll(stringOrderProblems(o));
+        bad.addAll(otherRuleProblems(b));
         bad.addAll(casePlanProblems(o, b, minutes));
         return bad.stream().distinct().toList();
     }
@@ -215,6 +216,24 @@ final class OutputCaseService {
         }
         methods.values().stream().filter(Signature::added).filter(s -> !commanded.contains(s.method()))
                 .forEach(s -> bad.add("추가 메서드 " + s.method() + " 를 부르는 명령이 명령 목록에 없습니다(응시자가 만든 기능을 사례가 확인할 수 없음)"));
+        return bad;
+    }
+
+    /**
+     * M1(정답 규칙을 그럴듯한 다른 규칙과 가를 수 있다): 숨은 결함마다 다른 규칙(wrongAnswer: 반올림 대 버림, 합계 올림 대 항목별 올림 …)을 적고,
+     * 그 규칙과 정답의 출력이 갈리는 숨은 사례(separatedBy, required_·optional_)를 가리켜야 한다. 공개 예시는 응시자가 보니 가르는 사례가 될 수 없다
+     */
+    static List<String> otherRuleProblems(BlueprintDto b) {
+        List<String> bad = new ArrayList<>();
+        Set<String> hidden = new HashSet<>();
+        for (var c : nz(b.cases())) if (c.name() != null && !c.name().startsWith(OutputCaseDto.SAMPLE)) hidden.add(c.name().strip());
+        for (var f : nz(b.flaws())) {
+            if (f.wrongAnswer() == null || f.wrongAnswer().isBlank()) {
+                bad.add("결함 '" + f.what() + "' 에 그럴듯한 다른 규칙(wrongAnswer)이 없습니다. 정답 규칙과 다른 규칙(반올림 대 버림, 합계 올림 대 항목별 올림, 상한 먼저 대 나중, 이상 대 초과 등)을 적으세요");
+            } else if (f.separatedBy() == null || !hidden.contains(f.separatedBy().strip())) {
+                bad.add("결함 '" + f.what() + "' 의 다른 규칙(" + f.wrongAnswer() + ")과 정답의 출력이 갈리는 숨은 사례가 필요합니다: separatedBy 는 required_ 나 optional_ 사례의 name 이어야 합니다");
+            }
+        }
         return bad;
     }
 
