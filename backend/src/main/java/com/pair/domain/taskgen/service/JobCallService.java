@@ -38,6 +38,7 @@ public final class JobCallService {
     private final BatchCallService window;
     private final Instant deadlineAt;
     private volatile String directForRest;
+    private volatile java.util.function.BooleanSupplier ownership;
 
     public JobCallService(String jobId, TaskGenCallRepository repo, ObjectMapper json) {
         this(jobId, repo, json, null, null);
@@ -54,6 +55,17 @@ public final class JobCallService {
 
     String jobId() {
         return jobId;
+    }
+
+    /** 이 작업이 아직 이 워커의 것인지 보는 확인(과제를 저장하기 직전에 부른다). 정하지 않으면 항상 내 것 */
+    public void ownedBy(java.util.function.BooleanSupplier stillMine) {
+        this.ownership = stillMine;
+    }
+
+    /** 지금 저장해도 되는가: 아직 내 작업(같은 워커, RUNNING)이고 다른 워커가 과제를 저장하지 않았다 */
+    boolean mayStore() {
+        var check = ownership;
+        return check == null || check.getAsBoolean();
     }
 
     /** 배치 창구(배치 작업이 아니면 null) */

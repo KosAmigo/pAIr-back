@@ -20,6 +20,14 @@ class OutputCaseServiceTest {
 
     private static final DevOutputBlueprintDto EXAMPLE = OutputTaskFixtures.blueprint();
 
+    @org.junit.jupiter.api.Test
+    void plannedListNotationIsNormalizedToOutputRule() {
+        assertThat(OutputCaseService.plannedLines("[펌프:2026-06-01] / [2, 5]")).isEqualTo("펌프:2026-06-01\n2,5");
+        assertThat(OutputCaseService.normalize(OutputCaseService.plannedLines("[펌프:2026-06-01] / [2, 5]"))).isEqualTo(OutputCaseService.normalize("펌프:2026-06-01\n2,5"));
+        assertThat(OutputCaseService.plannedLines("120 / true")).isEqualTo("120\ntrue");
+        assertThat(OutputCaseService.plannedLines("[2, 5]")).isNotEqualTo("2,6");
+    }
+
     private static List<String> problems(DevOutputBlueprintDto o) {
         return OutputCaseService.blueprintProblems(o, BlueprintService.normalized(o.toBlueprint(), false), 20);
     }

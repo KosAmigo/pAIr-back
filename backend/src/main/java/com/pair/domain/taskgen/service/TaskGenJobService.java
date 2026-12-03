@@ -37,7 +37,7 @@ import jakarta.annotation.PreDestroy;
  * 과제 생성 작업의 대기열과 실행(설계 7장). 작업 상태는 DB(task_gen_jobs)에 있어 서버를 다시 켜도 이어 간다.
  * - 시작 요청은 QUEUED 로 저장만 하고 바로 돌려준다(상한을 넘어도 거절하지 않고 대기).
  * - 워커(5초마다)가 내 env 의 QUEUED 를 오래된 순으로 (상한 - env 전체 RUNNING 수)개 조건부 UPDATE 로 집어 가상 스레드에서 돌린다.
- * - 돌리는 서버는 30초마다 heartbeat 를 갱신하고, 2분 넘게 끊긴 RUNNING 작업은 QUEUED 로 되돌려 다시 줍는다.
+ * - 돌리는 서버는 30초마다 heartbeat 를 갱신하고, 5분 넘게 끊긴 RUNNING 작업은 QUEUED 로 되돌려 다시 줍는다.
  *   다시 돌 때는 StageCallService 가 저장된 모델 호출 결과를 써서 비용 없이 끊긴 지점까지 간다(JobCallService).
  * 상한은 줍는 순간 세는 값이라 서버 여러 대가 동시에 줍는 순간에는 잠깐 넘을 수 있다.
  */
@@ -45,7 +45,8 @@ import jakarta.annotation.PreDestroy;
 @Slf4j
 public class TaskGenJobService {
 
-    static final Duration STALE_AFTER = Duration.ofMinutes(2);
+    /** heartbeat(30초)가 이 시간 넘게 끊겨야 대기로 되돌린다. 서버가 잠깐 느려지거나 DB 연결이 흔들린 것을 죽은 것으로 보면 같은 작업이 두 번 돈다 */
+    static final Duration STALE_AFTER = Duration.ofMinutes(5);
     /** 끝났는데 확인하지 않은 작업을 목록에 남겨 두는 기간. 확인하면 바로 빠진다(이 기간은 오래된 기록이 한꺼번에 쌓이지 않게 하는 안전장치) */
     static final Duration RECENT_FINISHED = Duration.ofDays(7);
     private static final Set<String> ACTIVE = Set.of(TaskGenJob.QUEUED, TaskGenJob.RUNNING);
@@ -296,12 +297,15 @@ public class TaskGenJobService {
             TaskGenJob job = jobs.findById(jobId).orElseThrow();
             boolean batch = TaskGenJob.BATCH.equals(job.getMode()) && batchWindow != null;
             recorder = new JobCallService(jobId, calls, json, batch ? batchWindow : null, batch ? job.getDeadlineAt() : null);
+            recorder.ownedBy(() -> jobs.existsByIdAndStatusAndWorkerIdAndTaskCodeIsNull(jobId, TaskGenJob.RUNNING, workerId));
             recorder.bind();
             TaskGenRequest form = json.readValue(job.getForm(), TaskGenRequest.class);
             TaskGeneratorService<?> generator = "BIZ".equals(form.track()) ? biz : dev;
             JobCallService rec = recorder;
             TaskGeneratorService.Outcome o = generator.generate(form, job.getAdminId(), step -> step(jobId, step, rec.costUsd()));
             jobs.finish(jobId, workerId, TaskGenJob.DONE, "완료", o.taskCode(), o.passed(), toJson(o.checks()), null, recorder.costUsd(), Instant.now());
+        } catch (com.pair.domain.taskgen.exception.JobLostException e) {
+            log.warn("과제를 저장하지 않고 끝냅니다(다른 워커가 이어 받음): {}", e.getMessage()); // 상태는 이어 받은 워커가 정한다
         } catch (Exception e) {
             if (stopping) return; // 서버가 꺼지는 중이라 끊긴 것: RUNNING 으로 두면 다음 서버가 heartbeat 규칙으로 이어 간다
             log.warn("과제 생성 실패: {}", e.getMessage());

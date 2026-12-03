@@ -465,6 +465,9 @@ public abstract class TaskGeneratorService<D> {
         long out = usage.stream().mapToLong(StageUsageDto::outputTokens).sum();
 
         boolean passed = results.stream().noneMatch(GenCheckResultDto::needsRegeneration);
+        if (job != null && !job.mayStore()) {
+            throw new com.pair.domain.taskgen.exception.JobLostException("작업이 다른 워커에게 넘어갔거나 이미 과제가 저장되어 저장하지 않습니다: " + job.jobId());
+        }
         onStep.accept(GenStepDto.of(GenStep.SAVE, STEP_SAVING));
         long seconds = Math.round((System.nanoTime() - started) / 1e9);
         // 요청에 역량이 있으면 그대로, 비어 있으면 모델이 정한 값(검증해서 잘못된 key 는 버림)을 쓴다. 보고서 form 에도 이 값이 남는다

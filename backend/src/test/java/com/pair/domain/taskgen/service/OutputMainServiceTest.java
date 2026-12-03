@@ -62,6 +62,14 @@ class OutputMainServiceTest {
     }
 
     @Test
+    void C플러스플러스_예약어_메서드_이름은_Main이_부를_수_없어_거절한다() {
+        var reserved = simple(new Command("TPL", Kind.QUERY, List.of(), "template", Output.INT));
+        assertThatThrownBy(() -> service.cppMain(reserved)).hasMessageContaining("예약어");
+        var fine = simple(new Command("TPL", Kind.QUERY, List.of(), "templateOf", Output.INT));
+        assertThat(service.cppMain(fine)).contains("templateOf");
+    }
+
+    @Test
     void 명령_목록이_틀리면_만들지_않는다() {
         var dup = simple(new Command("A", Kind.ACTION, List.of(), "a", null), new Command("A", Kind.ACTION, List.of(), "b", null));
         assertThatThrownBy(() -> service.javaMain(dup)).hasMessageContaining("겹칩니다");

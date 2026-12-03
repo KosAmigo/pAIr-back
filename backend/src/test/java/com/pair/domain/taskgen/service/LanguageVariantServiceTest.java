@@ -19,6 +19,24 @@ import org.junit.jupiter.api.Test;
 /** 번역 → 언어별 실행 검사 → 동일성 검사 → 재번역 → 제외 저장 흐름(가짜 실행기·가짜 모델) */
 class LanguageVariantServiceTest {
 
+    @Test
+    void nameClashCompileErrorGetsStdHintInRetryFeedback() {
+        var failed = List.of(new com.pair.domain.taskgen.dto.GenCheckResultDto("컴파일", false,
+                "컴파일되지 않습니다 (src/commute/ReceiptArchiveIndex.cpp:127 no matching function for call to 'ReceiptArchiveIndex::remove(std::vector<std::string>::iterator, std::vector<std::string>::iterator, const std::string&)')"));
+        var style = new com.pair.domain.taskgen.dto.GenCheckResultDto(LanguageStyleService.CHECK, true, "ok");
+        String fb = LanguageVariantService.feedback(failed, style);
+        assertTrue(fb.contains("std::remove"), fb);
+        var plain = List.of(new com.pair.domain.taskgen.dto.GenCheckResultDto("컴파일", false, "x.cpp:3 no matching function for call to 'Foo::bar(int)'"));
+        assertFalse(LanguageVariantService.feedback(plain, style).contains("이름 충돌"));
+        assertTrue(LanguageVariantService.nameClashHint("call of overloaded 'find(int&)' is ambiguous").isPresent());
+    }
+
+    @Test
+    void translationRulesCarryNameRules() {
+        assertTrue(TranslationService.CPP_NAME_RULES.contains("std::remove"));
+        assertTrue(TranslationService.CPP_NAME_RULES.contains("templateValue_"));
+    }
+
     private final FakeRunner runner = new FakeRunner();
     private final List<String> steps = new ArrayList<>();
 
