@@ -62,6 +62,7 @@ public class TaskGenJobService {
      * finishedAt: 끝난 시각(목록의 '3분 전'). seenAt: 관리자가 확인한 시각(확인 안 했으면 null).
      * stepKey: 지금 단계 키(steps 의 key 중 하나, 옛 작업은 null). attempt: 몇 번째 시도(1부터). stepDetail: 단계 안의 세부(예: "C++ 2/3", 배치 결과를 기다리면 "결과 기다리는 중").
      * redoKeys: 다시 만드는 중이면 다시 도는 만들기 단계 키들. steps: 이 직군의 단계 계획(실제 도는 순서, group 은 BUILD, CHECK, SAVE).
+     * costCapUsd: 이 작업의 비용 상한($, 번역 허용치 포함; 폼을 읽을 수 없으면 null). 프런트가 costUsd 와 견줘 색을 정한다.
      * taskDeleted: 끝난(DONE) 작업인데 taskCode 가 비었으면 true(만든 과제를 관리자가 지움). waitingBatch: 배치 작업이 모델 호출을 배치에 맡기고 결과를 기다리는 중이면 true(프런트의 '배치 대기 중'). deadlineAt 은 배치 마감 시각
      */
     public record JobStatus(String jobId, State status, String step, String taskCode, Boolean passed,
@@ -69,7 +70,7 @@ public class TaskGenJobService {
             String batchId, String topic, String track, Integer minutes, Double costUsd, Instant createdAt, Boolean waitingBatch,
             String trap, String usage, boolean taskDeleted, Instant finishedAt, Instant seenAt,
             String stepKey, Integer attempt, String stepDetail, List<String> redoKeys, List<StepPlanDto> steps,
-            String waitingReason) {}
+            String waitingReason, Double costCapUsd) {}
 
     /** 자동 생성으로 한 번에 넣은 작업들 */
     public record Batch(String batchId, List<String> jobIds) {}
@@ -88,6 +89,7 @@ public class TaskGenJobService {
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private volatile boolean stopping;
     private volatile boolean generationEnabled = true;
+    private volatile TaskGenProperties props = new TaskGenProperties(null, null, null, null, null);
 
     /** 과제 하나가 50~70분 걸리므로, 이 시간 안에 시작하는 회차가 있으면 새 작업을 미룬다 */
     static final int EXAM_PAUSE_MINUTES = 70;
@@ -105,8 +107,15 @@ public class TaskGenJobService {
             LiveSessionGateService examGate, @Value("${pair.run.mode:docker}") String runMode,
             @Value("${pair.taskgen.pause-during-exams:true}") boolean pauseDuringExams) {
         this(dev, biz, storageGuard, jobs, calls, json, batchWindow, env, props.maxConcurrent(), workerEnabled);
+        this.props = props;
         this.generationEnabled = props.generationEnabled();
         this.examGate = pauseDuringExams && "remote".equalsIgnoreCase(runMode) ? examGate : null;
+    }
+
+    /** 비용 상한 설정을 직접 끼운다(테스트용) */
+    public TaskGenJobService withProps(TaskGenProperties p) {
+        this.props = p;
+        return this;
     }
 
     /** 응시자 샌드박스를 같이 쓰는 서버(pair.run.mode=remote)에서 실전 회차 때 새 작업을 미루도록 회차 확인을 직접 끼운다(테스트용) */
@@ -326,7 +335,8 @@ public class TaskGenJobService {
                 form == null ? null : form.trap(), form == null ? null : form.usage(),
                 TaskGenJob.DONE.equals(j.getStatus()) && j.getTaskCode() == null, j.getFinishedAt(), j.getSeenAt(),
                 j.getStepKey(), j.getAttempt(), detail, redo, plan,
-                TaskGenJob.QUEUED.equals(j.getStatus()) && env.equals(j.getEnv()) && pausedForExam() ? WAITING_EXAM : null);
+                TaskGenJob.QUEUED.equals(j.getStatus()) && env.equals(j.getEnv()) && pausedForExam() ? WAITING_EXAM : null,
+                form == null ? null : props.maxJobCost("DEV".equals(form.track()), form.minutes(), !TaskGenJob.BATCH.equals(j.getMode())));
     }
 
     /** 실행 중인 배치 작업이 배치에 맡긴 호출의 결과를 기다리는 중인가(task_gen_calls 에 PENDING 이 있음) */
