@@ -386,13 +386,14 @@ public class AttemptService {
     public Map<Integer, List<EditView>> edits(String id) {
         Map<String, String> files = store.readFiles(id);
         Map<String, String> decided = decisions(store.events(id));
+        java.util.Set<String> readOnly = readOnlyFiles(id);
         Map<Integer, List<EditView>> out = new LinkedHashMap<>();
         for (ChatTurnStateDto t : store.turns(id)) {
             if (!"ai".equals(t.role())) continue;
             List<EditView> list = new ArrayList<>();
             for (EditProposalService.Proposal p : EditProposalService.parse(t.text())) {
                 String status = decided.getOrDefault(t.turn() + ":" + p.index(), "PENDING");
-                boolean ok = !status.equals("APPLIED") && EditProposalService.apply(p, files.get(p.path())).isPresent();
+                boolean ok = !status.equals("APPLIED") && !readOnly.contains(p.path()) && EditProposalService.apply(p, files.get(p.path())).isPresent();
                 list.add(new EditView(p.index(), p.path(), p.hunks(), p.newFile(), status, ok));
             }
             if (!list.isEmpty()) out.put(t.turn(), list);
@@ -488,6 +489,13 @@ public class AttemptService {
         if (AttemptStateRepository.readOnlyPath(path) || flagged) {
             throw new IllegalArgumentException("읽기 전용 파일은 고칠 수 없습니다: " + path);
         }
+    }
+
+    /** 응시의 작업 파일 중 고칠 수 없는 것(logs/·자료/ 규칙과 과제가 정한 읽기 전용). 화면이 잠금으로 보여 준다 */
+    public java.util.Set<String> readOnlyFiles(String id) {
+        java.util.Set<String> flagged = id.chars().allMatch(Character::isDigit) ? materials.readOnlyPathsForAttempt(Long.parseLong(id)) : java.util.Set.of();
+        return store.readFiles(id).keySet().stream().filter(p -> AttemptStateRepository.readOnlyPath(p) || flagged.contains(p))
+                .collect(java.util.stream.Collectors.toCollection(java.util.TreeSet::new));
     }
 
     private AttemptStateDto requireStatus(String id, AttemptStateDto.Status status) {

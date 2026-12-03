@@ -76,6 +76,23 @@ class AttemptGuardsTest extends BearerIntegrationTest {
     }
 
     @Test
+    void 읽기_전용_파일_목록은_규칙_경로와_과제_지정을_모두_담는다() {
+        assertThat(attempts.readOnlyFiles(devId)).contains("logs/app.log").doesNotContain("NOTES.md");
+        String path = "src/shop/Db.java";
+        TaskFile original = taskFiles.findByTaskIdAndPath(1L, path).orElseThrow();
+        taskFiles.delete(original);
+        taskFiles.save(new TaskFile(1L, path, original.getContent(), original.getMimeType(), original.getSizeBytes(),
+                original.getVisibility(), true));
+        try {
+            assertThat(attempts.readOnlyFiles(devId)).contains(path);
+        } finally {
+            taskFiles.delete(taskFiles.findByTaskIdAndPath(1L, path).orElseThrow());
+            taskFiles.save(new TaskFile(1L, path, original.getContent(), original.getMimeType(), original.getSizeBytes(),
+                    original.getVisibility(), false));
+        }
+    }
+
+    @Test
     void 과제에서_읽기_전용으로_정한_파일은_저장할_수_없다() throws Exception {
         String path = "src/shop/Db.java";
         TaskFile original = taskFiles.findByTaskIdAndPath(1L, path).orElseThrow();
@@ -105,6 +122,8 @@ class AttemptGuardsTest extends BearerIntegrationTest {
         int aiTurn = store.turns(devId).stream().filter(t -> "ai".equals(t.role())).findFirst().orElseThrow().turn();
         int index = EditProposalService.parse(reply).getFirst().index();
 
+        // 화면이 버튼을 막을 수 있게 적용 불가로 내려간다
+        assertThat(attempts.edits(devId).get(aiTurn)).singleElement().satisfies(v -> assertThat(v.applicable()).isFalse());
         assertThatThrownBy(() -> attempts.decideEdit(devId, aiTurn, index, true)).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("읽기 전용");
         assertThat(store.readFiles(devId).get("logs/app.log")).isEqualTo(before);
