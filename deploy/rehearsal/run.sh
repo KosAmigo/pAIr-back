@@ -83,7 +83,7 @@ expect "$(active_of)" "backend-green" "받는 색은 green"
 
 echo "== 4 진행 중인 회차가 있으면 배포를 거부한다"
 docker exec "$P-backend-green-1" touch /tmp/live
-GATE_MODE=block GATE_WAIT_SECONDS=0 BACKEND_TAG=v3 bg deploy > "$WORK/out4.log" 2>&1; expect "$?" "3" "GATE_MODE=block 이면 진행 중인 회차가 있어 거부한다(종료 코드 3)"
+GATE_WAIT_SECONDS=0 BACKEND_TAG=v3 bg deploy > "$WORK/out4.log" 2>&1; expect "$?" "3" "기본(block)이면 진행 중인 회차가 있어 거부한다(종료 코드 3)"
 expect "$(who)" "v1" "그대로 v1"
 docker exec "$P-backend-green-1" rm -f /tmp/live
 
@@ -106,9 +106,9 @@ expect "$(active_of)" "backend-blue" "받는 색은 blue"
 echo "== 8 프런트 배포가 쓰는 gate 명령"
 bg gate > "$WORK/out9a.log" 2>&1; expect "$?" "0" "회차가 없으면 통과한다"
 docker exec "$P-backend-blue-1" touch /tmp/live
-GATE_MODE=block GATE_WAIT_SECONDS=0 bg gate > "$WORK/out9b.log" 2>&1; expect "$?" "3" "GATE_MODE=block 이면 진행 중인 회차가 있을 때 막는다(종료 코드 3)"
+GATE_WAIT_SECONDS=0 bg gate > "$WORK/out9b.log" 2>&1; expect "$?" "3" "기본(block)이면 진행 중인 회차가 있을 때 막는다(종료 코드 3)"
 grep -q '::error::.*[a-z가-힣.]$' "$WORK/out9b.log" && ! grep -qE '::error::.* [0-9]$' "$WORK/out9b.log" && ok "실패 문구 끝에 종료 코드가 붙지 않는다" || bad "실패 문구 끝에 종료 코드가 붙었다"
-bg gate > "$WORK/out9c.log" 2>&1; expect "$?" "0" "기본(warn)이면 진행 중인 회차가 있어도 통과하고 경고한다"
+GATE_MODE=warn bg gate > "$WORK/out9c.log" 2>&1; expect "$?" "0" "GATE_MODE=warn 이면 진행 중인 회차가 있어도 통과하고 경고한다"
 grep -q '::warning::진행 중이거나 곧 시작하는 실전 회차가 있지만' "$WORK/out9c.log" && ok "경고 문구가 로그에 남는다" || bad "경고 문구가 없다"
 docker exec "$P-backend-blue-1" rm -f /tmp/live
 bg unknowncmd > /dev/null 2>&1; expect "$?" "2" "모르는 명령은 종료 코드 2(프런트 배포가 옛 스크립트로 판단하는 값)"
@@ -121,10 +121,10 @@ expect "$(status_of $P-backend-router-1)" "running" "받는 백엔드가 꺼져 
 docker start "$P-backend-blue-1" > /dev/null; sleep 8
 expect "$(who)" "v3" "백엔드가 뜨면 따로 손대지 않아도 다시 받는다"
 
-echo "== 10 진행 중인 회차가 있어도 기본(warn)에서는 배포된다"
+echo "== 10 진행 중인 회차가 있어도 GATE_MODE=warn 이면 배포된다"
 ACTIVE_NOW=$(active_of | sed 's/backend-//')
 docker exec "$P-backend-$ACTIVE_NOW-1" touch /tmp/live
-BACKEND_TAG=v4 bg deploy > "$WORK/out10.log" 2>&1; expect "$?" "0" "회차가 진행 중이어도 배포가 성공한다"
+GATE_MODE=warn BACKEND_TAG=v4 bg deploy > "$WORK/out10.log" 2>&1; expect "$?" "0" "회차가 진행 중이어도 배포가 성공한다"
 expect "$(who)" "v4" "새 버전(v4)이 받는다"
 grep -q '::warning::진행 중이거나 곧 시작하는 실전 회차가 있지만' "$WORK/out10.log" && ok "회차가 있었다는 경고가 로그에 남는다" || bad "경고가 없다"
 
