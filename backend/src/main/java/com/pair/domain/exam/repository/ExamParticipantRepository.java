@@ -20,6 +20,10 @@ import jakarta.persistence.LockModeType;
 
 public interface ExamParticipantRepository extends JpaRepository<ExamParticipant, Long> {
 
+    /** 대상자가 속한 회차의 종료 시각 */
+    @Query("select s.endsAt from ExamParticipant p join p.session s where p.id = :participantId")
+    Optional<Instant> findSessionEndsAt(@Param("participantId") Long participantId);
+
     /** 회차별 인원 집계 한 줄 (목록 화면에서 회차마다 따로 세지 않도록 한 번에 묶는다) */
     interface SessionCounts {
         Long getSessionId();

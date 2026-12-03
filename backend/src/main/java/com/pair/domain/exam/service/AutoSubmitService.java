@@ -15,13 +15,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.pair.domain.attempt.dto.AttemptStateDto;
+import com.pair.domain.attempt.service.AttemptDeadlineService;
 import com.pair.domain.exam.entity.ExamParticipant;
 import com.pair.domain.exam.entity.ExamSession;
 import com.pair.domain.exam.repository.ExamParticipantRepository;
 import com.pair.domain.exam.repository.ExamSessionRepository;
 
 /**
- * 종료 시각이 지난 회차를 닫는다: 시작했지만 아직 제출하지 않은 과제를 전원 자동 제출.
+ * 종료 시각 + 유예(AttemptDeadlineService.GRACE)가 지난 회차를 닫는다. 유예 동안은 화면의 마지막 저장을 받는다: 시작했지만 아직 제출하지 않은 과제를 전원 자동 제출.
  * 시작하지 않은 대상자는 미응시로 남긴다.
  * 회차마다 트랜잭션을 따로 잡아서, 한 회차가 실패해도 다른 회차는 닫힌다.
  * 응시를 채점으로 넘기지 못한 건이 있으면 회차를 닫지 않고 간격을 늘려 가며(2초, 4초, ... 최대 30초) 다시 시도한다.
@@ -57,7 +58,7 @@ public class AutoSubmitService {
     @Transactional(readOnly = true)
     public List<Long> dueSessionIds() {
         Instant now = clock.instant();
-        return sessions.findByEndsAtLessThanEqualAndClosedAtIsNullAndCanceledAtIsNull(now).stream()
+        return sessions.findByEndsAtLessThanEqualAndClosedAtIsNullAndCanceledAtIsNull(now.minus(AttemptDeadlineService.GRACE)).stream()
                 .map(ExamSession::getId)
                 .filter(id -> {
                     Retry r = retries.get(id);
@@ -71,7 +72,8 @@ public class AutoSubmitService {
     public int close(Long sessionId) {
         Instant now = clock.instant();
         ExamSession s = sessions.findById(sessionId).orElse(null);
-        if (s == null || s.getClosedAt() != null || s.phase(now) != ExamSession.Phase.ENDED) return 0;
+        if (s == null || s.getClosedAt() != null || s.phase(now) != ExamSession.Phase.ENDED
+                || now.isBefore(s.getEndsAt().plus(AttemptDeadlineService.GRACE))) return 0;
 
         // 응시자가 같은 순간 직접 제출하는 것과 겹치지 않도록 잠근다
         List<ExamParticipant> ps = participants.lockBySessionId(sessionId);

@@ -64,6 +64,7 @@ public class AttemptService {
     private final TaskMaterialService materials;
     private final RunRateLimitService runRateLimit;
     private final ChatRateLimitService chatRateLimit;
+    private final AttemptDeadlineService deadline;
 
     /** 공개한 자가진단(SELF) 과제만. 응시 행(DB)을 먼저 만들고 그 ID 로 파일을 만든다 */
     @Transactional
@@ -142,6 +143,7 @@ public class AttemptService {
     }
 
     public void saveFile(String id, String path, String content) {
+        deadline.requireOpen(id);
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
         requireWritable(id, path);
         store.writeWorkspaceFile(id, path, content);
@@ -155,6 +157,7 @@ public class AttemptService {
     }
 
     public CodeRunner.RunResult run(String id) {
+        deadline.requireOpen(id);
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
         checkRunRate(id);
         Map<String, String> original = tasks.visibleFiles(a.taskId());
@@ -194,6 +197,7 @@ public class AttemptService {
      * 이것을 불러야 넘었을 때 오류 이벤트가 아니라 429 로 돌려줄 수 있다
      */
     public java.time.Instant checkChatRate(String id) {
+        deadline.requireOpen(id); // 스트림을 열기 전에 마감 오류(409)로 돌려준다
         return chatRateLimit.check(rateKey(id));
     }
 
@@ -208,6 +212,7 @@ public class AttemptService {
     }
 
     public CodeRunner.BuildResult build(String id) {
+        deadline.requireOpen(id);
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
         checkRunRate(id);
         Map<String, String> sources = runSources(id, tasks.visibleFiles(a.taskId()));
@@ -309,6 +314,7 @@ public class AttemptService {
      * 1) 잔액 확인(읽기만)  2) AI 호출  3) 질문·답 저장 + 체크포인트 + 채팅 차감을 짧은 트랜잭션 하나로
      */
     private List<ChatTurnStateDto> chatLocked(String id, String message, List<Ref> refs, java.util.function.Consumer<String> onDelta) {
+        deadline.requireOpen(id);
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
         int limit = props.assistant().maxInputChars();
         if (limit > 0 && message.length() > limit) {
