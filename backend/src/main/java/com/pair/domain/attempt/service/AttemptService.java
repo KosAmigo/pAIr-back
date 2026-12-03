@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.TreeSet;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -41,6 +42,7 @@ import com.pair.domain.task.repository.TaskDefRepository;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AttemptService {
@@ -284,6 +286,25 @@ public class AttemptService {
     }
 
     /**
+     * AI 에게 묻는다. OpenAI 가 안 되면(연결·시간 초과·오류) 대체 모델(Claude)로 한 번 더 묻는다.
+     * 스트리밍에서 이미 글자를 화면에 보냈다면 이어 붙일 수 없어 그대로 실패시킨다.
+     */
+    private AssistantClient.Reply ask(AssistantRequest req, java.util.function.Consumer<String> onDelta) {
+        boolean[] streamed = {false};
+        java.util.function.Consumer<String> tracked = onDelta == null ? null : t -> {
+            streamed[0] = true;
+            onDelta.accept(t);
+        };
+        try {
+            return tracked == null ? assistant.send(req) : assistant.stream(req, tracked);
+        } catch (com.pair.infra.ai.AiUnavailableException e) {
+            if (streamed[0] || !assistant.hasFallback()) throw e;
+            log.warn("AI 채팅이 실패해 대체 모델로 다시 묻습니다: {}", e.getMessage());
+            return onDelta == null ? assistant.sendFallback(req) : assistant.streamFallback(req, onDelta);
+        }
+    }
+
+    /**
      * 질문 하나의 처리는 세 단계다. AI 호출(수 초~수 분)은 트랜잭션 밖에 두어 DB 연결과 회원 행 잠금을 잡지 않는다.
      * 1) 잔액 확인(읽기만)  2) AI 호출  3) 질문·답 저장 + 체크포인트 + 채팅 차감을 짧은 트랜잭션 하나로
      */
@@ -313,7 +334,7 @@ public class AttemptService {
                 props.assistant().reasoningEffort(), system, List.copyOf(msgs));
         Instant askedAt = Instant.now();
         // 실패하면 예외 → 질문도 저장하지 않는다
-        AssistantClient.Reply reply = onDelta == null ? assistant.send(req) : assistant.stream(req, onDelta);
+        AssistantClient.Reply reply = ask(req, onDelta);
         if (reply.text().isBlank()) {
             // 추론 모델이 한도 안에서 답을 끝내지 못하면 빈 답이 온다. 저장하지 않고 다시 보내게 한다.
             store.appendEvent(id, "chatEmpty", Map.of("finishReason", reply.finishReason(), "outputTokens", reply.outputTokens()));

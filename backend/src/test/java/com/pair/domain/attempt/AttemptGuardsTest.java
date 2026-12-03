@@ -188,4 +188,35 @@ class AttemptGuardsTest extends BearerIntegrationTest {
         assertThat(attempts.chat(devId, "세 번째 질문")).hasSize(2);
         assertThat(store.turns(devId)).hasSize(4);
     }
+
+    @Test
+    void OpenAI가_글자를_보내기_전에_실패하면_대체_모델로_답을_받는다() {
+        when(assistant.hasFallback()).thenReturn(true);
+        when(assistant.send(any())).thenThrow(new com.pair.infra.ai.AiUnavailableException("OpenAI 연결 실패"));
+        when(assistant.sendFallback(any())).thenReturn(new AssistantClient.Reply("대체 답", "claude-test", 10, 20, 0, "stop", 1));
+
+        var turns = attempts.chat(devId, "질문");
+
+        assertThat(turns).hasSize(2);
+        assertThat(turns.getLast().text()).isEqualTo("대체 답");
+        verify(assistant).sendFallback(any());
+    }
+
+    @Test
+    void 대체_모델이_없거나_글자를_이미_보냈다면_대체하지_않고_실패한다() {
+        when(assistant.send(any())).thenThrow(new com.pair.infra.ai.AiUnavailableException("OpenAI 연결 실패"));
+        assertThatThrownBy(() -> attempts.chat(devId, "질문")).isInstanceOf(com.pair.infra.ai.AiUnavailableException.class);
+
+        when(assistant.hasFallback()).thenReturn(true);
+        when(assistant.stream(any(), any())).thenAnswer(invocation -> {
+            java.util.function.Consumer<String> onDelta = invocation.getArgument(1);
+            onDelta.accept("부분 답");
+            throw new com.pair.infra.ai.AiUnavailableException("스트림 끊김");
+        });
+        assertThatThrownBy(() -> attempts.chat(devId, "질문", s -> { })).isInstanceOf(com.pair.infra.ai.AiUnavailableException.class);
+
+        verify(assistant, never()).sendFallback(any());
+        verify(assistant, never()).streamFallback(any(), any());
+        assertThat(store.turns(devId)).isEmpty();
+    }
 }
