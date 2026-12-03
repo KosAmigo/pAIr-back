@@ -30,6 +30,8 @@ import jakarta.persistence.Table;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ExamParticipant {
 
+    public static final String PURGED_NAME = "삭제됨";
+
     public enum InviteStatus { PENDING, SENT, FAILED }
 
     @Id
@@ -81,6 +83,10 @@ public class ExamParticipant {
     @Column(name = "link_expired_at")
     private Instant linkExpiredAt;
 
+    /** 보관 기간이 지나 이름·이메일과 응시 내용을 파기한 시각. 비어 있으면 아직 파기하지 않았다 */
+    @Column(name = "purged_at")
+    private Instant purgedAt;
+
     public ExamParticipant(ExamSession session, String email, String name, String inviteTokenHash, Instant invitedAt) {
         this.session = session;
         this.email = email;
@@ -119,6 +125,14 @@ public class ExamParticipant {
     /** invite_error 컬럼 길이에 맞춘다 */
     public static String trimInviteError(String error) {
         return error == null ? null : error.substring(0, Math.min(255, error.length()));
+    }
+
+    /** 개인정보(이름·이메일·메일 실패 사유)를 익명 값으로 바꾼다. 이메일은 (회차, 이메일) 유일 제약 때문에 대상자마다 다르게 둔다 */
+    public void anonymize(Instant at) {
+        this.email = "purged-" + id + "@purged.invalid";
+        this.name = PURGED_NAME;
+        this.inviteError = null;
+        this.purgedAt = at;
     }
 
     public void assignVisionKey(String key) {

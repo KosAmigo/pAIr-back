@@ -20,6 +20,21 @@ import jakarta.persistence.LockModeType;
 
 public interface ExamParticipantRepository extends JpaRepository<ExamParticipant, Long> {
 
+    /** 대상자가 속한 회차의 종료 시각 */
+    @Query("select s.endsAt from ExamParticipant p join p.session s where p.id = :participantId")
+    Optional<Instant> findSessionEndsAt(@Param("participantId") Long participantId);
+
+    /**
+     * 개인정보를 아직 파기하지 않았고, 회차가 끝난(취소했으면 취소한) 지 cutoff 이전인 대상자. 오래된 회차부터.
+     */
+    @Query("""
+            select p from ExamParticipant p join p.session s
+            where p.purgedAt is null
+              and ((s.canceledAt is not null and s.canceledAt <= :cutoff) or (s.canceledAt is null and s.endsAt <= :cutoff))
+            order by s.endsAt, p.id
+            """)
+    List<ExamParticipant> findDueForPurge(@Param("cutoff") Instant cutoff, org.springframework.data.domain.Pageable page);
+
     /** 회차별 인원 집계 한 줄 (목록 화면에서 회차마다 따로 세지 않도록 한 번에 묶는다) */
     interface SessionCounts {
         Long getSessionId();
@@ -79,6 +94,10 @@ public interface ExamParticipantRepository extends JpaRepository<ExamParticipant
               and s.canceledAt is null and s.startsAt <= :now and s.endsAt > :now
             """)
     List<ExamParticipant> findAbsentSince(@Param("cutoff") Instant cutoff, @Param("now") Instant now);
+
+    /** 일괄 복구 대상 후보: 링크가 만료된 대상자 */
+    @Query("select p.id from ExamParticipant p where p.session.id = :sessionId and p.linkExpiredAt is not null order by p.id")
+    List<Long> findExpiredIdsBySessionId(@Param("sessionId") Long sessionId);
 
     @Query("select p.id from ExamParticipant p where p.session.id = :sessionId order by p.id")
     List<Long> findIdsBySessionId(@Param("sessionId") Long sessionId);

@@ -36,6 +36,17 @@ class LanguageStyleServiceTest {
     }
 
     @Test
+    void stdQualifiedCallOfNameSharedWithMemberIsAllowed() {
+        var h = new FileDraft("src/shop/index.h", "#pragma once\n#include <string>\nclass Index { public: void remove(const std::string& k); };\n");
+        var allowed = draft(h, new FileDraft("src/shop/index.cpp", "#include \"shop/index.h\"\n#include <algorithm>\nusing namespace std;\nvoid Index::remove(const string& k) { auto it = std::remove(v.begin(), v.end(), k); }\n"));
+        assertThat(LanguageStyleService.check(JAVA, allowed).ok()).isTrue();
+        var other = draft(h, new FileDraft("src/shop/index.cpp", "#include \"shop/index.h\"\nusing namespace std;\nvoid Index::remove(const string& k) { std::vector<int> x; }\n"));
+        var r = LanguageStyleService.check(JAVA, other);
+        assertThat(r.ok()).isFalse();
+        assertThat(r.detail()).contains("std::");
+    }
+
+    @Test
     void goodCppPasses() {
         var cpp = draft(new FileDraft("src/shop/order.h", "#pragma once\n#include <map>\n#include <string>\nstruct Order { long long amount; };\nlong long total(const std::map<std::string, long long>& prices, const std::string& name, long long n);\n"),
                 new FileDraft("src/shop/order.cpp", "#include \"shop/order.h\"\nusing namespace std;\nlong long total(const map<string, long long>& prices, const string& name, long long n) { return prices.at(name) * n; }\nstatic void f() { for (const auto& p : prices) {} }  // new delete in comment\nstruct S { S(const S&) = delete; };\n"));

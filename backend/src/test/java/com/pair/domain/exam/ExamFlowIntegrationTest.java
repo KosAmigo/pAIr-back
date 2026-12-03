@@ -50,6 +50,7 @@ import com.pair.domain.exam.entity.ExamSession;
 import com.pair.domain.exam.entity.ProctorEvent;
 import com.pair.domain.exam.repository.ExamParticipantRepository;
 import com.pair.domain.exam.service.AttemptSubmitService;
+import com.pair.domain.attempt.service.AttemptDeadlineService;
 import com.pair.domain.exam.service.AutoSubmitService;
 import com.pair.domain.exam.service.ExamEntryService;
 import com.pair.domain.exam.exception.LinkExpiredException;
@@ -133,6 +134,7 @@ class ExamFlowIntegrationTest {
     @BeforeEach
     void setUp() {
         clock.set(T0);
+        grace.markServerStarted(); // 컨텍스트를 공유하므로 앞선 테스트가 옮긴 "서버가 켜진 시각"을 되돌린다
         // 메일은 HTML 본문을 담는 MimeMessage 로 보낸다. 세션 없이도 만들어진다
         when(mail.createMimeMessage()).thenAnswer(inv -> new MimeMessage((jakarta.mail.Session) null));
         // 테스트 DB 는 Flyway 를 안 돌리므로 V3 시드와 같은 과제 행을 넣는다
@@ -561,6 +563,111 @@ class ExamFlowIntegrationTest {
                 clock.instant(), 0, null, null, null))).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    @DisplayName("서버 재시작: 서버가 6분 꺼졌다 켜져도 그동안은 유예에 넣지 않아 링크가 만료되지 않는다")
+    void serverDowntimeIsNotCountedAgainstGrace() {
+        String token = startedParticipant(125L, "down@test.dev");
+        Long id = participant(sessionIdOf(token), "down@test.dev").getId();
+
+        clock.advance(java.time.Duration.ofMinutes(6)); // 서버가 꺼져 있는 동안 신호를 못 받았다
+        grace.markServerStarted();
+
+        grace.expireAbsent(); // 컨텍스트를 공유해 다른 테스트의 응시자도 점검 대상이므로, 이 응시자만 본다
+        assertThat(entry.info(token).linkExpired()).isFalse();
+        assertThat(entry.heartbeat(token).expired()).isFalse();
+        assertThat(entry.enter(token)).isNotNull();
+        assertThat(lostEvents(id)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("서버 재시작: 켜진 뒤 5분이 넘게 신호가 없으면 만료된다 (주기 점검과 다시 들어올 때 모두)")
+    void expiresWhenSilentAfterServerStarted() {
+        String token = startedParticipant(126L, "afterboot@test.dev");
+        Long id = participant(sessionIdOf(token), "afterboot@test.dev").getId();
+        clock.advance(java.time.Duration.ofMinutes(6));
+        grace.markServerStarted();
+
+        clock.advance(java.time.Duration.ofMinutes(4));
+        grace.expireAbsent();
+        assertThat(lostEvents(id)).isEmpty(); // 켜진 뒤 4분: 유예 안
+
+        clock.advance(java.time.Duration.ofMinutes(2));
+        grace.expireAbsent();
+        assertThat(lostEvents(id)).singleElement().satisfies(e -> assertThat(e.getType()).isEqualTo(ProctorEvent.Type.LINK_EXPIRED));
+
+        // 다시 들어올 때의 판단도 같은 기준이다
+        String other = startedParticipant(127L, "afterboot2@test.dev");
+        clock.advance(java.time.Duration.ofMinutes(6));
+        grace.markServerStarted();
+        clock.advance(java.time.Duration.ofMinutes(6));
+        assertThatThrownBy(() -> entry.enter(other)).isInstanceOf(LinkExpiredException.class);
+    }
+
+    @Test
+    @DisplayName("서버 재시작: 켜지기 전 마지막 신호가 아니라 켜진 시각부터 유예를 센다 (켜진 뒤 받은 신호가 더 최근이면 그것을 쓴다)")
+    void graceStartsFromLatestOfLastSeenAndServerStart() {
+        String token = startedParticipant(128L, "latest@test.dev");
+        clock.advance(java.time.Duration.ofMinutes(6));
+        grace.markServerStarted();
+        clock.advance(java.time.Duration.ofMinutes(3));
+        entry.heartbeat(token); // 켜진 뒤 3분에 신호
+        clock.advance(java.time.Duration.ofMinutes(4)); // 켜진 뒤 7분, 마지막 신호 뒤 4분
+
+        grace.expireAbsent();
+        assertThat(entry.info(token).linkExpired()).isFalse();
+    }
+
+    @Test
+    @DisplayName("일괄 복구: 진행 중 회차에서 만료됐고 아직 제출하지 않은 응시자만 모두 되살리고, 사람마다 복구 기록을 남긴다")
+    void restoreAllExpiredLinks() {
+        SessionSummaryResponse s = createSession(129L, true);
+        String a = invite(s.id(), "all-a@test.dev");
+        String b = invite(s.id(), "all-b@test.dev");
+        String alive = invite(s.id(), "all-alive@test.dev");
+        String done = invite(s.id(), "all-done@test.dev");
+        String idle = invite(s.id(), "all-idle@test.dev"); // 시작하지 않은 사람
+        clock.set(s.startsAt());
+        for (String t : List.of(a, b, alive, done)) {
+            entry.consent(t, consent());
+            entry.start(t);
+        }
+        clock.advance(java.time.Duration.ofMinutes(3));
+        entry.heartbeat(alive);
+        clock.advance(java.time.Duration.ofMinutes(3));
+        grace.expireAbsent(); // a, b, done 만료. alive 는 3분 전 신호라 유예 안
+        entry.submit(done); // 만료된 뒤에도 제출은 막지 않는다
+        clock.advance(java.time.Duration.ofMinutes(1));
+
+        var result = grace.restoreAllExpired(s.id(), 7L);
+
+        assertThat(result.restored()).isEqualTo(2);
+        assertThat(entry.info(a).linkExpired()).isFalse();
+        assertThat(entry.info(b).linkExpired()).isFalse();
+        // 제출을 마친 사람은 만료 표시 그대로 두고, 나머지는 만료 표시가 모두 사라진다
+        assertThat(sessions.detail(s.id()).participants()).filteredOn(v -> v.linkExpired()).extracting(v -> v.email()).containsExactly("all-done@test.dev");
+        for (String email : List.of("all-a@test.dev", "all-b@test.dev")) {
+            var events = eventRepo.findByParticipantIdOrderByStartedAtAsc(participant(s.id(), email).getId());
+            assertThat(events).extracting(ProctorEvent::getType).containsExactly(ProctorEvent.Type.LINK_EXPIRED, ProctorEvent.Type.LINK_RESTORED);
+            assertThat(events.get(1).getDetail()).contains("\"restoredBy\":7");
+        }
+        for (String email : List.of("all-alive@test.dev", "all-done@test.dev", "all-idle@test.dev")) {
+            assertThat(eventRepo.findByParticipantIdOrderByStartedAtAsc(participant(s.id(), email).getId()))
+                    .extracting(ProctorEvent::getType).doesNotContain(ProctorEvent.Type.LINK_RESTORED);
+        }
+        assertThat(idle).isNotBlank();
+        assertThat(grace.restoreAllExpired(s.id(), 7L).restored()).isZero(); // 다시 눌러도 더 되살릴 사람이 없다
+    }
+
+    @Test
+    @DisplayName("일괄 복구: 진행 중이 아닌 회차는 거절한다")
+    void restoreAllRejectedOutsideLive() {
+        SessionSummaryResponse s = createSession(130L, true);
+        invite(s.id(), "all-before@test.dev");
+        assertThatThrownBy(() -> grace.restoreAllExpired(s.id(), 7L)).isInstanceOf(IllegalStateException.class).hasMessageContaining("진행 중인 시험");
+        clock.set(s.endsAt());
+        assertThatThrownBy(() -> grace.restoreAllExpired(s.id(), 7L)).isInstanceOf(IllegalStateException.class).hasMessageContaining("진행 중인 시험");
+    }
+
     private String startedParticipant(Long company, String email) {
         SessionSummaryResponse s = createSession(company, true);
         String token = invite(s.id(), email);
@@ -624,21 +731,39 @@ class ExamFlowIntegrationTest {
         entry.start(manual);
         entry.submit(manual);
 
-        clock.set(s.endsAt().plusMillis(800));
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE).plusMillis(800));
         assertThat(autoSubmit.dueSessionIds()).contains(s.id());
         int n = autoSubmit.close(s.id());
 
         assertThat(n).isEqualTo(1);
         // 직접 제출한 응시자도 후속 질문 단계에서 시간이 끝났을 수 있어, 시작한 응시자 전원의 응시를 마무리한다 (불참자는 제외)
-        verify(attempts).finishAll(org.mockito.ArgumentMatchers.argThat(ids -> ids.size() == 2));
-        assertThat(entry.info(solving).submittedAt()).isEqualTo(s.endsAt().plusMillis(800));
+        // 참가자마다 따로 마무리한다: 2명 x 1건
+        verify(attempts, times(2)).finishAll(org.mockito.ArgumentMatchers.argThat(ids -> ids.size() == 1));
+        assertThat(entry.info(solving).submittedAt()).isEqualTo(s.endsAt().plus(AttemptDeadlineService.GRACE).plusMillis(800));
         assertThat(entry.info(manual).submittedAt()).isEqualTo(s.startsAt());
         assertThat(entry.info(absent).submittedAt()).isNull();
         assertThat(autoSubmit.dueSessionIds()).doesNotContain(s.id());
         assertThat(autoSubmit.close(s.id())).isZero(); // 두 번 돌아도 안전
 
         SessionResultService.Result r = results.result(s.id());
-        assertThat(r.metrics().autoSubmitLagMs()).isEqualTo(800L);
+        assertThat(r.metrics().autoSubmitLagMs()).isEqualTo(AttemptDeadlineService.GRACE.toMillis() + 800L);
+    }
+
+    @Test
+    @DisplayName("종료 시각 뒤 유예 동안은 자동 제출하지 않고, 유예가 지나면 한다")
+    void autoSubmitWaitsForGrace() {
+        SessionSummaryResponse s = createSession(116L, false);
+        String solving = invite(s.id(), "grace@test.dev");
+        clock.set(s.startsAt());
+        entry.start(solving);
+
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE).minusMillis(1));
+        assertThat(autoSubmit.dueSessionIds()).doesNotContain(s.id());
+        assertThat(autoSubmit.close(s.id())).isZero();
+
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE));
+        assertThat(autoSubmit.dueSessionIds()).contains(s.id());
+        assertThat(autoSubmit.close(s.id())).isEqualTo(1);
     }
 
     @Test
@@ -650,7 +775,7 @@ class ExamFlowIntegrationTest {
         entry.start(token);
         when(attempts.finishAll(anyCollection())).thenReturn(1); // 마무리하지 못한 응시 1건
 
-        clock.set(s.endsAt().plusMillis(100));
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE).plusMillis(100));
         for (int round = 1; round < AutoSubmitService.MAX_FAILED_ROUNDS; round++) {
             autoSubmit.close(s.id());
             // 닫지 않았고, 대기 시간 동안은 스케줄러가 다시 집지 않는다
@@ -665,6 +790,51 @@ class ExamFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("한 참가자의 처리가 예외로 실패해도 나머지는 자동 제출되고, 회차는 닫히지 않고 다시 시도한다")
+    void autoSubmitContinuesAfterOneParticipantFails() {
+        SessionSummaryResponse s = createSession(125L, false);
+        String first = invite(s.id(), "fail1@test.dev");
+        String second = invite(s.id(), "fail2@test.dev");
+        clock.set(s.startsAt());
+        entry.start(first);
+        entry.start(second);
+        when(attempts.finishAll(anyCollection())).thenThrow(new IllegalStateException("boom")).thenReturn(0);
+
+        Instant at = s.endsAt().plus(AttemptDeadlineService.GRACE).plusMillis(100);
+        clock.set(at);
+        int n = autoSubmit.close(s.id());
+
+        assertThat(n).isEqualTo(1); // 첫 참가자는 실패(롤백), 둘째는 제출
+        assertThat(entry.info(second).submittedAt()).isEqualTo(at);
+        assertThat(autoSubmit.dueSessionIds()).doesNotContain(s.id()); // 대기 중
+        clock.set(clock.instant().plus(AutoSubmitService.MAX_BACKOFF).plusSeconds(1));
+        assertThat(autoSubmit.dueSessionIds()).contains(s.id()); // 닫히지 않았다
+
+        autoSubmit.close(s.id()); // 다시 시도: 이번엔 모두 성공해 닫는다
+
+        clock.set(clock.instant().plus(AutoSubmitService.MAX_BACKOFF).plusSeconds(1));
+        assertThat(autoSubmit.dueSessionIds()).doesNotContain(s.id());
+    }
+
+    @Test
+    @DisplayName("직접 제출한 참가자는 자동 제출이 다시 제출하지 않는다")
+    void autoSubmitDoesNotResubmitManual() {
+        SessionSummaryResponse s = createSession(126L, false);
+        String manual = invite(s.id(), "dup@test.dev");
+        clock.set(s.startsAt());
+        entry.start(manual);
+        entry.submit(manual);
+        org.mockito.Mockito.clearInvocations(attempts);
+
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE).plusMillis(100));
+        int n = autoSubmit.close(s.id());
+
+        assertThat(n).isZero();
+        verify(attempts, times(0)).submitAll(anyCollection());
+        assertThat(entry.info(manual).submittedAt()).isEqualTo(s.startsAt());
+    }
+
+    @Test
     @DisplayName("재시도에서 마무리에 성공하면 그때 회차를 닫는다")
     void autoSubmitRetrySucceeds() {
         SessionSummaryResponse s = createSession(123L, false);
@@ -673,7 +843,7 @@ class ExamFlowIntegrationTest {
         entry.start(token);
         when(attempts.finishAll(anyCollection())).thenReturn(1, 0); // 첫 시도 실패, 두 번째 성공
 
-        clock.set(s.endsAt().plusMillis(100));
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE).plusMillis(100));
         autoSubmit.close(s.id());
         assertThat(autoSubmit.dueSessionIds()).doesNotContain(s.id());
         clock.set(clock.instant().plus(AutoSubmitService.MAX_BACKOFF).plusSeconds(1));
@@ -694,7 +864,7 @@ class ExamFlowIntegrationTest {
         clock.set(s.startsAt());
         entry.start(token);
         when(attempts.finishAll(anyCollection())).thenReturn(1);
-        clock.set(s.endsAt().plusMillis(100));
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE).plusMillis(100));
         for (int i = 0; i < AutoSubmitService.MAX_FAILED_ROUNDS; i++) {
             autoSubmit.close(s.id());
             clock.set(clock.instant().plus(AutoSubmitService.MAX_BACKOFF).plusSeconds(1));
@@ -1239,6 +1409,76 @@ class ExamFlowIntegrationTest {
         } catch (jakarta.mail.MessagingException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    // ── 끝난 시험의 입장 정보 (공용 PC 브라우저 기록에 남은 링크로 개인정보가 보이지 않게) ──
+
+    @Test
+    @DisplayName("종료 전에는 입장 정보에 이름·이메일·회사명이 들어 있다")
+    void infoBeforeEndShowsPersonalData() {
+        var company = companies.saveAndFlush(new com.pair.domain.company.entity.Company("개인정보테크", null, null, T0));
+        SessionSummaryResponse s = createSession(company.getId(), false);
+        String token = invite(s.id(), "keep@test.dev");
+
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE)); // 유예 끝 시각까지는 아직 보인다
+        EntryInfoResponse info = entry.info(token);
+
+        assertThat(info.name()).isEqualTo("응시자");
+        assertThat(info.email()).isEqualTo("keep@test.dev");
+        assertThat(info.companyName()).isEqualTo("개인정보테크");
+    }
+
+    @Test
+    @DisplayName("종료 + 유예가 지나면 입장 정보는 개인정보 없이 끝난 시험 상태만 돌려준다")
+    void infoAfterEndAndGraceHidesPersonalData() {
+        var company = companies.saveAndFlush(new com.pair.domain.company.entity.Company("개인정보테크", null, null, T0));
+        SessionSummaryResponse s = createSession(company.getId(), false);
+        String token = invite(s.id(), "gone@test.dev");
+
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE).plusSeconds(1));
+        EntryInfoResponse info = entry.info(token);
+
+        assertThat(info.phase()).isEqualTo(ExamSession.Phase.ENDED);
+        assertThat(info.name()).isNull();
+        assertThat(info.email()).isNull();
+        assertThat(info.companyName()).isNull();
+    }
+
+    @Test
+    @DisplayName("취소한 회차의 입장 정보에도 개인정보가 없다")
+    void infoOfCanceledSessionHidesPersonalData() {
+        var company = companies.saveAndFlush(new com.pair.domain.company.entity.Company("개인정보테크", null, null, T0));
+        SessionSummaryResponse s = createSession(company.getId(), false);
+        String token = invite(s.id(), "canceled@test.dev");
+        sessions.cancel(s.id());
+
+        EntryInfoResponse info = entry.info(token);
+
+        assertThat(info.phase()).isEqualTo(ExamSession.Phase.CANCELED);
+        assertThat(info.name()).isNull();
+        assertThat(info.email()).isNull();
+        assertThat(info.companyName()).isNull();
+    }
+
+    @Test
+    @DisplayName("종료 뒤에는 쓰기 API 도 개인정보 없이 답하거나 거절한다 (이미 제출한 사람의 제출 재요청 포함)")
+    void writesAfterEndAreRejectedOrRedacted() {
+        SessionSummaryResponse s = createSession(150L, false);
+        String token = invite(s.id(), "late@test.dev");
+        clock.set(s.startsAt());
+        entry.start(token);
+        entry.submit(token); // 모든 과제 제출
+
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE).plusSeconds(1));
+
+        assertThatThrownBy(() -> entry.enter(token)).hasMessageContaining("끝난");
+        assertThatThrownBy(() -> entry.start(token)).hasMessageContaining("끝난");
+        assertThatThrownBy(() -> entry.consent(token, new com.pair.domain.exam.dto.ConsentRequest("v2", json.createObjectNode()))).hasMessageContaining("끝난");
+        EntryInfoResponse again = entry.submit(token); // 이미 제출했으면 예외 없이 현재 상태를 돌려준다
+        assertThat(again.submittedAt()).isNotNull();
+        assertThat(again.name()).isNull();
+        assertThat(again.email()).isNull();
+        assertThat(entry.submitTask(token, TASK).email()).isNull();
     }
 
     private static List<String> recipientsOf(MimeMessage m) {

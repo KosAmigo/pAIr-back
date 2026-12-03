@@ -8,6 +8,7 @@ import com.pair.domain.auth.dto.PasswordChangeRequest;
 import com.pair.domain.auth.dto.RefreshRequest;
 import com.pair.domain.auth.dto.SignupRequest;
 import com.pair.domain.auth.dto.WithdrawalRequest;
+import com.pair.domain.auth.entity.AuthAccount;
 import com.pair.domain.auth.repository.AuthAccountRepository;
 import com.pair.domain.auth.service.AuthService;
 import com.pair.domain.company.entity.Company;
@@ -440,7 +441,7 @@ class AuthIntegrationTest extends BearerIntegrationTest {
         var row = jdbc.queryForMap("select email, name, password_hash, member_status, deleted_at from users where user_id = ?", userId);
         String hashedEmail = row.get("email").toString();
         assertThat(hashedEmail).matches("withdrawn:[0-9a-f]{64}").doesNotContain(email);
-        assertThat(row.get("name")).isEqualTo("UNKOWN");
+        assertThat(row.get("name")).isEqualTo(AuthAccount.WITHDRAWN_NAME);
         assertThat(row.get("member_status")).isEqualTo("WITHDRAWN");
         assertThat(row.get("deleted_at")).isNotNull();
         assertThat(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder()
@@ -612,7 +613,7 @@ class AuthIntegrationTest extends BearerIntegrationTest {
             String token, String current, String replacement) throws Exception {
         return patch("/api/auth/password").header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(new PasswordChangeRequest(current, replacement)));
+                .content(json.writeValueAsString(new PasswordChangeRequest(current, replacement, null, null)));
     }
 
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder withdrawal(
@@ -635,7 +636,8 @@ class AuthIntegrationTest extends BearerIntegrationTest {
     private boolean trySignup(String email, String code, CountDownLatch start) throws InterruptedException {
         start.await();
         try {
-            auth.signup(new SignupRequest("재가입 사용자", email, "secure-pass-123", code, null));
+            auth.signup(new SignupRequest("재가입 사용자", email, "secure-pass-123", code, null,
+                    AuthTestSupport.LEGAL_VERSION, AuthTestSupport.LEGAL_VERSION));
             return true;
         } catch (ConflictException | IllegalArgumentException e) {
             return false;
@@ -661,6 +663,7 @@ class AuthIntegrationTest extends BearerIntegrationTest {
             String name, String email, String password, String code) throws Exception {
         return post("/api/auth/signup")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(new SignupRequest(name, email, password, code, null)));
+                .content(json.writeValueAsString(new SignupRequest(name, email, password, code, null,
+                        AuthTestSupport.LEGAL_VERSION, AuthTestSupport.LEGAL_VERSION)));
     }
 }

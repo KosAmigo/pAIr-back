@@ -30,6 +30,7 @@ import com.pair.infra.mail.MailLayout;
  * 자동(스케줄러): 아직 안 보낸 요청마다 한 번만 보낸다. 보내기 전에 notified_at 을 선점해 같은 요청에 두 번 나가지 않게 하고,
  * 메일이 실패하면 선점을 풀어(notified_at 비움) 다음 점검이나 수동 발송 때 다시 보낼 수 있게 한다.
  * 수동(관리자): 서버가 준비됨일 때만, 이미 보냈어도 다시 보낸다.
+ * 앱 안 알림은 메일과 따로 만든다(자동은 회차당 한 번, 수동은 매번 새로). 알림이 실패해도 메일과 스케줄러는 멈추지 않는다.
  */
 @Service
 @Slf4j
@@ -44,6 +45,7 @@ public class VisionReadyMailService {
     private final AuthAccountRepository accounts;
     private final VisionServerRequestService requestService;
     private final VisionServerService server;
+    private final VisionReadyAppNoticeService appNotice;
     private final MailClient mail;
     private final ExamProperties props;
     private final TransactionTemplate tx;
@@ -71,6 +73,7 @@ public class VisionReadyMailService {
         Instant claimedAt = clock.instant();
         Integer claimed = tx.execute(s -> requests.claimNotice(sessionId, claimedAt));
         if (claimed == null || claimed == 0) return false;
+        appNotice.notifySession(sessionId, true);
         try {
             Optional<Mail> msg = tx.execute(s -> build(sessionId));
             if (msg == null || msg.isEmpty()) {
@@ -98,6 +101,7 @@ public class VisionReadyMailService {
             throw new CodedException(HttpStatus.CONFLICT, "VISION_SERVER_NOT_READY", "추론 서버가 준비됨일 때만 알릴 수 있습니다.");
         }
         requestService.markAllHandled();
+        appNotice.notifySession(sessionId, false);
         Optional<Mail> msg = tx.execute(s -> build(sessionId));
         if (msg == null || msg.isEmpty()) {
             throw new CodedException(HttpStatus.CONFLICT, "NO_RECIPIENT", "회차를 만든 사람의 이메일을 찾을 수 없습니다.");

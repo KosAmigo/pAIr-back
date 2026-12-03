@@ -170,7 +170,8 @@ final class TaskWritingService {
             sb.append("- ").append(c.name()).append(": ").append(rule(c.name())).append('\n');
             // 숫자·쪽·경로를 말하는 상세는 결함 정보가 아니니 그대로 준다(어느 숫자·어느 쪽인지 알아야 고친다)
             if (c.name().equals(BizNumbersService.NAME) || c.name().equals(BizCheckService.FORMAT)
-                    || c.name().equals(TaskPipelineService.CHOICE_CHECK) || c.name().equals(BizQuestionService.CHECK)) sb.append("  상세: ").append(c.detail()).append('\n');
+                    || c.name().equals(TaskPipelineService.CHOICE_CHECK) || c.name().equals(BizQuestionService.CHECK)
+                    || c.name().equals(BizExposureService.EXPOSE_CHECK)) sb.append("  상세: ").append(c.detail()).append('\n');
             String detail = GenTextService.norm(c.detail());
             List<String> quotes = StageRouteService.quotes(c.detail());
             int shown = 0;
@@ -224,6 +225,7 @@ final class TaskWritingService {
         if (check.equals(TaskPipelineService.HAN_CHECK)) return "한자(漢字)와 중국어 글자 없이 한글로만 쓴다.";
         if (check.equals(TaskPipelineService.FACTS_CHECK)) return "사실 목록의 문장을 하나도 빼지 말고 그대로 넣는다.";
         if (check.equals(BizNumbersService.NAME)) return "문서에는 사실 문장과 CSV 의 숫자만 쓴다.";
+        if (check.equals(BizExposureService.EXPOSE_CHECK)) return "여러 대상 중 일부만 이름으로 묻지 않는다. 빠진 대상이 다른 문항의 답(부적격·제외·보류)이 되기 때문이다. 같은 집합 전체를 묻거나 이름 대신 조건으로 쓴다.";
         if (check.equals(TaskPipelineService.LEAK_A_GATE) || check.equals(TaskPipelineService.LEAK_B_GATE) || check.equals(TaskPipelineService.CHOICE_CHECK)
                 || check.equals(BizQuestionService.CHECK)) {
             return "원인, 결함 위치, 계산 방법·순서, 규칙 문장, 다른 문항의 답은 쓰지 않는다. 받은 사실·예·구할 값·보기 후보만 쓰고 배경은 숫자 없이 채운다.";

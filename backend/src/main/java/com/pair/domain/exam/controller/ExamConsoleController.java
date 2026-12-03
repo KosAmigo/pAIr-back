@@ -3,6 +3,7 @@ package com.pair.domain.exam.controller;
 import com.pair.domain.exam.dto.ClipResponse;
 import com.pair.domain.exam.dto.EnvCheckFailureResponse;
 import com.pair.domain.exam.dto.EnvCheckResponse;
+import com.pair.domain.exam.dto.RestoreAllResponse;
 import com.pair.domain.exam.dto.NoticeRequest;
 import com.pair.domain.exam.dto.NoticeResponse;
 import com.pair.domain.exam.dto.RetentionResponse;
@@ -30,7 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.pair.domain.exam.service.AutoSubmitService;
-import com.pair.domain.exam.service.ConnectionGraceService;
+import com.pair.domain.exam.service.ExamConsoleActionService;
 import com.pair.domain.exam.service.ExamSessionService;
 import com.pair.domain.exam.service.ParticipantWorkbookService;
 import com.pair.domain.exam.service.ProctorService;
@@ -61,12 +62,11 @@ public class ExamConsoleController {
     static final String PARTICIPANTS_TEMPLATE = "\uFEFF이름,이메일\r\n홍길동,hong@example.com\r\n";
 
     private final ExamSessionService sessions;
+    private final ExamConsoleActionService actions;
     private final SessionResultService results;
     private final ProctorService proctor;
-    private final AutoSubmitService autoSubmit;
     private final com.pair.domain.exam.service.EnvCheckService envCheck;
     private final com.pair.domain.exam.service.NoticeService notices;
-    private final ConnectionGraceService grace;
     private final ConsoleAccessService access;
     private final com.pair.domain.exam.service.SnapshotRetentionService retention;
     private final com.pair.domain.exam.service.SessionAiCostService aiCosts;
@@ -74,13 +74,14 @@ public class ExamConsoleController {
     private final com.pair.domain.exam.service.EnvCheckPhotoService envPhotos;
     private final com.pair.domain.exam.service.VisionServerRequestService visionRequests;
 
-    public ExamConsoleController(ExamSessionService sessions, SessionResultService results, ProctorService proctor,
-            AutoSubmitService autoSubmit, ConnectionGraceService grace, ConsoleAccessService access,
+    public ExamConsoleController(ExamSessionService sessions, ExamConsoleActionService actions, SessionResultService results, ProctorService proctor,
+            ConsoleAccessService access,
             com.pair.domain.exam.service.EnvCheckService envCheck, com.pair.domain.exam.service.NoticeService notices,
             com.pair.domain.exam.service.SnapshotRetentionService retention, com.pair.domain.exam.service.EvidenceClipService clips,
             com.pair.domain.exam.service.SessionAiCostService aiCosts,
             com.pair.domain.exam.service.EnvCheckPhotoService envPhotos,
             com.pair.domain.exam.service.VisionServerRequestService visionRequests) {
+        this.actions = actions;
         this.visionRequests = visionRequests;
         this.envPhotos = envPhotos;
         this.retention = retention;
@@ -91,8 +92,6 @@ public class ExamConsoleController {
         this.sessions = sessions;
         this.results = results;
         this.proctor = proctor;
-        this.autoSubmit = autoSubmit;
-        this.grace = grace;
         this.access = access;
     }
 
@@ -108,7 +107,7 @@ public class ExamConsoleController {
     @ResponseStatus(HttpStatus.CREATED)
     public SessionSummaryResponse create(CurrentUser user, @Valid @RequestBody ExamSessionRequest req) {
         access.requireSessionCreation(user);
-        return sessions.create(req.withCompany(access.companyFor(user, req.companyId())), user.userId());
+        return actions.create(user, req.withCompany(access.companyFor(user, req.companyId())));
     }
 
     @GetMapping("/{sessionId}")
@@ -128,21 +127,21 @@ public class ExamConsoleController {
     public SessionSummaryResponse update(CurrentUser user, @PathVariable Long sessionId, @Valid @RequestBody ExamSessionRequest req) {
         access.requireManager(user);
         access.requireSession(user, sessionId);
-        return sessions.update(sessionId, req.withCompany(access.companyFor(user, req.companyId())));
+        return actions.update(user, sessionId, req.withCompany(access.companyFor(user, req.companyId())));
     }
 
     /** 시작 전 취소. 지우지 않고 canceled_at 을 남기며 대상자에게 안내 메일을 보낸다 */
     @PostMapping("/{sessionId}/cancel")
     public SessionSummaryResponse cancel(CurrentUser user, @PathVariable Long sessionId) {
         manage(user, sessionId);
-        return sessions.cancel(sessionId);
+        return actions.cancel(user, sessionId);
     }
 
     @PostMapping("/{sessionId}/participants")
     public AddParticipantsResponse addParticipants(CurrentUser user, @PathVariable Long sessionId,
             @Valid @RequestBody AddParticipantsRequest req) {
         manage(user, sessionId);
-        return sessions.addParticipants(sessionId, req.participants());
+        return actions.addParticipants(user, sessionId, req.participants());
     }
 
     /** 대상자 CSV 업로드. dryRun=true 면 저장하지 않고 미리 보기(들어갈 인원, 거절 사유)만 돌려준다 */
@@ -154,7 +153,7 @@ public class ExamConsoleController {
         String name = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase();
         if (!name.endsWith(".csv") && !name.endsWith(".xlsx")) throw new IllegalArgumentException("CSV(.csv) 또는 엑셀(.xlsx) 파일만 올릴 수 있습니다. 양식을 내려받아 써 주세요.");
         try {
-            return sessions.importCsv(sessionId, file.getBytes(), dryRun);
+            return actions.importCsv(user, sessionId, file.getBytes(), dryRun);
         } catch (IOException e) {
             throw new IllegalArgumentException("파일을 읽지 못했습니다.");
         }
@@ -180,14 +179,14 @@ public class ExamConsoleController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void removeParticipant(CurrentUser user, @PathVariable Long sessionId, @PathVariable Long participantId) {
         manage(user, sessionId);
-        sessions.removeParticipant(sessionId, participantId);
+        actions.removeParticipant(user, sessionId, participantId);
     }
 
     @PostMapping("/{sessionId}/participants/{participantId}/invite")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public void resendInvite(CurrentUser user, @PathVariable Long sessionId, @PathVariable Long participantId) {
         manage(user, sessionId);
-        sessions.resendInvite(sessionId, participantId);
+        actions.resendInvite(user, sessionId, participantId);
     }
 
     /**
@@ -197,7 +196,16 @@ public class ExamConsoleController {
     @PostMapping("/{sessionId}/participants/{participantId}/restore-link")
     public ParticipantResponse restoreLink(CurrentUser user, @PathVariable Long sessionId, @PathVariable Long participantId) {
         access.requireSession(user, sessionId);
-        return grace.restore(sessionId, participantId, user.userId());
+        return actions.restoreLink(user, sessionId, participantId);
+    }
+
+    /**
+     * 진행 중인 회차에서 만료됐고 아직 제출하지 않은 응시자의 링크를 한꺼번에 되살린다 (매니저·감독관·관리자). 한 명 복구와 권한·기록이 같다.
+     */
+    @PostMapping("/{sessionId}/restore-links")
+    public RestoreAllResponse restoreLinks(CurrentUser user, @PathVariable Long sessionId) {
+        access.requireSession(user, sessionId);
+        return actions.restoreLinks(user, sessionId);
     }
 
     /** 회차 전체 감독 이벤트 (시간순) */
@@ -256,18 +264,18 @@ public class ExamConsoleController {
         return retention.view(sessionId);
     }
 
-    /** 감독 사진 보관 연장: 삭제 예정 2일 전부터 7일씩 최대 2번. 감독관·매니저 모두 가능, 누가 했는지 이력에 남는다 */
+    /** 감독 사진 보관 연장: 서버 추론 회차는 삭제 예정 1일 전부터 3일씩, 아니면 2일 전부터 7일씩 최대 2번. 감독관·매니저 모두 가능, 누가 했는지 이력에 남는다 */
     @PostMapping("/{sessionId}/retention/extend")
     public RetentionResponse extendRetention(CurrentUser user, @PathVariable Long sessionId) {
         access.requireSession(user, sessionId);
-        return retention.extend(sessionId, user.userId());
+        return actions.extendRetention(user, sessionId);
     }
 
     /** 종료된 회차에서 채점으로 넘어가지 못한 응시를 다시 넘긴다 (자동 제출이 포기한 건 복구) */
     @PostMapping("/{sessionId}/rescue")
     public AutoSubmitService.RescueResult rescue(CurrentUser user, @PathVariable Long sessionId) {
         manage(user, sessionId);
-        return autoSubmit.rescue(sessionId);
+        return actions.rescue(user, sessionId);
     }
 
     /** 대상자의 환경 점검 사진 목록 (귀 왼쪽·오른쪽, 손목). 감독관도 볼 수 있다 */

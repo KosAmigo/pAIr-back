@@ -68,6 +68,7 @@ public class LanguageVariantService {
     /** 개발 과제 생성을 시작하기 전에 부른다: 이 서버가 Python·C++ 를 실행할 수 없으면(pair.run.mode=local) 거절한다(IllegalArgumentException → 400) */
     public void requireStartable() {
         if (cfg.requireDocker() && !run.multiLanguage()) throw new IllegalArgumentException(LOCAL_MODE_MESSAGE);
+        run.warnIfEnvironmentDiffers();
     }
 
     /** 설정(require-docker=false, 테스트용)이 local 실행을 허용했으면 번역 단계를 아예 돌리지 않는다 */
@@ -99,13 +100,15 @@ public class LanguageVariantService {
         if (java.outputTask()) { // 출력 비교형: 클래스만 번역하고 Main 은 명령 목록으로 만든다. M8 은 같은 입력 → 같은 출력
             OutputRunService javaRuns = new OutputRunService(runner, java);
             for (SourceLanguage target : TARGETS) {
-                variants.add(one(java, target, onStep, usage, spend, fb -> translation.translateOutput(java, target, fb, mains), t -> verifyOutput(javaRuns, t, runner)));
+                TranslationService.OutputRetry retry = new TranslationService.OutputRetry();
+                variants.add(one(java, target, onStep, usage, spend, fb -> translation.translateOutput(java, target, fb, mains, retry), t -> verifyOutput(javaRuns, t, runner),
+                        retry::simplerTryLeft));
             }
             return new Outcome(variants, usage, null);
         }
         EquivalenceCheckService.Runs javaRuns = runs(new DevRunService(runner, java));
         for (SourceLanguage target : TARGETS) {
-            variants.add(one(java, target, onStep, usage, spend, fb -> translation.translate(java, target, fb), t -> verify(form, java, javaRuns, t, runner)));
+            variants.add(one(java, target, onStep, usage, spend, fb -> translation.translate(java, target, fb), t -> verify(form, java, javaRuns, t, runner), fb -> false));
         }
         return new Outcome(variants, usage, null);
     }
@@ -139,7 +142,8 @@ public class LanguageVariantService {
     }
 
     private LanguageVariantDto one(DevDraftDto java, SourceLanguage target, Consumer<GenStepDto> onStep, List<StageUsageDto> usage, Spend spend,
-            Function<String, TranslationService.Translated> translate, Function<DevDraftDto, List<GenCheckResultDto>> verify) {
+            Function<String, TranslationService.Translated> translate, Function<DevDraftDto, List<GenCheckResultDto>> verify,
+            java.util.function.Predicate<String> simplerTryLeft) {
         String label = LanguageRuleService.label(target);
         List<Map<String, Object>> attemptLog = new ArrayList<>();
         String feedback = "";
@@ -179,12 +183,14 @@ public class LanguageVariantService {
                 attemptLog.add(entry);
                 if (failed.isEmpty()) return new LanguageVariantDto(target.name(), true, attempt, last, List.of(), attemptLog);
                 String signature = signature(failed);
-                if (signature.equals(previous)) { // 같은 검사가 같은 오류로 두 번 연속 실패하면 세 번째는 같은 결과라 비용만 든다
+                String nextFeedback = feedback(failed, style);
+                // 같은 검사가 같은 오류로 두 번 연속 실패하면 세 번째는 같은 결과라 비용만 든다. 다만 필러 파일만 고치는 재시도는 아직 "더 단순하게" 한 번이 남았으면 계속한다
+                if (signature.equals(previous) && !simplerTryLeft.test(nextFeedback)) {
                     entry.put("stoppedEarly", "같은 검사가 같은 오류로 2번 연속 실패해 더 번역하지 않음");
                     return new LanguageVariantDto(target.name(), false, attempt, last, problems, attemptLog);
                 }
                 previous = signature;
-                feedback = feedback(failed, style);
+                feedback = nextFeedback;
             } catch (RuntimeException e) { // 호출·실행이 실패해도 다른 언어와 Java 원본은 그대로 간다
                 log.warn("{} 번역 {}번째 시도 실패: {}", label, attempt, e.toString());
                 problems = List.of("번역·검사 중 오류: " + clip(String.valueOf(e.getMessage())));
@@ -207,7 +213,29 @@ public class LanguageVariantService {
     static String feedback(List<GenCheckResultDto> failed, GenCheckResultDto style) {
         List<String> lines = new ArrayList<>(failed.stream().map(c -> "- " + c.name() + ": " + clip(c.detail(), FEEDBACK_CHARS)).toList());
         if (!style.ok()) lines.add("- (경고) " + style.name() + ": " + clip(style.detail(), FEEDBACK_CHARS));
+        failed.forEach(c -> nameClashHint(c.detail()).ifPresent(lines::add));
         return String.join("\n", lines);
+    }
+
+    private static final java.util.regex.Pattern NO_MATCHING_CALL = java.util.regex.Pattern.compile("no matching function for call to '(?:[\\w<>:, ]*::)?(\\w+)\\(");
+    private static final java.util.regex.Pattern AMBIGUOUS_CALL = java.util.regex.Pattern.compile("(?:call of overloaded|reference to) '(?:[\\w<>:, ]*::)?(\\w+)(?:\\(|')[^\\n]*ambiguous");
+
+    /**
+     * C++ 컴파일 오류가 클래스 멤버와 std 함수의 이름 충돌(no matching function, ambiguous)이면 그 이름을 짚어 고칠 방향을 준다.
+     * 멤버(remove 등) 안에서 부른 표준 함수가 멤버로 잡힌 경우다. std 에 같은 이름이 있는 것만 짚는다
+     */
+    static java.util.Optional<String> nameClashHint(String detail) {
+        if (detail == null) return java.util.Optional.empty();
+        for (var p : List.of(NO_MATCHING_CALL, AMBIGUOUS_CALL)) {
+            var m = p.matcher(detail);
+            while (m.find()) {
+                String name = m.group(1);
+                if (LanguageStyleService.STD_SHADOWABLE.contains(name)) {
+                    return java.util.Optional.of("- 고칠 방향(이름 충돌): 클래스에 '" + name + "' 멤버가 있어 안에서 부른 " + name + "(...) 가 멤버로 잡혔습니다. 표준 함수는 std::" + name + " 으로 부르세요(멤버와 이름이 겹치는 호출만 std:: 를 붙이고 나머지는 using namespace std; 를 그대로 씁니다)");
+                }
+            }
+        }
+        return java.util.Optional.empty();
     }
 
     /** 번역본 하나를 검사한다: 언어별 기존 실행 검사 + 동일성 검사. 통과하지 못한 검사를 돌려준다(비면 통과) */

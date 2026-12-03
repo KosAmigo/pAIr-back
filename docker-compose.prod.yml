@@ -12,7 +12,8 @@
 #   조건: 도메인이 이 서버의 공인 IP(탄력적 IP)를 가리키고, 보안 그룹에서 80·443 이 전체(0.0.0.0/0)에 열려 있어야 인증서가 발급·갱신된다.
 # - 백엔드 8180 은 호스트로 열지 않는다. 지표 포트 8181 은 이 서버 안(127.0.0.1)에서만 열어 배포 뒤 상태 확인에 쓴다.
 # - 비밀번호·API 키는 이미지에 없고, 서버의 application-secret.yml 을 읽기 전용으로 붙인다.
-# - 모니터링(Prometheus + Grafana)도 항상 같이 뜬다. 둘 다 이 서버 안(127.0.0.1)에서만 열린다. 내 PC 에서는 SSH 터널로 본다:
+# - 모니터링(Prometheus + Alertmanager + Grafana)도 항상 같이 뜬다. 경고는 Alertmanager 가 Slack 으로 보낸다(시크릿 SLACK_WEBHOOK_URL).
+#   모두 이 서버 안(127.0.0.1)에서만 열린다. 내 PC 에서는 SSH 터널로 본다:
 #     ssh -L 3000:127.0.0.1:3000 -L 9090:127.0.0.1:9090 <사용자>@<서버>   →  Grafana http://localhost:3000, Prometheus http://localhost:9090
 #   Grafana 관리자 비밀번호는 서버의 ~/pair/.env 의 GRAFANA_ADMIN_PASSWORD 로 넣는다 (배포 워크플로가 시크릿으로 만든다). 없으면 시작하지 않는다.
 #   모니터링이 성능에 영향을 주면: docker compose stop prometheus grafana
@@ -41,6 +42,9 @@ x-backend: &backend
     # DB 연결 수(기본 10). 실전 회차 20명 동시 응시를 받도록 올린다. 배포 중에는 두 색이 같이 떠 최대 40개가 된다(RDS 최대 연결 수 안에서)
     PAIR_DB_POOL_SIZE: "20"
     JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60"
+    # 로그 파일(logs/ 폴더). 컨테이너 안 HOSTNAME 은 서비스마다 정한 hostname(backend-blue/green)이라 두 색이 다른 파일에 쓴다.
+    # $$ 는 compose 가 풀지 않고 그대로 넘기라는 뜻이다(스프링이 컨테이너 안에서 HOSTNAME 을 푼다)
+    PAIR_LOG_FILE: "/app/logs/$${HOSTNAME}.log"
   # 배포 워크플로가 GitHub Variables 중 값이 있는 것만 써 둔 파일(추론 서버 GPU 순서·서버 추론 사용 여부, 비어 있을 수 있다).
   # 손으로 띄울 때는 빈 파일을 만들어 둔다: touch vision.env
   env_file:
@@ -49,6 +53,9 @@ x-backend: &backend
     - ./application-secret.yml:/app/application-secret.yml:ro
     # 감독 사진·과제 파일을 로컬 저장소로 쓸 때(PAIR_SNAPSHOT_STORAGE=local, 기본)의 보관 폴더. S3 를 쓰면 비어 있다
     - ./data/pilot-data:/app/pilot-data
+    # 백엔드 로그 파일. 컨테이너를 새로 만들어도(블루그린 배포마다) 남는다. 보관: 14일 또는 2GB (application.yml logging.logback)
+    # 찾기: grep <요청 ID 또는 오류 번호> ~/pair/logs/backend/*.log  (지난 날짜는 *.gz 를 zgrep)
+    - ./logs/backend:/app/logs
   logging:
     driver: json-file
     options:
@@ -76,12 +83,14 @@ services:
   backend-blue:
     <<: *backend
     image: ghcr.io/kosamigo/pair-back:${BLUE_TAG:-latest}
+    hostname: backend-blue
     ports:
       - "127.0.0.1:8181:8181"
 
   backend-green:
     <<: *backend
     image: ghcr.io/kosamigo/pair-back:${GREEN_TAG:-latest}
+    hostname: backend-green
     ports:
       - "127.0.0.1:8182:8181"
 
@@ -134,6 +143,26 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # 경고 알림: Prometheus 가 울린 경고(monitoring/alerts.yml)를 Slack 으로 보낸다(monitoring/alertmanager.yml).
+  # Slack Webhook 주소는 배포 워크플로가 시크릿 SLACK_WEBHOOK_URL 로 ~/pair/secrets/slack_webhook 에 쓴다. 이 서버 안(127.0.0.1)에서만 열린다
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./secrets/slack_webhook:/etc/alertmanager/slack_webhook:ro
+      - alertmanager-data:/alertmanager
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   grafana:
     image: grafana/grafana:12.2.0
     restart: unless-stopped
@@ -175,5 +204,6 @@ services:
 volumes:
   caddy-data:
   prometheus-data:
+  alertmanager-data:
   grafana-data:
   redis-data:

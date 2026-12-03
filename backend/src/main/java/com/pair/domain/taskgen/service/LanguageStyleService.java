@@ -38,7 +38,11 @@ final class LanguageStyleService {
     private static final Pattern CPP_GETTER = Pattern.compile("\\bget(?:[A-Z]|_)\\w*\\s*\\(\\s*\\)");
     private static final Pattern USING_NAMESPACE = Pattern.compile("\\busing\\s+namespace\\b");
     private static final Pattern USING_NAMESPACE_STD = Pattern.compile("\\busing\\s+namespace\\s+std\\s*;");
-    private static final Pattern CPP_STD_QUALIFIED = Pattern.compile("\\bstd::");
+    /** 클래스 멤버와 이름이 겹치기 쉬운 std 알고리즘·함수. 멤버가 있는 클래스 안에서는 std:: 를 붙여야 표준 함수가 불린다 */
+    static final Set<String> STD_SHADOWABLE = Set.of("remove", "remove_if", "find", "find_if", "count", "count_if", "sort", "min", "max", "swap", "distance", "size", "begin", "end",
+            "erase", "insert", "copy", "fill", "reverse", "unique", "accumulate", "transform", "any_of", "all_of", "none_of", "lower_bound", "upper_bound", "binary_search",
+            "move", "forward", "get", "empty", "data", "clamp", "abs", "swap_ranges", "equal", "replace", "search", "merge", "rotate", "for_each", "max_element", "min_element");
+    private static final Pattern CPP_STD_CALL = Pattern.compile("\\bstd::(\\w+)");
     private static final Pattern PARAMS = Pattern.compile("\\(([^()]*)\\)");
     private static final Pattern BIG_BY_VALUE = Pattern.compile("^(?:std::)?(?:vector|map|unordered_map|set|unordered_set|string|list|deque)\\b.*\\s\\w+$");
 
@@ -81,7 +85,7 @@ final class LanguageStyleService {
         boolean header = path.endsWith(".h") || path.endsWith(".hpp");
         if (header && USING_NAMESPACE.matcher(code).find()) out.add(path + ": 헤더에는 using namespace 를 쓰지 않습니다(std:: 를 그대로 씁니다)");
         if (!header && !USING_NAMESPACE_STD.matcher(code).find()) out.add(path + ": .cpp 는 include 아래에 using namespace std; 한 줄을 둡니다");
-        if (!header && CPP_STD_QUALIFIED.matcher(code).find()) out.add(path + ": .cpp 는 include 아래에 using namespace std; 를 두고 std:: 를 붙이지 않습니다");
+        if (!header && unneededStd(code)) out.add(path + ": .cpp 는 include 아래에 using namespace std; 를 두고 std:: 를 붙이지 않습니다(멤버와 이름이 겹치는 remove·find 같은 표준 함수 호출만 std:: 허용)");
         if (CPP_NEW.matcher(code).find()) out.add(path + ": new 를 직접 쓰지 않습니다(값 타입·std::vector·std::make_unique)");
         if (CPP_DELETE.matcher(code).find()) out.add(path + ": delete 를 직접 쓰지 않습니다");
         Matcher g = CPP_GETTER.matcher(code);
@@ -96,6 +100,13 @@ final class LanguageStyleService {
                 }
             }
         }
+    }
+
+    /** std:: 를 붙인 이름 중 멤버와 겹칠 수 있는 표준 함수(STD_SHADOWABLE)가 아닌 것이 있는가 */
+    private static boolean unneededStd(String code) {
+        Matcher m = CPP_STD_CALL.matcher(code);
+        while (m.find()) if (!STD_SHADOWABLE.contains(m.group(1))) return true;
+        return false;
     }
 
     private static void add(Set<String> out, String path, String message, Pattern p, String code) {

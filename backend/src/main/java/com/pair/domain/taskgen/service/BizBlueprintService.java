@@ -224,6 +224,10 @@ final class BizBlueprintService {
         bad.addAll(trapFactProblems(b));
         bad.addAll(repeatedTrapProblems(b));
         bad.addAll(evidenceNamesRuleProblems(b));
+        bad.addAll(BizExposureService.proceduralProblems(b));
+        bad.addAll(BizExposureService.confirmedValueProblems(b));
+        bad.addAll(BizExposureService.alternativeProblems(b));
+        bad.addAll(BizExposureService.askProblems(b));
         return bad;
     }
 
@@ -415,7 +419,7 @@ final class BizBlueprintService {
     static final int MAX_SAME_TRAP_SHORTS = 2;
 
     /** 함정이 답을 바꾸는 문항: 함정의 caughtBy 가 그 문항이거나, 근거 문장이 같거나, 객관식 보기에 함정에 빠진 답(wrongAnswer)이 있다 */
-    private static List<String> trapQuestionNames(BlueprintDto b, BlueprintDto.Flaw f) {
+    static List<String> trapQuestionNames(BlueprintDto b, BlueprintDto.Flaw f) {
         String ev = GenTextService.norm(f.evidence());
         String wrong = GenTextService.norm(f.wrongAnswer());
         List<String> names = new ArrayList<>();

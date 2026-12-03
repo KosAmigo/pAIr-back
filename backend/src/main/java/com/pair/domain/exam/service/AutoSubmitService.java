@@ -3,7 +3,6 @@ package com.pair.domain.exam.service;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -14,16 +13,14 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.pair.domain.attempt.dto.AttemptStateDto;
-import com.pair.domain.exam.entity.ExamParticipant;
+import com.pair.domain.attempt.service.AttemptDeadlineService;
 import com.pair.domain.exam.entity.ExamSession;
-import com.pair.domain.exam.repository.ExamParticipantRepository;
 import com.pair.domain.exam.repository.ExamSessionRepository;
 
 /**
- * 종료 시각이 지난 회차를 닫는다: 시작했지만 아직 제출하지 않은 과제를 전원 자동 제출.
+ * 종료 시각 + 유예(AttemptDeadlineService.GRACE)가 지난 회차를 닫는다. 유예 동안은 화면의 마지막 저장을 받는다: 시작했지만 아직 제출하지 않은 과제를 전원 자동 제출.
  * 시작하지 않은 대상자는 미응시로 남긴다.
- * 회차마다 트랜잭션을 따로 잡아서, 한 회차가 실패해도 다른 회차는 닫힌다.
+ * 회차마다, 그 안에서는 대상자 한 명마다 트랜잭션을 따로 잡아서, 한 회차나 한 명이 실패해도 나머지는 계속한다.
  * 응시를 채점으로 넘기지 못한 건이 있으면 회차를 닫지 않고 간격을 늘려 가며(2초, 4초, ... 최대 30초) 다시 시도한다.
  * MAX_FAILED_ROUNDS 번 실패하면 같은 응시를 계속 두드리지 않도록 포기하고 닫으며, 오류 로그로 남긴다.
  * 재시도 상태는 서버 메모리에만 둔다 (서버를 다시 켜면 처음부터 다시 센다).
@@ -48,16 +45,13 @@ public class AutoSubmitService {
     private final Map<Long, Retry> retries = new ConcurrentHashMap<>();
 
     private final ExamSessionRepository sessions;
-    private final ExamParticipantRepository participants;
-    private final AttemptSubmitService attempts;
-    private final com.pair.domain.attempt.service.AttemptRegistryService registry;
-    private final ParticipantProgressService progress;
+    private final ParticipantCloseService steps;
     private final Clock clock;
 
     @Transactional(readOnly = true)
     public List<Long> dueSessionIds() {
         Instant now = clock.instant();
-        return sessions.findByEndsAtLessThanEqualAndClosedAtIsNullAndCanceledAtIsNull(now).stream()
+        return sessions.findByEndsAtLessThanEqualAndClosedAtIsNullAndCanceledAtIsNull(now.minus(AttemptDeadlineService.GRACE)).stream()
                 .map(ExamSession::getId)
                 .filter(id -> {
                     Retry r = retries.get(id);
@@ -66,29 +60,29 @@ public class AutoSubmitService {
                 .toList();
     }
 
-    /** @return 자동 제출한 응시자 수 */
-    @Transactional
+    /**
+     * 트랜잭션은 잡지 않는다. 대상자 id 만 읽고, 한 명씩 그 행만 잠그는 짧은 트랜잭션(ParticipantCloseService)으로 처리한다.
+     * 한 명이 실패해도 나머지는 계속하고, 모두 넘겼을 때만 회차를 닫는다.
+     * @return 자동 제출한 응시자 수
+     */
     public int close(Long sessionId) {
         Instant now = clock.instant();
         ExamSession s = sessions.findById(sessionId).orElse(null);
-        if (s == null || s.getClosedAt() != null || s.phase(now) != ExamSession.Phase.ENDED) return 0;
+        if (s == null || s.getClosedAt() != null || s.phase(now) != ExamSession.Phase.ENDED
+                || now.isBefore(s.getEndsAt().plus(AttemptDeadlineService.GRACE))) return 0;
 
-        // 응시자가 같은 순간 직접 제출하는 것과 겹치지 않도록 잠근다
-        List<ExamParticipant> ps = participants.lockBySessionId(sessionId);
         int submitted = 0;
-        var states = progress.of(ps);
-        List<String> toFinish = new ArrayList<>();
-        for (ExamParticipant p : ps) {
-            ParticipantProgressService.Progress pr = states.get(p.getId());
-            if (!pr.started()) continue;
-            if (!pr.finished()) {
-                ExamEntryService.submitAll(attempts, registry, pr, now);
-                submitted++;
+        int failed = 0;
+        for (Long participantId : steps.participantIds(sessionId)) {
+            try {
+                ParticipantCloseService.Outcome o = steps.autoSubmit(participantId, now);
+                if (o.submitted()) submitted++;
+                failed += o.failed();
+            } catch (RuntimeException e) {
+                failed++;
+                log.error("회차 {} 종료: 대상자 {} 처리 실패", sessionId, participantId, e);
             }
-            // 직접 제출했더라도 후속 질문 단계에서 시간이 끝났으면 채점이 시작되지 않는다. 빈 답으로 마무리해 채점으로 넘긴다
-            pr.records().forEach(r -> toFinish.add(String.valueOf(r.getId())));
         }
-        int failed = attempts.finishAll(toFinish);
         if (failed > 0) {
             int rounds = retries.containsKey(sessionId) ? retries.get(sessionId).failedRounds() + 1 : 1;
             if (rounds < MAX_FAILED_ROUNDS) {
@@ -102,7 +96,7 @@ public class AutoSubmitService {
                     sessionId, failed, MAX_FAILED_ROUNDS);
         }
         retries.remove(sessionId);
-        s.close(now);
+        steps.closeSession(sessionId, now);
         long lagMs = Duration.between(s.getEndsAt(), now).toMillis();
         log.info("회차 {} 종료: 자동 제출 {}명, 종료 시각 대비 {}ms 뒤 처리", sessionId, submitted, lagMs);
         return submitted;
@@ -111,27 +105,31 @@ public class AutoSubmitService {
     /**
      * 종료된 회차에서 채점 단계에 가지 못한 응시(풀이 중이거나 후속 질문 단계)를 다시 채점으로 넘긴다.
      * 자동 제출이 포기하고 닫은 응시를 담당자가 콘솔에서 되살릴 때 쓴다. 이미 채점 단계인 응시는 건드리지 않아 여러 번 불러도 안전하다.
-     * 모두 넘겼는데 아직 닫히지 않은 회차면 이때 닫는다.
+     * 모두 넘겼는데 아직 닫히지 않은 회차면 이때 닫는다. close 와 같이 대상자 한 명씩 짧은 트랜잭션으로 처리한다.
      */
-    @Transactional
     public RescueResult rescue(Long sessionId) {
         Instant now = clock.instant();
         ExamSession s = sessions.findById(sessionId).orElseThrow(() -> new NoSuchElementException("회차를 찾을 수 없습니다."));
         if (s.getCanceledAt() != null || s.phase(now) != ExamSession.Phase.ENDED) {
             throw new IllegalStateException("종료된 회차에서만 멈춘 응시를 다시 넘길 수 있습니다.");
         }
-        List<ExamParticipant> ps = participants.lockBySessionId(sessionId);
-        List<String> pending = new ArrayList<>();
-        progress.of(ps).values().stream()
-                .filter(ParticipantProgressService.Progress::started)
-                .flatMap(pr -> pr.records().stream())
-                .filter(r -> r.getStatus() == AttemptStateDto.Status.SOLVING || r.getStatus() == AttemptStateDto.Status.FOLLOWUP)
-                .forEach(r -> pending.add(String.valueOf(r.getId())));
-        int failed = attempts.finishAll(pending);
+        int pending = 0;
+        int failed = 0;
+        for (Long participantId : steps.participantIds(sessionId)) {
+            try {
+                ParticipantCloseService.Outcome o = steps.rescue(participantId);
+                pending += o.pending();
+                failed += o.failed();
+            } catch (RuntimeException e) {
+                pending++;
+                failed++;
+                log.error("회차 {} 복구: 대상자 {} 처리 실패", sessionId, participantId, e);
+            }
+        }
         retries.remove(sessionId);
-        if (failed == 0 && s.getClosedAt() == null) s.close(now);
-        log.info("회차 {} 복구: 멈춘 응시 {}건 중 {}건을 넘기지 못했습니다", sessionId, pending.size(), failed);
-        return new RescueResult(pending.size(), failed);
+        if (failed == 0 && s.getClosedAt() == null) steps.closeSession(sessionId, now);
+        log.info("회차 {} 복구: 멈춘 응시 {}건 중 {}건을 넘기지 못했습니다", sessionId, pending, failed);
+        return new RescueResult(pending, failed);
     }
 
     /** 실패 횟수에 따른 대기 시간: 2초, 4초, 8초, ... 최대 30초 */

@@ -1,0 +1,20 @@
+# 운영 서버용 Alertmanager 설정 (docker-compose.prod.yml 의 alertmanager). Prometheus 경고(alerts.yml)를 Slack 으로 보낸다.
+# Slack Incoming Webhook 주소는 저장소에 두지 않는다. 배포 워크플로가 시크릿 SLACK_WEBHOOK_URL 을 서버의 ~/pair/secrets/slack_webhook 에 쓰고,
+# 컨테이너가 그 파일을 읽는다. 시크릿이 비어 있으면 경고는 Alertmanager 에만 쌓이고(127.0.0.1:9093) 보내기는 실패로 로그에 남는다.
+route:
+  receiver: slack
+  # 같은 경고는 하나로 묶어 보낸다. 처음은 30초 모아서, 이어지는 변화는 5분마다, 계속 울리면 4시간마다 다시 알린다
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+receivers:
+  - name: slack
+    slack_configs:
+      - api_url_file: /etc/alertmanager/slack_webhook
+        send_resolved: true
+        title: '{{ if eq .Status "firing" }}[경보]{{ else }}[해결]{{ end }} {{ .CommonLabels.alertname }}'
+        text: |-
+          {{ range .Alerts }}• {{ .Annotations.summary }}{{ if .Labels.color }} ({{ .Labels.color }}){{ end }}
+          {{ end }}서버에서 확인: ssh -L 9090:127.0.0.1:9090 → http://localhost:9090/alerts

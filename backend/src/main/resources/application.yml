@@ -39,6 +39,20 @@ management:
       percentiles-histogram:
         http.server.requests: true
 
+# 로그 줄마다 요청 ID 를 붙인다(RequestIdFilter, 응답 헤더 X-Request-Id 와 같은 값). 주기 작업처럼 요청 밖이면 [] 로 빈다
+logging:
+  pattern:
+    correlation: "[%X{requestId:-}] "
+  # 운영은 PAIR_LOG_FILE 로 파일에도 남긴다(docker-compose.prod.yml). 비우면(로컬 기본) 콘솔에만 쓴다.
+  # 컨테이너를 새로 만들어도(배포마다) 지워지지 않게 호스트 폴더에 두고, 50MB 마다 나눠 14일 또는 2GB 까지 보관한다
+  file:
+    name: ${PAIR_LOG_FILE:}
+  logback:
+    rollingpolicy:
+      max-file-size: 50MB
+      max-history: 14
+      total-size-cap: 2GB
+
 spring:
   application:
     name: pair-backend
@@ -51,6 +65,12 @@ spring:
     import:
       - optional:file:./application-secret.yml
       - optional:file:../application-secret.yml
+  # 주기 작업(@Scheduled) 스레드. 기본값 1이면 약 20개 작업이 한 줄로 서서, 느린 작업 하나(메일, 외부 API)가 자동 제출 같은 급한 작업을 늦춘다
+  task:
+    scheduling:
+      pool:
+        size: ${PAIR_SCHEDULER_POOL_SIZE:4}
+      thread-name-prefix: pair-sched-
   # DB 는 AWS RDS(PostgreSQL). 비밀번호가 없으면 서버가 켜지지 않는다
   datasource:
     url: ${PAIR_DB_URL:jdbc:postgresql://pair-db.c9806yki8nbh.ap-northeast-2.rds.amazonaws.com:5432/pair}
@@ -133,6 +153,9 @@ pair:
     # 탈퇴한 회원의 응시 기록(채팅·편집 코드·채점 설명 등 내용)을 탈퇴 뒤 이 기간 동안 보관하고 비운다(WithdrawnRecordPurgeService).
     # 점수·크레딧 원장·MMR 기록은 남긴다. 기획: 탈퇴 시 개인정보만 익명화, 기록 1년 보관
     withdrawn-record-days: ${PAIR_RETENTION_WITHDRAWN_RECORD_DAYS:365}
+    # 실전 응시자의 이름·이메일·응시 내용(채팅·편집 코드 등)을 회차 종료(취소) 뒤 이 기간 동안 보관하고 익명화한다(ParticipantRecordPurgeService).
+    # 점수·회차 통계·감독 이벤트 수는 남긴다. 입장 동의문의 "종료 후 1년 보관"과 맞춘다
+    participant-record-days: ${PAIR_RETENTION_PARTICIPANT_RECORD_DAYS:365}
   toss:
     # 테스트 키만 허용한다. 클라이언트 키는 프론트에서 별도로 설정한다.
     secret-key: ${PAIR_TOSS_SECRET_KEY:}
@@ -292,6 +315,11 @@ pair:
     snapshot-max-bytes: 200000
     # CSV 한 번에 올릴 수 있는 대상자 수
     max-participants-per-upload: 1000
+    # 과제 노출 단계: 같은 과제를 쓴 회사 수가 warn-companies 이상이면 "노출 많음", high-companies 이상이면 "교체 필요"
+    # (교체 필요 과제는 빠른 구성이 다른 후보가 있을 때 고르지 않는다)
+    task-exposure:
+      warn-companies: 3
+      high-companies: 5
 
   # AI 과제 생성 (코드 기본값과 같은 값)
   taskgen:

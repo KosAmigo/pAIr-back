@@ -204,7 +204,7 @@ class TaskGenQueueTest extends ExamIntegrationTest {
     }
 
     @Test
-    @DisplayName("heartbeat 가 2분 넘게 끊긴 RUNNING 작업은 QUEUED 로 돌아와 다시 실행되고, 저장된 모델 호출은 다시 부르지 않는다")
+    @DisplayName("heartbeat 가 오래 끊긴 RUNNING 작업은 QUEUED 로 돌아와 다시 실행되고, 저장된 모델 호출은 다시 부르지 않는다")
     @SuppressWarnings("ResultOfMethodCallIgnored") // 풀어 줄 때까지만 기다리고 시간 초과 결과는 쓰지 않는다
     void staleJobResumesWithoutCallingModelAgain() throws Exception {
         String env = uniqueEnv();
@@ -236,7 +236,7 @@ class TaskGenQueueTest extends ExamIntegrationTest {
         assertThat(first.status(id).status()).isEqualTo(State.RUNNING);
 
         jdbc.update("update task_gen_jobs set heartbeat_at = ? where id = ?",
-                java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(180)), id);
+                java.sql.Timestamp.from(java.time.Instant.now().minus(TaskGenJobService.STALE_AFTER).minusSeconds(60)), id);
         second.tick();
         await(() -> second.status(id).status() == State.DONE);
 
@@ -248,6 +248,66 @@ class TaskGenQueueTest extends ExamIntegrationTest {
         Thread.sleep(300);
         assertThat(second.status(id).status()).isEqualTo(State.DONE);
         assertThat(second.status(id).error()).isNull();
+    }
+
+    @Test
+    @DisplayName("heartbeat 가 끊겨 다른 워커가 이어 받으면 옛 워커는 저장하지 않아 과제가 한 번만 저장된다")
+    void twoWorkersSaveOnce() throws Exception {
+        String env = uniqueEnv();
+        CountDownLatch gate = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger saved = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger lost = new java.util.concurrent.atomic.AtomicInteger();
+        // 저장 직전의 확인(TaskGeneratorService 가 하는 것)을 흉내 낸다
+        org.mockito.stubbing.Answer<TaskGeneratorService.Outcome> answer = inv -> {
+            gate.await(10, TimeUnit.SECONDS);
+            if (!JobCallService.current().mayStore()) {
+                lost.incrementAndGet();
+                throw new com.pair.domain.taskgen.exception.JobLostException("넘어감");
+            }
+            return outcome("once-" + saved.incrementAndGet());
+        };
+        DevTaskGeneratorService dev1 = mock(DevTaskGeneratorService.class);
+        DevTaskGeneratorService dev2 = mock(DevTaskGeneratorService.class);
+        when(dev1.generate(any(), anyLong(), any())).thenAnswer(answer);
+        when(dev2.generate(any(), anyLong(), any())).thenAnswer(answer);
+        TaskGenJobService first = service(dev1, env, 1, true);
+        TaskGenJobService second = service(dev2, env, 1, true);
+
+        String id = first.start(form("twice"), 1L);
+        first.tick();
+        await(() -> first.status(id).status() == State.RUNNING);
+        jdbc.update("update task_gen_jobs set heartbeat_at = ? where id = ?", java.sql.Timestamp.from(java.time.Instant.now().minus(TaskGenJobService.STALE_AFTER).minusSeconds(60)), id);
+        second.tick();
+        await(() -> second.status(id).status() == State.RUNNING);
+        gate.countDown();
+        await(() -> second.status(id).status() == State.DONE);
+        await(() -> lost.get() == 1);
+
+        assertThat(saved.get()).as("과제는 한 번만 저장").isEqualTo(1);
+        assertThat(second.status(id).taskCode()).isEqualTo("once-1");
+        assertThat(second.status(id).error()).isNull();
+    }
+
+    @Test
+    @DisplayName("이미 과제가 저장된 작업(task_code 있음)은 다시 저장하지 않는다")
+    void doesNotStoreAgainWhenTaskCodeExists() throws Exception {
+        DevTaskGeneratorService dev = mock(DevTaskGeneratorService.class);
+        java.util.concurrent.atomic.AtomicBoolean mayStore = new java.util.concurrent.atomic.AtomicBoolean(true);
+        CountDownLatch gate = new CountDownLatch(1);
+        when(dev.generate(any(), anyLong(), any())).thenAnswer(inv -> {
+            gate.await(10, TimeUnit.SECONDS);
+            mayStore.set(JobCallService.current().mayStore());
+            return outcome("x-" + UUID.randomUUID().toString().substring(0, 8));
+        });
+        TaskGenJobService s = service(dev, uniqueEnv(), 1, true);
+        String id = s.start(form("coded"), 1L);
+        s.tick();
+        await(() -> s.status(id).status() == State.RUNNING);
+        jdbc.update("update task_gen_jobs set task_code = 'already' where id = ?", id);
+        gate.countDown();
+        await(() -> s.status(id).status() == State.DONE || s.status(id).status() == State.FAILED);
+
+        assertThat(mayStore.get()).isFalse();
     }
 
     @Test
@@ -324,6 +384,26 @@ class TaskGenQueueTest extends ExamIntegrationTest {
         assertThat(s.status(waiting).status()).isEqualTo(State.CANCELED);
         gate.countDown();
         await(() -> s.status(running).status() == State.DONE);
+    }
+
+    @Test
+    @DisplayName("작업 응답에 비용 상한(costCapUsd)이 직군·시간·즉시/배치·번역 허용치대로 나가고, 폼을 읽을 수 없으면 null")
+    void costCapInStatus() {
+        var caps = java.util.Map.of("dev", 0.8, "biz-20", 0.6, "biz-40", 0.8, "biz-60", 1.0, "translate", 0.5);
+        var props = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.5, null, null, caps);
+        TaskGenJobService s = service(mock(DevTaskGeneratorService.class), uniqueEnv(), 5, false).withProps(props);
+        String devNow = s.start(form("cap-dev"), 1L);
+        String devBatch = s.start(form("cap-dev-b"), 1L, "BATCH", 3, null);
+        String biz20 = s.start(new TaskGenRequest("BIZ", "cap-biz", "함정", "SELF", 20, List.of("usage")), 1L);
+        String biz40Batch = s.start(new TaskGenRequest("BIZ", "cap-biz", "함정", "SELF", 40, List.of("usage")), 1L, "BATCH", 3, null);
+
+        assertThat(s.status(devNow).costCapUsd()).isCloseTo(0.8 * 2 + 0.5, org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(s.status(devBatch).costCapUsd()).isCloseTo(1.3, org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(s.status(biz20).costCapUsd()).isCloseTo(1.2, org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(s.status(biz40Batch).costCapUsd()).isCloseTo(0.8, org.assertj.core.data.Offset.offset(1e-9));
+
+        jdbc.update("update task_gen_jobs set form = 'not json' where id = ?", devNow);
+        assertThat(s.status(devNow).costCapUsd()).isNull();
     }
 
     @Test

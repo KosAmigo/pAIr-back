@@ -37,6 +37,9 @@ class VisionServerRequestIntegrationTest extends ExamIntegrationTest {
     @Autowired VisionServerRequestService requests;
     @Autowired VisionServerRequestRepository requestRecords;
     @Autowired ExamSessionRepository sessionRecords;
+    @Autowired com.pair.domain.auth.repository.AuthAccountRepository accountRecords;
+    @Autowired com.pair.domain.notification.repository.NotificationRepository notificationRecords;
+    @Autowired com.pair.domain.exam.service.VisionReadyAppNoticeService appNotice;
     @Autowired com.pair.domain.task.repository.TaskRepository taskRecords;
     @Autowired com.pair.domain.task.repository.TaskFileRepository taskFiles;
     @Autowired com.pair.domain.task.repository.TaskQuestionRepository taskQuestions;
@@ -162,5 +165,30 @@ class VisionServerRequestIntegrationTest extends ExamIntegrationTest {
     void otherCompanyNotFound() throws Exception {
         long id = create(true);
         mvc.perform(as(get("/api/console/sessions/" + id + "/vision-server-request"), "MANAGER", 999L)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("앱 알림: 그 회사의 매니저·감독관에게만, 자동은 회차당 한 번이고 다시 알리기는 새로 만든다")
+    void appNoticeRecipientsAndDedupe() throws Exception {
+        notificationRecords.deleteAll();
+        var manager = accountRecords.save(new com.pair.domain.auth.entity.AuthAccount("notice-mgr@pair.test", "매니저", "x",
+                com.pair.global.security.CurrentUser.Role.MANAGER, COMPANY));
+        var proctor = accountRecords.save(new com.pair.domain.auth.entity.AuthAccount("notice-proc@pair.test", "감독관", "x",
+                com.pair.global.security.CurrentUser.Role.PROCTOR, COMPANY));
+        var otherCompany = accountRecords.save(new com.pair.domain.auth.entity.AuthAccount("notice-other@pair.test", "타사", "x",
+                com.pair.global.security.CurrentUser.Role.MANAGER, COMPANY + 1));
+        long id = create(true);
+
+        assertThat(appNotice.notifySession(id, true)).isEqualTo(2);
+        assertThat(appNotice.notifySession(id, true)).isZero();
+        assertThat(notificationRecords.countByUserIdAndReadAtIsNull(manager.getId())).isEqualTo(1);
+        assertThat(notificationRecords.countByUserIdAndReadAtIsNull(proctor.getId())).isEqualTo(1);
+        assertThat(notificationRecords.countByUserIdAndReadAtIsNull(otherCompany.getId())).isZero();
+
+        assertThat(appNotice.notifySession(id, false)).isEqualTo(2);
+        assertThat(notificationRecords.countByUserIdAndReadAtIsNull(manager.getId())).isEqualTo(2);
+        var latest = notificationRecords.findRecent(manager.getId(), org.springframework.data.domain.PageRequest.of(0, 1)).getFirst();
+        assertThat(latest.getLink()).isEqualTo("/console/sessions/" + id);
+        assertThat(latest.getBody()).contains("감독 회차");
     }
 }

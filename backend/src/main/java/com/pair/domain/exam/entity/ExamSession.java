@@ -34,6 +34,40 @@ public class ExamSession {
     /** 채점 방식. BATCH: Batch API(비용 절반, 최대 10분 늦게), IMMEDIATE: 바로 호출(결과가 빠르고 정가) */
     public enum ScoringMode { BATCH, IMMEDIATE }
 
+    /**
+     * 빠른 구성의 중점. competencies 는 채점 rubric 의 역량 key (과제 settings.competencies 와 같은 값).
+     * 균형(BALANCE)은 선호하는 역량이 없다
+     */
+    public enum Focus {
+        BALANCE("균형", "전반적인 AI 협업 능력", List.of()),
+        VERIFY("검증", "AI 답을 그대로 믿지 않고 확인하는 사람", List.of("control", "delegation")),
+        DECOMPOSE("분해", "큰 일을 나눠 차근차근 푸는 사람", List.of("decomposition", "usage")),
+        JUDGE("판단", "맡길 일과 직접 할 일을 가려내는 사람", List.of("delegation", "control")),
+        DELIVER("완성", "끝까지 돌아가는 결과물을 만드는 사람", List.of("delivery", "usage"));
+
+        private final String label;
+        private final String description;
+        private final List<String> competencies;
+
+        Focus(String label, String description, List<String> competencies) {
+            this.label = label;
+            this.description = description;
+            this.competencies = competencies;
+        }
+
+        public String label() {
+            return label;
+        }
+
+        public String description() {
+            return description;
+        }
+
+        public List<String> competencies() {
+            return competencies;
+        }
+    }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "session_id")
@@ -63,6 +97,11 @@ public class ExamSession {
     @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.STRING)
     @Column(name = "scoring_mode", nullable = false, length = 10)
     private ScoringMode scoringMode = ScoringMode.BATCH;
+
+    /** 빠른 구성에서 고른 중점. 직접 골라 만든 회차는 null */
+    @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.STRING)
+    @Column(length = 16)
+    private Focus focus;
 
     /** 만든 회원 (같은 회사 MANAGER 또는 관리자) */
     @Column(name = "created_by", nullable = false)
@@ -134,12 +173,21 @@ public class ExamSession {
         this.participantsCsvKey = key;
     }
 
+    /** 업로드한 대상자 원본 파일을 지운 뒤 키를 비운다 */
+    public void clearParticipantsCsv() {
+        this.participantsCsvKey = null;
+    }
+
     public void changeServerVision(boolean enabled) {
         this.serverVision = enabled;
     }
 
     public void changeScoringMode(ScoringMode mode) {
         this.scoringMode = mode;
+    }
+
+    public void changeFocus(Focus focus) {
+        this.focus = focus;
     }
 
     public List<Long> getTaskIds() {

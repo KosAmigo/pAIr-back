@@ -10,6 +10,7 @@ import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.Map;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -25,6 +26,7 @@ import com.pair.global.config.PairProperties;
  * 샌드박스 서버가 꽉 찼거나(503) 닿지 않으면 {@link SandboxRunner.BusyException} 으로 바꿔 던진다. 화면에는 같은 503 안내가 나간다.
  */
 @Component
+@Slf4j
 @ConditionalOnProperty(prefix = "pair.run", name = "mode", havingValue = "remote")
 public class RemoteDockerRunner implements CodeRunner {
 
@@ -36,6 +38,7 @@ public class RemoteDockerRunner implements CodeRunner {
     private final String baseUrl;
     private final String token;
     private final Duration requestTimeout;
+    private volatile Map<String, String> serverVersions;
 
     public RemoteDockerRunner(PairProperties props) {
         PairProperties.Run run = props.run();
@@ -59,6 +62,33 @@ public class RemoteDockerRunner implements CodeRunner {
     @Override
     public BuildResult build(Map<String, String> sources) {
         return post("/internal/build", sources, BuildResult.class);
+    }
+
+    /** 운영 샌드박스 서버의 언어 버전(GET /internal/version). 한 번 읽으면 기억하고, 못 읽으면 빈 맵 */
+    @Override
+    @SuppressWarnings("unchecked")
+    public Map<String, String> versions() {
+        Map<String, String> known = serverVersions;
+        if (known != null) return known;
+        try {
+            HttpRequest req = HttpRequest.newBuilder(URI.create(baseUrl + "/internal/version"))
+                    .timeout(Duration.ofSeconds(40))
+                    .header("Authorization", "Bearer " + token)
+                    .GET().build();
+            HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (res.statusCode() != 200) {
+                log.warn("샌드박스 서버의 언어 버전을 읽지 못했습니다 ({})", res.statusCode());
+                return Map.of();
+            }
+            serverVersions = Map.copyOf(mapper.readValue(res.body(), Map.class));
+            return serverVersions;
+        } catch (IOException e) {
+            log.warn("샌드박스 서버의 언어 버전을 읽지 못했습니다: {}", e.getMessage());
+            return Map.of();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Map.of();
+        }
     }
 
     private <T> T post(String path, Map<String, String> sources, Class<T> type) {

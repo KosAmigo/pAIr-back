@@ -47,6 +47,7 @@ class WithdrawnRecordPurgeServiceTest extends BearerIntegrationTest {
     @Autowired RatingService ratings;
     @Autowired RatingEventRepository events;
     @Autowired WithdrawnRecordPurgeService purge;
+    @Autowired AttemptContentPurgeService content;
     @Autowired JdbcTemplate jdbc;
     @Autowired ObjectMapper json;
 
@@ -150,10 +151,10 @@ class WithdrawnRecordPurgeServiceTest extends BearerIntegrationTest {
 
     @Test
     void scrubKeepsOnlyScoresAndMeta() throws Exception {
-        JsonNode out = json.readTree(purge.scrub(REPORT));
+        JsonNode out = json.readTree(content.scrub(REPORT));
 
         assertThat(out.fieldNames()).toIterable().containsExactlyInAnyOrder("version", "total", "max", "taskTitle", "startedAt", "items", "purged");
-        assertThat(purge.scrub(purge.scrub(REPORT))).isEqualTo(purge.scrub(REPORT)); // 두 번 비워도 같다
-        assertThat(purge.scrub("not json")).isEqualTo("{\"purged\":true}");
+        assertThat(content.scrub(content.scrub(REPORT))).isEqualTo(content.scrub(REPORT)); // 두 번 비워도 같다
+        assertThat(content.scrub("not json")).isEqualTo("{\"purged\":true}");
     }
 }

@@ -22,6 +22,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.pair.global.security.InviteTokenService;
 import com.pair.domain.auth.repository.AuthAccountRepository;
 import com.pair.domain.auth.service.AuthService;
+import com.pair.domain.auth.service.UserConsentService;
 import com.pair.global.error.ConflictException;
 import com.pair.global.security.CurrentUser;
 import com.pair.domain.auth.service.EmailVerificationService;
@@ -39,12 +40,13 @@ public class CompanyInviteService {
     private final CompanyAccountMailService mailer;
     private final EmailVerificationService emailVerification;
     private final AuthService auth;
+    private final UserConsentService consents;
     private final TransactionTemplate tx;
     private final String inviteBaseUrl;
 
     public CompanyInviteService(CompanyInviteRepository invites, CompanyRepository companies, AuthAccountRepository accounts,
             CorporateAccountService corporateAccounts, CompanyAccountMailService mailer, EmailVerificationService emailVerification,
-            AuthService auth, TransactionTemplate tx, @Value("${pair.company.invite-url:https://localhost:5173/company-invite}") String inviteBaseUrl) {
+            AuthService auth, UserConsentService consents, TransactionTemplate tx, @Value("${pair.company.invite-url:https://localhost:5173/company-invite}") String inviteBaseUrl) {
         this.invites = invites;
         this.companies = companies;
         this.accounts = accounts;
@@ -52,6 +54,7 @@ public class CompanyInviteService {
         this.mailer = mailer;
         this.emailVerification = emailVerification;
         this.auth = auth;
+        this.consents = consents;
         this.tx = tx;
         this.inviteBaseUrl = inviteBaseUrl;
     }
@@ -120,6 +123,7 @@ public class CompanyInviteService {
             throw new EmailVerificationException(result.message());
         }
         var account = corporateAccounts.signupProctor(invite.getEmail(), request.name(), request.password(), invite.getCompanyId());
+        consents.record(account.getId(), request.termsVersion(), request.privacyVersion());
         invite.accept(account.getId(), Instant.now());
         return auth.login(new com.pair.domain.auth.dto.LoginRequest(invite.getEmail(), request.password()));
     }
