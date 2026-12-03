@@ -57,7 +57,10 @@ public class VisionServerService {
     private Instant discoveredAt = Instant.MIN;
     private boolean stopping;
     private Instant stoppingSince;
+    /** Pod 상태 조회·종료 요청 실패처럼 Pod 가 있어도 의미 있는 오류 */
     private String lastError;
+    /** 켜기(Pod 만들기) 실패. 같은 이름의 Pod 가 나타나면 더 이상 맞지 않아 지운다 */
+    private String startError;
     private Instant idleSince;
     private boolean everReady;
     private Boolean lastProbe;
@@ -80,6 +83,7 @@ public class VisionServerService {
         refresh(now, true);
         if (pod == null && lastError != null && !lastError.startsWith(DISCOVERY_FAILED)) lastError = null;
         if (pod == null && lastError == null) {
+            startError = null;
             try {
                 Pod created = runpod.create(props.gpuIds(), props.callbackUrl());
                 adopt(created, now);
@@ -88,7 +92,7 @@ public class VisionServerService {
                 lastProbe = null;
                 stopping = false;
             } catch (RunPodException e) {
-                lastError = e.getMessage();
+                startError = e.getMessage();
                 log.warn("추론 서버 켜기 실패: {}", e.logDetail());
             }
         }
@@ -103,6 +107,7 @@ public class VisionServerService {
         if (pod != null && !stopping && active > 0 && !force) throw new VisionServerBusyException(active);
         if (pod == null) {
             lastError = null;
+            startError = null;
         } else if (!stopping) {
             terminate(now, "관리자 요청" + (force ? "(강제)" : ""));
         }
@@ -148,6 +153,7 @@ public class VisionServerService {
         podId = p.id();
         pod = p;
         fetchedAt = now;
+        startError = null;
     }
 
     private void clearPod() {
@@ -158,6 +164,7 @@ public class VisionServerService {
         idleSince = null;
         everReady = false;
         lastProbe = null;
+        startError = null;
         if (lastError == null || !lastError.startsWith(DISCOVERY_FAILED)) lastError = null;
     }
 
@@ -219,7 +226,8 @@ public class VisionServerService {
 
     private VisionServerStatusResponse build(Instant now, long active) {
         if (pod == null) {
-            return new VisionServerStatusResponse(lastError == null ? State.OFF : State.ERROR, lastError, null, 0, null, null, null, active, null, null);
+            String error = lastError != null ? lastError : startError;
+            return new VisionServerStatusResponse(error == null ? State.OFF : State.ERROR, error, null, 0, null, null, null, active, null, null);
         }
         Instant startedAt = pod.startedAt() != null ? pod.startedAt() : pod.createdAt();
         long uptime = startedAt == null ? 0 : Math.max(0, Duration.between(startedAt, now).getSeconds());
