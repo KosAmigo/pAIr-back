@@ -136,7 +136,10 @@ final class DevCheckService {
                     long w = runs.wrongRuns().stream().mapToLong(x -> x.result().millis()).max().orElse(0);
                     String detail = "시작 " + sec(a) + "초, 시작+숨은 " + sec(b) + "초, 정답+숨은 " + sec(c) + "초"
                             + (runs.wrongRuns().isEmpty() ? "" : ", 오답+숨은 최대 " + sec(w) + "초");
-                    return Math.max(Math.max(a, b), Math.max(c, w)) < TIME_LIMIT_MS ? ok(detail) : fail(detail);
+                    if (Math.max(Math.max(a, b), Math.max(c, w)) < TIME_LIMIT_MS) return ok(detail);
+                    // 느린 실행이 시작 코드(시작, 시작+숨은)뿐이면 시작 코드를, 정답 쪽(정답, 오답)뿐이면 정답 쪽을, 둘 다면 둘 다 다시 만든다
+                    boolean startSlow = Math.max(a, b) >= TIME_LIMIT_MS, answerSlow = Math.max(c, w) >= TIME_LIMIT_MS;
+                    return fail(detail).withStages(startSlow && answerSlow ? new String[] {"CODE", "ANSWER"} : startSlow ? new String[] {"CODE"} : new String[] {"ANSWER"});
                 }),
                 checkOwnLevel(AMOUNT, d -> amount(d, form == null ? 60 : form.minutes())),
                 check(FOLLOW_UP, DevCheckService::followUp),
@@ -157,6 +160,17 @@ final class DevCheckService {
                     if (!runs.formatOk()) return skipped();
                     return hiddenFlaws(d, runs);
                 }));
+    }
+
+    /**
+     * 출력 비교형 Draft 의 검사 목록: 실행 없이 보는 글·분량·후속 질문·판단 지점 검사 + 출력 비교형 실행 검사(OutputCheckService, 규칙 문서 6절).
+     * 테스트형의 실행 검사(공개·숨은 테스트)는 쓰지 않는다
+     */
+    static List<GenCheckService<DevDraftDto>> forOutputDraft(CodeRunner runner, DevDraftDto draft, TaskGenRequest form) {
+        java.util.Set<String> keep = java.util.Set.of(NO_HINT, AMOUNT, FOLLOW_UP, JUDGMENT);
+        List<GenCheckService<DevDraftDto>> out = new ArrayList<>(forDraft(null, draft, form, null).stream().filter(c -> keep.contains(c.name())).toList());
+        out.addAll(OutputCheckService.checks(runner, draft));
+        return out;
     }
 
     /**
@@ -399,7 +413,9 @@ final class DevCheckService {
         String q = d.taskFollowUp();
         if (q == null || q.isBlank()) return fail("이 과제의 함정에 맞춘 후속 질문(taskFollowUp)이 비어 있습니다.");
         List<String> all = new ArrayList<>(GenTextService.hits(d.trapKeywords(), q));
-        List<String> names = GenTextService.testNames(d.hiddenTests()).stream().filter(n -> n.length() >= MIN_FOLLOW_UP_TEST_NAME).toList();
+        List<String> hidden = d.outputTask() ? nz(d.cases()).stream().filter(c -> c != null && c.name() != null && !c.sample()).map(com.pair.domain.taskgen.dto.OutputCaseDto::name).toList()
+                : GenTextService.testNames(d.hiddenTests());
+        List<String> names = hidden.stream().filter(n -> n.length() >= MIN_FOLLOW_UP_TEST_NAME).toList();
         all.addAll(GenTextService.hits(names, q));
         if (!all.isEmpty()) {
             return fail("후속 질문에 정답을 드러내는 말이 있습니다: " + all.stream().map(h -> "'" + h + "'").toList()
@@ -417,7 +433,7 @@ final class DevCheckService {
     }
 
     /** 결과마다 등급이 다른 검사(body 가 돌려준 결과의 level 을 그대로 쓴다). 예외로 실패하면 fail */
-    private static GenCheckService<DevDraftDto> checkOwnLevel(String name, Function<DevDraftDto, GenCheckResultDto> body) {
+    static GenCheckService<DevDraftDto> checkOwnLevel(String name, Function<DevDraftDto, GenCheckResultDto> body) {
         return new GenCheckService<>() {
             @Override
             public String name() {
@@ -432,7 +448,7 @@ final class DevCheckService {
         };
     }
 
-    private static GenCheckService<DevDraftDto> check(String name, Function<DevDraftDto, GenCheckResultDto> body) {
+    static GenCheckService<DevDraftDto> check(String name, Function<DevDraftDto, GenCheckResultDto> body) {
         return new GenCheckService<>() {
             @Override
             public String name() {

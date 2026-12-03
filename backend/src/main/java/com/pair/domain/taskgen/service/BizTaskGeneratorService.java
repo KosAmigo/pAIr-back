@@ -155,7 +155,9 @@ public class BizTaskGeneratorService extends TaskGeneratorService<BizDraftDto> {
 
     @Override
     protected List<GenCheckService<BizDraftDto>> checks(TaskGenRequest form, BizDraftDto draft) {
-        return BizCheckService.forDraft(pdf, countedSolver(TaskGeneratorService::recordUsage), props.solverModel(), draft, form.minutes(), false);
+        var all = BizCheckService.forDraft(pdf, countedSolver(TaskGeneratorService::recordUsage), props.solverModel(), draft, form.minutes(), false);
+        // 단계형은 설계도 정규화가 함정 근거·사례 근거를 사실 목록에 넣고, 작성 직후 '사실·예가 글에 그대로 들어감'이 같은 것을 본다: 같은 실패 이유를 두 번 내지 않는다
+        return props.staged() ? all.stream().filter(c -> !c.name().equals(BizCheckService.TRAP)).toList() : all;
     }
 
     /** 풀이 검사 호출의 토큰을 report 에 남기도록 감싼다 */

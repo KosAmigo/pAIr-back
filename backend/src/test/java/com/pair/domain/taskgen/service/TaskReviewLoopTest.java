@@ -29,7 +29,7 @@ import org.junit.jupiter.api.Test;
  */
 class TaskReviewLoopTest {
 
-    private static final TaskGenProperties PROPS = new TaskGenProperties(null, null, null, null, null);
+    private static final TaskGenProperties PROPS = TaskGenFixtures.budgetProps(null);
     private static final TaskGenRequest FORM = TaskGenFixtures.form();
     private static final String BAD = "원인을 찾아 고치세요.";
     private static final String OK = "금액을 확인하세요.";
@@ -297,7 +297,8 @@ class TaskReviewLoopTest {
         @SuppressWarnings("unchecked")
         var regens = (List<Map<String, Object>>) gatesReport(h).get("regenerations");
         assertThat(regens).extracting(m -> m.get("kind")).containsExactly("stages", "stages", "blueprint");
-        assertThat(regens.getFirst()).containsKey("stages").containsKey("because");
+        assertThat(regens.getFirst()).containsKey("stages").containsKey("because").containsKey("seconds").containsKey("costUsd");
+        assertThat(regens).allSatisfy(m -> assertThat(((Number) m.get("costUsd")).doubleValue()).isGreaterThanOrEqualTo(0));
         assertThat(gatesReport(h).get("budget")).isEqualTo(Map.of("textRegens", 2, "maxTextRegens", 2, "testRegens", 0, "maxTestRegens", 2, "stageRegens", 2, "restarts", 1, "maxRestarts", 1));
         // 답 노출이 먼저 걸리면 나머지 AI 관문은 그 라운드에 돌지 않는다: 시도마다 관문 호출은 1번뿐
         assertThat(calls(ai, ReviewResultDto.class)).isEqualTo(4);
@@ -305,6 +306,34 @@ class TaskReviewLoopTest {
         @SuppressWarnings("unchecked")
         var rounds = (List<Map<String, Object>>) gatesReport(h).get("rounds");
         assertThat(rounds).allSatisfy(r -> assertThat((List<?>) r.get("gates")).hasSize(1));
+    }
+
+    @Test
+    @DisplayName("같은 실패 반복: 다시 만든 뒤에도 같은 검사가 같은 이유로 실패하면 남은 예산을 쓰지 않고 이유와 함께 실패로 저장한다(기본 2번)")
+    void sameFailureStopsEarly() {
+        var run = new FakeRun(List.of(draft("EXEC"), draft("EXEC"), draft(OK)));
+        var h = new Harness(ai(CLEAN), run, "EXEC", new TaskGenProperties(null, null, null, null, null));
+        var o = h.generate(FORM, 1, s -> {});
+
+        assertThat(run.redos).hasSize(1);
+        assertThat(o.passed()).isFalse();
+        assertThat(o.attempts()).isEqualTo(2);
+        assertThat(h.report.checks()).anyMatch(c -> c.name().equals(TaskGeneratorService.SAME_FAIL_CHECK) && !c.ok() && c.detail().contains("시험 실행 검사"));
+        @SuppressWarnings("unchecked")
+        var budget = (Map<String, Object>) gatesReport(h).get("budget");
+        assertThat(budget).containsKey("sameFailStopped");
+    }
+
+    @Test
+    @DisplayName("같은 실패 반복이 아니면(실행 검사는 고쳐지고 답 노출이 새로 걸림) 예산 안에서 계속 다시 만든다")
+    void changedFailureKeepsGoing() {
+        var run = new FakeRun(List.of(draft("EXEC"), draft(BAD), draft(OK)));
+        var h = new Harness(ai(found(m5()), CLEAN), run, "EXEC", new TaskGenProperties(null, null, null, null, null));
+        var o = h.generate(FORM, 1, s -> {});
+
+        assertThat(run.redos).hasSize(2);
+        assertThat(o.passed()).isTrue();
+        assertThat(h.report.checks()).noneMatch(c -> c.name().equals(TaskGeneratorService.SAME_FAIL_CHECK));
     }
 
     @Test
@@ -344,7 +373,7 @@ class TaskReviewLoopTest {
     void stopsAtCostCap() {
         var ai = leakyAi(false);
         var run = new FakeRun(List.of(draft(BAD)));
-        var tiny = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.00001, null);
+        var tiny = TaskGenFixtures.budgetProps(0.00001);
         var h = new Harness(ai, run, null, tiny);
         var o = h.generate(FORM, 1, s -> {});
 
@@ -391,7 +420,7 @@ class TaskReviewLoopTest {
                 return List.of("ANSWER");
             }
         };
-        var cap = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.6, null);
+        var cap = TaskGenFixtures.budgetProps(0.6);
         var h = new Harness(ai, run, null, cap);
         var o = h.generate(FORM, 1, s -> {});
 
@@ -598,7 +627,7 @@ class TaskReviewLoopTest {
         qs.set(0, new BizQuestionsDto.Question("Q1", "Q1. 배정 후보는?", List.of("여름만", "둘 다", "보류", "새봄이 낫다는 설명 문장이 붙은 보기")));
         var shortened = new BizQuestionsDto(qs);
         assertThat(BizQuestionService.check(b, shortened).ok()).isTrue();
-        var q1 = BizQuestionService.assemble(b, shortened, null).getFirst();
+        var q1 = BizQuestionService.assemble(b, shortened, null, null).getFirst();
         assertThat(q1.choices()).extracting(BizDraftDto.Choice::content).containsExactlyInAnyOrderElementsOf(b.cases().getFirst().choices());
         assertThat(q1.choices()).filteredOn(BizDraftDto.Choice::correct).extracting(BizDraftDto.Choice::content).containsExactly(b.cases().getFirst().expected());
         String in = BizQuestionService.input(b, "글", "");
@@ -654,8 +683,8 @@ class TaskReviewLoopTest {
                 new BizQuestionsDto.Question("Q1", "Q1. 배정 후보는?", List.of("여름만 후보", "새봄만 후보", "둘 다 후보", "둘 다 보류")),
                 new BizQuestionsDto.Question("Q2", "Q2. 변화율은?", List.of())));
         var answer = new com.pair.domain.taskgen.dto.BizAnswerDto("## 필수 항목", List.of(
-                new com.pair.domain.taskgen.dto.BizAnswerDto.Key("Q2", List.of("25%", "25.0 퍼센트"), "1", List.of(), List.of())));
-        var qs = BizQuestionService.assemble(withJudgment, questions, answer);
+                new com.pair.domain.taskgen.dto.BizAnswerDto.Key("Q2", List.of("25%", "25.0 퍼센트"), "1", List.of())));
+        var qs = BizQuestionService.assemble(withJudgment, questions, answer, null);
 
         assertThat(qs).hasSize(2);
         assertThat(qs.get(0).choices()).filteredOn(BizDraftDto.Choice::correct).extracting(BizDraftDto.Choice::content)
@@ -677,7 +706,7 @@ class TaskReviewLoopTest {
         BlueprintDto bp = new BlueprintDto(b.title(), b.summary(), b.code(), b.category(), b.competencies(), b.scenario(), b.api(), b.facts(), b.examples(), b.flaws(),
                 b.judgments(), b.trapKeywords(), b.conclusion(), b.tables(), b.figures(), b.docs(), b.questionPlan(), List.of(conclusion));
         var qs = BizQuestionService.assemble(bp, new BizQuestionsDto(List.of(new BizQuestionsDto.Question("Q1", "Q1. 목표 달성 여부는?", choices))),
-                new com.pair.domain.taskgen.dto.BizAnswerDto("c", List.of()));
+                new com.pair.domain.taskgen.dto.BizAnswerDto("c", List.of()), null);
 
         assertThat(qs).hasSize(1);
         assertThat(qs.getFirst().choices()).filteredOn(BizDraftDto.Choice::correct).extracting(BizDraftDto.Choice::content).containsExactly(expected);

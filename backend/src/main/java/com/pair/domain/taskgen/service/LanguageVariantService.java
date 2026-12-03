@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -40,9 +41,21 @@ public class LanguageVariantService {
     /** 번역 단계 전체 결과: 언어판들(성공·실패 모두), 사용한 토큰, 건너뛴 이유(건너뛰지 않았으면 null) */
     public record Outcome(List<LanguageVariantDto> variants, List<StageUsageDto> usage, String skipped) {}
 
+    /**
+     * 번역에 쓸 수 있는 예산: remainingUsd = 과제 비용 상한 - 번역 전까지 쓴 비용, cost = 호출 1번의 비용($).
+     * 생성 작업 밖(이미 만든 과제에 언어판 붙이기, 테스트)은 UNLIMITED
+     */
+    public record Budget(double remainingUsd, java.util.function.ToDoubleFunction<StageUsageDto> cost) {
+        public static final Budget UNLIMITED = new Budget(Double.POSITIVE_INFINITY, u -> 0);
+    }
+
+    static final String CAP_PROBLEM = "비용 상한";
+
     private final TranslationService translation;
     private final TaskGenRunService run;
     private final TaskGenTranslateProperties cfg;
+    /** 출력 비교형 언어판의 Main 을 명령 목록으로 만든다(상태 없음) */
+    private final OutputMainService mains = new OutputMainService();
 
     public LanguageVariantService(TranslationService translation, TaskGenRunService run, TaskGenTranslateProperties cfg) {
         this.translation = translation;
@@ -67,20 +80,66 @@ public class LanguageVariantService {
         return run.multiLanguage() ? null : "pair.run.mode 가 local 이라 Python·C++ 를 실행할 수 없어 번역을 건너뜀(docker 또는 remote 필요)";
     }
 
-    /** Java 원본 draft(모든 검사 통과)를 Python·C++ 로 번역하고 검사한다. onStep 으로 진행 상황을 알린다 */
+    /** 예산 제한 없이 번역한다(이미 만든 과제에 언어판 붙이기) */
     public Outcome generate(TaskGenRequest form, DevDraftDto java, Consumer<GenStepDto> onStep) {
+        return generate(form, java, onStep, Budget.UNLIMITED);
+    }
+
+    /**
+     * Java 원본 draft(모든 검사 통과)를 Python·C++ 로 번역하고 검사한다. onStep 으로 진행 상황을 알린다.
+     * 번역 호출 전마다 budget 에서 남은 돈을 보고, 다음 번역 어림 비용이 넘으면 그 언어를 실패로 처리한다(번역을 건너뛰지 않는다)
+     */
+    public Outcome generate(TaskGenRequest form, DevDraftDto java, Consumer<GenStepDto> onStep, Budget budget) {
         String why = unavailable();
         if (why != null) return new Outcome(List.of(), List.of(), why);
         CodeRunner runner = run.runner();
-        EquivalenceCheckService.Runs javaRuns = runs(new DevRunService(runner, java));
         List<LanguageVariantDto> variants = new ArrayList<>();
         List<StageUsageDto> usage = new ArrayList<>();
-        for (SourceLanguage target : TARGETS) variants.add(one(form, java, javaRuns, target, runner, onStep, usage));
+        Spend spend = new Spend(budget, cfg.attemptUsd());
+        if (java.outputTask()) { // 출력 비교형: 클래스만 번역하고 Main 은 명령 목록으로 만든다. M8 은 같은 입력 → 같은 출력
+            OutputRunService javaRuns = new OutputRunService(runner, java);
+            for (SourceLanguage target : TARGETS) {
+                variants.add(one(java, target, onStep, usage, spend, fb -> translation.translateOutput(java, target, fb, mains), t -> verifyOutput(javaRuns, t, runner)));
+            }
+            return new Outcome(variants, usage, null);
+        }
+        EquivalenceCheckService.Runs javaRuns = runs(new DevRunService(runner, java));
+        for (SourceLanguage target : TARGETS) {
+            variants.add(one(java, target, onStep, usage, spend, fb -> translation.translate(java, target, fb), t -> verify(form, java, javaRuns, t, runner)));
+        }
         return new Outcome(variants, usage, null);
     }
 
-    private LanguageVariantDto one(TaskGenRequest form, DevDraftDto java, EquivalenceCheckService.Runs javaRuns, SourceLanguage target,
-            CodeRunner runner, Consumer<GenStepDto> onStep, List<StageUsageDto> usage) {
+    /** 번역 단계에서 쓴 돈과 다음 번역 어림(첫 번역은 설정값, 그 뒤는 바로 앞 번역의 실제 비용) */
+    private static final class Spend {
+        private final Budget budget;
+        private double spent;
+        private double next;
+
+        Spend(Budget budget, double firstEstimate) {
+            this.budget = budget;
+            this.next = firstEstimate;
+        }
+
+        /** 다음 번역을 하면 남은 예산을 넘는가 */
+        boolean over() {
+            return spent + next > budget.remainingUsd();
+        }
+
+        void add(StageUsageDto u) {
+            double c = budget.cost().applyAsDouble(u);
+            spent += c;
+            next = c;
+        }
+
+        String detail() {
+            return String.format(java.util.Locale.ROOT, "%s: 번역 전 남은 예산 $%.2f 중 번역에 $%.2f 를 썼고 다음 번역 어림 $%.2f 를 더하면 넘어 번역하지 않음",
+                    CAP_PROBLEM, budget.remainingUsd(), spent, next);
+        }
+    }
+
+    private LanguageVariantDto one(DevDraftDto java, SourceLanguage target, Consumer<GenStepDto> onStep, List<StageUsageDto> usage, Spend spend,
+            Function<String, TranslationService.Translated> translate, Function<DevDraftDto, List<GenCheckResultDto>> verify) {
         String label = LanguageRuleService.label(target);
         List<Map<String, Object>> attemptLog = new ArrayList<>();
         String feedback = "";
@@ -89,19 +148,29 @@ public class LanguageVariantService {
         int maxAttempts = 1 + cfg.maxRetries();
         String previous = null;
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            if (spend.over()) { // 세 언어가 필수라 건너뛰지 않고 이 언어를 실패로 둔다(이 생성 작업이 실패한다)
+                Map<String, Object> stop = new LinkedHashMap<>();
+                stop.put("attempt", attempt);
+                stop.put("stoppedByCap", spend.detail());
+                attemptLog.add(stop);
+                List<String> why = new ArrayList<>(problems);
+                why.add(spend.detail());
+                return new LanguageVariantDto(target.name(), false, attempt - 1, last, why, attemptLog);
+            }
             String progress = label + " " + attempt + "/" + maxAttempts;
             onStep.accept(GenStepDto.of(GenStep.TRANSLATE, STEP_TRANSLATING + ": " + progress + (attempt == 1 ? "" : " (다시 번역)"), progress));
             Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("attempt", attempt);
             boolean translated = false;
             try {
-                TranslationService.Translated t = translation.translate(java, target, feedback);
+                TranslationService.Translated t = translate.apply(feedback);
                 usage.add(t.usage());
+                spend.add(t.usage());
                 entry.put("tokens", t.usage().inputTokens() + "+" + t.usage().outputTokens());
                 entry.put("seconds", t.usage().seconds());
                 last = t.draft();
                 translated = true;
-                List<GenCheckResultDto> failed = verify(form, java, javaRuns, last, runner);
+                List<GenCheckResultDto> failed = verify.apply(last);
                 GenCheckResultDto style = LanguageStyleService.check(java, last);
                 if (!style.ok()) entry.put("warnings", List.of(style.name() + ": " + clip(style.detail())));
                 problems = failed.stream().map(c -> c.name() + ": " + clip(c.detail())).toList();
@@ -157,6 +226,25 @@ public class LanguageVariantService {
         if (!failed.isEmpty() && failed.stream().anyMatch(c -> DevCheckService.FORMAT.equals(c.name()))) return failed;
         EquivalenceCheckService.Runs targetRuns = runs(targetRun);
         EquivalenceCheckService.check(java, javaRuns, target, targetRuns).stream().filter(GenCheckResultDto::needsRegeneration).forEach(failed::add);
+        return failed;
+    }
+
+    /**
+     * 출력 비교형 번역본 하나를 검사한다: (C++) 헤더 선언, 결함·정답 힌트 주석, M8 같은 입력 → 같은 출력(정답은 기대 출력과, 시작 코드는 Java 시작 코드 출력과 줄마다 같음, 재현성, 시간). 다른 풀이·오답은 번역하지 않으므로 검사하지 않는다.
+     * 테스트 이름·입력값·API 모양 비교는 하지 않는다(Main 을 코드로 만들어 API 는 컴파일로 확인). 통과하지 못한 검사를 돌려준다(비면 통과)
+     */
+    List<GenCheckResultDto> verifyOutput(OutputRunService javaRuns, DevDraftDto target, CodeRunner runner) {
+        if (LanguageRuleService.of(target) == SourceLanguage.CPP) {
+            GenCheckResultDto header = CppHeaderService.check(target);
+            if (header.needsRegeneration()) return List.of(header);
+        }
+        List<GenCheckResultDto> failed = new ArrayList<>();
+        for (GenCheckService<DevDraftDto> c : DevCheckService.forDraft(runner, target, null, null)) {
+            if (!DevCheckService.NO_HINT.equals(c.name())) continue;
+            GenCheckResultDto r = c.run(target);
+            if (r.needsRegeneration()) failed.add(r);
+        }
+        EquivalenceCheckService.output(javaRuns, new OutputRunService(runner, target)).stream().filter(GenCheckResultDto::needsRegeneration).forEach(failed::add);
         return failed;
     }
 

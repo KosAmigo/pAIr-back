@@ -79,6 +79,17 @@ final class BizBlueprintService {
         return bad;
     }
 
+    /**
+     * 필요한 CSV(설계도 표) 전체가 맥락 한도의 20% 를 넘으면 문제(M6). 필요한 CSV 내용은 전부 설계도 표에서 오므로 설계도 때 바로 알 수 있다.
+     * 관련 적은 CSV 는 세지 않는다(그 크기는 관련 적은 자료 단계가 맞춘다)
+     */
+    static List<String> csvBudgetProblems(BlueprintDto b, int minutes) {
+        int csvMax = (int) (com.pair.domain.task.dto.AiLimitsDto.forMinutes(minutes).contextChars() * BizCheckService.CSV_SHARE_MAX);
+        int csvTotal = nz(b.tables()).stream().mapToInt(BizLengthService::csvChars).sum();
+        if (csvTotal <= csvMax) return List.of();
+        return List.of("표(CSV) 전체가 약 " + csvTotal + "자로 맥락 한도의 20%(" + csvMax + "자)를 넘습니다. 문항에 필요한 행과 짧은 이름의 칸만 남기세요(머리글·쉼표·줄바꿈도 글자 수에 듭니다)");
+    }
+
     /** 한 문항의 정답 값이 다른 문항의 보기나 문구(구할 값)에 들어 있으면 그 문항을 풀며 이 문항의 답이 드러난다 */
     static List<String> optionConflicts(BlueprintDto b) {
         List<String> bad = new ArrayList<>();
@@ -187,13 +198,7 @@ final class BizBlueprintService {
             bad.add("사실 문장 " + restated + "개가 CSV 칸 값을 그대로 옮겨 적었습니다(" + MAX_CSV_RESTATED_FACTS + "개까지). 항목별 값은 CSV에만 두고, 문서에는 기준·기록·지난 합계만 쓰세요");
         }
         // 4. 근거·판단·사례로 쓰이지 않는 배경 사실은 적게(사람 행동만 적은 군더더기로 분량을 채우지 않는다)
-        Set<String> used = new LinkedHashSet<>();
-        nz(b.flaws()).forEach(f -> used.add(GenTextService.norm(f.evidence())));
-        nz(b.cases()).forEach(c -> used.add(GenTextService.norm(c.basis())));
-        for (var j : nz(b.judgments())) {
-            used.add(GenTextService.norm(j.basis()));
-            nz(j.options()).forEach(o -> used.add(GenTextService.norm(o.fact())));
-        }
+        Set<String> used = usedFactTexts(b);
         List<BlueprintDto.Fact> background = nz(b.facts()).stream().filter(f -> !"description".equals(f.place()) && !used.contains(GenTextService.norm(f.text()))).toList();
         Set<String> items = itemNames(b);
         long noNumber = background.stream().filter(f -> BizNumbersService.numbers(f.text()).isEmpty() && items.stream().noneMatch(f.text()::contains)).count();
@@ -222,6 +227,18 @@ final class BizBlueprintService {
         return bad;
     }
 
+    /** 근거·판단·사례로 쓰이는 사실 문장(norm). 여기 없는 문서 사실이 배경 사실이다 */
+    static Set<String> usedFactTexts(BlueprintDto b) {
+        Set<String> used = new LinkedHashSet<>();
+        nz(b.flaws()).forEach(f -> used.add(GenTextService.norm(f.evidence())));
+        nz(b.cases()).forEach(c -> used.add(GenTextService.norm(c.basis())));
+        for (var j : nz(b.judgments())) {
+            used.add(GenTextService.norm(j.basis()));
+            nz(j.options()).forEach(o -> used.add(GenTextService.norm(o.fact())));
+        }
+        return used;
+    }
+
     /** CSV 의 글 칸(항목 이름: 사업·주방·모임 이름). 이 이름이 든 배경 사실은 기록 대상이 있는 사실로 본다(기준 문서 5장 "숫자나 항목 이름이 없는 배경 문장") */
     static Set<String> itemNames(BlueprintDto b) {
         Set<String> out = new LinkedHashSet<>();
@@ -239,16 +256,53 @@ final class BizBlueprintService {
         Set<String> trap = new LinkedHashSet<>();
         nz(b.flaws()).forEach(f -> trap.addAll(trapQuestionNames(b, f)));
         Set<String> cells = BizNumbersService.tableNumbers(b);
+        Set<String> criterionCells = criterionColumnNumbers(b);
         List<String> bad = new ArrayList<>();
         for (var c : nz(b.cases())) {
             if (c.judgment() || c.name() == null || trap.contains(c.name())) continue;
             Set<String> docValues = new LinkedHashSet<>(valueNumbers(c.basis()));
-            docValues.removeAll(cells);
+            Set<String> criteria = criterionValues(c.basis());
+            // 기준 말(기준·한도·단가·예산·이상·미만 …) 옆 값은 우연히 CSV 다른 칸과 같아도 문서 값이다(2026-12-02 paid-course: 기준액 4000000원이 한 강좌 매출 칸과 같아 오탐).
+            // 다만 CSV 에 기준·한도 열이 있고 그 열에 같은 값이 있으면 CSV 로 풀리므로 문서 값이 아니다
+            docValues.removeIf(n -> cells.contains(n) && (!criteria.contains(n) || criterionCells.contains(n)));
             if (docValues.isEmpty()) {
                 bad.add("사례 " + c.name() + " 의 근거 문장에 문서에만 있는 값(기준값·한도·단가·지난 합계)이 없습니다. CSV 칸만 읽거나 더하는 문항은 CSV 하나로 풀리니, 문서의 기준값과 CSV 값을 함께 써야 답이 나오게 바꾸세요: " + shorten(c.basis()));
             }
         }
         return bad;
+    }
+
+    /** 기준값을 말하는 낱말: 값 앞(12자 안)에 오거나 값 바로 뒤에 온다 */
+    private static final Pattern CRITERION_BEFORE = Pattern.compile("(기준|한도|상한|하한|단가|예산|목표|심사선|배정액|기준액|요건)[^.]{0,12}$");
+    private static final Pattern CRITERION_AFTER = Pattern.compile("^\\s*(원|%|퍼센트|개|건|명|시간|회|대|곳)?\\s*(이상|이하|미만|초과|까지|이내)");
+    private static final Pattern CRITERION_COLUMN = Pattern.compile("기준|한도|상한|하한|목표|단가|예산");
+
+    /** 기준 말과 붙어 있는 값 숫자("기준액은 4000000원", "80% 미만") */
+    static Set<String> criterionValues(String text) {
+        Set<String> out = new LinkedHashSet<>();
+        if (text == null) return out;
+        String t = BizNumbersService.maskDates(text);
+        Matcher m = VALUE_NUM.matcher(t);
+        while (m.find()) {
+            if (NOT_VALUE.matcher(t.substring(m.end())).find()) continue;
+            if (CRITERION_BEFORE.matcher(t.substring(0, m.start())).find() || CRITERION_AFTER.matcher(t.substring(m.end())).find()) {
+                out.add(new BigDecimal(m.group().replace(",", "")).stripTrailingZeros().toPlainString());
+            }
+        }
+        return out;
+    }
+
+    /** 이름에 기준·한도·목표 같은 말이 든 CSV 열의 숫자(이 열에 있는 기준값은 CSV 하나로 풀린다) */
+    private static Set<String> criterionColumnNumbers(BlueprintDto b) {
+        Set<String> out = new LinkedHashSet<>();
+        for (var t : nz(b.tables())) {
+            List<String> cols = nz(t.columns());
+            for (int i = 0; i < cols.size(); i++) {
+                if (cols.get(i) == null || !CRITERION_COLUMN.matcher(cols.get(i)).find()) continue;
+                for (var row : nz(t.rows())) if (i < row.size()) out.addAll(BizNumbersService.numbers(row.get(i)));
+            }
+        }
+        return out;
     }
 
     private static final Pattern EXCLUDE_VERB =Pattern.compile("제외|뺀|빼고|차감|제하|미포함|포함하지");
@@ -276,13 +330,75 @@ final class BizBlueprintService {
         return bad;
     }
 
-    /** 함정 근거 사실(결함 근거 문장 + 문항 사례의 근거 문장) 3개 이상이 문서 한 곳에만 있으면 그 문서 하나만 붙여도 풀린다 */
-    static final int TRAP_FACTS_SPLIT_MIN = 3;
+    /** 함정 근거 사실(결함 근거 문장 + 문항 사례의 근거 문장) 2개 이상이 문서 한 곳에만 있으면 그 문서 하나만 붙여도 풀린다(기준 M6: 근거는 2개 이상 문서에 나뉨) */
+    static final int TRAP_FACTS_SPLIT_MIN = 2;
 
-    static List<String> trapFactProblems(BlueprintDto b) {
+    /** 함정 근거 문장(정규화): 결함 근거와 판단 아닌 문항 사례의 근거 */
+    private static Set<String> trapSentences(BlueprintDto b) {
         Set<String> trap = new LinkedHashSet<>();
         nz(b.flaws()).forEach(f -> trap.add(GenTextService.norm(f.evidence())));
         nz(b.cases()).stream().filter(c -> !c.judgment()).forEach(c -> trap.add(GenTextService.norm(c.basis())));
+        return trap;
+    }
+
+    /**
+     * 부분 수정이 못 고친 설계도 문제 중 코드가 고칠 수 있는 것을 고친다(내용을 새로 쓰지 않고 자리만 옮긴다).
+     * 함정 사실이 한 문서에 몰림 → 결함 근거 사실 하나를 다른 필요한 문서로 옮김, 필요한 묶음 초과 → 사실 근거가 없는 문서를 관련 적은 자료로 내림.
+     * 고칠 게 없으면 같은 설계도를 돌려준다
+     */
+    static BlueprintDto codeFixed(BlueprintDto b, int minutes) {
+        return trimNeeded(spreadTrapFacts(b), minutes);
+    }
+
+    private static BlueprintDto spreadTrapFacts(BlueprintDto b) {
+        if (trapFactProblems(b).isEmpty()) return b;
+        Set<String> trap = trapSentences(b);
+        String crowded = nz(b.facts()).stream().filter(f -> f.place() != null && trap.contains(GenTextService.norm(f.text()))).map(BlueprintDto.Fact::place).findFirst().orElse(null);
+        List<String> docs = nz(b.docs()).stream().map(BlueprintDto.Doc::path).filter(p -> !p.equals(crowded)).toList();
+        String target = docs.stream().filter(p -> nz(b.neededFiles()).contains(p)).findFirst().orElse(docs.isEmpty() ? null : docs.getFirst());
+        if (crowded == null || target == null) return b;
+        Set<String> evidence = new LinkedHashSet<>();
+        nz(b.flaws()).forEach(f -> evidence.add(GenTextService.norm(f.evidence())));
+        List<BlueprintDto.Fact> facts = new ArrayList<>(b.facts());
+        for (int i = 0; i < facts.size(); i++) {
+            BlueprintDto.Fact f = facts.get(i);
+            if (crowded.equals(f.place()) && evidence.contains(GenTextService.norm(f.text()))) {
+                facts.set(i, new BlueprintDto.Fact(f.text(), target));
+                return b.withPlan(facts, b.docs(), b.neededFiles(), b.fillers());
+            }
+        }
+        return b;
+    }
+
+    /** 필요한 묶음이 상한보다 많으면, 사례 근거·결함 근거·판단 근거 사실이 하나도 없는 문서(표는 항상 쓰임)를 관련 적은 자료로 내린다. 그 문서의 사실은 남는 필요한 문서로 옮긴다 */
+    private static BlueprintDto trimNeeded(BlueprintDto b, int minutes) {
+        int max = BlueprintService.materialRange(true, minutes)[1];
+        List<String> needed = new ArrayList<>(nz(b.neededFiles()));
+        if (needed.size() <= max) return b;
+        Set<String> used = new LinkedHashSet<>(trapSentences(b));
+        nz(b.judgments()).forEach(j -> {
+            used.add(GenTextService.norm(j.basis()));
+            nz(j.options()).forEach(o -> used.add(GenTextService.norm(o.fact())));
+        });
+        List<BlueprintDto.Doc> docs = new ArrayList<>(nz(b.docs()));
+        List<BlueprintDto.Fact> facts = new ArrayList<>(nz(b.facts()));
+        List<BlueprintDto.Filler> fillers = new ArrayList<>(nz(b.fillers()));
+        for (BlueprintDto.Doc d : List.copyOf(docs)) {
+            if (needed.size() <= max) break;
+            if (!needed.contains(d.path()) || docs.size() <= 2) continue;
+            if (facts.stream().anyMatch(f -> d.path().equals(f.place()) && used.contains(GenTextService.norm(f.text())))) continue;
+            String keep = docs.stream().map(BlueprintDto.Doc::path).filter(p -> !p.equals(d.path()) && needed.contains(p)).findFirst().orElse(null);
+            if (keep == null) continue;
+            docs.remove(d);
+            needed.remove(d.path());
+            facts.replaceAll(f -> d.path().equals(f.place()) ? new BlueprintDto.Fact(f.text(), keep) : f);
+            fillers.add(new BlueprintDto.Filler(d.path(), blank(d.role()) ? "일반 업무 문서" : d.role(), false));
+        }
+        return needed.size() > max ? b : b.withPlan(facts, docs, needed, fillers);
+    }
+
+    static List<String> trapFactProblems(BlueprintDto b) {
+        Set<String> trap = trapSentences(b);
         Set<String> places = new LinkedHashSet<>();
         int n = 0;
         for (var f : nz(b.facts())) {

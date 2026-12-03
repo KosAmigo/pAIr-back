@@ -106,6 +106,11 @@ public class BatchClient {
 
     /** ModelClient 의 바로 호출과 같은 스키마(BeanOutputConverter)·옵션을 쓴다. */
     public <T> Req generateReq(String customId, String model, String system, String user, Class<T> type, int maxTokens, String effort) {
+        return generateReq(customId, model, system, user, type, maxTokens, effort, null);
+    }
+
+    /** cacheKey: OpenAI 요청의 prompt_cache_key(Anthropic 요청에는 넣지 않는다) */
+    public <T> Req generateReq(String customId, String model, String system, String user, Class<T> type, int maxTokens, String effort, String cacheKey) {
         BeanOutputConverter<T> converter = new BeanOutputConverter<>(type);
         String schema = converter.getJsonSchema();
         if ("anthropic".equals(vendorOf(model))) {
@@ -134,6 +139,7 @@ public class BatchClient {
         if (system != null && !system.isBlank()) msgs.addObject().put("role", "system").put("content", system);
         msgs.addObject().put("role", "user").put("content", user);
         putOpenAiOptions(b, maxTokens, effort, schema);
+        if (cacheKey != null && !cacheKey.isBlank()) b.put("prompt_cache_key", cacheKey);
         return new Req(customId, b);
     }
 
@@ -328,7 +334,12 @@ public class BatchClient {
     }
 
     /** 배치 결과 하나에서 꺼낸 답. ok=false 면 error 에 이유. */
-    public record Answer(boolean ok, String text, long inputTokens, long outputTokens, long cachedInputTokens, String finishReason, String error) {}
+    public record Answer(boolean ok, String text, long inputTokens, long outputTokens, long cachedInputTokens, long cacheWriteTokens, String finishReason, String error) {
+
+        public Answer(boolean ok, String text, long inputTokens, long outputTokens, long cachedInputTokens, String finishReason, String error) {
+            this(ok, text, inputTokens, outputTokens, cachedInputTokens, 0, finishReason, error);
+        }
+    }
 
     /** Anthropic 결과: 생각 블록 뒤에 오는 마지막 text 블록을 답으로 쓴다(일반 채점과 같음). */
     public static Answer fromAnthropic(JsonNode result) {
@@ -343,7 +354,7 @@ public class BatchClient {
         JsonNode u = msg.path("usage");
         long read = u.path("cache_read_input_tokens").asLong();
         long write = u.path("cache_creation_input_tokens").asLong();
-        return new Answer(true, text, u.path("input_tokens").asLong() + read + write, u.path("output_tokens").asLong(), read,
+        return new Answer(true, text, u.path("input_tokens").asLong() + read + write, u.path("output_tokens").asLong(), read, write,
                 msg.path("stop_reason").asText("none"), null);
     }
 

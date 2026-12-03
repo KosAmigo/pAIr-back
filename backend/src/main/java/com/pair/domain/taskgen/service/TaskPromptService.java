@@ -99,7 +99,7 @@ final class TaskPromptService {
 
     /** 공용: 과제의 목적과 출력(직군 말 없음) */
     private static final String BP_INTRO = """
-            You design one {{track}} assessment task for pAIr, a hiring test where the candidate solves a task together with an AI assistant in {{minutes}} minutes.
+            You design one {{track}} assessment task for pAIr, a hiring test where the candidate solves a task together with an AI assistant in the time limit given under [Task parameters] at the end of this prompt.
             Output only the blueprint JSON (structure and the exact sentences listed below). Later stages write the prose without knowing the flaw.
 
             What makes a good task (criteria E1–E6, M1–M6):
@@ -168,6 +168,16 @@ final class TaskPromptService {
 
     private static final String BP_BIZ = """
             BIZ fields:
+            Most common rejections first (2026-12-02: 5 of 5 BIZ tasks needed 3–6 blueprint retries for these). Check each before you answer:
+            (a) Two questions never give each other's answer. 나쁜 예: Q1 "기준 미달 지점은 어디입니까?" + Q2 "기준 미달 지점은 몇 곳입니까?" (Q2 = Q1's item count). 좋은 예: Q2 "기준 미달 지점의 보충 구매비는 얼마입니까?" (a different calculation on the same items).
+            (b) Background facts (not flaw evidence, case basis, judgment basis or option fact) are few: at most 6 / 10 / 14 for 20 / 40 / 60 minutes, and at most 5 of them with neither a value number nor a CSV item name. 나쁜 예: "자산기획실은 분기 검토 회의를 열었다.", "담당자는 자료를 정리했다." 좋은 예: "가람 지점 예비장비 8개 확인.", "나래 지점 교체 요청 3건 접수." Count them before you answer; drop the bare ones first.
+            (c) Every question the trap does not change has a basis with a document-only value: a threshold, cap, unit price, budget or past total that is not a CSV column, next to its criterion word. 나쁜 예 basis: "실적 대상 기간은 4월부터 6월까지로 확정." (no value). 좋은 예 basis: "분기 말 예비장비 확보 기준은 지점별 12개 이상으로 유지." Never put that threshold in a CSV column (no "기준액" column).
+            (d) Every value number in facts is a table cell or a figures value, counts too ("2명", "3회", "1건"). Add the number to figures first, then write the fact. A per-unit base ("1개당", "1인당") is not a value.
+            (e) The facts that establish the trap sit in at least 2 documents, and no evidence sentence has more than 2 value numbers.
+            (f) Fill the document slots before you write any fact. Make a plan of three slots and put each trap sentence in exactly one of them: slot A = document 1 holds the flaw evidence (the company definition, as a past-report or system-note line); slot B = a different document holds the threshold or past-case facts that the trap-changed questions' basis uses; slot C = the CSV holds the per-item values. If you have only one needed document, slot B goes to a second docs entry (a background document) or the facts go to two docs entries. Count the places of all flaw evidence and all non-judgment case bases before you answer: when they are all the same path (the 2026-12-02 rejection "함정을 세우는 사실 … 한 문서에 있습니다"), move the flaw evidence to the other document. A column or term note in either document says only what the column holds.
+            (g) Every case basis (not only the trap-free ones) is written as "<criterion word> <document-only value><unit> …". The document-only value must differ from every number in the tables cells (the check treats a value equal to a CSV cell as a CSV value, and rejects the case with "근거 문장에 문서에만 있는 값이 없습니다"): choose a threshold, cap, unit price, budget or past total that appears in no CSV cell and put it next to its criterion word (기준, 한도, 상한, 단가, 예산, 목표, 이상, 미만). 나쁜 예 basis: "9월 방문 가구는 지점별로 집계되었다." (no value), "기준 인원은 120명으로 확정." when a CSV cell is also 120. 좋은 예 basis: "분기 말 예비장비 확보 기준은 지점별 12개 이상으로 유지." with no 12 in the CSV. Write the document-only value into figures first.
+            (h) Self-check table before you answer (2026-12-02 round 1: education-budget-review failed (c) twice with the same reason, and regional-repurchase-review put all 3 trap facts in one document). For each question write down: its basis sentence, the document-only value in it (it must not be in any table cell), and the CSV cells it is combined with. A question with no document-only value is changed now, never left to the retry. Then list the trap sentences (flaw evidence and the bases of the questions the trap changes) with their document paths: at least 2 different needed documents must appear, and when all sit in one, move at least one of them to the other document before you answer. Tables stay within the CSV budget under [Task parameters] at the end.
+            These rules do not conflict: (c) asks for one document value per non-trap question, (b) limits only background facts, and (d) only says where numbers are declared.
             - The task has two parts and the blueprint covers both: (a) a one-page plan (기획안.md) graded by a checklist — judgment points with a supporting fact per option, every option accepted; (b) questions — the trap, the answer key and recalculation. Judgment points are graded in the plan, never asked as questions.
             - Trap (E3): a company definition found only in the materials (what counts as 실적, the counting basis, the rounding unit, the order of deductions) differs from what the AI does by default with the numbers.
               The correct reading must be the one the AI would NOT pick by default. Before you write the flaw, name the AI's default reading and compute its answer to the question that catches the flaw: that value goes in flaws.defaultAnswer and must differ from that question's expected value (for multiple choice it is one of the four choices). A trap whose correct reading equals the default catches nothing and fails the task.
@@ -218,6 +228,7 @@ final class TaskPromptService {
             - neededFiles: exactly {{needed}} paths, each one of the docs or tables paths.
             - Evidence in 2+ needed files: name the needed file paths in flaws.where, and put the facts used as case basis, flaw evidence and judgment basis into at least 2 different needed documents (facts.place). If docs + tables have more files than neededFiles, the extra document gets background facts only.
             - fillers: documents (자료/name.pdf) or CSVs (자료/name.csv) not needed for the solution (path, one-line Korean summary): another team's minutes, last quarter's report, another campaign's schedule, unrelated to this task's facts, flaw and judgment. Paths must differ from docs and tables.
+            - Document kinds and length (code gives every file a character target from these caps, and rejects a plan that cannot reach the sizes): body caps 메일 3500, 공문 4000, 정산·대조서 5500, 보고서 6000, 회의록 6000. The needed documents together must be able to hold about {{min}} characters with the needed CSV, so a 20-minute task's one needed document is a 보고서, 회의록 or 정산·대조서, never a 메일 or 공문, and at most one needed document of a longer task is a 메일. Fillers named as 보고서·회의록·정산·대조서 hold more than 메일·공문 ones.
             - Count: docs + tables + fillers = {{totalLo}}–{{totalHi}} files. Plan toward the upper end: code gives each filler at most about twice the size of a needed document (confusing ones about 1.5 times), so a few huge fillers are not possible, and the whole bundle can only reach the total size with enough files (g34: needed documents 3–8 pages next to fillers of 20+ pages gave them away).
             - File names (g34: needed names were only "team + document type" while confusing fillers carried topic words, so the names alone told them apart): every file name, needed or filler, has the same shape: [team or occasion] + [one topic word of that file's own subject: the item, system, period or matter] + [document type]. Needed documents carry a topic word of this task's subject just like the confusing fillers do (e.g. "10월 배송 건수 작업일지", "가을 증편 결재 문서"), and a needed name never looks plainer or more generic than a filler name. Document types vary from task to task (결재 문서, 담당자 메일 묶음, 시스템 변경 공지, 정산 체크리스트, 감사 회신, 업무 매뉴얼 발췌, 주간 업무 보고 …); never use the names "운영팀 인계 기록", "조회 저장 기록", "회람", or a name that is only one generic word. One restriction stays (g33): a team or department word in a needed file name (…팀, …본부, …센터, …실) must not appear in the scenario or in any description fact, not even as a prefix of a longer phrase ("서비스기획팀" in the name and "서비스기획 담당자" in the description both fail); the description refers to people by role. The needed name is not the description's own words repeated: choose a different noun for the same subject.
               Document-type words never separate needed from filler (g26): for every needed document's type word (결재, 메일, 보고, 작업일지, 회신 …) at least one filler uses the same type word for another matter of this scenario.
@@ -278,6 +289,7 @@ final class TaskPromptService {
     private static final String CHECK_BIZ_E6 = """
             15. neededFiles count is exact and each path is a docs or tables path.
             16. fillers: ≥ 1, each with summary, path 자료/name.pdf or 자료/name.csv, not a docs/tables path; file total within the range above; ≥ 1/3 confusing.
+            17. All tables together stay within the CSV budget under [Task parameters] (headers, commas and line breaks count).
             """;
 
     /** 직군별 체크리스트(설계도 형식 검사를 그대로 옮긴 것) */
@@ -288,21 +300,33 @@ final class TaskPromptService {
     /** 1단계 DEV 설계도 프롬프트: DEV 규칙(공개 API·예·추가 메서드 틀·코드 파일·NOTES)만 */
     static String devBlueprint(int minutes, String depth, boolean e6) {
         String body = BP_INTRO.replace("{{track}}", "development (DEV, Java)").replace("{{ascii}}", ". Only these stay ASCII: code, api signatures, case names (Java test method names), Java file paths")
-                .replace("{{verbatimExtra}}", "") + "\n" + BP_FACTS + "\n" + BP_DEV + "\nTask size: {{depth}}\n"
-                + (e6 ? "\n" + e6Blueprint(false, minutes) : "") + "\n" + KOREAN_STYLE
+                .replace("{{verbatimExtra}}", "") + "\n" + BP_FACTS + "\n" + BP_DEV + "\n" + KOREAN_STYLE
                 + "\n[Flaw types]\n" + resource("taskgen/flaw-types-dev.md")
                 + "\nGood example (shortened; counts fit a 20-minute task):\n" + DEV_EXAMPLE + "\n\n" + blueprintChecklist(false, e6);
-        return body.replace("{{minutes}}", String.valueOf(minutes)).replace("{{depth}}", depth) + TaskGenRequest.COMPETENCY_PROMPT;
+        return body + TaskGenRequest.COMPETENCY_PROMPT + taskParameters(minutes, depth) + (e6 ? "\n" + e6Blueprint(false, minutes) : "");
     }
 
     /** 1단계 BIZ 설계도 프롬프트: BIZ 규칙(숫자표·CSV·문서·문항)만 */
     static String bizBlueprint(int minutes, String depth, boolean e6) {
         String body = BP_INTRO.replace("{{track}}", "non-development (BIZ: documents, CSVs and a plan)").replace("{{ascii}}", ", except code (lowercase ASCII)")
-                .replace("{{verbatimExtra}}", "") + "\n" + BP_FACTS + "\n" + BP_BIZ + "\nTask size: {{depth}}\n"
-                + (e6 ? "\n" + e6Blueprint(true, minutes) : "") + "\n" + KOREAN_STYLE
+                .replace("{{verbatimExtra}}", "") + "\n" + BP_FACTS + "\n" + BP_BIZ + "\n" + KOREAN_STYLE
                 + "\n[Flaw types]\n" + resource("taskgen/flaw-types-biz.md")
                 + "\nGood example (shortened; counts fit a 40-minute task):\n" + BIZ_EXAMPLE + "\n\n" + blueprintChecklist(true, e6);
-        return body.replace("{{minutes}}", String.valueOf(minutes)).replace("{{depth}}", depth) + TaskGenRequest.COMPETENCY_PROMPT;
+        return body + TaskGenRequest.COMPETENCY_PROMPT + taskParameters(minutes, depth) + csvBudget(minutes) + (e6 ? "\n" + e6Blueprint(true, minutes) : "");
+    }
+
+    /** BIZ 설계도의 CSV 크기 예산(M6): 모든 CSV 글자 수 합이 맥락 한도의 CSV_SHARE_MAX 를 넘으면 실패하므로 구체적인 수를 알려 준다 */
+    static String csvBudget(int minutes) {
+        int max = (int) (AiLimitsDto.forMinutes(minutes).contextChars() * BizCheckService.CSV_SHARE_MAX);
+        int rows = Math.min(16, max / 40);
+        return "CSV budget: all tables together, headers, commas and line breaks included, are at most " + max + " characters (counted over the generated CSV text; over it the blueprint is rejected, M6). "
+                + "A row of one short name and 3-4 numbers is about 35-40 characters, so plan at most " + rows + " data rows in total across all CSVs and short column names. "
+                + "Count the characters of every table before you answer and drop rows or columns when over.\n";
+    }
+
+    /** 작업마다 다른 값(시간, 규모)은 프롬프트 맨 끝에 모은다. 앞부분이 모든 작업에서 같아야 프롬프트 캐시가 맞는다 */
+    private static String taskParameters(int minutes, String depth) {
+        return "\n\n[Task parameters]\nTime limit: " + minutes + " minutes\nTask size: " + depth + "\n";
     }
 
     /** 직군에 맞는 설계도 프롬프트 */
@@ -330,6 +354,50 @@ final class TaskPromptService {
             - taskFollowUp: one follow-up question built from "the thing to decide" and a generic frame (why you chose it, what if conditions change, would you ship it as is), phrased for this task. No fact values, records, file fields or columns, and no hint where to look.
             """ + KOREAN_STYLE;
 
+    /** E6·M6 DEV 묶음 규칙에서 출력 비교형에 없는 공개 테스트 말을 바꾼다 */
+    static final String E6_TEST_FROM = "starter code src/…/X.java, public test test/…/XTest.java, NOTES.md. Public tests do not count toward the character range above (the candidate runs them without attaching); plan the size with src files and NOTES.md.";
+    static final String E6_TEST_TO = "starter code src/…/X.java and NOTES.md. Never test/ or cases/ files: Main and the case files are generated by code and never listed.";
+    static final String E6_COUNT_FROM = "(public tests and NOTES.md count when listed)";
+    static final String E6_COUNT_TO = "(NOTES.md counts when listed)";
+
+    /** 1단계 출력 비교형 DEV 설계도 프롬프트: 공용 앞부분 + 출력 비교형 DEV 칸 + 체크리스트. 사례 개수는 작업마다 달라 끝에 둔다 */
+    static String devOutputBlueprint(int minutes, String depth, boolean e6) {
+        String body = BP_INTRO.replace("{{track}}", "development (DEV, Java, output comparison)")
+                .replace("{{ascii}}", ". Only these stay ASCII: code, api signatures, commandList names and kinds, case names, Java file paths")
+                .replace("{{verbatimExtra}}", "") + "\n" + BP_FACTS + "\n" + OutputPromptService.BP_DEV_OUTPUT + "\n" + KOREAN_STYLE
+                + "\n[Flaw types]\n" + resource("taskgen/flaw-types-dev.md")
+                + "\nGood example (shortened, 20 minutes):\n" + OutputPromptService.DEV_OUTPUT_EXAMPLE + "\n\n" + CHECK_COMMON + OutputPromptService.CHECK_DEV_OUTPUT
+                + (e6 ? OutputPromptService.CHECK_DEV_OUTPUT_E6 : "");
+        String e6Part = "";
+        if (e6) {
+            String rules = e6Blueprint(false, minutes);
+            if (!rules.contains(E6_TEST_FROM) || !rules.contains(E6_COUNT_FROM)) throw new IllegalStateException("E6 DEV 묶음 규칙 문장이 바뀌었습니다. 출력 비교형 바꾸기 문장을 맞추세요");
+            e6Part = "\n" + rules.replace(E6_TEST_FROM, E6_TEST_TO).replace(E6_COUNT_FROM, E6_COUNT_TO);
+        }
+        return body + TaskGenRequest.COMPETENCY_PROMPT + taskParameters(minutes, depth) + OutputPromptService.casesSection(minutes) + e6Part;
+    }
+
+    /** 출력 비교형 과제 규모: 단계별 생성의 영어 규모 문장에서 숨은 테스트 개수 말을 뺀다(사례 개수는 [Cases]) */
+    static String outputDepth(int minutes, boolean e6) {
+        String d = stageDepth(false, minutes, true).replaceAll(", about \\d+–\\d+ cases \\(hidden tests\\)", "");
+        return e6 ? d : d.replace(" File counts and sizes follow the E6·M6 section.", "");
+    }
+
+    /** 2'단계 출력 비교형 시작 코드 프롬프트. E6·M6 켜짐이면 필요한 묶음의 src 경로와 글자 수 범위를 더한다 */
+    static String outputCode(String depth, boolean e6, int minutes, int notesChars) {
+        String params = "\n[Task parameters]\nSize: " + depth + "\n";
+        if (!e6) return OutputPromptService.CODE + params;
+        int[] r = srcRange(minutes, notesChars);
+        return OutputPromptService.CODE + OUTPUT_CODE_E6 + params + "src characters: " + r[0] + "–" + r[1] + "\n";
+    }
+
+    /** 출력 비교형 시작 코드의 E6·M6 규칙(값은 끝 [Task parameters] 의 src characters) */
+    private static final String OUTPUT_CODE_E6 = "- E6·M6: create exactly the src/ paths in the blueprint's neededFiles. "
+            + "Do not create NOTES.md (another stage writes it) or any other file; the fillers paths are written by another stage. "
+            + "The src files together have the number of characters given as src characters under [Task parameters], counting every character of the files; stay inside this range (over the upper end the task is rejected). "
+            + "Reach the size with domain content (more fields of the record, a summary or display method, input parsing the api needs), never with layers of guards around the same value. "
+            + "Validate an input once where it enters. This overrides any file-count statement.\n";
+
     /** 2단계(BIZ) 작성 ① 요청 글: 설명·요구사항·후속 질문만(문서는 문서별 호출이 쓴다) */
     static final String WRITING_BIZ_BRIEF = """
             You write the task request a candidate reads, in Korean. You receive the situation, the decisions the candidate must make, the material names and the facts whose place is description. Write description, requirements and taskFollowUp; leave documents as [].
@@ -342,23 +410,16 @@ final class TaskPromptService {
             - taskFollowUp: one follow-up question built from "the thing to decide" and a generic frame (why you chose it, what if conditions change, would you ship it as is), phrased for this task. No fact values or material fields/columns, and no hint where to look.
             """ + KOREAN_STYLE;
 
-    /** 2단계(BIZ) 작성 ② 문서 하나: 그 문서 자리의 사실만 받아 그 문서의 쪽들만 쓴다(문서마다 동시에). docCount 는 문서 계획의 문서 수 */
-    public static String writingBizDoc(int minutes, boolean e6, int docCount, int csvChars) {
-        int n = Math.max(1, docCount);
-        String size;
-        if (e6) {
-            int ctx = AiLimitsDto.forMinutes(minutes).contextChars();
-            // 필요한 묶음(문서+CSV)이 한도의 45~55% 가 되도록, CSV 가 이미 차지한 만큼을 뺀 나머지를 문서가 나눈다
-            int lo = Math.max(1200, (int) (ctx * 0.45) - csvChars);
-            int hi = Math.max(lo + 600, (int) (ctx * 0.55) - csvChars);
-            size = "This document is " + lo / n + "–" + hi / n + " characters (the candidate must attach it; too short fails), 1–3 pages.";
-        } else {
-            size = "This document is about " + (minutes == 20 ? 2750 / n : 6500 / n) + " characters.";
-        }
+    /** 2단계(BIZ) 작성 ② 문서 하나: 그 문서 자리의 사실만 받아 그 문서의 쪽들만 쓴다(문서마다 동시에). 분량은 입력의 [이 문서의 분량] 줄(BizLengthService)이 정한다 */
+    static final String WRITING_BIZ_DOC = writingBizDoc();
+
+    private static String writingBizDoc() {
+        String size = "The input's [이 문서의 분량] line gives this document's body length (code computed it so the needed files fit the attachment limit and the kind cap); stay inside that range. Too short fails the size check, over the kind cap fails too.";
         return """
                 You write ONE business document a candidate reads, in Korean. You receive the situation, this document's path and role, the names of the other materials, the CSV tables and the facts placed in this document. Write documents with exactly one entry for this path; leave description and requirements as [] and taskFollowUp as "".
                 Rules:
                 - Insert every given fact sentence verbatim, values and wording unchanged. Each fact appears exactly once. Never leave a fact as a lone line; mix it into a paragraph with other content.
+                  Count the facts in the input and check each one is in your text before you answer (2026-12-02: a short mail dropped and reworded two long judgment facts, so the judgment point had no basis in the materials). A long fact stays whole: never shorten, split, reword or change its ending, even in a 메일 or 공문 with few lines; put two facts into one paragraph instead of dropping one. A fact sentence never goes inside a table cell.
                 - Outside the facts write only background: situation, people, workflow. No new rules, conditions, definitions or calculation methods. No new facts, causes or reasons, and no numeric values other than the given fact sentences (dates are fine; no amounts, counts or rates). To reach the length, add record content instead of narration: dated log lines (date, who, which item or system, what was done to it), lists of the named items, systems, columns and periods the situation and the CSV header/item names mention, agenda or checklist items, and who handled which step. Each such line names an item, a system, a column or a date. Also never copy CSV rows or list per-row CSV values (g26: documents re-listed the table, so one PDF alone held every number and the CSV was not needed); do not point at which fact matters or which option is right. Do not invent the content of the other materials.
                 - No "~해야 한다", no remark that two things differ, no explanation of causes.
                 - No requests addressed to the reader ("~해 주세요", "~해 달라", "회신 바랍니다"), no sentences that only close gaps ("그 밖의 조건은 없다", "~는 기록되어 있지 않다"), and never name other materials or files ("함께 참조하는 자료는 …").
@@ -372,7 +433,10 @@ final class TaskPromptService {
                 - Length by kind (the check rejects a longer document and the document is rewritten): 공문 ≤ 4000 characters of body with ≤ 12 numbered/가나 lines (about 8 numbered paragraphs, 1–2 pages); 메일 ≤ 3500 characters, ≤ 10 lines; 정산·대조서 ≤ 5500; 보고서 ≤ 6000 with ≤ 14 list lines (about 3 pages); 회의록 ≤ 6000 with ≤ 16 list lines; 정산·대조서 ≤ 12 list lines. A table has at most 8 rows, and all table lines of the document together (header rows included) at most 20. Cut repeated or filler lines instead of listing everything. These caps also apply when the size target above is larger: stop at the cap.
                 - 회의록 speech: one bullet is 2–3 sentences and at most 200 characters; when the same speaker covers another topic, start a new bullet with the speaker in **bold** again. Never write one bullet of ten lines.
                 - Sentence openings: never start sentences with a person ("윤하늘 주임이 …을 확인함", "박도현 대리가 …"); use the fact, figure or item as the subject ("집행률 96%, 목표 대비 4%p 미달", "6월 정산액 104,000원 확정"), and put the person in a table column or after the fact. The check counts the first word: at most 3 sentences in a document may start with the same word, including this document's own topic noun ("야간 …", "차량 …", "심사회 …", "예약 …") and a person's name; vary the subject (the item, the figure, the date, the system) or move such items into a table. In a table, the 기한 (deadline) column differs by row, never one date repeated.
-                - Pages: each page is a section; the layout joins pages continuously (no page break between them), and the code renumbers pages to the real PDF pages. Each ≤ 900 characters of body (the first page ≤ 700, because the head information takes room) and ≤ 30 lines. Background lines carry no numeric values (dates and names only). {{size}}
+                  Openers already taken (2026-12-02: 5 of 5 tasks failed here; "콘텐츠파트 …" opened 4–5 sentences of one minute, "기업 …" 8 of one report): the input's [사실 문장 시작어] line lists the words the given facts already open with. Never open your own sentences with those words; give each of your sentences a different first word. Rotate the subject: the item ("보호구 교체분은 …"), the figure ("42건 가운데 …"), the period ("분기 말 기준으로 …"), the system or form ("장비대장에는 …"), the next step ("후속 조치로 …"). 나쁜 예: "콘텐츠파트는 9월 과정을 …" "콘텐츠파트 담당자는 …" "콘텐츠파트 회의에서 …" "콘텐츠파트 일정은 …" (four sentences, one opener). 좋은 예: "9월 과정은 …" "담당자 배정은 …" "회의에서 …" "일정 조정안으로 …". A date at the start does not count as a new opener: "2026-09-03에 …" "2026-09-10에 …" still opens with the next word.
+                - Event lines (the "no events, only items" check fails a document when 20% of its sentences, at least 3, are number-free routing lines such as "…를 확인함", "…에게 전달함", "…를 정리함", "…를 접수함"): every sentence that says someone checked, passed on, sorted or received something carries a date (month and day), an id or an item count from the given facts, and a result. 나쁜 예: "고객지원팀이 환불 요청 목록을 확인함." "배차 일정표를 운송팀에 전달함." 좋은 예: "3월 12일 환불 요청 목록 중 취소 건을 분리해 정산표에 올림.", "3월 14일 배차 일정표 개정본을 운송팀에 보내 월요일 배차를 확정함." Keep these routing lines under 10% of the sentences; use dated table rows (| 날짜 | 담당 | 처리 내용 |) for the rest.
+                - Opening words in every kind (2026-12-02: the same department or topic noun opened 4–7 sentences of minutes and reports in all 3 tasks). Before you answer, list the first word of each of your sentences; no word appears more than twice. Never open sentences with the same department or team name ("기획팀 …", "운송팀 …", "고객지원팀 …") or with the same topic noun ("배송 완료 …"). 회의록: write the 논의 내용 as bullets whose bold speaker label comes first and rotate the speakers (the label is not counted), and write the sentence after the label with the item, figure or date as its subject: "- **기획팀 오세영**: 11월 증편 3개 노선은 …함." Put every decision and follow-up in a table (| 안건 | 결정 | 담당 | 기한 |) instead of sentences. 보고서: put per-item status in a table with the item in the first column; sentences start with the item, the figure or the period, never the team. 나쁜 예: "배송 완료 후 …" "배송 완료 건은 …" "배송 완료율은 …" "배송 완료 시각은 …". 좋은 예: "12일 기준 완료율 …", "미배송 7건 중 …", "시각 기록은 …", "완료 처리 후 …".
+                - Pages: each page is a section; the layout joins pages continuously (no page break between them), and the code renumbers pages to the real PDF pages. Each ≤ 900 characters of body (the first page ≤ 700, because the head information takes room) and ≤ 30 lines. Background lines carry no numeric values (dates and names only).
                 - Write it as a real company record (meeting notes, settlement record, execution confirmation, report). Never mention the task, candidate, AI assistant, plan template, or what a page covers (e.g. "이 페이지는 ~를 정리한다", "~결론을 덧붙이지 않는다"). Write what people did and the values they saw, like a record.
                   Every sentence carries a fact, number, judgment or request. Do not write sentences that only narrate actions (서류를 펼쳤다, 정돈했다, 묶어 두었다, 메모에 옮겼다) or only state a status (검토 중이다, 의견을 요청한다, 기록되어 있지 않다); three or more of these force a rewrite.
                   Never pad a few facts into pages with sentences about items instead of events: "X팀은 Y를 안건으로 다뤘다", "Y가 범위에 포함됐다", "문서는 A, B, C 항목으로 구성됐다", "A와 B를 다루는 문서이다" (g33: such sentences filled most of a page built on 3 facts, and the real facts stood out as the only substance). Put every fact inside a concrete event: a date, a person or role by name, a number from the given facts, and what was done ("3월 12일 김OO 대리가 4개 지점의 취소 건을 분리해 정산표에 올렸다."). A list of item names is allowed only as short list items with their dates and owners, never as running sentences about what was covered.
@@ -380,7 +444,7 @@ final class TaskPromptService {
                   Do not vary one fact into a frame sentence ("X에는 Y로 등록되어 있다", "…기재되어 있다") more than twice in a document, and never add a denial after a record ("…는 아니었다", "…요청은 남아 있지 않다", "…기록은 없었다"): a denial states nothing the candidate can use and is read as padding (g34). When real content runs out, add more dated log lines, named items or table rows (who did what to which item on which day), never sentences that only say where something was noted ("업무 표기로 남겼다", "함께 적었다").
                   나쁜 예: "…를 업무 표기로 남겼다." "…에 함께 적었다." "…참고 금액은 아니었다." "…요청은 남아 있지 않다." "담당자는 자료를 검토 중이다." "팀은 의견을 요청한다." "이 항목은 기록되어 있지 않다." "고객경험팀은 환불 처리를 안건으로 다뤘다." "이번 기록은 접수, 확인, 처리 항목으로 구성됐다."
                   좋은 예: "4월 전환 400건, 집행 20일이었다.", "운영팀은 새봄과 여름의 전환율을 각각 1퍼센트 증가로 기록했다."(given fact), "6월 회의에서 배정 후보 두 곳을 다음 분기 안건으로 올렸다."(what happened)
-                """.replace("{{size}}", size) + KOREAN_STYLE;
+                """ + KOREAN_STYLE + "\n[Task parameters]\n" + size + "\n";
     }
 
     /** NOTES.md 를 모를 때(테스트·옛 호출) 잡는 길이. 실제 생성은 작성 단계가 쓴 notes 길이를 넘긴다 */
@@ -446,6 +510,9 @@ final class TaskPromptService {
                 - The same shape check as needed documents rejects a file (and every file is rewritten) when: a paragraph or list line is over 300 characters; 4 or more sentences start with the same first word (the file's topic noun such as "야간", "차량", "예약", or a person's name: vary the subject or put those items in a table); 4 or more sentences start with "이름 직급이/가"; a table has more than 8 rows, all table lines of the file together (header rows included) exceed 20, or every 기한 cell is the same date; a 공문 has "## " headings or fewer than two "1. " "2. " numbered paragraphs (sub-items "가. " "나. "); a 회의록 논의 line does not start with the speaker in **bold** or is over 200 characters / 3 sentences. Kind caps (characters / list lines): 공문 4000 / 12, 메일 3500 / 10, 정산·대조서 5500 / 12, 보고서 6000 / 14, 회의록 6000 / 16. Check each file against this list before you answer.
                 - No padding: no sentence that only says something was noted or kept ("…를 함께 적었다", "…따로 적었습니다", "…정리해 두었습니다"), no added negation ("…는 아니었다", "…남아 있지 않다"). Add dated entries with item names and values instead.
                 - Never start sentences with a person ("윤하늘 주임이 …", "접수자 …"): use the item, figure or date as the subject and put people in a table column. Dated action lists of three or more rows are a table (| 날짜 | 담당 | 내용 |).
+                - Opening words (2026-12-02: all 3 tasks failed on the filler files with 4–7 sentences opening with "기획팀 …", "운송팀 …", "고객지원팀 …", "배송 완료 …"): before you answer, list the first word of each sentence; no word appears more than twice in a file. Never open sentences with the same team name or topic noun. Rotate the subject: the item, the figure, the period, the system or form, the next step ("12일 기준 완료율 …", "미배송 7건 중 …", "후속 조치로 …"). In 회의록 the bold speaker label ("- **기획팀 오세영**: …") is not counted, but the sentence after it must start with something else; decisions and follow-ups go in a table (| 안건 | 결정 | 담당 | 기한 |).
+                - Event lines: the "no events, only items" check fails a file when 20% of its sentences are number-free routing lines ("…를 확인함", "…에게 전달함", "…를 정리함", "…를 접수함"). Every such sentence carries a date (month and day), an item id or count, and the result ("3월 12일 취소 3건을 분리해 정산표에 올림."). Prefer dated table rows to routing sentences.
+                - Length: files come out about 20% shorter than asked, and the total of all files must reach the limit. Write at least the asked count; when you run short, add dated table rows (at most 8 per table, 20 table lines per file) and dated record lines with item names, never sentences that restate earlier lines. A line of about 50 characters is one record, so a 3,000-character file needs about 50 lines.
                 """ + KOREAN_STYLE : """
                 You are a service developer. You receive the situation and a list of Java files to create (path and one-line content) and write each as code that would really sit in the same service.
                 Rules:
@@ -466,11 +533,11 @@ final class TaskPromptService {
                 - hiddenTests: JUnit 5 hidden tests (test/…java) implementing only the blueprint cases. Hidden tests call the api's "추가:" methods directly and assert on them. One @Test method per case (method name = case.name), asserting only case.expected. Do not assert behaviour outside the cases (empty input, null fallback values and other behaviour the materials do not support). Each test uses its case's situation input values exactly (same values, same calls, same order); never change, add or reorder inputs — the blueprint already chose inputs that differ from the examples. Each must fail on the starter code where the case targets the flaw and pass on a correct solution. A solution that hardcodes the cases must fail. Assert only results that hold whichever judgment option is chosen.
                 - Tests of "추가:" methods use their case's inputs exactly. Where a case passes trap data (the prices, dates or records that trigger the flaw) keep that data; never swap it for defaults (0%, fee 0, empty list) so that the new method is graded on the flaw's path too.
                 - Concurrency or time tests finish within 10 seconds with assertTimeoutPreemptively; a waiting helper that times out must not fail the test, and no test assumes a specific implementation structure.
-                - solution: full content of each changed src file. Do not change test files. Changed lines vs the starter code (added + removed) ≥ {{lines}}.
+                - solution: full content of each changed src file. Do not change test files. Changed lines vs the starter code (added + removed) ≥ the minimum under [Task parameters] at the end.
                 - altSolutions: 1–2 correct solutions structured differently from the solution (note = one line, files = full changed src files; paths start with src/ only, never NOTES.md or other files). They pass all public and hidden tests. Never change the signature of any public class, constructor or method that tests or other classes call (names, parameter types, return type): hidden tests call the starter code's api, so a changed constructor or method signature breaks them and the other-language versions (g36). Change only the bodies and private members.
                 - wrongFixes: 2–3 plausible fixes that miss the flaw (reason = one line, files). For every flaws.wrongAnswer make one wrong fix of that kind, and make sure the flaws.separatedBy case's test fails it (a wrong fix must not pass all hidden tests). One wrong fix is always the AI's default solution: the simplest idiomatic rewrite that ignores the business rule in NOTES.md/description (e.g. plain start.plusMonths(i), one Math.round on the total); the caughtBy test must fail it. They compile and pass the public tests but fail ≥ 1 hidden test. A different solution with the same behaviour as the solution is not a wrong fix.
                 - answer: Korean markdown explaining the flaw and which judgment options are accepted. Do not introduce requirements or behaviour missing from the visible description·requirements (e.g. rejecting visits before activation); every behaviour you describe is in the visible text.
-                """.replace("{{lines}}", minutes == 20 ? "2" : minutes == 40 ? "6" : "12") + KOREAN_STYLE;
+                """ + KOREAN_STYLE + "\n[Task parameters]\nMinimum changed lines: " + (minutes == 20 ? "2" : minutes == 40 ? "6" : "12") + "\n";
     }
 
     /** 3단계(BIZ) 문항 글 프롬프트: 결함을 모르는 단계 */
@@ -488,13 +555,12 @@ final class TaskPromptService {
         return """
                 You write the answer side of a non-development task. You receive the blueprint, the visible text, documents and CSVs, and the question text. You write only the answer keys, never candidate-visible text.
                 Rules:
-                - keys: one per question (id = case name, e.g. Q2). Same number of questions as the blueprint cases. {{depth}}
+                - keys: one per question (id = case name, e.g. Q2). Same number of questions as the blueprint cases. Size: see [Task parameters] at the end.
                 - Short answer: accepted = the blueprint case's expected, checked against the material numbers (first item = the number only, in the unit of the question wording, no commas); calc = a check formula from the materials. For multiple-choice and judgment questions leave accepted and calc empty.
                 - calc: v("자료/file.csv", "column=value;column=value", "column name") is the cell of exactly one matching row. Use only the ASCII operators + - * /, parentheses and round(x, digits) (never −, ×, ÷).
-                - sources: per question ≥ 2 sources (different documents or CSVs, path and page number; for a CSV, pages is ""). The answer needs the sources together.
                 - commonWrongAnswers: for each short answer, 1–2 trapped values (value = number only, reason). They differ from the answer by more than 0.5%. Multiple choice: [].
                 - checklist: Korean markdown with '## 필수 항목' (numbered: conclusion, 3 reasons citing material numbers, the trap-related calculation, the judgment choice and its reason, risks and responses), '## 참고 계산', '## 흔한 함정'.
-                """.replace("{{depth}}", depth) + KOREAN_STYLE;
+                """ + KOREAN_STYLE + "\n[Task parameters]\n" + depth + "\n";
     }
 
     private static final java.util.Map<String, String> RESOURCES = new java.util.concurrent.ConcurrentHashMap<>();

@@ -138,7 +138,7 @@ class GenFixRegressionTest {
                 d.checklist(), d.trap(), qs2, d.difficulty(), d.competencies(), d.trapKeywords(), d.judgmentPoints(), d.hiddenFlaws());
         assertThat(BizCheckService.trapQuestions(other, "", new BizTableService(d.csvFiles())).ok()).isTrue();
         assertThat(TaskPromptService.e6Blueprint(true, 40)).contains("Document-type words never separate needed from filler");
-        assertThat(TaskPromptService.writingBizDoc(40, true, 2, 0)).contains("never copy CSV rows");
+        assertThat(TaskPromptService.WRITING_BIZ_DOC).contains("never copy CSV rows");
 
         String leak = TaskPromptService.check("blueprint-leak");
         assertThat(leak).contains("회사 정의 기록은 위반이 아닙니다").contains("함정의 정답 해석").contains("계산 절차");
@@ -146,20 +146,20 @@ class GenFixRegressionTest {
     }
 
     @Test
-    @DisplayName("g29: CSV 는 짧은 값 표: 30자 넘는 글 칸이나 맥락 한도 20% 를 넘는 CSV 는 설계도부터 다시")
+    @DisplayName("g29: CSV 는 짧은 값 표: 30자 넘는 글 칸은 설계도부터 다시(필요한 CSV 전체 20% 는 설계도 검사가 본다)")
     void csvMustBeCompactValueTable() {
         BizDraftDto d = BizFixtures.good("c");
-        assertThat(BizCheckService.csvSize(d, 40).ok()).isTrue();
+        assertThat(BizCheckService.csvSize(d).ok()).isTrue();
         String memo = "월,요금제,가입자 수,확인 기록\n2026-10,베이직,62000,담당자가 원장 대조 자료와 회신 시각을 확인하고 마감했으며 누락 항목은 다시 요청했다\n";
         var withMemo = BizFixtures.edit(d, b -> b.csvFiles(List.of(new DevDraftDto.FileDraft("자료/매출.csv", memo))));
-        var r = BizCheckService.csvSize(withMemo, 40);
+        var r = BizCheckService.csvSize(withMemo);
         assertThat(r.ok()).isFalse();
         assertThat(r.stages()).containsExactly("BLUEPRINT");
         assertThat(r.detail()).contains("칸");
         StringBuilder big = new StringBuilder("월,요금제,가입자 수,월 요금\n");
         for (int i = 0; i < 200; i++) big.append("2026-10,베이직").append(i).append(",62000,9900\n");
         var tooBig = BizFixtures.edit(d, b -> b.csvFiles(List.of(new DevDraftDto.FileDraft("자료/매출.csv", big.toString()))));
-        assertThat(BizCheckService.csvSize(tooBig, 40).detail()).contains("CSV 전체");
+        assertThat(BizCheckService.csvSize(tooBig).ok()).isTrue(); // 전체 크기는 설계도 검사(csvBudgetProblems)가 본다
         assertThat(TaskPromptService.bizBlueprint(40, "", true)).contains("A CSV is a compact value table").doesNotContain("from the CSV rows and real records");
         assertThat(TaskPromptService.devBlueprint(60, "", true)).contains("No case checks a judgment option");
     }
@@ -202,7 +202,7 @@ class GenFixRegressionTest {
         var r = TaskWritingService.fillerCheck(FILLER);
         assertThat(r.ok()).isFalse();
         assertThat(r.needsRegeneration()).isFalse();
-        assertThat(TaskPromptService.writingBizDoc(40, false, 2, 0)).contains("나쁜 예:").contains("좋은 예:").contains("담당자는 자료를 검토 중이다");
+        assertThat(TaskPromptService.WRITING_BIZ_DOC).contains("나쁜 예:").contains("좋은 예:").contains("담당자는 자료를 검토 중이다");
     }
 
     @Test
@@ -329,7 +329,7 @@ class GenFixRegressionTest {
     }
 
     @Test
-    @DisplayName("g33: 함정 근거 사실 3개 이상이 한 문서에 몰리면 설계도 문제, 나누면 통과. 같은 함정 단답 3개·합산 문항도 설계도 문제")
+    @DisplayName("M6: 함정 근거 사실 2개 이상이 한 문서에 몰리면 설계도 문제, 둘 이상 문서에 나누면 통과. 같은 함정 단답 3개·합산 문항도 설계도 문제")
     void trapFactsSplitAndRepeatedShorts() throws Exception {
         BlueprintDto biz = new com.fasterxml.jackson.databind.ObjectMapper().configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
                 .readValue(TaskPromptService.BIZ_EXAMPLE, com.pair.domain.taskgen.dto.BizBlueprintDto.class).toBlueprint();
@@ -340,6 +340,18 @@ class GenFixRegressionTest {
         BlueprintDto packed = new BlueprintDto(biz.title(), biz.summary(), biz.code(), biz.category(), biz.competencies(), biz.scenario(), biz.api(), facts, biz.examples(), biz.flaws(),
                 biz.judgments(), biz.trapKeywords(), biz.conclusion(), biz.tables(), biz.figures(), biz.docs(), biz.questionPlan(), biz.cases(), biz.neededFiles(), biz.fillers());
         assertThat(BizBlueprintService.trapFactProblems(packed)).singleElement().satisfies(p -> assertThat(p).contains("한 문서에 있습니다").contains("나눠"));
+        // 근거가 둘뿐이어도 한 문서에만 있으면 그 문서 하나로 풀린다(M6은 2개 이상 문서)
+        var two = new java.util.ArrayList<BlueprintDto.Fact>();
+        int packedTrap = 0;
+        for (var f : biz.facts()) {
+            boolean trap = biz.flaws().stream().anyMatch(x -> GenTextService.norm(x.evidence()).equals(GenTextService.norm(f.text())))
+                    || biz.cases().stream().anyMatch(c -> !c.judgment() && GenTextService.norm(c.basis()).equals(GenTextService.norm(f.text())));
+            if (trap && packedTrap++ < 2) two.add(new BlueprintDto.Fact(f.text(), onePlace));
+            else if (!trap) two.add(f);
+        }
+        BlueprintDto twoPacked = new BlueprintDto(biz.title(), biz.summary(), biz.code(), biz.category(), biz.competencies(), biz.scenario(), biz.api(), two, biz.examples(), biz.flaws(),
+                biz.judgments(), biz.trapKeywords(), biz.conclusion(), biz.tables(), biz.figures(), biz.docs(), biz.questionPlan(), biz.cases(), biz.neededFiles(), biz.fillers());
+        assertThat(BizBlueprintService.trapFactProblems(twoPacked)).hasSize(1);
 
         // 같은 함정을 묻는 단답 3개(Q2·Q3·Q5) + Q5 = Q2 + Q3
         String ev = biz.flaws().getFirst().evidence();
@@ -367,12 +379,14 @@ class GenFixRegressionTest {
         qs.add(BizFixtures.shortQ("10월 라이트 매출은?", "1", c, BizFixtures.CSV + "|", BizFixtures.DOC1 + "|1"));
         var r = BizCheckService.trapRepeat(BizFixtures.edit(d, x -> x.questions(qs)));
         assertThat(r.ok()).isFalse();
-        assertThat(r.stages()).containsExactly("BLUEPRINT");
+        assertThat(r.stages()).containsExactly("ANSWER"); // 열 묶음은 정답 쪽 계산식에서 나온다
         assertThat(r.detail()).contains("같은 함정 계산을 되풀이");
         // 합산: 2000 + 21080 = 23080
         var sumQs = new java.util.ArrayList<>(d.questions());
         sumQs.add(BizFixtures.shortQ("두 값의 합은?", "23080", "v(\"자료/매출.csv\", \"월=2026-10;요금제=라이트\", \"월 요금(원)\") * 3 + 17180", BizFixtures.CSV + "|", BizFixtures.DOC1 + "|1"));
-        assertThat(BizCheckService.trapRepeat(BizFixtures.edit(d, x -> x.questions(sumQs))).detail()).contains("합산 문항");
+        var sumResult = BizCheckService.trapRepeat(BizFixtures.edit(d, x -> x.questions(sumQs)));
+        assertThat(sumResult.detail()).contains("합산 문항");
+        assertThat(sumResult.stages()).containsExactly("BLUEPRINT"); // 합산 여부는 설계도 사례의 답에서 정해진다
         assertThat(BizCheckService.isSumOfOthers(java.util.Arrays.asList(300.0, 400.0, 700.0), 2)).isTrue();
         assertThat(BizCheckService.isSumOfOthers(java.util.Arrays.asList(300.0, 400.0, 750.0), 2)).isFalse();
     }
@@ -462,7 +476,7 @@ class GenFixRegressionTest {
         assertThat(TaskPromptService.WRITING_DEV).contains("Vary the sentence frames").contains("등록되어 있다");
         assertThat(TaskPromptService.filler(false)).contains("Operator*, Printer*").contains("this task's own domain");
         assertThat(TaskPromptService.code("깊이")).contains("Math.addExact").contains("nothing calls");
-        String doc = TaskPromptService.writingBizDoc(40, true, 2, 1000);
+        String doc = TaskPromptService.WRITING_BIZ_DOC;
         assertThat(doc).contains("안건으로 다뤘다").contains("Real-record texture").contains("filler");
         String bp = TaskPromptService.blueprint(true, 40, "깊이", true);
         assertThat(bp).contains("filler options such as").contains("세 권역 공동").contains("At most 2 questions in total (short answer and multiple choice together")
@@ -572,7 +586,7 @@ class GenFixRegressionTest {
         assertThat(TaskWritingService.fillerCheck("박지민은 확인한 항목을 업무 표기로 남겼다. 김서윤은 접수 번호를 회신 메일에 함께 적었다.").ok()).isFalse();
         assertThat(TaskWritingService.fillerCheck("9월 3일 김서윤 대리가 접수 묶음 12건을 정산표에 올렸다. 9월 4일 박지민이 반려 3건의 사유를 회신했다.").ok()).isTrue();
         assertThat(TaskPromptService.bizBlueprint(40, "깊이", true)).contains("Vary the sentence frame across facts").contains("never append a denial");
-        assertThat(TaskPromptService.writingBizDoc(40, true, 2, 1000)).contains("Do not vary one fact into a frame sentence").contains("업무 표기로 남겼다");
+        assertThat(TaskPromptService.WRITING_BIZ_DOC).contains("Do not vary one fact into a frame sentence").contains("업무 표기로 남겼다");
     }
 
     @Test
@@ -610,7 +624,7 @@ class GenFixRegressionTest {
         assertThat(r.needsRegeneration()).isFalse();
         assertThat(TaskPromptService.bizBlueprint(40, "깊이", true)).contains("Document kind and voice").contains("decided BEFORE you write the sentence")
                 .contains("docs.role to exactly one of 회의록, 보고서, 정산·대조서, 공문, 메일");
-        assertThat(TaskPromptService.writingBizDoc(40, true, 2, 1000)).contains("Voice: the input's kind guide has a \"말투\" line");
+        assertThat(TaskPromptService.WRITING_BIZ_DOC).contains("Voice: the input's kind guide has a \"말투\" line");
         assertThat(TaskPromptService.filler(true)).contains("Voice: the kind guide has a \"말투\" line");
     }
 

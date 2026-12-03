@@ -11,16 +11,18 @@ import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.GenStepDto;
 import com.pair.domain.taskgen.entity.GenStep;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
+import com.pair.global.config.TaskGenDevProperties;
 import com.pair.global.config.TaskGenProperties;
+import com.pair.infra.sandbox.CodeRunner;
 import java.util.Objects;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.pair.domain.taskgen.service.TaskPipelineService.Stage;
@@ -30,7 +32,6 @@ import com.pair.domain.taskgen.service.TaskPipelineService.Stage;
  * 실행 검사가 실패하면 그 검사를 낸 단계부터 다시 돌린다(설계 3·4장).
  */
 @Component
-@RequiredArgsConstructor
 public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
 
     private static final Set<Stage> ALL = EnumSet.of(Stage.BLUEPRINT, Stage.WRITING, Stage.CODE, Stage.ANSWER);
@@ -39,10 +40,39 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
 
     private final TaskGenAiService ai;
     private final TaskGenProperties props;
+    /** 출력 비교형으로 만드는가(pair.taskgen.dev.output-mode). 켜져 있으면 runner·mains 로 Main 을 만들고 기대 출력을 실행해서 만든다 */
+    private final boolean outputMode;
+    private final CodeRunner runner;
+    private final OutputMainService mains;
+
+    /** 테스트형으로만 만든다(테스트용) */
+    public DevPipelineService(TaskGenAiService ai, TaskGenProperties props) {
+        this(ai, props, false, null, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public DevPipelineService(TaskGenAiService ai, TaskGenProperties props, TaskGenDevProperties dev, TaskGenRunService run, OutputMainService mains) {
+        this(ai, props, dev.outputMode(), run.runner(), mains);
+    }
+
+    DevPipelineService(TaskGenAiService ai, TaskGenProperties props, boolean outputMode, CodeRunner runner, OutputMainService mains) {
+        this.ai = ai;
+        this.props = props;
+        this.outputMode = outputMode;
+        this.runner = runner;
+        this.mains = mains;
+    }
+
+    /** 개발 과제를 출력 비교형으로 만드는가 */
+    public boolean outputMode() {
+        return outputMode;
+    }
 
     @Override
     public Run<DevDraftDto> start(TaskGenRequest form) {
-        return new DevRun(form, new StageCallService(ai, props, true), props.materialGate());
+        StageCallService calls = new StageCallService(ai, props, true);
+        if (outputMode) return new DevOutputRunService(form, calls, props.materialGate(), runner, mains);
+        return new DevRun(form, calls, props.materialGate());
     }
 
     /** 검사 이름 → 다시 돌릴 단계. 모르면 빈 집합 */
@@ -65,7 +95,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
         Set<Stage> given = StageRouteService.given(c);
         if (given != null) return given;
         if (n.equals(TaskPipelineService.MENTION_CHECK) || n.equals(TaskPipelineService.GEN_META_CHECK) || n.equals(TaskPipelineService.FLAW_POINTER_CHECK)) return EnumSet.of(Stage.WRITING);
-        if (n.equals(DevCheckService.AMOUNT)) return EnumSet.of(Stage.BLUEPRINT);
+        if (n.equals(DevCheckService.AMOUNT)) return EnumSet.of(Stage.CODE, Stage.ANSWER); // 정답이 고치는 양이 모자란 것: 시작 코드의 결함 크기와 정답을 다시 만든다
         if (n.equals(DevCheckService.FAKE_IMPL)) return EnumSet.of(Stage.BLUEPRINT);
         if (n.equals(DevCheckService.NO_HINT) || n.equals(DevCheckService.START_PASSES) || n.equals(TaskPipelineService.STUB_CHECK)) return EnumSet.of(Stage.CODE);
         if (n.equals(DevCheckService.HIDDEN_CATCHES) || n.equals(DevCheckService.SOLVED_PASSES) || n.equals(DevCheckService.WRONG_FIXES)
@@ -143,6 +173,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
                 onStep.accept(GenStepDto.of(GenStep.WRITING, STEP_WRITING));
                 String fb = restart ? "" : TaskWritingService.writerFeedback(plan.byStage().get(Stage.WRITING), visibleText());
                 writing = write(fb);
+                earlyWritingGate();
             }
             if (st.contains(Stage.CODE)) {
                 onStep.accept(GenStepDto.of(GenStep.CODE, STEP_CODE));
@@ -156,9 +187,36 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
                 onStep.accept(GenStepDto.of(GenStep.FILLER, STEP_FILLER));
                 filler = fill(restart ? "" : StageRouteService.feedback(plan.byStage().get(Stage.FILLER)));
             }
+            return build();
+        }
+
+        private DevDraftDto build() {
             DevDraftDto draft = TaskAssemblyService.dev(form, bp, writing, code, answer, filler);
             checks = preChecks(draft);
             return draft;
+        }
+
+        /** 답 노출 문장만 고침: 설명, 요구사항, NOTES, 후속 질문에서 문장을 바꾼다 */
+        @Override
+        DevDraftDto replaceSentences(Map<String, String> fixes) {
+            DevWritingDto w = writing;
+            DevWritingDto nw = new DevWritingDto(GateSentenceFixService.replacedAll(w.description(), fixes), GateSentenceFixService.replacedAll(w.requirements(), fixes),
+                    GateSentenceFixService.replaced(w.notes(), fixes), GateSentenceFixService.replaced(w.taskFollowUp(), fixes));
+            if (nw.equals(w)) return null;
+            writing = nw;
+            return build();
+        }
+
+        /**
+         * 작성 직후 게이트: 사실·예와 사례 근거 문장이 글에 그대로 있는지(작성 결과만 보는 검사)를 시작 코드·정답 쪽을 만들기 전에 한 번 보고, 빠졌으면 작성만 한 번 다시 한다.
+         * 한 번만 하고, 그래도 걸리면 마지막 검사가 잡는다
+         */
+        private void earlyWritingGate() {
+            List<GenCheckResultDto> failed = List.of(TaskWritingService.factsCheck(bp, visibleText(), String.join("\n", writing.requirements())),
+                    TaskWritingService.basisCheck(bp, visibleText())).stream().filter(GenCheckResultDto::needsRegeneration).toList();
+            if (failed.isEmpty()) return;
+            blueprintFixes.add("작성 직후 검사에 걸려 시작 코드·정답 쪽을 만들기 전에 작성만 다시 함: " + failed.stream().map(GenCheckResultDto::name).collect(java.util.stream.Collectors.joining(", ")));
+            writing = write(TaskWritingService.writerFeedback(failed, visibleText()));
         }
 
         /** E6·M6 단계 4': 결함을 모르는 싼 모델이 관련 적은 자료를 쓴다. 자료 전체가 맥락 한도의 1.7배가 되도록 파일당 분량을 알려 준다 */
@@ -180,7 +238,14 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
         private BlueprintDto blueprint(String feedback) {
             String system = TaskPromptService.blueprint(false, form.minutes(), TaskPromptService.stageDepth(false, form.minutes(), e6), e6);
             String user = blueprintInput(form, notesFormat, feedback) + LanguageRuleService.blueprintLine();
-            return blueprintWithRetries(system, user, com.pair.domain.taskgen.dto.DevBlueprintDto.class, com.pair.domain.taskgen.dto.DevBlueprintDto::toBlueprint, false);
+            return blueprintWithRetries(system, user, com.pair.domain.taskgen.dto.DevBlueprintDto.class, java.util.function.UnaryOperator.identity(), com.pair.domain.taskgen.dto.DevBlueprintDto::toBlueprint, false);
+        }
+
+        @Override
+        List<GenCheckResultDto> blueprintOnlyChecks(BlueprintDto b) {
+            List<GenCheckResultDto> out = new ArrayList<>(List.of(ExampleLineService.shapeCheck(b), CaseCheckService.addedTraps(b)));
+            if (e6) out.addAll(List.of(MaterialGateService.evidence(b), MaterialGateService.confusing(b)));
+            return out;
         }
 
         /** 설계도 코드 검사 + (E6·M6 켜짐) 필요한 묶음·관련 적은 자료 목록 검사 */
@@ -203,7 +268,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
             String user = StageCallService.json(bp) + (feedback.isEmpty() ? "" : "\n\n" + feedback) + LanguageRuleService.codeLine();
             int notesChars = writing == null || writing.notes() == null ? TaskPromptService.ASSUMED_NOTES_CHARS : writing.notes().length();
             DevCodeDto c = calls.call(Stage.CODE, TaskPromptService.code(TaskPromptService.stageDepth(false, form.minutes(), e6), e6, form.minutes(), notesChars), user, DevCodeDto.class);
-            return new DevCodeDto(nz(c.files()));
+            return new DevCodeDto(FeatureCheckService.withStubs(bp.api(), nz(c.files())));
         }
 
         private DevAnswerDto answer(String feedback) {

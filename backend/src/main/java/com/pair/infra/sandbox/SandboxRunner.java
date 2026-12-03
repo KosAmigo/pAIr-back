@@ -52,6 +52,9 @@ public class SandboxRunner implements CodeRunner {
     static final String CONTAINER_PREFIX = "pair-run-";
     private static final int MAX_LINES = 400;
     private static final int MAX_REPORT_CHARS = 2_000_000;
+    /** run.sh 가 사례의 표준 오류 앞에 붙이는 머리 줄 */
+    private static final Pattern STDERR_HEADER = Pattern.compile("^── .+ \\(표준 오류\\)$");
+    private static final int MAX_STDERR_CHARS = 8000;
     private static final Pattern DIAGNOSTIC = Pattern.compile("^/workspace/src/(.+?\\.(?:java|py|cpp|h|hpp)):(\\d+):(?:(\\d+):)? (?:fatal )?(error|warning): (.*)$");
 
     private final int timeoutSeconds;
@@ -92,7 +95,7 @@ public class SandboxRunner implements CodeRunner {
     @Override
     public RunResult run(Map<String, String> sources) {
         Exec e = exec("run", sources);
-        List<String> lines = new ArrayList<>(e.compileLines);
+        List<String> lines = new ArrayList<>(e.compileLines.stream().map(SandboxRunner::hidePaths).toList());
         List<CompileDiagnostic> diags = diagnosticsOf(e.compileLines);
         if (!e.compiled) {
             lines.add("[ERROR] 컴파일에 실패했습니다.");
@@ -117,7 +120,7 @@ public class SandboxRunner implements CodeRunner {
     @Override
     public BuildResult build(Map<String, String> sources) {
         Exec e = exec("build", sources);
-        List<String> lines = new ArrayList<>(e.compileLines);
+        List<String> lines = new ArrayList<>(e.compileLines.stream().map(SandboxRunner::hidePaths).toList());
         List<CompileDiagnostic> diags = diagnosticsOf(e.compileLines);
         if (e.compiled) lines.add("BUILD SUCCESSFUL" + (diags.isEmpty() ? "" : " (경고 " + diags.size() + "건)"));
         else lines.add("[ERROR] 컴파일에 실패했습니다.");
@@ -307,6 +310,10 @@ public class SandboxRunner implements CodeRunner {
         final List<TestCase> cases = new ArrayList<>();
         /** 지금 받는 중인 사례의 "종료코드 이름". 리포트를 받는 중이면 null */
         private String[] currentCase;
+        /** 표준 오류 머리 줄을 만난 사례 이름과 그 아래 모은 글. 같은 사례의 CASE 표식이 오면 사례에 붙인다 */
+        private String errName;
+        private StringBuilder errText;
+        private String caseStderr;
         volatile Boolean compileResult;
         volatile Integer junitExit;
         private StringBuilder current;
@@ -329,9 +336,10 @@ public class SandboxRunner implements CodeRunner {
             } else if (current != null) {
                 if (line.equals(endMark)) {
                     if (currentCase == null) reports.add(current.toString());
-                    else cases.add(new TestCase(currentCase[1], currentCase[0].equals("0"), decode(current.toString()), exitCodeOf(currentCase[0])));
+                    else cases.add(new TestCase(currentCase[1], currentCase[0].equals("0"), decode(current.toString()), exitCodeOf(currentCase[0]), caseStderr));
                     current = null;
                     currentCase = null;
+                    caseStderr = null;
                 } else if (reportChars < MAX_REPORT_CHARS) {
                     current.append(line).append('\n');
                     reportChars += line.length() + 1;
@@ -341,15 +349,27 @@ public class SandboxRunner implements CodeRunner {
             } else if (line.startsWith(caseMark)) {
                 currentCase = line.substring(caseMark.length()).split(" ", 2);
                 current = new StringBuilder();
+                caseStderr = currentCase.length > 1 && currentCase[1].equals(errName) ? errText.toString() : null;
+                errName = null;
             } else if (line.startsWith(exitMark)) {
                 try { junitExit = Integer.parseInt(line.substring(exitMark.length()).trim()); } catch (NumberFormatException e) {
                     // junitExit 가 null 로 남으면 아래에서 "비정상 종료"로 처리한다
                     log.debug("JUnit 종료 코드를 읽지 못했습니다: {}", line);
                 }
+            } else if (errName != null) {
+                if (errText.length() < MAX_STDERR_CHARS) errText.append(hidePaths(line)).append('\n');
+            } else if (STDERR_HEADER.matcher(line).matches()) {
+                errName = line.substring("── ".length(), line.length() - " (표준 오류)".length());
+                errText = new StringBuilder();
             } else if (runLines.size() < MAX_LINES) {
-                runLines.add(line);
+                runLines.add(hidePaths(line));
             }
         }
+    }
+
+    /** 컨테이너 안 경로 {@code /workspace/src/} 는 응시자 작업 폴더 기준으로 보이게 한다(src/main.py) */
+    static String hidePaths(String line) {
+        return line.replace("/workspace/src/", "").replace("/workspace/src", ".");
     }
 
     private static Integer exitCodeOf(String code) {

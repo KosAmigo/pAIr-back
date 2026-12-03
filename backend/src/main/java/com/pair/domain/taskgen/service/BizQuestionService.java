@@ -4,6 +4,7 @@ import static com.pair.domain.taskgen.service.GenTextService.nz;
 import com.pair.domain.taskgen.dto.BizAnswerDto;
 import com.pair.domain.taskgen.dto.BizDraftDto;
 import com.pair.domain.taskgen.dto.BizQuestionsDto;
+import com.pair.domain.taskgen.dto.BizWritingDto;
 import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import java.util.ArrayList;
@@ -100,13 +101,23 @@ final class BizQuestionService {
                 BlueprintDto.Case count = which == x ? y : x;
                 Set<String> shared = new java.util.LinkedHashSet<>(askWords(x.ask()));
                 shared.retainAll(askWords(y.ask()));
-                boolean sameNumber = String.valueOf(count.expected()).strip().equals(String.valueOf(parts(which.expected())));
-                if (shared.size() >= 2 || (shared.size() >= 1 && sameNumber)) {
+                // 개수 답이 목록 답의 항목 수(또는 표 행에서 그 나머지 수)일 때만 한쪽 답이 다른 쪽을 알려 준다.
+                // 낱말만 겹치는 것("이번 분기 교체 실적 미달 지점은 어디" / "이번 분기 교체 장비는 몇 개")은 다른 값을 묻는다(2026-12-02 branch-safety 3번 오탐)
+                if (!shared.isEmpty() && countFromList(b, which, count)) {
                     bad.add(x.name() + "와 " + y.name() + " 가 같은 답을 다르게 묻습니다(\"어디\"와 \"몇 개\"로 같은 대상: " + String.join(", ", shared) + "). 하나는 다른 값(비교·합계·판단)을 묻도록 바꾸세요");
                 }
             }
         }
         return bad;
+    }
+
+    /** 개수 문항의 답이 목록 문항 답의 항목 수이거나, 어느 표의 행 수에서 그 항목 수를 뺀 수인가 */
+    static boolean countFromList(BlueprintDto b, BlueprintDto.Case which, BlueprintDto.Case count) {
+        String e = String.valueOf(count.expected()).strip();
+        if (!e.matches("\\d+\\s*[가-힣]{0,2}")) return false; // "2", "2곳", "3개"
+        int n = number(e);
+        int items = parts(which.expected());
+        return n == items || nz(b.tables()).stream().anyMatch(t -> nz(t.rows()).size() - items == n);
     }
 
     /** 객관식 사례: 보기 후보가 있는 사례 */
@@ -217,11 +228,70 @@ final class BizQuestionService {
         return s != null && ValueService.plain(s).matches("-?\\d+(\\.\\d+)?");
     }
 
+    private static final Pattern CALC_CSV = Pattern.compile("v\\(\\s*\"([^\"]+)\"");
+
+    /** 사례 하나의 근거가 되는 사실 문장들: 사례의 basis 와, caughtBy 가 이 사례인 결함의 evidence (설계도 사실에서 place 가 문서인 것만 위치를 가진다) */
+    private static List<BlueprintDto.Fact> basisFacts(BlueprintDto b, BlueprintDto.Case c) {
+        Set<String> wanted = new java.util.LinkedHashSet<>();
+        wanted.add(GenTextService.norm(c.basis()));
+        String name = c.name() == null ? "" : c.name().replace(" ", "");
+        for (var f : nz(b.flaws())) {
+            if (!name.isEmpty() && f.caughtBy() != null && f.caughtBy().replace(" ", "").contains(name)) wanted.add(GenTextService.norm(f.evidence()));
+        }
+        wanted.remove("");
+        List<BlueprintDto.Fact> out = new ArrayList<>();
+        for (var f : nz(b.facts())) {
+            if (f.place() != null && !BlueprintService.DESCRIPTION.equals(f.place()) && wanted.contains(GenTextService.norm(f.text()))) out.add(f);
+        }
+        return out;
+    }
+
+    /** 설계도 단계 검사: 문항마다 근거 파일이 서로 다른 2개 이상이어야 한다(근거 사실이 놓인 문서 + 숫자표 1개). 근거 사실이 문서 자리에 있지 않으면(설명 자리, 없는 문서) 근거를 정할 수 없다 */
+    static List<String> sourceProblems(BlueprintDto b) {
+        List<String> bad = new ArrayList<>();
+        boolean csv = !nz(b.tables()).isEmpty();
+        for (var c : ordered(b)) {
+            Set<String> paths = new java.util.LinkedHashSet<>();
+            basisFacts(b, c).forEach(f -> paths.add(f.place()));
+            if (csv) paths.add("CSV"); // 근거가 한 문서뿐이면 문항의 숫자가 나온 첫 표를 더한다(sourcesOf)
+            if (paths.size() < 2) {
+                bad.add("문항 " + c.name() + " 의 근거가 서로 다른 자료 2개 이상이어야 합니다(지금 " + paths.size() + "개). 문항 근거는 사례 basis 사실과 그 사례를 caughtBy 로 가진 결함의 evidence 사실이 있는 문서에서 코드가 정하니, "
+                        + "근거 사실이 문서에 있고 숫자표가 1개 이상 있게 하세요");
+            }
+        }
+        return bad;
+    }
+
+    /** 문항 근거(sources)를 코드가 정한다: 근거 사실이 있는 문서(쪽은 그 문장이 들어간 쪽, 못 찾으면 1쪽)와 단답형 검산식이 읽는 CSV */
+    static List<BizDraftDto.Source> sourcesOf(BlueprintDto b, BlueprintDto.Case c, BizWritingDto w, String calc) {
+        java.util.Map<String, Set<Integer>> pages = new java.util.LinkedHashMap<>();
+        for (var f : basisFacts(b, c)) {
+            Set<Integer> found = pages.computeIfAbsent(f.place(), k -> new java.util.TreeSet<>());
+            var doc = w == null ? null : nz(w.documents()).stream().filter(d -> f.place().equals(d.path())).findFirst().orElse(null);
+            String want = GenTextService.norm(f.text());
+            if (doc != null) {
+                for (int i = 0; i < nz(doc.pages()).size(); i++) if (GenTextService.norm(doc.pages().get(i)).contains(want)) found.add(i + 1);
+            }
+        }
+        List<BizDraftDto.Source> out = new ArrayList<>();
+        pages.forEach((path, nums) -> out.add(new BizDraftDto.Source(path, nums.isEmpty() ? "1" : nums.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(",")))));
+        if (calc != null) {
+            Matcher m = CALC_CSV.matcher(calc);
+            while (m.find()) if (out.stream().noneMatch(s -> s.path().equals(m.group(1)))) out.add(new BizDraftDto.Source(m.group(1), ""));
+        }
+        // 근거가 한 자료뿐이면 문항 숫자가 나온 첫 표를 더한다(객관식은 검산식이 없다)
+        if (out.size() < 2 && !nz(b.tables()).isEmpty() && out.stream().noneMatch(s -> s.path().equals(b.tables().getFirst().path()))) {
+            out.add(new BizDraftDto.Source(b.tables().getFirst().path(), ""));
+        }
+        return out;
+    }
+
     /**
      * 문항 글(3단계)과 정답 키(4단계)를 합친다. 문항 종류는 사례에서(보기 후보가 있으면 객관식).
-     * 기계적 수정: 정답 키의 값은 단위 글자와 쉼표를 떼 숫자만 남기고, 객관식 보기는 설계도 후보를 섞은 것, 정답 보기는 사례의 기대 결과와 가장 같은 보기 하나로 정한다. 판단 지점 사례는 문항으로 만들지 않는다
+     * 기계적 수정: 정답 키의 값은 단위 글자와 쉼표를 떼 숫자만 남기고, 객관식 보기는 설계도 후보를 섞은 것, 정답 보기는 사례의 기대 결과와 가장 같은 보기 하나로 정한다.
+     * 문항 근거(sources)는 코드가 정한다(sourcesOf). w 는 쪽을 찾을 문서 글(없으면 1쪽). 판단 지점 사례는 문항으로 만들지 않는다
      */
-    static List<BizDraftDto.QuestionDraft> assemble(BlueprintDto b, BizQuestionsDto q, BizAnswerDto a) {
+    static List<BizDraftDto.QuestionDraft> assemble(BlueprintDto b, BizQuestionsDto q, BizAnswerDto a, BizWritingDto w) {
         List<BizDraftDto.QuestionDraft> out = new ArrayList<>();
         List<BizQuestionsDto.Question> texts = q == null ? List.of() : nz(q.questions());
         List<BizAnswerDto.Key> keys = a == null ? List.of() : nz(a.keys());
@@ -230,8 +300,8 @@ final class BizQuestionService {
             var text = texts.stream().filter(x -> x != null && c.name().equals(x.id())).findFirst().orElse(null);
             var key = keys.stream().filter(x -> x != null && c.name().equals(x.id())).findFirst().orElse(null);
             if (text == null) continue;
-            List<BizDraftDto.Source> sources = key == null ? List.of() : nz(key.sources());
             if (single(c)) {
+                List<BizDraftDto.Source> sources = sourcesOf(b, c, w, null);
                 List<String> given = shuffled.get(c.name());
                 int right = correctIndex(given, c.expected());
                 List<BizDraftDto.Choice> choices = new ArrayList<>();
@@ -239,8 +309,9 @@ final class BizQuestionService {
                 out.add(new BizDraftDto.QuestionDraft(BizDraftDto.Type.SINGLE, text.content(), choices, List.of(), "", sources, List.of()));
             } else {
                 List<String> accepted = key == null || key.accepted() == null || key.accepted().isEmpty() ? List.of(c.expected()) : key.accepted();
+                String calc = key == null || key.calc() == null ? "" : key.calc();
                 out.add(new BizDraftDto.QuestionDraft(BizDraftDto.Type.SHORT, text.content(), List.of(), accepted.stream().map(ValueService::plain).toList(),
-                        key == null || key.calc() == null ? "" : key.calc(), sources,
+                        calc, sourcesOf(b, c, w, calc),
                         key == null ? List.of() : nz(key.commonWrongAnswers())));
             }
         }

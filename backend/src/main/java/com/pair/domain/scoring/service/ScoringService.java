@@ -334,9 +334,9 @@ public class ScoringService {
     public record JudgeView(String judge, String model, boolean violated, int count, List<String> evidence, String reason) {}
 
     /** 채점 모델 호출 한 번의 토큰. judge 는 JudgeView.judge() 와 같은 이름(예: openai#2). */
-    public record JudgeUsage(String judge, String model, long input, long output, long cached, boolean batch) {
+    public record JudgeUsage(String judge, String model, long input, long output, long cached, long cacheWrite, boolean batch) {
         public JudgeUsage(String judge, String model, long input, long output, long cached) {
-            this(judge, model, input, output, cached, false);
+            this(judge, model, input, output, cached, 0, false);
         }
     }
 
@@ -471,8 +471,8 @@ public class ScoringService {
         List<ChatTurnStateDto> turns = src.turns(attemptId);
         Map<String, String> files = src.readFiles(attemptId);
         List<JsonNode> events = src.events(attemptId);
-        Map<String, long[]> judgeTokens = new LinkedHashMap<>(); // 모델별 {입력, 출력, 캐시 입력}
-        for (Judge j : judges) judgeTokens.put(j.name(), new long[3]);
+        Map<String, long[]> judgeTokens = new LinkedHashMap<>(); // 모델별 {입력, 출력, 캐시 읽기 입력, 캐시 쓰기 입력}
+        for (Judge j : judges) judgeTokens.put(j.name(), new long[4]);
         Map<String, CheckOutcome> results = new LinkedHashMap<>();
         List<String> notes = new ArrayList<>();
         Map<String, Object> extras = new LinkedHashMap<>();
@@ -629,7 +629,7 @@ public class ScoringService {
             try {
                 Judge.Result<JudgeResult> jr = e.getValue().join();
                 addTokens(judgeTokens, e.getKey(), jr);
-                judgeCallList.add(new JudgeUsage(e.getKey().name(), e.getKey().model(), jr.inputTokens(), jr.outputTokens(), jr.cachedInputTokens(),
+                judgeCallList.add(new JudgeUsage(e.getKey().name(), e.getKey().model(), jr.inputTokens(), jr.outputTokens(), jr.cachedInputTokens(), jr.cacheWriteTokens(),
                         batchedCalls.getOrDefault(e.getKey(), false)));
                 Map<String, CheckVerdict> m = new HashMap<>();
                 for (CheckVerdict v : jr.value().verdicts()) m.put(v.code(), v);
@@ -696,7 +696,7 @@ public class ScoringService {
         tokens.put("assistant", Map.of("input", assistantIn, "output", assistantOut));
         for (Judge j : judges) {
             long[] t = judgeTokens.get(j.name());
-            tokens.put("judge_" + j.name(), Map.of("model", j.model(), "input", t[0], "output", t[1], "cachedInput", t[2]));
+            tokens.put("judge_" + j.name(), Map.of("model", j.model(), "input", t[0], "output", t[1], "cachedInput", t[2], "cacheWriteInput", t[3]));
         }
         report.put("tokens", tokens);
         report.put("judgeCalls", judgeCallList);
@@ -928,6 +928,7 @@ public class ScoringService {
         t[0] += r.inputTokens();
         t[1] += r.outputTokens();
         t[2] += r.cachedInputTokens();
+        t[3] += r.cacheWriteTokens();
     }
 
     private static Check check(List<Check> checks, String code) {

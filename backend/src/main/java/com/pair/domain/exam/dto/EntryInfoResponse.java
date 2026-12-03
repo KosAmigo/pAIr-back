@@ -13,7 +13,9 @@ import com.pair.domain.exam.entity.ExamSession;
 public record EntryInfoResponse(String sessionTitle, String companyName, String name, String email, Instant startsAt, Instant endsAt, Instant serverNow,
         ExamSession.Phase phase, boolean proctoring, boolean consented, Instant startedAt, Instant submittedAt,
         List<String> taskIds, Map<String, String> attempts, List<TaskStatusDto> tasks, boolean linkExpired,
-        /* 서버 추론 감독을 쓰는 회차인지 (백엔드 스위치·회차 플래그·감독 사용이 모두 참). 거짓이면 기존 PC 분석 경로를 그대로 쓴다 */
+        /* 이 회차가 서버 추론 감독을 요구하는지 (회차 플래그와 감독 사용). 백엔드 스위치나 추론 서버 상태와 무관하다. 거짓이면 기존 PC 분석 경로를 쓴다 */
         boolean serverVision,
+        /* 서버 추론을 요구하는 회차에서, 지금 추론 서버가 준비됐는지 (백엔드 스위치 켜짐 + readyz 정상). false 면 입장 API 가 503 으로 거절한다. 요구하지 않는 회차는 항상 false */
+        boolean serverVisionReady,
         /* 이 회차가 요구하는 동의 문구 버전 (서버 추론이면 v3, 아니면 v2) */
         String consentVersionRequired) {}

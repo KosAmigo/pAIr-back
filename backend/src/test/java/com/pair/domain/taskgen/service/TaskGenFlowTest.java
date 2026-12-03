@@ -141,7 +141,12 @@ class TaskGenFlowTest {
     private final List<String> steps = new ArrayList<>();
 
     @BeforeEach
-    void reset() {
+    void reset() throws InterruptedException {
+        // 앞선 테스트의 작업이 아직 돌고 있으면(워커가 이미 집어 간 경우) 그 작업이 이 테스트의 AI 대본을 먹는다: 끝날 때까지 최대 5초 기다린다
+        for (int i = 0; i < 50 && jobRepo.findAll().stream().anyMatch(j -> com.pair.domain.taskgen.entity.TaskGenJob.RUNNING.equals(j.getStatus()) || com.pair.domain.taskgen.entity.TaskGenJob.QUEUED.equals(j.getStatus())); i++) {
+            jobSvc.tick();
+            Thread.sleep(100);
+        }
         ai.script.clear();
         ai.users.clear();
         ai.soloScript.clear();
@@ -284,8 +289,9 @@ class TaskGenFlowTest {
                 .content(FORM.replace("}", ",\"competencies\":[\"nope\"]}"))).andExpect(status().isBadRequest());
         mvc.perform(as(post("/api/admin/task-gen"), "ADMIN").contentType(MediaType.APPLICATION_JSON)
                 .content(FORM.replace("}", ",\"competencies\":[\"usage\",\"control\",\"delivery\"]}"))).andExpect(status().isBadRequest());
-        mvc.perform(as(post("/api/admin/task-gen"), "ADMIN").contentType(MediaType.APPLICATION_JSON)
-                .content(FORM.replace("}", ",\"competencies\":[\"usage\",\"control\"]}"))).andExpect(status().isAccepted());
+        String body = mvc.perform(as(post("/api/admin/task-gen"), "ADMIN").contentType(MediaType.APPLICATION_JSON)
+                .content(FORM.replace("}", ",\"competencies\":[\"usage\",\"control\"]}"))).andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString();
+        waitDone(json.readTree(body).get("jobId").asText()); // 작업이 끝나기 전에 다음 테스트가 시작되면 그 테스트의 준비된 AI 답을 가로챈다(대본이 비어 곧 FAILED 로 끝난다)
     }
 
     @Test

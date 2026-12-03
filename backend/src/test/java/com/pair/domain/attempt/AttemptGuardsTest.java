@@ -8,6 +8,8 @@ import com.pair.domain.attempt.service.EditProposalService;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -24,6 +26,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.pair.infra.ai.AssistantClient;
 import com.pair.infra.sandbox.CodeRunner;
 import com.pair.infra.sandbox.SandboxRunner;
+import com.pair.domain.credit.exception.InsufficientCreditException;
 import com.pair.domain.task.entity.TaskFile;
 import com.pair.domain.task.repository.TaskFileRepository;
 import com.pair.domain.task.repository.TaskQuestionRepository;
@@ -45,13 +48,15 @@ class AttemptGuardsTest extends BearerIntegrationTest {
 
     String token;
     String devId;
+    long userId;
 
     @BeforeEach
     void setUp() {
         TestTasks.seed(taskRecords, taskFiles, taskQuestions);
         var signup = AuthTestSupport.signup(auth, mail, "응시자", UUID.randomUUID() + "@pair.test");
         token = signup.token();
-        devId = attempts.startSelf(TestTasks.SELF_DEV, signup.user().id()).id();
+        userId = signup.user().id();
+        devId = attempts.startSelf(TestTasks.SELF_DEV, userId).id();
     }
 
     private org.springframework.test.web.servlet.ResultActions save(String path, String content) throws Exception {
@@ -130,5 +135,57 @@ class AttemptGuardsTest extends BearerIntegrationTest {
         when(runner.run(any())).thenThrow(SandboxRunner.BusyException.class);
         mvc.perform(post("/api/attempts/{id}/build", devId).header("Authorization", "Bearer " + token)).andExpect(status().isServiceUnavailable());
         mvc.perform(post("/api/attempts/{id}/run", devId).header("Authorization", "Bearer " + token)).andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    void 제출한_뒤에는_파일_저장과_채팅이_거부되고_내용도_그대로다() throws Exception {
+        String before = store.readFiles(devId).get("NOTES.md");
+        attempts.submit(devId);
+
+        save("NOTES.md", "제출 뒤 메모").andExpect(status().isBadRequest());
+        assertThat(store.readFiles(devId).get("NOTES.md")).isEqualTo(before);
+        assertThatThrownBy(() -> attempts.chat(devId, "더 물어볼게요")).isInstanceOf(IllegalStateException.class);
+        verify(assistant, never()).send(any());
+        assertThat(store.turns(devId)).isEmpty();
+    }
+
+    @Test
+    void 크레딧이_0이어도_저장과_제출은_되고_채팅만_막힌다() {
+        while (true) {
+            try {
+                attempts.startSelf(TestTasks.SELF_DEV, userId);
+            } catch (InsufficientCreditException e) {
+                break;
+            }
+        }
+
+        assertThatThrownBy(() -> attempts.chat(devId, "질문")).isInstanceOf(InsufficientCreditException.class);
+        verify(assistant, never()).send(any());
+        attempts.saveFile(devId, "NOTES.md", "잔액 0 메모");
+        assertThat(store.readFiles(devId).get("NOTES.md")).isEqualTo("잔액 0 메모");
+        assertThat(attempts.submit(devId).status()).isEqualTo(com.pair.domain.attempt.dto.AttemptStateDto.Status.FOLLOWUP);
+    }
+
+    @Test
+    void 같은_응시에서_앞_질문의_답을_받는_중이면_다음_질문은_기다리지_않고_거절된다() throws Exception {
+        var inAiCall = new java.util.concurrent.CountDownLatch(1);
+        var releaseAi = new java.util.concurrent.CountDownLatch(1);
+        when(assistant.send(any())).thenAnswer(invocation -> {
+            inAiCall.countDown();
+            if (!releaseAi.await(30, java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("timed out");
+            return new AssistantClient.Reply("답", "test", 10, 20, 0, "stop", 1);
+        });
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(1)) {
+            var first = executor.submit(() -> attempts.chat(devId, "첫 질문"));
+            assertThat(inAiCall.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+            assertThatThrownBy(() -> attempts.chat(devId, "두 번째 질문")).isInstanceOf(com.pair.global.error.ConflictException.class);
+
+            releaseAi.countDown();
+            assertThat(first.get(30, java.util.concurrent.TimeUnit.SECONDS)).hasSize(2);
+        }
+        // 끝난 뒤에는 다시 질문할 수 있다
+        assertThat(attempts.chat(devId, "세 번째 질문")).hasSize(2);
+        assertThat(store.turns(devId)).hasSize(4);
     }
 }

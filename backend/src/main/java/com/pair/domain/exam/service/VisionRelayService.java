@@ -437,21 +437,34 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
         boolean recalibrate = room.recalibrate;
         boolean exam = room.exam;
         try {
-            worker.execute(() -> {
-                try {
-                    InferenceClient.StartResult result = inference.start(room.visionKey, exam ? InferenceClient.Mode.EXAM : InferenceClient.Mode.CHECK,
-                            clock.millis(), recalibrate);
-                    room.noCapacity = result != InferenceClient.StartResult.ACCEPTED;
-                    room.started = result == InferenceClient.StartResult.ACCEPTED;
-                    if (room.started) room.recalibrate = false;
-                    health.recordSend(true);
-                } catch (RuntimeException e) {
-                    health.recordSend(false);
-                    log.debug("추론 서버 세션 등록 실패: {}", e.getClass().getSimpleName());
-                }
-            });
+            worker.execute(() -> registerSession(room, exam, recalibrate));
         } catch (RuntimeException rejected) {
             // 종료 중이다
+        }
+    }
+
+    /**
+     * 추론 서버에 세션을 등록한다. 시험 중인 방은 등록이 받아들여진 뒤 모드 전환도 한 번 보낸다:
+     * 백엔드가 다시 떠서 방이 처음부터 시험 모드로 만들어지면 /mode 호출 없이 start 만 가는데,
+     * 추론 서버가 옛 버전이면 입장 점검 때 만든 세션을 이어 쓰면서 check 모드에 머문다.
+     * 이미 시험 모드인 세션에는 아무 일도 하지 않는 호출이라 중복되어도 해가 없다.
+     */
+    void registerSession(Room room, boolean exam, boolean recalibrate) {
+        try {
+            InferenceClient.StartResult result = inference.start(room.visionKey, exam ? InferenceClient.Mode.EXAM : InferenceClient.Mode.CHECK,
+                    clock.millis(), recalibrate);
+            room.noCapacity = result != InferenceClient.StartResult.ACCEPTED;
+            room.started = result == InferenceClient.StartResult.ACCEPTED;
+            if (room.started) room.recalibrate = false;
+            health.recordSend(true);
+            if (room.started && exam && !inference.changeMode(room.visionKey, room.examSinceMs)) {
+                room.started = false; // 추론 서버가 모르는 키: 처음부터 다시 등록한다
+                room.recalibrate = true;
+            }
+        } catch (RuntimeException e) {
+            if (room.started && exam) room.started = false; // 모드 전환이 실패했다: start 는 멱등이라 다시 등록하며 전환도 다시 시도한다
+            health.recordSend(false);
+            log.debug("추론 서버 세션 등록 실패: {}", e.getClass().getSimpleName());
         }
     }
 

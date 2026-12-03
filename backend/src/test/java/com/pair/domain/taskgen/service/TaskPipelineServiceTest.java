@@ -35,6 +35,7 @@ class TaskPipelineServiceTest {
         final List<Class<?>> order = new ArrayList<>();
         final List<String> users = new ArrayList<>();
         final List<String> docUsers = java.util.Collections.synchronizedList(new ArrayList<>());
+        final List<String> patchUsers = new ArrayList<>();
         final List<String> systems = new ArrayList<>();
         final List<String> models = new ArrayList<>();
         final List<String> efforts = new ArrayList<>();
@@ -56,6 +57,12 @@ class TaskPipelineServiceTest {
                 @SuppressWarnings("unchecked")
                 Output<T> clean = new Output<>((T) new com.pair.domain.taskgen.dto.ReviewResultDto(List.of()), 10, 10);
                 return clean;
+            }
+            if (type == com.pair.domain.taskgen.dto.BlueprintPatchDto.class) { // 설계도 부분 수정: 대본이 없으면 빈 패치(덮을 것이 없어 설계도 전체를 다시 받는다)
+                patchUsers.add(user);
+                Deque<Object> q = script.get(type);
+                Object v = q == null ? new com.pair.domain.taskgen.dto.BlueprintPatchDto(List.of()) : q.size() > 1 ? q.poll() : q.peek();
+                return new Output<>((T) v, 100, 20);
             }
             if (type == com.pair.domain.taskgen.dto.DevBlueprintDto.class || type == com.pair.domain.taskgen.dto.BizBlueprintDto.class) {
                 Output<BlueprintDto> o = generate(model, system, user, BlueprintDto.class, maxTokens, effort);
@@ -303,6 +310,26 @@ class TaskPipelineServiceTest {
     }
 
     @Test
+    @DisplayName("설계도 부분 수정: 위반만 고치는 패치를 받아 이전 설계도에 덮고, 설계도 전체를 다시 받지 않는다. 덮은 기록이 blueprintFixes 에 남는다")
+    void blueprintPatchedNotRewritten() throws Exception {
+        BlueprintDto b = devBlueprint();
+        BlueprintDto thin = new BlueprintDto(b.title(), b.summary(), b.code(), b.category(), b.competencies(), b.scenario(), b.api(),
+                b.facts(), b.examples(), b.flaws(), b.judgments(), List.of("하나"), b.conclusion(), b.tables(),
+                b.figures(), b.docs(), b.questionPlan(), b.cases(), b.neededFiles(), b.fillers(), b.exampleSetups(), b.exampleNote());
+        String keywords = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(b.trapKeywords());
+        var patch = new com.pair.domain.taskgen.dto.BlueprintPatchDto(List.of(new com.pair.domain.taskgen.dto.BlueprintPatchDto.Change("trapKeywords", "set", keywords)));
+        StageAi ai = new StageAi().add(BlueprintDto.class, thin).add(com.pair.domain.taskgen.dto.BlueprintPatchDto.class, patch).add(DevWritingDto.class, devWriting())
+                .add(DevCodeDto.class, devCode()).add(DevAnswerDto.class, devAnswer());
+        var run = devRun(ai);
+        run.create(s -> {});
+
+        assertThat(ai.order).startsWith(BlueprintDto.class, DevWritingDto.class); // 설계도는 처음 1번만 통째로 받는다
+        assertThat(ai.patchUsers).singleElement().satisfies(u -> assertThat(u).contains("[이전 설계도]").contains("trapKeywords 는 2~5개"));
+        assertThat(run.blueprint().trapKeywords()).isEqualTo(b.trapKeywords());
+        assertThat(run.blueprintFixes()).singleElement().asString().contains("부분 수정");
+    }
+
+    @Test
     @DisplayName("작성 결과 확인: 사실이나 예가 글에 그대로 없으면 fail, 있으면 통과")
     void factsCheck() {
         StageAi ai = devAi();
@@ -354,9 +381,9 @@ class TaskPipelineServiceTest {
 
     static BizAnswerDto bizAnswer() {
         return new BizAnswerDto("## 필수 항목\n1. 결론", List.of(
-                new BizAnswerDto.Key("Q1", List.of(), "", List.of(), List.of()),
-                new BizAnswerDto.Key("Q2", List.of("25%"), "1", List.of(), List.of()),
-                new BizAnswerDto.Key("Q3", List.of(), "", List.of(), List.of())));
+                new BizAnswerDto.Key("Q1", List.of(), "", List.of()),
+                new BizAnswerDto.Key("Q2", List.of("25%"), "1", List.of()),
+                new BizAnswerDto.Key("Q3", List.of(), "", List.of())));
     }
 
     private static TaskPipelineService.Run<BizDraftDto> bizRun(StageAi ai) {
@@ -380,6 +407,20 @@ class TaskPipelineServiceTest {
         assertThat(d.hiddenFlaws().getFirst().caughtBy()).isEqualTo("Q2");
         assertThat(run.checks()).extracting(GenCheckResultDto::ok).containsOnly(true);
         assertThat(ai.users.get(3)).contains("campaign-review").contains("새봄,4월,10000,400").doesNotContain("\"facts\":[{");
+    }
+
+    @Test
+    @DisplayName("BIZ 작성 직후 게이트: 작성 결과만 보는 검사(숫자 대조)가 걸리면 문항·정답 쪽을 만들기 전에 작성만 한 번 다시 한다")
+    void bizEarlyWritingGate() {
+        StageAi ai = new StageAi().add(BlueprintDto.class, bizBlueprint())
+                .add(BizWritingDto.class, bizWriting(" 응답자는 37건이었다.")).add(BizWritingDto.class, bizWriting(""))
+                .add(BizQuestionsDto.class, bizQuestions()).add(BizAnswerDto.class, bizAnswer());
+        var run = bizRun(ai);
+        run.create(s -> {});
+
+        assertThat(ai.order).containsExactly(BlueprintDto.class, BizWritingDto.class, BizWritingDto.class, BizQuestionsDto.class, BizAnswerDto.class);
+        assertThat(run.blueprintFixes()).anyMatch(f -> f.contains("작성 직후") && f.contains(BizNumbersService.NAME));
+        assertThat(run.checks()).extracting(GenCheckResultDto::ok).containsOnly(true);
     }
 
     @Test
@@ -525,7 +566,7 @@ class TaskPipelineServiceTest {
             BlueprintDto bp = new BlueprintDto(b.title(), b.summary(), b.code(), b.category(), b.competencies(), b.scenario(), b.api(), b.facts(), b.examples(),
                     b.flaws(), b.judgments(), b.trapKeywords(), b.conclusion(), tables, b.figures(), b.docs(), b.questionPlan());
             BizWritingDto w = new BizWritingDto(List.of("설명"), List.of("요구"), docs);
-            BizDraftDto d = TaskAssemblyService.biz(BIZ_FORM, bp, w, BizQuestionService.assemble(bp, bizQuestions(), bizAnswer()), bizAnswer());
+            BizDraftDto d = TaskAssemblyService.biz(BIZ_FORM, bp, w, BizQuestionService.assemble(bp, bizQuestions(), bizAnswer(), w), bizAnswer());
             List<String> paths = new ArrayList<>(d.csvFiles().stream().map(DevDraftDto.FileDraft::path).toList());
             d.documents().forEach(x -> paths.add(x.path()));
             paths.addAll(List.of("기획안.md", "checklist.md", "_gen/report.json"));
@@ -549,7 +590,7 @@ class TaskPipelineServiceTest {
 
         var judgment = choiceQuestion("Q2. 먼저 할 작업은?", "안내문을 먼저 한다.", "상담을 먼저 한다.", "둘 다 보류", "추가 검토");
         assertThat(AnswerChoiceService.check(List.of(shortQ, judgment)).ok()).isTrue();
-        assertThat(BizPipelineService.owners(r1)).containsExactly(TaskPipelineService.Stage.QUESTIONS);
+        assertThat(BizPipelineService.owners(r1)).containsExactly(TaskPipelineService.Stage.BLUEPRINT); // 보기는 설계도 사례와 코드가 만든다
     }
 
     private static BizDraftDto.QuestionDraft choiceQuestion(String content, String... choices) {
@@ -565,7 +606,7 @@ class TaskPipelineServiceTest {
         assertThat(bp).contains("records and observations").contains("Not a fact").contains("Fact: \"견적서").contains("one raw record line");
         assertThat(TaskPromptService.blueprint(false, 20, "깊이", false)).contains("must already pass on the flawed starter code");
         assertThat(TaskPromptService.WRITING_DEV).contains("write only background").contains("문자 그대로 취급한다");
-        assertThat(TaskPromptService.writingBizDoc(20, false, 2, 0)).contains("write only background");
+        assertThat(TaskPromptService.WRITING_BIZ_DOC).contains("write only background");
         assertThat(TaskPromptService.QUESTIONS_BIZ).contains("Do not put another question's value").contains("copy the given candidates exactly");
         assertThat(TaskPromptService.answerBiz("깊이")).contains("You write only the answer keys").doesNotContain("taskFollowUp");
         assertThat(TaskPromptService.answerDev(20)).contains("situation input values exactly");
@@ -587,10 +628,9 @@ class TaskPipelineServiceTest {
         BizWritingDto w = bizWriting("");
         var q = new BizDraftDto.QuestionDraft(BizDraftDto.Type.SHORT, "Q?", List.of(), List.of("25"), "1",
                 List.of(new BizDraftDto.Source("캠페인실적.csv", ""), new BizDraftDto.Source("자료/검토 안내", "1"), new BizDraftDto.Source("자료/예약 매출.csv", "")));
-        var badSources = List.of(new BizDraftDto.Source("캠페인실적.csv", ""), new BizDraftDto.Source("자료/검토 안내", "1"), new BizDraftDto.Source("자료/예약 매출.csv", ""));
         BizAnswerDto answer = new BizAnswerDto("## 필수 항목\n1. 결론", List.of(
-                new BizAnswerDto.Key("Q1", List.of(), "", badSources, List.of()), new BizAnswerDto.Key("Q2", List.of("25"), "1", List.of(), List.of()),
-                new BizAnswerDto.Key("Q3", List.of(), "", List.of(), List.of())));
+                new BizAnswerDto.Key("Q1", List.of(), "", List.of()), new BizAnswerDto.Key("Q2", List.of("25"), "1", List.of()),
+                new BizAnswerDto.Key("Q3", List.of(), "", List.of())));
 
         BizDraftDto d = TaskAssemblyService.biz(BIZ_FORM, b, w, List.of(q), answer);
         assertThat(d.questions().getFirst().sources()).extracting(BizDraftDto.Source::path).containsExactly("자료/캠페인 실적.csv", "자료/검토 안내.pdf");
@@ -605,8 +645,8 @@ class TaskPipelineServiceTest {
         var run = bizRun(ai);
         run.create(s -> {});
         var check = run.checks().stream().filter(c -> c.name().equals(TaskPipelineService.SOURCE_PATH_CHECK)).findFirst().orElseThrow();
-        assertThat(check.needsRegeneration()).isTrue();
-        assertThat(BizPipelineService.owners(check)).containsExactly(TaskPipelineService.Stage.ANSWER);
+        assertThat(check.ok()).as("문항 근거는 코드가 설계도 사실의 문서에서 정하므로 경로 문제가 없다").isTrue();
+        assertThat(BizPipelineService.owners(new GenCheckResultDto(TaskPipelineService.SOURCE_PATH_CHECK, false, "없는 경로"))).containsExactly(TaskPipelineService.Stage.BLUEPRINT);
         var good = new BizDraftDto.QuestionDraft(BizDraftDto.Type.SHORT, "Q?", List.of(), List.of("25"), "1", List.of(new BizDraftDto.Source("캠페인 실적.csv", "")));
         assertThat(TaskAssemblyService.bizSourceProblems(b, w, List.of(good))).isEmpty();
     }

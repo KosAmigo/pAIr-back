@@ -109,7 +109,7 @@ class GradeAgentShadowIntegrationTest extends ExamIntegrationTest {
                   {"code":"C1","violated":true,"evidence":["#T02"],"reason":"테스트 없이 제출"},
                   {"code":"C2","violated":false,"evidence":[],"reason":"괜찮음"},
                   {"code":"J3","violated":false,"evidence":[],"reason":"괜찮음"},
-                  {"code":"P3","violated":false,"evidence":[],"reason":"괜찮음"}]}"""), null, 3, 4, 9000, 800, 0, 5000));
+                  {"code":"P3","violated":false,"evidence":[],"reason":"괜찮음"}]}"""), null, 3, 4, 9000, 800, 0, 0, 5000));
     }
 
     @Test
@@ -174,7 +174,7 @@ class GradeAgentShadowIntegrationTest extends ExamIntegrationTest {
 
         Mockito.reset(agentRunner);
         when(agentRunner.run(any(AgentDefinitionDto.class), anyString())).thenReturn(
-                new AgentResultDto(6L, false, null, "token budget exceeded", 9, 12, 400000, 5000, 0, 90000));
+                new AgentResultDto(6L, false, null, "token budget exceeded", 9, 12, 400000, 5000, 0, 0, 90000));
         Map<String, Object> undecided = evaluate(new ScoringService.Options(version, 1), fakeJudges);
         assertThat(((AgentShadowDto) undecided.get("agentShadow")).reason()).contains("token budget");
         assertThat(undecided.get("total")).isEqualTo(plainTotal);

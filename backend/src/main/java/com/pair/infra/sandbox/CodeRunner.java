@@ -12,10 +12,10 @@ import java.util.Map;
  */
 public interface CodeRunner {
 
-    /** exitCode: 출력 비교형 사례의 프로그램 종료 코드(124 는 시간 초과). 테스트형이거나 모르면 null */
-    record TestCase(String name, boolean passed, String message, Integer exitCode) {
+    /** exitCode: 출력 비교형 사례의 프로그램 종료 코드(124 는 시간 초과), stderr: 그 사례의 표준 오류. 테스트형이거나 모르면 null */
+    record TestCase(String name, boolean passed, String message, Integer exitCode, String stderr) {
         public TestCase(String name, boolean passed, String message) {
-            this(name, passed, message, null);
+            this(name, passed, message, null, null);
         }
     }
 

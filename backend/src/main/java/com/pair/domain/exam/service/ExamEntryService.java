@@ -64,6 +64,7 @@ public class ExamEntryService {
         Instant now = clock.instant();
         ExamParticipant p = participants.requireByInviteToken(token);
         requireNotEnded(p.getSession(), now);
+        if (!progress.of(p).started()) vision.requireReadyToEnter(p.getSession());
         if (vision.isActive(p.getSession()) && !VisionSessionService.CONSENT_VERSION.equals(req.consentVersion())) {
             throw new com.pair.global.error.CodedException(org.springframework.http.HttpStatus.BAD_REQUEST, "CONSENT_VERSION_MISMATCH",
                     "서버 추론 감독 회차는 동의 문구 v3 에 동의해야 합니다.");
@@ -91,7 +92,9 @@ public class ExamEntryService {
         Instant now = clock.instant();
         ExamParticipant p = lock(token);
         requireNotEnded(p.getSession(), now);
-        if (progress.of(p).started()) grace.touch(p, now);
+        boolean started = progress.of(p).started();
+        if (!started) vision.requireReadyToEnter(p.getSession()); // 이미 시작한 응시자는 추론 서버가 끊겨도 유예 안에 돌아올 수 있어야 한다
+        if (started) grace.touch(p, now);
         p.markEntered(now);
         return view(p, now);
     }
@@ -102,13 +105,14 @@ public class ExamEntryService {
         Instant now = clock.instant();
         ExamParticipant p = lock(token);
         ExamSession s = p.getSession();
+        ParticipantProgressService.Progress pr = progress.of(p);
+        if (!pr.started()) vision.requireReadyToEnter(s); // 서버 추론 회차는 추론 서버가 준비돼야 시작한다 (이미 시작한 응시자의 재입장은 막지 않는다)
         switch (s.phase(now)) {
             case UPCOMING -> throw new IllegalStateException("아직 시작 시각이 아닙니다.");
             case ENDED -> throw new IllegalStateException("이미 끝난 시험입니다.");
             case CANCELED -> throw new IllegalStateException("취소된 시험입니다.");
             case LIVE -> { }
         }
-        ParticipantProgressService.Progress pr = progress.of(p);
         if (pr.finished()) throw new IllegalStateException("이미 제출했습니다.");
         if (s.isProctoring() && !consents.existsById(p.getId())) {
             throw new IllegalStateException("감독 동의와 환경 점검을 먼저 마쳐 주세요.");
@@ -211,12 +215,13 @@ public class ExamEntryService {
         List<TaskStatusDto> tasks = codes.stream()
                 .map(code -> new TaskStatusDto(code, pr.attempts().get(code), pr.submitted().getOrDefault(code, false)))
                 .toList();
-        boolean serverVision = vision.isActive(s);
+        boolean serverVision = vision.isRequired(s);
+        boolean serverVisionReady = serverVision && vision.isServerReady();
         boolean linkExpired = s.phase(now) == ExamSession.Phase.LIVE && ConnectionGraceService.isExpired(p, pr.started(), pr.finished(), now);
         // 입장권·대기실·시험 화면 머리의 회사 이름 (응시자 한 명당 한 번 조회)
         String companyName = companies.findById(s.getCompanyId()).map(Company::getName).orElse(null);
         return new EntryInfoResponse(s.getTitle(), companyName, p.getName(), p.getEmail(), s.getStartsAt(), s.getEndsAt(), now, s.phase(now), s.isProctoring(),
                 consents.existsById(p.getId()), pr.startedAt(), pr.submittedAt(), codes, pr.attempts(), tasks, linkExpired,
-                serverVision, serverVision ? VisionSessionService.CONSENT_VERSION : "v2");
+                serverVision, serverVisionReady, serverVision ? VisionSessionService.CONSENT_VERSION : "v2");
     }
 }

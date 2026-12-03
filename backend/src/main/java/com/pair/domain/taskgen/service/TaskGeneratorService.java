@@ -21,6 +21,7 @@ import java.util.function.Consumer;
  * 과제 생성 순서(Template Method): 프롬프트 → AI 호출 → 검사 → (실패하면 실패 내용을 붙여 1번만 다시 생성) → 저장.
  * 하위 클래스는 프롬프트, 출력 형식, 검사 목록, 저장 방법만 정한다.
  */
+@lombok.extern.slf4j.Slf4j
 public abstract class TaskGeneratorService<D> {
 
     /**
@@ -227,6 +228,8 @@ public abstract class TaskGeneratorService<D> {
 
     /** 다시 만들기 예산(글·테스트·설계도부터 횟수와 상한)과 비용 어림은 {@link RegenBudgetService} */
     static final String COST_CAP_CHECK = "비용 상한";
+    /** 다시 만들어도 같은 이유로 실패해 남은 시도를 쓰지 않고 멈춤(RegenBudgetService.sameFailureAgain) */
+    static final String SAME_FAIL_CHECK = "같은 실패 반복";
     static final String STEP_REVIEW = "관문 검사 중";
     public static final String STEP_SOLO = "AI 단독 풀이 중";
     static final String GATE_SKIPPED = "관문 검사 호출 실패";
@@ -273,7 +276,16 @@ public abstract class TaskGeneratorService<D> {
         } finally {
             EXTRA_USAGE.remove();
             RUN_TALLY.remove();
+            LATER_BUDGET.remove();
         }
+    }
+
+    private static final ThreadLocal<LanguageVariantService.Budget> LATER_BUDGET = new ThreadLocal<>();
+
+    /** afterChecks 안에서 쓸 수 있는 남은 예산(이 작업의 비용 상한 - 지금까지 쓴 비용)과 호출 비용 계산. generate 밖(테스트)에서 부르면 제한 없음 */
+    protected static LanguageVariantService.Budget laterBudget() {
+        LanguageVariantService.Budget b = LATER_BUDGET.get();
+        return b == null ? LanguageVariantService.Budget.UNLIMITED : b;
     }
 
     /** 코드 실행 1번의 기록(생성기 전용 실행 장치가 부른다): 줄 서서 기다린 밀리초와 실제 실행 밀리초. 이 생성 작업의 report timing 에 합쳐진다 */
@@ -322,7 +334,20 @@ public abstract class TaskGeneratorService<D> {
         String retryError = null;
         boolean gateSkipped = false;
         int attempts = 1;
-        long attemptStarted = System.nanoTime();
+        long[] attemptStarted = {System.nanoTime()}; // 이번 시도를 시작한 때
+        double[] attemptSpent = {0}; // 이번 시도를 시작할 때까지 쓴 비용($)
+        boolean sentenceFixTried = false; // 이번 시도에서 걸린 문장만 고치기를 이미 했는가
+        // 설계도 형식 실패가 부분 수정 뒤에도 남으면 글, 코드, 문항을 만들지 않고 바로 설계도를 처음부터 다시 받는다(재시작 예산 1번을 쓴다)
+        run.earlyRestart(problems -> {
+            if (!budget.canResume(Stage.BLUEPRINT)) return false;
+            budget.useResume(Stage.BLUEPRINT);
+            regenerations.add(discarded(regenerations.size() + 1, "blueprint", List.of(Stage.BLUEPRINT.name()),
+                    List.of(Map.<String, Object>of("name", TaskPipelineService.BLUEPRINT_CHECK, "detail", clip(String.join(" / ", problems)))),
+                    attemptStarted[0], spent(run, reviewCalls) - attemptSpent[0]));
+            attemptStarted[0] = System.nanoTime();
+            attemptSpent[0] = spent(run, reviewCalls);
+            return true;
+        });
         // 첫 생성이 실패하면 예외를 그대로 던지고 저장하지 않는다. 단, 출력 한도 끊김은 예산 안에서 그 단계부터 이어 만든다
         D draft = withResume(run, () -> run.create(onStep), onStep, budget, outputLimitLog);
         double createCost = StageCallService.cost(props, run.usage());
@@ -362,15 +387,31 @@ public abstract class TaskGeneratorService<D> {
             double checkCost = spent(run, reviewCalls) - checkStart;
             List<GenCheckResultDto> all = new ArrayList<>(results);
             gates.forEach(g -> all.add(g.result()));
-            attemptLog.add(GenReportService.attemptLog(attempts, attemptStarted, all));
+            attemptLog.add(GenReportService.attemptLog(attempts, attemptStarted[0], all));
             List<GenCheckResultDto> failed = all.stream().filter(GenCheckResultDto::needsRegeneration).toList();
             if (failed.isEmpty() || gateSkipped) break;
+
+            // 답 노출 관문이 설계도 사실이 아닌 문장만 지적하면 단계를 다시 만들지 않고 그 문장만 고친 뒤 검사와 관문을 다시 돈다(한 번. 또 걸리면 아래 다시 만들기)
+            if (staged && !sentenceFixTried) {
+                sentenceFixTried = true;
+                D fixed = null;
+                try {
+                    fixed = run.fixLeakSentences(failed);
+                } catch (RuntimeException e) {
+                    log.warn("답 노출 문장 고치기 실패(단계를 다시 만든다): {}", e.getMessage());
+                }
+                if (fixed != null) {
+                    draft = fixed;
+                    continue;
+                }
+            }
 
             // 다시 만들 방법: 실패를 낸 단계만, 설계도 문제거나 예산이 다했으면 설계도부터, 그것도 다했으면 저장
             boolean natural = staged && run.restartsFrom(failed);
             java.util.Set<String> kinds = staged ? run.kinds(failed) : java.util.Set.of("test");
             RegenBudgetService.Redo how = budget.decide(staged, natural, kinds);
             if (how == RegenBudgetService.Redo.STOP) break;
+            if (budget.sameFailureAgain(failed)) break; // 남은 시도가 있을 때만 본다(남은 시도가 없으면 원래대로 끝난다)
             List<GenCheckResultDto> redoArg = failed;
             if (how == RegenBudgetService.Redo.RESTART && staged && !natural) {
                 redoArg = List.of(new GenCheckResultDto(RESTART_CHECK, false, failed.stream().map(c -> c.name() + ": " + c.detail()).collect(Collectors.joining(" / "))));
@@ -378,7 +419,10 @@ public abstract class TaskGeneratorService<D> {
             List<String> planned = staged ? run.plannedStages(redoArg) : List.of();
             if (budget.overCap(attempts, planned, run.usage(), createCost, checkCost, spent(run, reviewCalls), failed)) break;
             budget.use(how, kinds);
-            attemptStarted = System.nanoTime();
+            double discardedUsd = spent(run, reviewCalls) - attemptSpent[0];
+            long discardedStarted = attemptStarted[0];
+            attemptStarted[0] = System.nanoTime();
+            attemptSpent[0] = spent(run, reviewCalls);
             attemptNo.set(attempts + 1);
             redoKeys.set(planned.stream().map(GenStep::find).filter(java.util.Objects::nonNull).toList());
             try {
@@ -387,25 +431,26 @@ public abstract class TaskGeneratorService<D> {
             } catch (RuntimeException e) {
                 // 다시 만들기가 실패해도 이미 만든 결과는 버리지 않고 실패 표시와 함께 저장한다
                 retryError = String.valueOf(e.getMessage());
-                attemptLog.add(new AttemptLog(attempts + 1, false, Math.round((System.nanoTime() - attemptStarted) / 1e9),
+                attemptLog.add(new AttemptLog(attempts + 1, false, Math.round((System.nanoTime() - attemptStarted[0]) / 1e9),
                         List.of(new Problem("다시 생성 실패", GenCheckResultDto.FAIL, String.valueOf(e.getMessage())))));
                 break;
             }
             attempts++;
-            Map<String, Object> regen = new LinkedHashMap<>();
-            regen.put("n", regenerations.size() + 1);
-            regen.put("kind", how == RegenBudgetService.Redo.RESTART ? "blueprint" : "stages");
-            regen.put("stages", run.redone());
-            regen.put("because", failed.stream().map(c -> Map.of("name", c.name(), "detail", clip(c.detail()))).toList());
-            regenerations.add(regen);
+            sentenceFixTried = false;
+            regenerations.add(discarded(regenerations.size() + 1, how == RegenBudgetService.Redo.RESTART ? "blueprint" : "stages", run.redone(),
+                    failed.stream().map(c -> Map.<String, Object>of("name", c.name(), "detail", clip(c.detail()))).toList(), discardedStarted, discardedUsd));
         }
 
         List<GenCheckResultDto> finalChecks = new ArrayList<>(results);
         gates.forEach(g -> finalChecks.add(g.result()));
         if (budget.capStopped()) finalChecks.add(new GenCheckResultDto(COST_CAP_CHECK, false, budget.capDetail()));
+        if (budget.sameFailDetail() != null) finalChecks.add(new GenCheckResultDto(SAME_FAIL_CHECK, false, budget.sameFailDetail()));
         if (gateSkipped) finalChecks.add(new GenCheckResultDto(GATE_SKIPPED, false, "관문 검사를 하지 못했어요(" + retryError + ")", GenCheckResultDto.WARN));
         Map<String, Object> warnLog = new LinkedHashMap<>();
         if (gated && !gateSkipped && allPassed(finalChecks)) warnLog = addWarnings(reviewer, form, run, draft, gates, finalChecks);
+        // 번역(afterChecks) 예산 = 생성 상한에서 남은 돈 + 번역 전용 추가 예산(통과한 과제를 번역 비용 때문에 버리지 않도록). AI 단독 풀이는 luna 라 몇 센트 미만이어서 빼지 않았다
+        double translationBudget = Math.max(0, budget.cap() - spent(run, reviewCalls)) + props.translationAllowance();
+        LATER_BUDGET.set(new LanguageVariantService.Budget(translationBudget, u -> StageCallService.cost(props, u)));
         Extra extra = afterChecks(form, draft, finalChecks, onStep);
         finalChecks.addAll(extra.checks());
         results = finalChecks;
@@ -415,7 +460,7 @@ public abstract class TaskGeneratorService<D> {
         usage.addAll(EXTRA_USAGE.get());
         Map<String, Object> detail = GenReportService.details(new GenReportService.Input(props, staged, details(draft), extra, usage, RUN_TALLY.get(), results,
                 attempts, budget.cap(), budget.capStopped(), budget.costEstimates(), gateRounds, regenerations, budget.budgetRecord(), warnLog, outputLimitLog,
-                run.blueprintRetries(), run.redone(), budget.capBasis()));
+                run.blueprintRetries(), run.blueprintFixes(), run.redone(), budget.capBasis()));
         long in = usage.stream().mapToLong(StageUsageDto::inputTokens).sum();
         long out = usage.stream().mapToLong(StageUsageDto::outputTokens).sum();
 
@@ -474,6 +519,18 @@ public abstract class TaskGeneratorService<D> {
                 action = () -> run.resumeFrom(stage, onStep);
             }
         }
+    }
+
+    /** report regenerations 한 항목: 다시 만들기 방법, 다시 돌린 단계, 원인, 이번에 버린 시도가 쓴 초(seconds)와 비용(costUsd) */
+    private static Map<String, Object> discarded(int n, String kind, List<String> stages, List<Map<String, Object>> because, long startedNanos, double usd) {
+        Map<String, Object> regen = new LinkedHashMap<>();
+        regen.put("n", n);
+        regen.put("kind", kind);
+        regen.put("stages", stages);
+        regen.put("because", because);
+        regen.put("seconds", Math.round((System.nanoTime() - startedNanos) / 1e9));
+        regen.put("costUsd", GenReportService.round4(usd));
+        return regen;
     }
 
     static String clip(String s) {

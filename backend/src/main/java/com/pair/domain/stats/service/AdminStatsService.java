@@ -107,10 +107,13 @@ public class AdminStatsService {
 
     /** 과제별 채점 수와 평균 점수. 과제 이름은 한 번에 불러온다 */
     private List<AdminStatsResponse.TaskScore> taskScores(List<AttemptReportRepository.ModeReport> rows) {
+        Map<Long, Long> groupOf = new java.util.HashMap<>();  // 언어판은 기준 과제 id 로 묶는다
+        tasks.findAllById(rows.stream().map(AttemptReportRepository.ModeReport::getTaskId).filter(java.util.Objects::nonNull).distinct().toList())
+                .forEach(t -> groupOf.put(t.getId(), t.groupId()));
         Map<Long, List<Double>> byTask = new java.util.LinkedHashMap<>();
         for (AttemptReportRepository.ModeReport r : rows) {
             Double score = scoreOf(json, r.getReport());
-            if (score != null && r.getTaskId() != null) byTask.computeIfAbsent(r.getTaskId(), k -> new ArrayList<>()).add(score);
+            if (score != null && r.getTaskId() != null) byTask.computeIfAbsent(groupOf.getOrDefault(r.getTaskId(), r.getTaskId()), k -> new ArrayList<>()).add(score);
         }
         Map<Long, Task> tasksById = new java.util.HashMap<>();
         tasks.findAllById(byTask.keySet()).forEach(t -> tasksById.put(t.getId(), t));

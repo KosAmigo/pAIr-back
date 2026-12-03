@@ -85,7 +85,11 @@ final class TaskWritingService {
     static String bizDocInput(BlueprintDto b, BlueprintDto.Doc doc, int minutes, String feedback, String mark) {
         StringBuilder sb = new StringBuilder(mark).append("\n제한 시간: ").append(minutes).append("분\n상황: ").append(b.scenario()).append('\n');
         sb.append("이 문서: ").append(doc.path()).append(" (").append(doc.role()).append(")\n");
-        sb.append(DocKindService.promptFor(DocKindService.assign(b.docs()).get(doc.path()), DocKindService.cast(b), doc.path()));
+        String kind = DocKindService.assign(b.docs()).get(doc.path());
+        sb.append(DocKindService.promptFor(kind, DocKindService.cast(b), doc.path()));
+        Integer target = BizLengthService.plan(b, minutes).docs().get(doc.path());
+        if (target != null) sb.append(lengthLine(target, kind));
+        sb.append(BizSentenceFixService.factOpeningsLine(b, doc.path()));
         List<String> others = new ArrayList<>();
         b.docs().stream().filter(d -> !d.path().equals(doc.path())).forEach(d -> others.add(d.path()));
         b.tables().forEach(t -> others.add(t.path()));
@@ -99,14 +103,14 @@ final class TaskWritingService {
         return sb.toString();
     }
 
-    /** 설계도 CSV 표들이 차지할 글자 수(머리글+행). 문서 분량 목표에서 뺀다 */
-    public static int csvChars(BlueprintDto b) {
-        int n = 0;
-        for (var t : b.tables()) {
-            n += String.join(",", t.columns()).length() + 1;
-            for (var r : t.rows()) n += String.join(",", r).length() + 1;
-        }
-        return n;
+    /** 문서 하나의 분량 줄(BizLengthService 가 정한 본문 목표, ±10%). 관련 적은 문서 입력도 같은 꼴을 쓴다 */
+    static String lengthLine(int target, String kind) {
+        DocKindService.Limit l = DocKindService.limitOf(kind);
+        int lo = (int) Math.round(target * 0.9 / 100.0) * 100;
+        int hi = (int) Math.round(target * 1.1 / 100.0) * 100;
+        if (l != null) hi = Math.min(hi, l.chars());
+        return "[이 문서의 분량] 머리 정보를 뺀 본문 " + lo + "~" + hi + "자(목표 약 " + target + "자). 이보다 짧으면 다시 쓴다"
+                + (l == null ? "" : ", " + kind + " 상한 " + l.chars() + "자를 넘겨도 다시 쓴다") + ". 모자라면 날짜·항목·담당이 있는 기록 줄이나 표 행을 더한다.\n";
     }
 
     /** place 자리의 사실을 섞어 붙인다(같은 설계도면 같은 순서) */
@@ -241,12 +245,31 @@ final class TaskWritingService {
         return sb.toString();
     }
 
+    /** 서명 줄: 이름 + 직함 + 날짜만 있는 줄(문서마다 같은 결재자가 나와도 되풀이가 아니다) */
+    private static final Pattern SIGN_LINE = Pattern.compile("^\\s*[-*]?\\s*\\p{IsHangul}{2,4}\\s*(팀장|파트장|실장|본부장|센터장|부장|차장|과장|대리|주임|사원|책임|선임|매니저|담당|이사|상무|전무|대표|사장)?\\s*\\(?\\d{4}[-./]\\d{1,2}[-./]\\d{1,2}\\.?\\)?\\s*$");
+
+    /** 표 줄: 마크다운 표의 셀 줄("| a | b |")과 구분선. 칸 이름과 값이 문서마다 같아도 문장이 아니다 */
+    private static boolean isTableRow(String line) {
+        String t = line.strip();
+        return t.startsWith("|") && t.indexOf('|', 1) > 0;
+    }
+
+    /** 문장 되풀이를 셀 때 뺄 줄: 머리 줄, 표 줄, 서명 줄 */
+    static String withoutRepeatableLines(String text) {
+        if (text == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (String line : text.split(BS_R)) {
+            if (!HEADER_LINE.matcher(line).find() && !isTableRow(line) && !SIGN_LINE.matcher(line).matches()) sb.append(line).append('\n');
+        }
+        return sb.toString();
+    }
+
     /** 같은 문장(띄어쓰기·문장부호 무시)이 자료에 두 번 이상 나오면 실패: 사실은 가장 자연스러운 한 곳에 한 번만 둔다. 짧은 줄(제목 등)은 세지 않는다 */
     static GenCheckResultDto duplicateCheck(List<String> pages, String briefText, BlueprintDto bp) {
         Map<String, List<String>> seen = new LinkedHashMap<>();
         for (String page : pages) { // 문서끼리는 모든 문장을 센다. 쪽 제목(첫 줄)은 세지 않는다
             String[] lines = page.split(BS_R, 2);
-            String body = lines.length > 1 ? withoutHeaderLines(lines[1]) : "";
+            String body = lines.length > 1 ? withoutRepeatableLines(lines[1]) : "";
             for (String s : sentences(body)) {
                 String n = GenTextService.norm(s);
                 if (n.length() >= MIN_SENTENCE_CHARS) seen.computeIfAbsent(n, k -> new ArrayList<>()).add(s);
@@ -266,7 +289,7 @@ final class TaskWritingService {
     }
 
     /** 한자 검사 글 표시 → 그 글을 만든 단계 */
-    private static final Map<String, String> HAN_TAG_STAGE = Map.of("[설계도]", "BLUEPRINT", "[작성]", "WRITING", "[코드]", "CODE",
+    private static final Map<String, String> HAN_TAG_STAGE = Map.of("[설계도]", "BLUEPRINT", "[작성]", "WRITING", "[코드]", "CODE", "[사례]", "CASES",
             "[문항]", "QUESTIONS", "[정답]", "ANSWER", "[관련 적은 자료]", "FILLER");
 
     /** 한국어 글에 한자(중국어 글자)가 섞였는지. parts 는 [단계 표시] → 그 단계가 만든 글. 상세 앞의 표시가 다시 돌릴 단계를 가른다 */
@@ -575,24 +598,38 @@ final class TaskWritingService {
     static GenCheckResultDto circularCheck(List<String> documentTexts) {
         List<String> bad = new ArrayList<>(), samples = new ArrayList<>();
         for (int d = 0; d < documentTexts.size(); d++) {
-            List<String> all = new ArrayList<>(), hits = new ArrayList<>();
-            for (String line : withoutHeaderLines(documentTexts.get(d)).split(BS_R)) {
-                String t = line.strip();
-                if (t.isEmpty() || t.startsWith("#") || t.startsWith("|")) continue;
-                for (String s : sentences(t.replaceFirst("^[-*]\\s+", ""))) {
-                    if (s.length() < 8) continue;
-                    all.add(s);
-                    if (!s.matches(".*\\d.*") && (CIRCULAR.matcher(s).find() || ROUTING.matcher(s).find() || distinctNouns(s) >= 2)) hits.add(s);
-                }
-            }
-            if (hits.size() >= CIRCULAR_MIN && hits.size() * 100 >= all.size() * CIRCULAR_RATIO_PERCENT) {
-                bad.add("문서 " + (d + 1) + ": 문장 " + all.size() + "개 중 " + hits.size() + "개");
+            int total = circularSentenceCount(documentTexts.get(d));
+            List<String> hits = circularHits(documentTexts.get(d));
+            if (!hits.isEmpty()) {
+                bad.add("문서 " + (d + 1) + ": 문장 " + total + "개 중 " + hits.size() + "개");
                 samples.addAll(hits.subList(0, CIRCULAR_MIN));
             }
         }
         if (bad.isEmpty()) return new GenCheckResultDto(CIRCULAR_CHECK, true, "항목만 나열하는 순환 문장이 많지 않습니다.");
         return new GenCheckResultDto(CIRCULAR_CHECK, false, String.join(", ", bad) + "가 사건 없이 항목만 나열합니다('안건으로 다뤘다·범위에 포함됐다·항목으로 구성됐다', 값 없이 '…를 확인함·…에게 전달함' 꼴): "
                 + String.join(" / ", samples.subList(0, Math.min(5, samples.size()))));
+    }
+
+    /** 순환 검사가 세는 문장(소제목·표 줄·머리 줄·8자 미만 뺌) */
+    private static List<String> circularSentences(String documentText) {
+        List<String> all = new ArrayList<>();
+        for (String line : withoutHeaderLines(documentText).split(BS_R)) {
+            String t = line.strip();
+            if (t.isEmpty() || t.startsWith("#") || t.startsWith("|")) continue;
+            for (String s : sentences(t.replaceFirst("^[-*]\\s+", ""))) if (s.length() >= 8) all.add(s);
+        }
+        return all;
+    }
+
+    static int circularSentenceCount(String documentText) {
+        return circularSentences(documentText).size();
+    }
+
+    /** 문서 하나가 순환 검사에 걸리면(3개 이상이고 20% 이상) 사건 없이 항목만 나열한 문장들, 아니면 빈 목록. 걸린 문장만 고쳐 쓰는 단계도 이 목록을 쓴다 */
+    static List<String> circularHits(String documentText) {
+        List<String> all = circularSentences(documentText);
+        List<String> hits = all.stream().filter(s -> !s.matches(".*\\d.*") && (CIRCULAR.matcher(s).find() || ROUTING.matcher(s).find() || distinctNouns(s) >= 2)).toList();
+        return hits.size() >= CIRCULAR_MIN && hits.size() * 100 >= all.size() * CIRCULAR_RATIO_PERCENT ? hits : List.of();
     }
 
     private static int distinctNouns(String s) {

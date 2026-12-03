@@ -123,7 +123,7 @@ public class AgentRunnerService {
         long t0 = nanoClock.getAsLong();
         List<ModelClient.StepMessage> messages = new ArrayList<>();
         messages.add(ModelClient.StepMessage.user(input));
-        long in = 0, out = 0, cached = 0;
+        long in = 0, out = 0, cached = 0, written = 0;
         int stepNo = 0, toolCalls = 0, textOnly = 0;
         String undecided = null;
         JsonNode verdict = null;
@@ -154,6 +154,7 @@ public class AgentRunnerService {
                 in += r.inputTokens();
                 out += r.outputTokens();
                 cached += r.cachedInputTokens();
+                written += r.cacheWriteTokens();
 
                 if (r.toolCalls().isEmpty()) {
                     steps.save(new AgentStep(run.getId(), stepNo, null, null, AgentTextService.clip(r.text(), 500), false, r.inputTokens(), r.outputTokens(), modelMs, 0, Instant.now()));
@@ -208,14 +209,14 @@ public class AgentRunnerService {
                 messages.add(ModelClient.StepMessage.tools(results));
             }
         } finally {
-            run.progress(stepNo, toolCalls, in, out, cached);
+            run.progress(stepNo, toolCalls, in, out, cached, written);
         }
 
         if (verdict == null && status != AgentRun.Status.ERROR) status = AgentRun.Status.UNDECIDED;
         run.finish(status, verdict == null ? null : verdict.toString(), undecided, Instant.now());
         runs.save(run);
         long millis = (nanoClock.getAsLong() - t0) / 1_000_000;
-        return new AgentResultDto(run.getId(), verdict != null, verdict, undecided, stepNo, toolCalls, in, out, cached, millis);
+        return new AgentResultDto(run.getId(), verdict != null, verdict, undecided, stepNo, toolCalls, in, out, cached, written, millis);
     }
 
     private long seconds(long t0) {

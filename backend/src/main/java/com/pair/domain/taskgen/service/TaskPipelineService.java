@@ -15,7 +15,8 @@ import java.util.function.Consumer;
 public interface TaskPipelineService<D> {
 
     /** 1 설계도, 2 작성, 2' 시작 코드(DEV), 3 문항 글(BIZ), 4 정답 쪽, 4' 관련 적은 자료(FILLER, 싼 모델, E6), REVIEW·REVIEW2·FILLER_REVIEW 관문 검사(직군마다 생성과 다른 회사 모델). 순서대로 앞 단계 결과가 뒤 단계의 입력이다 */
-    enum Stage { BLUEPRINT, WRITING, CODE, QUESTIONS, ANSWER, FILLER, REVIEW, REVIEW2, FILLER_REVIEW }
+    /** 순서가 곧 단계 순서다(StageRouteService.from 이 ordinal 로 뒤 단계를 고른다). CASES 는 출력 비교형 DEV 의 사례 단계 */
+    enum Stage { BLUEPRINT, WRITING, CODE, QUESTIONS, ANSWER, CASES, FILLER, REVIEW, REVIEW2, FILLER_REVIEW }
 
     String STEP_BLUEPRINT = "설계도 작성 중";
     String STEP_WRITING = "글 작성 중";
@@ -23,6 +24,7 @@ public interface TaskPipelineService<D> {
     String STEP_QUESTIONS = "문항 글 작성 중";
     String STEP_ANSWER = "정답 쪽 작성 중";
     String STEP_FILLER = "관련 적은 자료 작성 중";
+    String STEP_CASES = "사례 입력 작성과 기대 출력 실행 중";
 
     /** 코드가 단계 결과를 보고 확인하는 검사 이름(실행·계산 검사와 같이 results 에 들어간다) */
     String BLUEPRINT_CHECK = "설계도 형식";
@@ -75,6 +77,20 @@ public interface TaskPipelineService<D> {
             return StageRouteService.kinds(failed, c -> StageRouteService.gateOwners(c, false));
         }
 
+        /**
+         * 설계도 형식 실패가 부분 수정 뒤에도 남았을 때 글, 코드, 문항을 만들지 않고 바로 설계도부터 다시 시작해도 되는지 묻는 쪽을 알린다(남은 재시작 예산이 있고 쓰면 true).
+         * 인자는 남은 문제 목록. 단계별 생성이 아니면 쓰지 않는다
+         */
+        default void earlyRestart(java.util.function.Predicate<List<String>> allow) {}
+
+        /**
+         * 답 노출 관문이 설계도 사실이 아닌 문장만 지적했으면 단계를 다시 만들지 않고 그 문장만 고친 Draft 를 돌려준다(검사 결과도 새로 만든다).
+         * 고칠 것이 없거나 못 고치면 null. 단계별 생성이 아니면 null
+         */
+        default D fixLeakSentences(List<GenCheckResultDto> failed) {
+            return null;
+        }
+
         /** 출력 한도 끊김(StageOutputLimitException)으로 stage 에서 멈췄을 때 그 단계부터 끝까지 이어 만든다. 단계별 생성이 아니면 지원하지 않는다 */
         default D resumeFrom(Stage stage, Consumer<GenStepDto> onStep) {
             throw new UnsupportedOperationException("단계별 생성만 이어 만들 수 있습니다");
@@ -104,6 +120,11 @@ public interface TaskPipelineService<D> {
 
         /** 설계도 형식 검사에 걸려 설계도를 다시 받을 때마다 그 문제 목록(마지막 항목은 재시도를 다 쓰고도 남은 문제일 수 있다). 단계별 생성이 아니면 빈 목록 */
         default List<List<String>> blueprintRetries() {
+            return List.of();
+        }
+
+        /** 설계도 기계적 수정·부분 수정 기록(report blueprintFixes). 단계별 생성이 아니면 빈 목록 */
+        default List<String> blueprintFixes() {
             return List.of();
         }
 

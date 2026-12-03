@@ -55,7 +55,7 @@ public class ReportSummaryService {
         if (!enabled) return;
         try {
             String user = buildInput(report);
-            ModelClient.Result<SummaryOutput> r = models.json(model, SYSTEM, user, SummaryOutput.class, 600, null);
+            ModelClient.Result<SummaryOutput> r = models.json(model, SYSTEM, null, user, SummaryOutput.class, 600, null, ModelClient.CacheHint.OFF);
             SummaryOutput s = r.value();
             if (s == null || blank(s.strength()) || blank(s.weakness()) || blank(s.next())) {
                 log.warn("리포트 요약 형식이 올바르지 않아 요약 없이 저장합니다");

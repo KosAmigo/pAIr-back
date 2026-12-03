@@ -7,6 +7,7 @@ import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.GenStepDto;
 import com.pair.domain.taskgen.entity.GenStep;
 import com.pair.domain.taskgen.dto.LanguageVariantDto;
+import com.pair.domain.taskgen.dto.OutputCaseDto;
 import com.pair.domain.taskgen.repository.GeneratedTaskRepository;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import com.pair.global.config.TaskGenProperties;
@@ -57,6 +58,8 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
     }
 
     private final CodeRunner runner;
+    /** 개발 과제를 출력 비교형으로 만드는가(단계별 생성 + pair.taskgen.dev.output-mode) */
+    private final boolean outputMode;
     private final GeneratedTaskRepository writer;
     private final SoloSolveService solo;
     /** 같은 과제를 Java·Python·C++ 로 내는 단계. 없으면(테스트·옛 생성) 세 언어 출제를 하지 않는다 */
@@ -90,6 +93,7 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
     public DevTaskGeneratorService(TaskGenAiService ai, TaskGenProperties props, CodeRunner runner, GeneratedTaskRepository writer,
             SoloSolveService solo, DevPipelineService pipeline, LanguageVariantService variants) {
         super(ai, props, pipeline);
+        this.outputMode = pipeline != null && pipeline.outputMode() && props.staged();
         this.runner = runner;
         this.writer = writer;
         this.solo = solo;
@@ -111,8 +115,14 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
         return DevDraftDto.class;
     }
 
+    /** 진행 단계 계획에 쓸 값: 출력 비교형이면 사례 단계가 있다 */
+    public boolean outputMode() {
+        return outputMode;
+    }
+
     @Override
     protected List<GenCheckService<DevDraftDto>> checks(TaskGenRequest form, DevDraftDto draft) {
+        if (draft.outputTask()) return DevCheckService.forOutputDraft(runner, draft, form);
         return DevCheckService.forDraft(runner, draft, form);
     }
 
@@ -151,7 +161,9 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
             languages.put("skipped", "다른 검사가 실패해 번역하지 않음");
         } else {
             try {
-                LanguageVariantService.Outcome o = variants.generate(form, draft, onStep);
+                LanguageVariantService.Budget budget = laterBudget();
+                if (Double.isFinite(budget.remainingUsd())) languages.put("budgetUsd", GenReportService.round4(budget.remainingUsd()));
+                LanguageVariantService.Outcome o = variants.generate(form, draft, onStep, budget);
                 if (o.variants().stream().allMatch(LanguageVariantDto::passed)) VARIANTS.set(o.variants());
                 if (o.skipped() != null) {
                     languages.put("skipped", o.skipped());
@@ -203,6 +215,10 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
         m.put("judgmentPoints", draft.judgmentPoints());
         m.put("hiddenFlaws", draft.hiddenFlaws());
         if (draft.wrongFixes() != null) m.put("wrongFixReasons", draft.wrongFixes().stream().map(DevDraftDto.WrongFix::reason).toList());
+        if (draft.outputTask()) { // 복원(DevDraftRestoreService)이 다시 읽는다. 입력·기대 출력은 사례 파일에 있어 계획 정보만 둔다
+            m.put("commandList", draft.commandList());
+            m.put("outputCases", draft.cases().stream().map(OutputCaseDto::planOnly).toList());
+        }
         return m;
     }
 
@@ -247,6 +263,7 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
         if (alt == null || alt.isEmpty() || alt.stream().anyMatch(f -> f == null || f.path() == null || f.content() == null || !f.path().startsWith("src/"))) {
             return new ReviewExtra(List.of(), Map.of("altSolution", "검수자가 다른 풀이를 내지 않아 돌리지 않음"));
         }
+        if (draft.outputTask()) return outputAltRun(draft, alt);
         Map<String, String> sources = DevRunService.toMap(draft.files());
         sources.putAll(DevRunService.toMap(alt));
         sources.putAll(DevRunService.toMap(draft.hiddenTests()));
@@ -275,5 +292,34 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
         String quote = "검수자의 다른 풀이(" + String.join(", ", alt.stream().map(DevDraftDto.FileDraft::path).toList()) + ")가 테스트 " + strict.size() + "개에서 실패: " + String.join("; ", names);
         return new ReviewExtra(List.of(new com.pair.domain.taskgen.dto.ReviewResultDto.Violation("M2", quote, "hiddenTest",
                 "실패한 숨은 테스트가 특정 구현 구조·내부 API 를 전제하지 않고 자료에 근거한 결과만 단정하게 완화한다(결함을 놓친 풀이는 여전히 실패해야 함)", "BLUEPRINT")), notes);
+    }
+
+    /**
+     * 출력 비교형: 검수자의 다른 풀이(Main 은 바꿀 수 없음)를 모든 사례로 돌린다. 공개 예시에서 다르거나(풀이 쪽 버그) 결함 사례에서만 다르면(결함을 안 고침)
+     * 위반으로 치지 않고, 그 밖의 숨은 사례에서 다르면 사례가 자료에 없는 선택을 정한 것이라 M2 위반으로 돌려준다
+     */
+    private ReviewExtra outputAltRun(DevDraftDto draft, List<DevDraftDto.FileDraft> alt) {
+        List<DevDraftDto.FileDraft> classes = alt.stream().filter(f -> !com.pair.infra.sandbox.OutputCases.isFixed(f.path())).toList();
+        OutputRunService runs = new OutputRunService(runner, draft);
+        OutputCaseService.Outputs r = runs.run(classes);
+        Map<String, String> differ = r.compiled() ? runs.mismatches(r) : Map.of();
+        Map<String, Object> notes = new LinkedHashMap<>();
+        notes.put("altSolutionCompiled", r.compiled());
+        notes.put("altSolutionMismatches", List.copyOf(differ.keySet()));
+        notes.put("altSolutionFiles", classes);
+        if (!r.compiled() || differ.isEmpty()) return new ReviewExtra(List.of(), notes);
+        if (differ.keySet().stream().anyMatch(OutputRunService::sample)) {
+            notes.put("altSolutionIgnored", "검수자 풀이가 공개 예시에서 달라 풀이 쪽 문제로 보고 위반으로 치지 않음");
+            return new ReviewExtra(List.of(), notes);
+        }
+        List<String> strict = differ.keySet().stream().filter(n -> { var c = runs.byName(n); return c == null || !c.targetsFlaw(); }).toList();
+        if (strict.isEmpty()) {
+            notes.put("altSolutionIgnored", "검수자 풀이가 결함을 고치지 않아 결함 사례에서만 다름(풀이 쪽 문제)");
+            return new ReviewExtra(List.of(), notes);
+        }
+        String quote = "검수자의 다른 풀이(" + String.join(", ", classes.stream().map(DevDraftDto.FileDraft::path).toList()) + ")가 숨은 사례 " + strict.size() + "개에서 다름: "
+                + String.join("; ", strict.stream().limit(3).map(n -> runs.describe(n, r, "검수자 풀이 출력")).toList());
+        return new ReviewExtra(List.of(new com.pair.domain.taskgen.dto.ReviewResultDto.Violation("M2", quote, "hiddenCase",
+                "다른 숨은 사례가 자료에 없는 선택(정렬, 경계, 표기)을 정하지 않게 사례를 바꾸거나 빼고, 자료가 정하는 결과만 보게 한다(결함을 놓친 풀이는 여전히 달라야 함)", "BLUEPRINT")), notes);
     }
 }

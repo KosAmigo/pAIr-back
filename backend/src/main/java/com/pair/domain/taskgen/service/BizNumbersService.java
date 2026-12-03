@@ -31,7 +31,14 @@ final class BizNumbersService {
     /** 날짜·쪽·차례·시각·사람 수·조항·팀 수 같은 숫자는 수치가 아니다 */
     private static final Pattern NOT_A_FIGURE = Pattern.compile("^\\s*(월|일|년|분기|쪽|페이지|번째|차\\b|시|명|개|조|호|팀|곳|가지)");
     /** 설계도 사실 숫자 검사에서 빼는 날짜·쪽·차례 숫자 */
-    private static final Pattern DATE_OR_PAGE = Pattern.compile("^\\s*(월|일|년|분기|쪽|페이지|번째|차\\b|시\\b)");
+    /** "1개당", "1인당", "1건당"의 1은 단위의 기준이지 값이 아니다(2026-12-02 branch-safety: "점검 1개당 검수비"의 1이 숫자표에 없다고 실패) */
+    private static final Pattern PER_UNIT = Pattern.compile("^\\s*[가-힣A-Za-z]{0,3}당");
+
+    private static boolean perUnit(Hit h) {
+        return "1".equals(h.canon()) && PER_UNIT.matcher(h.after()).find();
+    }
+
+    private static final Pattern DATE_OR_PAGE =Pattern.compile("^\\s*(월|일|년|분기|쪽|페이지|번째|차\\b|시\\b)");
     private static final int SHOWN = 5;
     /** 날짜·시각·문서번호 모양(2026-04-12, 2026.04.12, 2026. 4. 12., 2026년 4월 12일, 4월 12일, 14:30, 기획-2026-0412). 숫자 비교에서 빼려고 공백으로 바꾼다 */
     private static final Pattern DATE_LIKE = Pattern.compile(
@@ -138,7 +145,7 @@ final class BizNumbersService {
         // 날짜·쪽·차례 숫자는 세지 않는다. 사람 수·개수는 값일 수 있어 그대로 센다
         Set<String> factValues = new LinkedHashSet<>();
         for (var f : b.facts() == null ? List.<BlueprintDto.Fact>of() : b.facts()) {
-            for (Hit h : scan(f.text())) if (!DATE_OR_PAGE.matcher(h.after()).find()) factValues.add(h.canon());
+            for (Hit h : scan(f.text())) if (!DATE_OR_PAGE.matcher(h.after()).find() && !perUnit(h)) factValues.add(h.canon());
         }
         List<String> unknown = factValues.stream().filter(n -> !known.contains(n)).toList();
         if (!unknown.isEmpty()) bad.add("사실 목록의 숫자가 숫자표(tables·figures)에 없습니다: " + unknown + ". 숫자는 숫자표에 먼저 정하세요");

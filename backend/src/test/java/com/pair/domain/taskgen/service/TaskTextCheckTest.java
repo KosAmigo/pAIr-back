@@ -32,6 +32,17 @@ class TaskTextCheckTest {
     }
 
     @Test
+    @DisplayName("표 줄과 이름·직함·날짜만 있는 서명 줄은 문서끼리 같아도 되풀이가 아니지만, 사실 문장은 여전히 잡는다")
+    void duplicateIgnoresTableAndSignLines() {
+        String common = "| 항목 | 처리일 | 담당 |\n| --- | --- | --- |\n| 대조 업무 및 확인 | 07-03 | 이현우 |\n이현우 팀장 2026-07-03\n";
+        String page1 = "교육비 점검 메모\n" + common + "교육 예산은 분기별로 나누어 집행했다.";
+        String page2 = "교육비 정산 확인\n" + common + "외부 강사비는 별도 계정에서 처리했다.";
+        assertThat(TaskWritingService.duplicateCheck(List.of(page1, page2), "", null).ok()).isTrue();
+        String page3 = "교육비 정산 확인\n" + common + "교육 예산은 분기별로 나누어 집행했다.";
+        assertThat(TaskWritingService.duplicateCheck(List.of(page1, page3), "", null).ok()).isFalse();
+    }
+
+    @Test
     @DisplayName("한국어 글에 한자(중국어 글자)가 있으면 실패하고, 어느 단계의 글인지 표시가 남는다. 한글·영문·숫자만이면 통과")
     void ideographs() {
         Map<String, String> clean = new LinkedHashMap<>();
@@ -103,7 +114,7 @@ class TaskTextCheckTest {
         assertThat(r.detail()).contains("이 페이지는").contains("응시자가 작성하는 기획안에서").contains("AI 어시스턴트");
         assertThat(BizPipelineService.owners(r)).containsExactly(TaskPipelineService.Stage.WRITING);
         assertThat(TaskWritingService.writerFeedback(List.of(r), meta)).contains("실제 업무 문서").contains("고칠 문장");
-        assertThat(TaskPromptService.writingBizDoc(40, false, 2, 0)).contains("real company record").contains("candidate");
+        assertThat(TaskPromptService.WRITING_BIZ_DOC).contains("real company record").contains("candidate");
     }
 
     private static BlueprintDto withApi(List<String> api) {
@@ -208,7 +219,9 @@ class TaskTextCheckTest {
                 .start(new com.pair.domain.taskgen.dto.TaskGenRequest("DEV", "결제 할인 계산", "소수 금액 누적 오차", "SELF", 20));
         run.create(s -> {});
 
-        assertThat(run.restartsFrom(List.of(leak(TaskPipelineServiceTest.F_SETTLE)))).isTrue();
+        // 설계도 사실 문장 그대로 걸리면 설계도(그 사실)부터 다시 돌지만 재시작 예산은 쓰지 않는다
+        assertThat(run.restartsFrom(List.of(leak(TaskPipelineServiceTest.F_SETTLE)))).isFalse();
+        assertThat(run.plannedStages(List.of(leak(TaskPipelineServiceTest.F_SETTLE)))).contains("BLUEPRINT");
         var own = leak("작성자가 쓴 문장으로 설계도에는 없는 같은 위반 문장");
         assertThat(run.restartsFrom(List.of(own))).isFalse();
         ai.order.clear();
@@ -278,7 +291,7 @@ class TaskTextCheckTest {
     @DisplayName("한자 검사는 응시자에게 안 보이는 칸(정답 키의 흔한 오답 사유 등)까지 모든 글 칸을 본다")
     void ideographsInHiddenFields() {
         var answer = new com.pair.domain.taskgen.dto.BizAnswerDto("## 필수 항목", List.of(new com.pair.domain.taskgen.dto.BizAnswerDto.Key("Q2", List.of("100"), "",
-                List.of(), List.of(new com.pair.domain.taskgen.dto.BizDraftDto.WrongAnswer("100", "地域별 합계를 그대로 썼다")))));
+                List.of(new com.pair.domain.taskgen.dto.BizDraftDto.WrongAnswer("100", "地域별 합계를 그대로 썼다")))));
         var r = TaskWritingService.hanCheck(Map.of("[정답]", StageCallService.json(answer)));
         assertThat(r.ok()).isFalse();
         assertThat(r.detail()).contains("地域");
@@ -512,6 +525,6 @@ class TaskTextCheckTest {
         assertThat(warn.level()).isEqualTo(com.pair.domain.taskgen.dto.GenCheckResultDto.WARN);
         assertThat(warn.needsRegeneration()).isFalse();
         assertThat(warn.detail()).contains("4개").contains("펼쳤다").doesNotContain("수수료는 10퍼센트");
-        assertThat(TaskPromptService.writingBizDoc(40, false, 2, 0)).contains("carries a fact, number, judgment or request").contains("서류를 펼쳤다");
+        assertThat(TaskPromptService.WRITING_BIZ_DOC).contains("carries a fact, number, judgment or request").contains("서류를 펼쳤다");
     }
 }

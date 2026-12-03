@@ -129,7 +129,7 @@ class ScoringBatchPostgresTest {
                 .collected("{\"u0-claude-1\":{\"ok\":true,\"text\":\"{}\",\"inputTokens\":1,\"outputTokens\":2,\"cachedInputTokens\":0,\"finishReason\":\"end\",\"error\":null}}"));
         ScoringBatch back = jobs.findById(j.getId()).orElseThrow();
         assertThat(back.getKnown()).contains("u0-claude-1");
-        judgeCalls.save(new com.pair.domain.scoring.entity.JudgeCall(j.getScoringId(), "m", 10, 5, 0, true));
+        judgeCalls.save(new com.pair.domain.scoring.entity.JudgeCall(j.getScoringId(), "m", 10, 5, 0, 0, true));
         assertThat(judgeCalls.findByScoringId(j.getScoringId())).singleElement().satisfies(c -> assertThat(c.isBatch()).isTrue());
     }
 }

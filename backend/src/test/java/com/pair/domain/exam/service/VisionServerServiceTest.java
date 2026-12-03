@@ -159,13 +159,65 @@ class VisionServerServiceTest {
     @Test
     @DisplayName("만들기 실패(GPU 여유 없음 등)는 ERROR + 사유, 다시 켜면 다시 시도")
     void createFailureIsError() {
-        when(runpod.create(anyList(), anyString())).thenThrow(new RunPodException("모든 GPU 종류로 Pod 를 만들지 못했습니다", 400));
+        when(runpod.create(anyList(), anyString())).thenThrow(new RunPodException("지금 사용할 수 있는 GPU 가 없습니다. 잠시 후 다시 켜 주세요.", 400,
+                "모든 GPU 종류로 Pod 를 만들지 못했습니다. 마지막 사유: Pod 생성 실패 (HTTP 400): no capacity"));
         VisionServerStatusResponse s = service.start();
         assertThat(s.state()).isEqualTo(State.ERROR);
-        assertThat(s.errorReason()).contains("GPU");
+        assertThat(s.errorReason()).isEqualTo("지금 사용할 수 있는 GPU 가 없습니다. 잠시 후 다시 켜 주세요.");
 
         org.mockito.Mockito.doReturn(pod("PROVISIONING", null)).when(runpod).create(anyList(), anyString());
         assertThat(service.start().state()).isEqualTo(State.STARTING);
+    }
+
+    private void failCreate() {
+        when(runpod.create(anyList(), anyString())).thenThrow(new RunPodException("지금 사용할 수 있는 GPU 가 없습니다. 잠시 후 다시 켜 주세요.", 400, "no capacity"));
+    }
+
+    @Test
+    @DisplayName("켜기 실패 뒤 같은 이름의 Pod 가 나타나면 오류 없이 STARTING, 준비되면 READY")
+    void startErrorClearedWhenPodAppears() {
+        failCreate();
+        assertThat(service.start().state()).isEqualTo(State.ERROR);
+
+        clock.advance(Duration.ofSeconds(31));
+        when(runpod.list()).thenReturn(List.of(pod("RUNNING", T0)));
+        when(runpod.get(POD)).thenReturn(Optional.of(pod("RUNNING", T0)));
+        VisionServerStatusResponse s = service.status();
+        assertThat(s.state()).isEqualTo(State.STARTING);
+        assertThat(s.errorReason()).isNull();
+
+        clock.advance(Duration.ofSeconds(5));
+        when(endpoint.registeredUrl()).thenReturn("https://" + POD + "-8000.proxy.runpod.net");
+        when(probe.isReady(anyString())).thenReturn(true);
+        s = service.status();
+        assertThat(s.state()).isEqualTo(State.READY);
+        assertThat(s.errorReason()).isNull();
+    }
+
+    @Test
+    @DisplayName("Pod 가 없으면 켜기 실패 메시지가 그대로 보인다")
+    void startErrorKeptWithoutPod() {
+        failCreate();
+        service.start();
+        clock.advance(Duration.ofSeconds(31));
+        VisionServerStatusResponse s = service.status();
+        assertThat(s.state()).isEqualTo(State.ERROR);
+        assertThat(s.errorReason()).isEqualTo("지금 사용할 수 있는 GPU 가 없습니다. 잠시 후 다시 켜 주세요.");
+    }
+
+    @Test
+    @DisplayName("종료 요청 실패 메시지는 Pod 가 있어도 유지된다")
+    void stopErrorKeptWithPod() {
+        startAndRun();
+        org.mockito.Mockito.doThrow(new RunPodException("종료하지 못했습니다.", 500, "boom")).when(runpod).terminate(POD);
+        VisionServerStatusResponse s = service.stop(true);
+        assertThat(s.state()).isEqualTo(State.ERROR);
+        assertThat(s.errorReason()).contains("종료 요청 실패");
+
+        clock.advance(Duration.ofSeconds(5));
+        s = service.status();
+        assertThat(s.state()).isEqualTo(State.ERROR);
+        assertThat(s.errorReason()).contains("종료 요청 실패");
     }
 
     @Test
