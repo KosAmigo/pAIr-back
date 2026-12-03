@@ -83,6 +83,14 @@ public interface TaskPipelineService<D> {
          */
         default void earlyRestart(java.util.function.Predicate<List<String>> allow) {}
 
+        /**
+         * 답 노출 관문이 설계도 사실이 아닌 문장만 지적했으면 단계를 다시 만들지 않고 그 문장만 고친 Draft 를 돌려준다(검사 결과도 새로 만든다).
+         * 고칠 것이 없거나 못 고치면 null. 단계별 생성이 아니면 null
+         */
+        default D fixLeakSentences(List<GenCheckResultDto> failed) {
+            return null;
+        }
+
         /** 출력 한도 끊김(StageOutputLimitException)으로 stage 에서 멈췄을 때 그 단계부터 끝까지 이어 만든다. 단계별 생성이 아니면 지원하지 않는다 */
         default D resumeFrom(Stage stage, Consumer<GenStepDto> onStep) {
             throw new UnsupportedOperationException("단계별 생성만 이어 만들 수 있습니다");

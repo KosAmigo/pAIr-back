@@ -1,6 +1,7 @@
 package com.pair.domain.taskgen.service;
 
 import com.pair.domain.task.dto.AiLimitsDto;
+import com.pair.domain.taskgen.dto.BizSentenceFixDto;
 import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.BlueprintPatchDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
@@ -12,6 +13,7 @@ import com.pair.domain.taskgen.service.TaskPipelineService.Stage;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -129,6 +131,24 @@ abstract class StagedRunService<D> implements Run<D> {
             }
         }
         return out;
+    }
+
+    @Override
+    public D fixLeakSentences(List<GenCheckResultDto> failed) {
+        if (bp == null || !factLeaks(failed).isEmpty()) return null;
+        Map<String, String> targets = GateSentenceFixService.targets(failed, StageRouteService.blueprintSentences(bp));
+        if (targets.isEmpty()) return null;
+        var result = calls.call(Stage.WRITING, "LEAKFIX", GateSentenceFixService.SYSTEM, GateSentenceFixService.input(targets), BizSentenceFixDto.class);
+        Map<String, String> fixes = GateSentenceFixService.accepted(targets, result);
+        if (fixes.isEmpty()) return null;
+        D fixed = replaceSentences(fixes);
+        if (fixed != null) blueprintFixes.add("답 노출 문장 " + fixes.size() + "개만 고침(단계는 다시 만들지 않음)");
+        return fixed;
+    }
+
+    /** 글 단계 결과에서 문장(before → after)을 바꾸고 Draft 와 검사를 새로 만든다. 바뀐 곳이 없으면 null. 기본은 지원 안 함 */
+    D replaceSentences(Map<String, String> fixes) {
+        return null;
     }
 
     /** 이번에 돌릴 단계들 */

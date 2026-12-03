@@ -21,6 +21,7 @@ import java.util.function.Consumer;
  * 과제 생성 순서(Template Method): 프롬프트 → AI 호출 → 검사 → (실패하면 실패 내용을 붙여 1번만 다시 생성) → 저장.
  * 하위 클래스는 프롬프트, 출력 형식, 검사 목록, 저장 방법만 정한다.
  */
+@lombok.extern.slf4j.Slf4j
 public abstract class TaskGeneratorService<D> {
 
     /**
@@ -335,6 +336,7 @@ public abstract class TaskGeneratorService<D> {
         int attempts = 1;
         long[] attemptStarted = {System.nanoTime()}; // 이번 시도를 시작한 때
         double[] attemptSpent = {0}; // 이번 시도를 시작할 때까지 쓴 비용($)
+        boolean sentenceFixTried = false; // 이번 시도에서 걸린 문장만 고치기를 이미 했는가
         // 설계도 형식 실패가 부분 수정 뒤에도 남으면 글, 코드, 문항을 만들지 않고 바로 설계도를 처음부터 다시 받는다(재시작 예산 1번을 쓴다)
         run.earlyRestart(problems -> {
             if (!budget.canResume(Stage.BLUEPRINT)) return false;
@@ -389,6 +391,21 @@ public abstract class TaskGeneratorService<D> {
             List<GenCheckResultDto> failed = all.stream().filter(GenCheckResultDto::needsRegeneration).toList();
             if (failed.isEmpty() || gateSkipped) break;
 
+            // 답 노출 관문이 설계도 사실이 아닌 문장만 지적하면 단계를 다시 만들지 않고 그 문장만 고친 뒤 검사와 관문을 다시 돈다(한 번. 또 걸리면 아래 다시 만들기)
+            if (staged && !sentenceFixTried) {
+                sentenceFixTried = true;
+                D fixed = null;
+                try {
+                    fixed = run.fixLeakSentences(failed);
+                } catch (RuntimeException e) {
+                    log.warn("답 노출 문장 고치기 실패(단계를 다시 만든다): {}", e.getMessage());
+                }
+                if (fixed != null) {
+                    draft = fixed;
+                    continue;
+                }
+            }
+
             // 다시 만들 방법: 실패를 낸 단계만, 설계도 문제거나 예산이 다했으면 설계도부터, 그것도 다했으면 저장
             boolean natural = staged && run.restartsFrom(failed);
             java.util.Set<String> kinds = staged ? run.kinds(failed) : java.util.Set.of("test");
@@ -419,6 +436,7 @@ public abstract class TaskGeneratorService<D> {
                 break;
             }
             attempts++;
+            sentenceFixTried = false;
             regenerations.add(discarded(regenerations.size() + 1, how == RegenBudgetService.Redo.RESTART ? "blueprint" : "stages", run.redone(),
                     failed.stream().map(c -> Map.<String, Object>of("name", c.name(), "detail", clip(c.detail()))).toList(), discardedStarted, discardedUsd));
         }

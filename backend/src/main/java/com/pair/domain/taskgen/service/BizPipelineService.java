@@ -177,10 +177,30 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 }
                 filler = polishFiller(filler);
             }
+            return build();
+        }
+
+        /** 지금 단계 결과로 Draft 를 조립하고 검사를 새로 만든다 */
+        private BizDraftDto build() {
             List<BizDraftDto.QuestionDraft> assembled = BizQuestionService.assemble(bp, questions, answer, writing);
             BizDraftDto draft = TaskAssemblyService.biz(form, bp, writing, assembled, answer, filler);
             checks = preChecks(assembled, draft);
             return draft;
+        }
+
+        /** 답 노출 문장만 고침: 설명, 요구사항, 문서 쪽 글, 후속 질문, 문항 문구에서 문장을 바꾼다 */
+        @Override
+        BizDraftDto replaceSentences(Map<String, String> fixes) {
+            BizWritingDto w = writing;
+            List<BizDraftDto.DocDraft> docs = w.documents().stream().map(d -> new BizDraftDto.DocDraft(d.path(), GateSentenceFixService.replacedAll(d.pages(), fixes))).toList();
+            BizWritingDto nw = new BizWritingDto(GateSentenceFixService.replacedAll(w.description(), fixes), GateSentenceFixService.replacedAll(w.requirements(), fixes), docs,
+                    GateSentenceFixService.replaced(w.taskFollowUp(), fixes));
+            BizQuestionsDto nq = questions == null ? null : new BizQuestionsDto(questions.questions().stream()
+                    .map(q -> new BizQuestionsDto.Question(q.id(), GateSentenceFixService.replaced(q.content(), fixes), q.choices())).toList());
+            if (nw.equals(w) && java.util.Objects.equals(nq, questions)) return null;
+            writing = nw;
+            questions = nq;
+            return build();
         }
 
         /**

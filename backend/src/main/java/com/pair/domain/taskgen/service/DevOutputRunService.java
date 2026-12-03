@@ -130,11 +130,26 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             onStep.accept(GenStepDto.of(GenStep.FILLER, TaskPipelineService.STEP_FILLER));
             filler = fill(restart ? "" : StageRouteService.feedback(p.byStage().get(Stage.FILLER)));
         }
+        return build();
+    }
+
+    private DevDraftDto build() {
         DevDraftDto draft = assemble(filler);
         List<GenCheckResultDto> out = new ArrayList<>(preChecks(draft));
         out.addAll(caseChecks);
         checks = out;
         return draft;
+    }
+
+    /** 답 노출 문장만 고침: 설명, 요구사항, NOTES, 후속 질문에서 문장을 바꾼다(입력 형식과 공개 예시는 조립 때 코드가 붙인다) */
+    @Override
+    DevDraftDto replaceSentences(Map<String, String> fixes) {
+        DevWritingDto w = writing;
+        DevWritingDto nw = new DevWritingDto(GateSentenceFixService.replacedAll(w.description(), fixes), GateSentenceFixService.replacedAll(w.requirements(), fixes),
+                GateSentenceFixService.replaced(w.notes(), fixes), GateSentenceFixService.replaced(w.taskFollowUp(), fixes));
+        if (nw.equals(w)) return null;
+        writing = nw;
+        return build();
     }
 
     // ---- 1. 설계도 ----

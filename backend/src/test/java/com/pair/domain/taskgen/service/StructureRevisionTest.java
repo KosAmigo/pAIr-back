@@ -118,6 +118,53 @@ class StructureRevisionTest {
         assertThat(run.plannedStages(List.of(onFact))).contains("BLUEPRINT", "WRITING");
     }
 
+    // ---- A5 ----
+
+    private static GenCheckResultDto leak(String quote) {
+        return new GenCheckResultDto(TaskPipelineService.LEAK_A_GATE, false, "M5 [설명] " + quote + " → 방법을 말하지 않게 줄인다");
+    }
+
+    private static TaskPipelineService.Run<BizDraftDto> createdRun(StageAi ai) {
+        var run = new BizPipelineService(ai, PROPS).start(BIZ_FORM);
+        run.create(s -> {});
+        return run;
+    }
+
+    private static StageAi baseAi() {
+        return new StageAi().add(BlueprintDto.class, TaskPipelineServiceTest.bizBlueprint()).add(BizWritingDto.class, TaskPipelineServiceTest.bizWriting(""))
+                .add(BizQuestionsDto.class, TaskPipelineServiceTest.bizQuestions()).add(BizAnswerDto.class, TaskPipelineServiceTest.bizAnswer());
+    }
+
+    @Test
+    @DisplayName("A5: 설계도 사실이 아닌 문장을 답 노출이 지적하면 그 문장만 고치고 단계는 다시 만들지 않는다")
+    void fixesOnlyFlaggedSentence() {
+        String before = "캠페인 예산을 검토해 1페이지 기획안을 쓰세요.";
+        var ai = baseAi().add(com.pair.domain.taskgen.dto.BizSentenceFixDto.class,
+                new com.pair.domain.taskgen.dto.BizSentenceFixDto(List.of(new com.pair.domain.taskgen.dto.BizSentenceFixDto.Fix(before, "캠페인 예산을 살펴 1페이지 기획안을 쓰세요."))));
+        var run = createdRun(ai);
+
+        BizDraftDto fixed = run.fixLeakSentences(List.of(leak(before)));
+
+        assertThat(fixed).isNotNull();
+        assertThat(fixed.description()).contains("캠페인 예산을 살펴 1페이지 기획안을 쓰세요.").doesNotContain(before);
+        assertThat(ai.order).containsOnlyOnce(com.pair.domain.taskgen.dto.BizSentenceFixDto.class).containsOnlyOnce(BlueprintDto.class);
+        assertThat(run.blueprintFixes()).anyMatch(f -> f.contains("답 노출 문장 1개만 고침"));
+    }
+
+    @Test
+    @DisplayName("A5: 숫자가 바뀐 고침, 설계도 사실 문장, 답 노출이 아닌 실패가 섞이면 고치지 않는다")
+    void refusesUnsafeFixes() {
+        String before = "캠페인 예산을 검토해 1페이지 기획안을 쓰세요.";
+        var changed = baseAi().add(com.pair.domain.taskgen.dto.BizSentenceFixDto.class,
+                new com.pair.domain.taskgen.dto.BizSentenceFixDto(List.of(new com.pair.domain.taskgen.dto.BizSentenceFixDto.Fix(before, "캠페인 예산을 검토해 2페이지 기획안을 쓰세요."))));
+        assertThat(createdRun(changed).fixLeakSentences(List.of(leak(before)))).isNull();
+
+        var run = createdRun(baseAi());
+        assertThat(run.fixLeakSentences(List.of(leak(TaskPipelineServiceTest.BIZ_F2)))).isNull();
+        var other = new GenCheckResultDto("다른 검사", false, "실패");
+        assertThat(run.fixLeakSentences(List.of(leak(before), other))).isNull();
+    }
+
     // ---- 2-B 목록 순서 ----
 
     private static Command list(OrderBy by, String tie) {
