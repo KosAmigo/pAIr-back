@@ -169,6 +169,27 @@ public class FileAttemptStateRepository implements AttemptStateRepository {
         return readLines(dir(id).resolve("events.jsonl"), JsonNode.class);
     }
 
+    /**
+     * 비개발 샘플의 문항 답: {root}/eval-biz-answers.json 의 answers.{응시 ID} 에서 "Q1", "Q2" ... 키의 글을 읽는다
+     * (객관식은 "4. 다온 지역", 단답형은 글 그대로, 안 푼 문항은 null). 그 파일이나 응시가 없으면 빈 맵.
+     */
+    @Override
+    public Map<Integer, String> questionAnswers(String id) {
+        Map<Integer, String> out = new TreeMap<>();
+        Path p = root.resolve("eval-biz-answers.json");
+        if (!Files.exists(p)) return out;
+        try {
+            JsonNode mine = json.readTree(p.toFile()).path("answers").path(id);
+            mine.properties().forEach(e -> {
+                String k = e.getKey();
+                if (k.matches("Q\\d+") && e.getValue().isTextual()) out.put(Integer.parseInt(k.substring(1)), e.getValue().asText());
+            });
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return out;
+    }
+
     @Override
     public void writeReport(String id, Object report) {
         writeJson(dir(id).resolve("report.json"), report);

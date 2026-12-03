@@ -260,6 +260,71 @@ class ScoringReferenceTest {
         assertThat(tasks.trapNotes(TestTasks.SELF_BIZ)).isNull();
     }
 
+    /** 응시자 질문 하나와 AI 답 하나를 대화로 넣는다. 질문에 붙인 첨부는 AI 턴의 요청 원문에만 남는다 */
+    private void addChat(String attemptId, String sentToAi) {
+        store.appendTurn(attemptId, new com.pair.domain.attempt.dto.ChatTurnStateDto(1, "user", now.plusSeconds(10), "표를 보고 요약해 줘", null, null, null, null, null, null));
+        var request = new com.pair.domain.attempt.dto.ChatTurnStateDto.AssistantRequest("gpt-test", 1000, null, "sys",
+                List.of(new com.pair.domain.attempt.dto.ChatTurnStateDto.Message("user", sentToAi)));
+        store.appendTurn(attemptId, new com.pair.domain.attempt.dto.ChatTurnStateDto(2, "ai", now.plusSeconds(20), "요약입니다", "openai", "gpt-test", request, 10L, 10L, 100L));
+    }
+
+    @Test
+    void 가산식은_과정_점수에_g를_곱하고_결과_항목과_큰_감점을_따로_센다() {
+        String id = newAttempt(BIG, 60L, Map.of("기획안.md", "# 기획안\n가격은 5,900원이다."));
+        addChat(id, "표를 보고 요약해 줘\n<attachment name=\"자료/큰보고서.pdf\" pages=\"6\">\n글\n</attachment>");
+        List<Prompt> seen = Collections.synchronizedList(new ArrayList<>());
+        ScoringService.Calls shownEverywhere = (Judge base, int repeat, String system, String prefix, String body) -> {
+            synchronized (seen) {
+                seen.add(new Prompt(system, prefix, body));
+            }
+            // 가점 체크는 모두 근거와 함께 보임, 큰 감점(S)은 해당 없음
+            List<ScoringService.CheckVerdict> verdicts = AdditiveRubricService.BIZ.stream()
+                    .filter(c -> c.method() == RubricService.Method.JUDGE)
+                    .map(c -> new ScoringService.CheckVerdict(c.code(), !AdditiveRubricService.isPenalty(c.code()), 0, List.of("#T01"), "이유"))
+                    .toList();
+            return new Judge.Result<>(new ScoringService.JudgeResult(verdicts), 0, 0, 0);
+        };
+        Map<String, Object> report = scoring.evaluate(store, id, new ScoringService.Options(version, 1, false, null, "additive"), shownEverywhere);
+
+        assertThat(report).containsEntry("scheme", "additive");
+        @SuppressWarnings("unchecked")
+        List<ScoringService.ItemResult> items = (List<ScoringService.ItemResult>) report.get("items");
+        Map<String, Integer> score = new LinkedHashMap<>();
+        items.forEach(i -> score.put(i.key(), i.score()));
+        // 문항 2개를 한 문항도 못 맞춰 R 0, g 0.5: 과정 20/15/10/10/15 가 반으로. 결과 0, 시간 제한 감점 4(0 미만이면 0)
+        assertThat(score).containsEntry("usage", 10).containsEntry("control", 8).containsEntry("decomposition", 5)
+                .containsEntry("delegation", 5).containsEntry("potential", 8).containsEntry("delivery", 0);
+        assertThat(report.get("total")).isEqualTo(score.values().stream().mapToInt(Integer::intValue).sum()).isEqualTo(36);
+        assertThat(report.get("result")).isEqualTo(Map.of("known", true, "ratio", 0.0, "g", 0.5));
+        // 점수는 DB 가 다시 계산해도(배점 - 체크별 못 받은 점수 합) 같다
+        for (ScoringService.ItemResult it : items) {
+            assertThat(Math.max(0, it.max() - it.checks().stream().mapToInt(ScoringService.CheckOutcome::deducted).sum())).as(it.key()).isEqualTo(it.score());
+        }
+        // 첨부 파일 이름이 판정 입력에 들어가고, 가산식 규칙과 판정 방향 안내가 들어간다
+        assertThat(seen.getFirst().body()).contains("첨부: 자료/큰보고서.pdf(6쪽)").contains("그 행동이 보이면 true");
+        assertThat(seen.getFirst().system()).contains("가점식");
+        assertThat(seen.getFirst().prefix()).contains("A2:").contains("S1:").doesNotContain("U1:");
+    }
+
+    @Test
+    void 가산식에서_AI를_안_쓰면_과정_점수가_없고_설명만_판정한다() {
+        String id = newAttempt(BIG, 60L, Map.of("기획안.md", "# 기획안\n가격은 5,900원이다."));
+        List<Prompt> seen = Collections.synchronizedList(new ArrayList<>());
+        ScoringService.Calls fake = (Judge base, int repeat, String system, String prefix, String body) -> {
+            seen.add(new Prompt(system, prefix, body));
+            return new Judge.Result<>(new ScoringService.JudgeResult(List.of(new ScoringService.CheckVerdict("F1", true, 0, List.of("Q1"), "이유"))), 0, 0, 0);
+        };
+        Map<String, Object> report = scoring.evaluate(store, id, new ScoringService.Options(version, 1, false, null, "additive"), fake);
+
+        @SuppressWarnings("unchecked")
+        List<ScoringService.ItemResult> items = (List<ScoringService.ItemResult>) report.get("items");
+        Map<String, Integer> score = new LinkedHashMap<>();
+        items.forEach(i -> score.put(i.key(), i.score()));
+        assertThat(score).containsEntry("usage", 0).containsEntry("control", 0).containsEntry("decomposition", 0).containsEntry("delegation", 0);
+        assertThat(score.get("potential")).isEqualTo(3); // F1 6점 x g 0.5
+        assertThat(seen.getFirst().prefix()).contains("F1:").doesNotContain("A1:").doesNotContain("S1:");
+    }
+
     @Test
     void 글자_수_비교를_출력한다() {
         StringBuilder out = new StringBuilder("\n[자료 글자 수 비교: 자료 부분 / 프롬프트 전체(근사)]\n");

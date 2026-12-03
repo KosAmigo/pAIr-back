@@ -1,6 +1,8 @@
 package com.pair.domain.scoring.service;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import lombok.extern.slf4j.Slf4j;
@@ -79,7 +81,9 @@ public class ScoringCatalogService {
             }
             items.flush();
             Map<String, Long> map = new HashMap<>();
-            for (Check c : RubricService.CHECKS) {
+            List<Check> all = new ArrayList<>(RubricService.CHECKS);
+            all.addAll(AdditiveRubricService.all());
+            for (Check c : all) {
                 String track = c.track().name();
                 RubricCheck rec = checks.findByCodeAndTrack(c.code(), track).orElse(null);
                 if (rec == null) rec = new RubricCheck(c.item(), c.code(), track, c.method().name(), c.points(), c.label());
