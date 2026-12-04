@@ -26,7 +26,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Random;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -46,9 +45,9 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
     private final CodeRunner runner;
     private final OutputMainService mains;
     /** 이 과제의 업무 자료 형태 2~3가지(코드가 고른다). 설계도·작성 입력에 붙고 설계도 검사가 지켰는지 본다 */
-    private final List<String> artifactKinds = ArtifactService.pickKinds(new Random());
+    private final List<String> artifactKinds = ArtifactService.pickKinds(JobCallService.promptRandom());
     /** 업무 자료 파일 이름과 날짜(코드가 과제마다 다르게 정한다) */
-    private final ArtifactService.Names artifactNames = ArtifactService.pickNames(artifactKinds, new Random());
+    private final ArtifactService.Names artifactNames = ArtifactService.pickNames(artifactKinds, JobCallService.promptRandom());
 
     private DevOutputBlueprintDto plan;
     /** 번호 이름 → 설계도에서 모델이 지은 이름 */
@@ -189,8 +188,18 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
     List<String> blueprintProblems(BlueprintDto b) {
         List<String> problems = new ArrayList<>(OutputCaseService.blueprintProblems(plan, b, form.minutes()));
         problems.addAll(ArtifactService.problems(plan, b, artifactKinds, artifactNames, e6));
+        problems.addAll(sequencedIdProblems(plan));
         if (e6) problems.addAll(BlueprintService.materialProblems(b, false, form.minutes()));
         return problems;
+    }
+
+    /**
+     * 설계도(사실, 시나리오, 사례 상황)에 가나다 차례 이름(부서가, 메모나)이 있으면 글과 사례 단계가 그 이름을 이어 써서 뒤에서 ID 검사에 걸린다(6차: 통과 4개 중 2개가 이것으로 한두 번 다시 만듦).
+     * 글 단계까지 가기 전에 설계도 단계만 다시 만든다
+     */
+    static List<String> sequencedIdProblems(DevOutputBlueprintDto plan) {
+        List<String> bad = OutputQualityService.badIdsInText(StageCallService.json(plan));
+        return bad.isEmpty() ? List.of() : List.of("설계도에 차례 이름처럼 보이는 ID 가 있습니다: " + bad + ". " + OutputQualityService.ID_FIX);
     }
 
     /** 결함 근거가 한 자료에 몰렸으면 코드가 가르는 사례의 근거 사실을 다른 근거 자료로 옮긴다(비개발 spreadTrapFacts 와 같은 방식) */

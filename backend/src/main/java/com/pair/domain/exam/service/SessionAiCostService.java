@@ -54,6 +54,10 @@ public class SessionAiCostService {
             scoringLines.add(priced(u.getModel(), u.getCalls(), u.getInputTokens(), u.getOutputTokens(), u.getCachedTokens(),
                     u.getBatchInputTokens(), u.getBatchOutputTokens(), unpriced));
         }
+        // 제출 직후 후속 질문을 뽑는 호출도 채점 쪽 비용으로 센다
+        for (AttemptRepository.FollowUpUsage u : attempts.followUpUsageBySession(sessionId)) {
+            scoringLines.add(priced(u.getModel(), u.getCalls(), u.getInputTokens(), u.getOutputTokens(), 0, unpriced));
+        }
         Part chat = sum(chatLines);
         Part scoring = sum(scoringLines);
         long n = attempts.countBySession(sessionId);

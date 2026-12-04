@@ -92,6 +92,15 @@ public final class JobCallService {
         return CURRENT.get();
     }
 
+    /**
+     * 프롬프트 입력에 들어가는 무작위 선택(NOTES 기록 형식, 업무 자료 형태 등)용 난수. 작업에 묶여 있으면 작업 id 로 시드를 고정해
+     * 다시 돌려도 같은 값이 나오게 한다(입력이 같아야 저장된 호출을 재사용한다). 작업이 없으면(테스트 등) 매번 다르다
+     */
+    static java.util.Random promptRandom() {
+        JobCallService job = CURRENT.get();
+        return job == null ? new java.util.Random() : new java.util.Random(job.jobId.hashCode());
+    }
+
     /** 이 스레드에서 도는 동안 호출을 이 작업에 저장한다. 끝나면 반드시 unbind */
     public void bind() {
         CURRENT.set(this);

@@ -2,6 +2,7 @@ package com.pair.domain.attempt.repository;
 
 import com.pair.domain.attempt.entity.Attempt;
 import com.pair.domain.attempt.dto.AttemptStateDto;
+import com.pair.domain.attempt.dto.FollowUpMetaDto;
 import com.pair.domain.attempt.service.AttemptRegistryService;
 import com.pair.domain.attempt.dto.ChatTurnStateDto;
 import java.time.Instant;
@@ -38,6 +39,7 @@ import com.pair.domain.task.service.TaskCatalogService;
 public class DbAttemptStateRepository implements AttemptStateRepository {
 
     private static final TypeReference<List<String>> STRINGS = new TypeReference<>() {};
+    private static final TypeReference<List<FollowUpMetaDto>> META = new TypeReference<>() {};
 
     private final AttemptRepository records;
     private final AttemptFileRepository files;
@@ -66,7 +68,7 @@ public class DbAttemptStateRepository implements AttemptStateRepository {
     @Transactional
     public void save(AttemptStateDto a) {
         Attempt r = record(a.id());
-        r.apply(a, toJson(a.followUpQuestions()), toJson(a.followUpAnswers()));
+        r.apply(a, toJson(a.followUpQuestions()), toJson(a.followUpAnswers()), toJson(a.followUpMeta()));
         records.save(r);
     }
 
@@ -77,7 +79,7 @@ public class DbAttemptStateRepository implements AttemptStateRepository {
         List<String> answers = readStrings(r.getFollowupAnswers());
         return new AttemptStateDto(id, taskCode(r.getTaskId(), r.getLanguage()), r.getProvider(), r.getAssistantModel(), r.getStartedAt(),
                 r.getSubmittedAt(), r.getFollowupsDoneAt(), r.getFirstValidAt(), r.getStatus(),
-                answers == null ? List.of() : answers, r.getError(), readStrings(r.getFollowupQuestions()));
+                answers == null ? List.of() : answers, r.getError(), readStrings(r.getFollowupQuestions()), readMeta(r.getFollowupMeta()));
     }
 
     @Override
@@ -268,6 +270,15 @@ public class DbAttemptStateRepository implements AttemptStateRepository {
         if (s == null) return null;
         try {
             return json.readValue(s, STRINGS);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("저장된 JSON 을 읽지 못했습니다", e);
+        }
+    }
+
+    private List<FollowUpMetaDto> readMeta(String s) {
+        if (s == null) return null;
+        try {
+            return json.readValue(s, META);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("저장된 JSON 을 읽지 못했습니다", e);
         }

@@ -259,6 +259,15 @@ public class TaskGenJobService {
         return status(jobId);
     }
 
+    /** 실패(FAILED)·취소(CANCELED)된 작업을 같은 작업 id 로 다시 대기시킨다. 저장된 호출은 그대로 재사용한다. 다른 상태면 409, 없으면 404 */
+    public JobStatus retry(String jobId) {
+        TaskGenJob j = jobs.findById(jobId).orElseThrow(() -> new NoSuchElementException("없는 작업입니다: " + jobId));
+        if (jobs.retry(jobId) != 1) {
+            throw new ConflictException("실패하거나 취소된 작업만 다시 시도할 수 있습니다(지금 상태: " + j.getStatus() + ").");
+        }
+        return status(jobId);
+    }
+
     private static String checkedMode(String mode) {
         String m = mode == null || mode.isBlank() ? TaskGenJob.NOW : mode.strip().toUpperCase();
         if (!m.equals(TaskGenJob.NOW) && !m.equals(TaskGenJob.BATCH)) throw new IllegalArgumentException("mode 는 NOW 또는 BATCH 여야 합니다.");

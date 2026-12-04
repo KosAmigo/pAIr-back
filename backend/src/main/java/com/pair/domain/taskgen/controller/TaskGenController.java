@@ -145,6 +145,13 @@ public class TaskGenController {
         return jobs.cancel(jobId);
     }
 
+    /** 실패·취소된 작업을 다시 대기시켜 저장된 호출을 재사용하며 이어 간다. 다른 상태면 409 */
+    @PostMapping("/task-gen/jobs/{jobId}/retry")
+    public TaskGenJobService.JobStatus retry(CurrentUser user, @PathVariable String jobId) {
+        user.requireAdmin();
+        return jobs.retry(jobId);
+    }
+
     /** 주제·함정 후보 3개를 AI 가 추천한다(동기 호출). 400 입력 오류, 429 분당 한도, 503 AI 실패 */
     @PostMapping("/task-gen/suggestions")
     public TaskSuggestionService.Result suggest(CurrentUser user, @RequestBody TaskSuggestionService.Request req) {

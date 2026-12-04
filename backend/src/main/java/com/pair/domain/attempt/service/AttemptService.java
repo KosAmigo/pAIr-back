@@ -65,6 +65,7 @@ public class AttemptService {
     private final RunRateLimitService runRateLimit;
     private final ChatRateLimitService chatRateLimit;
     private final AttemptDeadlineService deadline;
+    private final FollowUpQuestionService followUpQuestions;
 
     /** 공개한 자가진단(SELF) 과제만. 응시 행(DB)을 먼저 만들고 그 ID 로 파일을 만든다 */
     @Transactional
@@ -499,11 +500,17 @@ public class AttemptService {
         return m;
     }
 
+    /** 후속 질문 단계인데 응시별 질문이 아직 없으면 만들어지길 기다리고(최대 8초), 그래도 없으면 고정 질문을 채운 상태를 돌려준다 */
+    public AttemptStateDto withFollowUpQuestions(AttemptStateDto a) {
+        return followUpQuestions.ensureQuestions(a);
+    }
+
     public AttemptStateDto submit(String id) {
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
         AttemptStateDto next = a.withSubmitted(Instant.now());
         store.save(next);
         store.appendEvent(id, "submit", Map.of());
+        followUpQuestions.startAsync(id);
         return next;
     }
 
@@ -513,7 +520,11 @@ public class AttemptService {
      */
     public AttemptStateDto followUps(String id, List<String> answers) {
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.FOLLOWUP);
-        AttemptStateDto next = a.withFollowUps(answers == null ? List.of() : List.copyOf(answers), tasks.get(a.taskId()).followUps(), Instant.now());
+        List<String> given = answers == null ? List.of() : List.copyOf(answers);
+        // 화면에 보인 응시별 질문이 있으면 그대로, 없으면(옛 응시, 아직 못 만듦) 과제 고정 질문
+        AttemptStateDto next = a.followUpQuestions() != null && !a.followUpQuestions().isEmpty()
+                ? a.withFollowUps(given, Instant.now())
+                : a.withFollowUps(given, tasks.get(a.taskId()).followUps(), null, Instant.now());
         if (!registry.startScoring(id, next.followupsDoneAt())) {
             throw new IllegalStateException("이미 제출한 후속 질문입니다.");
         }

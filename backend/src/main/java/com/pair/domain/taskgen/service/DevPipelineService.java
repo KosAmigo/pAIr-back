@@ -135,7 +135,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
         private DevAnswerDto answer;
         private FillerDto filler;
 
-        private final String notesFormat = NotesFormatService.pick(new java.util.Random());
+        private final String notesFormat = NotesFormatService.pick(JobCallService.promptRandom());
 
         DevRun(TaskGenRequest form, StageCallService calls, boolean e6) {
             super(form, calls, e6);

@@ -283,11 +283,12 @@ public final class DocKindService {
             meta.remove("작성자");
             meta.put("받는 사람", personWithDept(CompanyRosterService.other(cast, meta.get("받는 사람"), path + "to", from)));
             meta.put("참조", blank(meta.get("참조")) || "없음".equals(meta.get("참조").strip()) ? "없음" : personWithDept(CompanyRosterService.other(cast, meta.get("참조"), path + "cc", from)));
-            meta.put("보낸 날짜", cast.date(path) != null ? notBeforeBody(cast.date(path), bodyLatest) : normDate(meta.get("보낸 날짜") != null ? meta.get("보낸 날짜") : meta.get("작성일"), year, path));
+            String sent = cast.date(path) != null ? notBeforeBody(cast.date(path), bodyLatest) : normDate(meta.get("보낸 날짜") != null ? meta.get("보낸 날짜") : meta.get("작성일"), year, path);
+            meta.put("보낸 날짜", DocDateFixService.reconcile(sent, pages));
             meta.remove("작성일");
             if (blank(meta.get("제목"))) meta.put("제목", BizCheckService.titleOf(path));
         } else {
-            String date = cast.date(path) != null ? notBeforeBody(cast.date(path), bodyLatest) : normDate(meta.get("작성일"), year, path);
+            String date = DocDateFixService.reconcile(cast.date(path) != null ? notBeforeBody(cast.date(path), bodyLatest) : normDate(meta.get("작성일"), year, path), pages);
             meta.put("작성일", date);
             CompanyRosterService.Person by = CompanyRosterService.pick(cast, meta.get("작성자"), path);
             meta.put("작성자", by.label());
@@ -299,7 +300,7 @@ public final class DocKindService {
             if (meta.containsKey("제목") && blank(meta.get("제목"))) meta.put("제목", BizCheckService.titleOf(path));
             if (meta.containsKey("참조") && blank(meta.get("참조"))) meta.put("참조", "없음");
         }
-        return PdfMarkdownService.withMeta(pages, meta, List.of("문서 종류", "회사명", "문서번호"));
+        return PdfMarkdownService.withMeta(PdfMarkdownService.mergedHeadings(pages), meta, List.of("문서 종류", "회사명", "문서번호"));
     }
 
     private static final Pattern MONTH_DAY = Pattern.compile("(?<![\\d-])(1[0-2]|[1-9])월\\s*(3[01]|[12]\\d|[1-9])일");

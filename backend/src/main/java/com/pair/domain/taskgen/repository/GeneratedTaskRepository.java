@@ -171,12 +171,19 @@ public class GeneratedTaskRepository {
         // 정답 코드처럼 .java 로 컴파일되지 않게 끝에 .txt 를 붙인다
         soloFiles.forEach((path, content) -> rows.add(file(id, SOLO_DIR + path + ".txt", content, TaskFile.HIDDEN, true)));
         addAlternativeRows(rows, id, d);
-        files.saveAll(rows);
+        files.saveAll(distinctByPath(rows));
         saveDevFollowUps(id, d);
         for (LanguageVariantDto v : variants) {
             if (v.passed() && v.draft() != null) saveVariant(id, code, openFile(d), d.ticket(), form, v, adminId, now, attempt, Task.Status.HIDDEN, Map.of());
         }
         return code;
+    }
+
+    /** 같은 경로 행이 둘이면 뒤의 것만 남긴다(task_files 는 (task_id, path) 가 유니크라 중복이 있으면 저장이 통째로 실패한다). 처음 나온 순서는 유지 */
+    static List<TaskFile> distinctByPath(List<TaskFile> rows) {
+        Map<String, TaskFile> byPath = new LinkedHashMap<>();
+        for (TaskFile r : rows) byPath.put(r.getPath(), r);
+        return new ArrayList<>(byPath.values());
     }
 
     /** 시작 코드·공개 테스트(보임), 숨은 테스트(앞의 test/ 를 뗌) 또는 숨은 사례(cases/…), 정답 설명, 정답 코드 */
@@ -241,7 +248,7 @@ public class GeneratedTaskRepository {
         report.putAll(reportExtra);
         rows.add(file(id, REPORT_PATH, toJson(report), TaskFile.HIDDEN, true));
         addAlternativeRows(rows, id, d);
-        files.saveAll(rows);
+        files.saveAll(distinctByPath(rows));
         saveDevFollowUps(id, d);
         return code;
     }
@@ -429,10 +436,13 @@ public class GeneratedTaskRepository {
         throw last;
     }
 
-    /** 유니크 제약 위반인지(SQLState 23505, H2 도 같음). 다른 무결성 오류(길이 초과 등)는 재시도해도 소용없다 */
-    private static boolean isCodeConflict(Throwable e) {
+    /**
+     * code 겹침인지(유니크 위반 SQLState 23505, H2 도 같음). 다른 무결성 오류(길이 초과 등)와 task_files 경로 중복(task_files_task_id_path_key)은
+     * 다시 저장해도 같은 오류라 재시도하지 않는다(과제 id 만 낭비한다)
+     */
+    static boolean isCodeConflict(Throwable e) {
         for (Throwable t = e; t != null; t = t.getCause()) {
-            if (t instanceof SQLException sql && "23505".equals(sql.getSQLState())) return true;
+            if (t instanceof SQLException sql && "23505".equals(sql.getSQLState())) return !String.valueOf(sql.getMessage()).toLowerCase().contains("task_files");
             if (t.getClass().getSimpleName().contains("ConstraintViolation") && String.valueOf(t.getMessage()).toLowerCase().contains("code")) return true;
         }
         return false;

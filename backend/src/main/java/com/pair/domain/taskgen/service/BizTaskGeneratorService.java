@@ -115,7 +115,7 @@ public class BizTaskGeneratorService extends TaskGeneratorService<BizDraftDto> {
             List<GenCheckResultDto> out = new ArrayList<>(List.of(solve, r.check()));
             GenCheckResultDto noData = BizSoloSolveService.noData(r.answers());
             if (noData != null) out.add(noData);
-            GenCheckResultDto dodged = noData == null ? BizSoloSolveService.trapDodged(needed, r.answers()) : null;
+            GenCheckResultDto dodged = noData == null ? BizSoloSolveService.dodgedLevel(BizSoloSolveService.trapDodged(needed, r.answers()), form.trap()) : null;
             if (dodged != null) out.add(dodged);
             return out;
         } catch (RuntimeException e) {

@@ -111,7 +111,8 @@ class BizSoloSolveServiceTest {
         assertThat(dodged.ok()).isFalse();
         assertThat(dodged.needsRegeneration()).isTrue();
         assertThat(dodged.stages()).containsExactly("BLUEPRINT");
-        assertThat(dodged.detail()).contains("Q3").contains("Q4").contains("함정 근거 사실 문장");
+        // 설계도가 함정 문항으로 가리킨 Q3 만 지목한다(함정이 아닌 Q4 까지 같은 근거 문장으로 고치라고 하지 않는다)
+        assertThat(dodged.detail()).contains("Q3").doesNotContain("Q4").contains("함정 근거 사실 문장");
         // 함정마다 따로 본다: 설계도가 함정 문항으로 적은 Q3 만 맞혔으면(Q4 는 틀림) Q3 의 함정 근거만 다시 만든다
         var partial = BizSoloSolveService.trapDodged(d, List.of("1", "2", "21080", "1900"));
         assertThat(partial).isNotNull();
@@ -119,6 +120,24 @@ class BizSoloSolveServiceTest {
         // 함정 문항이 틀리면 없음
         assertThat(BizSoloSolveService.trapDodged(d, List.of("1", "2", "23560", "2000"))).isNull();
         assertThat(BizSoloSolveService.trapDodged(d, null)).isNull();
+    }
+
+    @Test
+    @DisplayName("지난 값 대조형 함정(B7~B11)의 함정 통함은 실패가 아닌 참고(info)로, 다른 유형(B2 등)은 그대로 실패")
+    void trapDodgedInfoForPastValueTraps() {
+        BizDraftDto d = BizFixtures.good("biz-solo");
+        var dodged = BizSoloSolveService.trapDodged(d, List.of("1", "2", "21080", "2000"));
+        for (String code : List.of("B7", "B8", "B9", "B10", "B11")) {
+            var info = BizSoloSolveService.dodgedLevel(dodged, "[" + code + " 유형] 함정");
+            assertThat(info.ok()).isTrue();
+            assertThat(info.level()).isEqualTo(com.pair.domain.taskgen.dto.GenCheckResultDto.INFO);
+            assertThat(info.needsRegeneration()).isFalse();
+            assertThat(info.name()).isEqualTo(BizSoloSolveService.TRAP_DODGED_NAME);
+        }
+        var same = BizSoloSolveService.dodgedLevel(dodged, "[B2 합산 기준] 단순평균");
+        assertThat(same).isSameAs(dodged);
+        assertThat(same.needsRegeneration()).isTrue();
+        assertThat(BizSoloSolveService.dodgedLevel(null, "[B9 실적 정의] x")).isNull();
     }
 
     @Test

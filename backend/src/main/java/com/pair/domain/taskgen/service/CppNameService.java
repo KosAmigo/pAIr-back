@@ -37,6 +37,48 @@ final class CppNameService {
         return List.of(f, s);
     }
 
+    /**
+     * 날짜 헤더(Date, DateTime 정의)는 서버가 만든다. 모델이 같은 경로로 낸 파일은 버리고(두 호출이 각각 만들어 겹치거나 DateTime 이 빠지는 일을 막는다),
+     * 날짜 인자가 없는 과제에는 넣지 않는다. 돌려주는 목록은 [files, solution]
+     */
+    static List<List<FileDraft>> withServerDateHeader(List<FileDraft> files, List<FileDraft> solution, CommandListDto list) {
+        String header = list.cppDateHeader();
+        if (header == null) return List.of(nz(files), nz(solution));
+        String path = "src/" + header;
+        List<FileDraft> f = new ArrayList<>(nz(files).stream().filter(d -> d == null || !path.equals(d.path())).toList());
+        List<FileDraft> s = nz(solution).stream().filter(d -> d == null || !path.equals(d.path())).toList();
+        if (OutputMainService.usesDate(list)) f.add(new FileDraft(path, dateHeaderSource(list)));
+        return List.of(f, s);
+    }
+
+    /** Date(y, m, d)와 DateTime(y, m, d, h, min). 멤버 순서는 Main 의 집합 초기화({y, m, d})와 같고, 같음과 크기 비교 연산자를 갖는다 */
+    static String dateHeaderSource(CommandListDto list) {
+        String date = list.cppDateType() == null ? "Date" : list.cppDateType();
+        String dateTime = list.cppDateTimeType() == null ? "DateTime" : list.cppDateTimeType();
+        return """
+                #pragma once
+                #include <compare>
+
+                struct @@DATE@@ {
+                    int y;
+                    int m;
+                    int d;
+                    bool operator==(const @@DATE@@&) const = default;
+                    auto operator<=>(const @@DATE@@&) const = default;
+                };
+
+                struct @@DATETIME@@ {
+                    int y;
+                    int m;
+                    int d;
+                    int h;
+                    int min;
+                    bool operator==(const @@DATETIME@@&) const = default;
+                    auto operator<=>(const @@DATETIME@@&) const = default;
+                };
+                """.replace("@@DATETIME@@", dateTime).replace("@@DATE@@", date);
+    }
+
     /** 옛 경로 → 새 경로. 밑줄 없이 대문자가 섞인 이름만 snake_case 로, 이미 있는 이름과 겹치면 그대로 둔다 */
     static Map<String, String> renames(List<FileDraft> files, List<FileDraft> solution, Set<String> keep) {
         Set<String> all = new HashSet<>();

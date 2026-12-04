@@ -161,7 +161,8 @@ public class AttemptController {
 
     @GetMapping("/attempts/{id}")
     public Map<String, Object> attempt(@PathVariable String id) {
-        AttemptStateDto a = store.load(id);
+        // 후속 질문 단계에서 응시별 질문이 아직 만들어지는 중이면 최대 8초 기다리고, 그래도 없으면 고정 질문으로 채운다
+        AttemptStateDto a = attempts.withFollowUpQuestions(store.load(id));
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("attempt", a);
         var def = tasks.get(a.taskId());

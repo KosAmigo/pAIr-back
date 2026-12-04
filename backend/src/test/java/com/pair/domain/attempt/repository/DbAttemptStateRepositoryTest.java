@@ -48,6 +48,21 @@ class DbAttemptStateRepositoryTest extends ExamIntegrationTest {
     }
 
     @Test
+    void 후속_질문_부가_정보도_같은_순서로_저장하고_읽는다() {
+        AttemptStateDto a = store.load(id);
+        assertThat(a.followUpMeta()).isNull();
+
+        var meta = List.of(new com.pair.domain.attempt.dto.FollowUpMetaDto("DECISION", 5, "AI 제안 한 문장", true),
+                com.pair.domain.attempt.dto.FollowUpMetaDto.fixed("LIMIT"));
+        store.save(a.withSubmitted(start.plusSeconds(1)));
+        store.save(store.load(id).withFollowUps(List.of(), List.of("질문1", "질문2"), meta, start.plusSeconds(2)));
+
+        AttemptStateDto b = store.load(id);
+        assertThat(b.followUpQuestions()).containsExactly("질문1", "질문2");
+        assertThat(b.followUpMeta()).isEqualTo(meta);
+    }
+
+    @Test
     void 실제_응시는_DB_저장소를_쓴다() {
         assertThat(store).isInstanceOf(DbAttemptStateRepository.class);
     }

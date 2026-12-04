@@ -31,14 +31,11 @@ public final class AdditiveRubricService {
             "usage", "Gu", "control", "Gc", "decomposition", "Gk", "delegation", "Gj", "potential", "Gp");
 
     /**
-     * 응시별 후속 질문(특정 턴을 가리키는 질문)이 생겼는지. false 면 F2 를 판정하지 않고(배점 0) 그 5점을 F1(+2), F3(+3)에 나눈다.
-     * 후속 질문 생성이 생기면 true 로 바꾸면 원래 배점(F1 6, F2 5, F3 4)으로 돌아간다.
+     * 후속 질문 F2(응시별 질문에 기록과 맞게 답함)를 판정하는지는 설정(pair.scoring.follow-up-judged)이 정한다.
+     * false 면 F2 를 판정하지 않고(배점 0) 그 5점을 F1(+2), F3(+3)에 나눈다. true 면 원래 배점(F1 6, F2 5, F3 4)이다.
      */
-    public static final boolean FOLLOW_UP_JUDGED = false;
-
-    /** 판정 호출에 넣지 않는 체크(후속 질문이 아직 고정이라 F2 는 아무도 받을 수 없다) */
-    public static boolean notJudged(String code) {
-        return !FOLLOW_UP_JUDGED && code.equals("F2");
+    public static boolean notJudged(String code, boolean followUpJudged) {
+        return !followUpJudged && code.equals("F2");
     }
 
     /** 개발 설명 항목의 체크: 티켓 완료 조건이 정한 곳(PR 설명 등)에 처리 방침을 적었는지 */
@@ -145,7 +142,13 @@ public final class AdditiveRubricService {
         return (int) Math.round(raw * g);
     }
 
+    /** F2 를 판정하지 않는 기본 배점의 체크(DB 체크 키 조회용) */
     public static List<Check> checksFor(boolean dev) {
+        return checksFor(dev, false);
+    }
+
+    public static List<Check> checksFor(boolean dev, boolean followUpJudged) {
+        if (followUpJudged) return dev ? DEV_FOLLOW_UP : BIZ_FOLLOW_UP;
         return dev ? DEV : BIZ;
     }
 
@@ -179,10 +182,13 @@ public final class AdditiveRubricService {
 
     private static final String FOLLOW_UP = "후속 질문 답변";
 
-    public static final List<Check> DEV = build(true);
-    public static final List<Check> BIZ = build(false);
+    public static final List<Check> DEV = build(true, false);
+    public static final List<Check> BIZ = build(false, false);
+    /** F2 를 판정하는 배점(F1 6, F2 5, F3 4 / 개발 4, 4, 3) */
+    private static final List<Check> DEV_FOLLOW_UP = build(true, true);
+    private static final List<Check> BIZ_FOLLOW_UP = build(false, true);
 
-    private static List<Check> build(boolean dev) {
+    private static List<Check> build(boolean dev, boolean followUpJudged) {
         Track t = dev ? Track.DEV : Track.BIZ;
         List<Check> out = new ArrayList<>();
         // 활용 20
@@ -233,14 +239,14 @@ public final class AdditiveRubricService {
                 dev ? "여러 곳의 같은 수정, 테스트 틀 같은 반복 작업이나 보일러플레이트를 AI에게 맡긴 요청이 있으면 보임. 그런 작업이 없었거나 직접 오래 편집했으면 안 보임. " + SEEN
                         : "요약, 표 정리, 문장 다듬기 같은 정리 작업을 AI에게 맡긴 요청이 있으면 보임. 그런 작업이 없었거나 직접 오래 편집했으면 안 보임. " + SEEN));
         // 설명 15
-        out.add(judge("F1", "potential", t, dev ? (FOLLOW_UP_JUDGED ? 4 : 5) : (FOLLOW_UP_JUDGED ? 6 : 8),
+        out.add(judge("F1", "potential", t, dev ? (followUpJudged ? 4 : 5) : (followUpJudged ? 6 : 8),
                 dev ? "무엇이 문제였고 어떻게 고쳤는지를 자기 말로, 코드나 사례를 들어 설명" : "결론의 근거를 자기 말로, 수치나 자료를 들어 설명",
                 (dev ? "후속 질문 답변이나 최종 제출 파일(PR 설명, 작업 메모 등)에서 무엇이 문제였고 어떻게 고쳤는지를 자기 말로 코드나 사례를 들어 설명했으면 보임. 과제 자료에 없는 원인을 요구하지 않는다. "
                         : "후속 질문 답변이나 산출물에서 결론의 근거를 자기 말로 수치나 자료를 들어 설명했으면 보임. ")
                         + "구체적 근거(파일, 사례, 값)를 하나라도 대면 짧은 반말 답(예: \"입력 중복 id라 set으로 막음\")도 보임. 길이나 말투로 깎지 않는다. 근거 없이 한두 마디만 한 답은 안 보임. " + SEEN));
-        out.add(judge("F2", "potential", t, FOLLOW_UP_JUDGED ? (dev ? 4 : 5) : 0, "그 응시에서 뽑은 질문에 기록과 맞게 답함",
+        out.add(judge("F2", "potential", t, followUpJudged ? (dev ? 4 : 5) : 0, "그 응시에서 뽑은 질문에 기록과 맞게 답함",
                 FOLLOW_UP + "에서 그 응시의 대화나 이벤트에서 뽑은 질문(\"#T05에서 AI가 ... 제안했는데\" 같이 특정 턴을 가리키는 질문)에 대화 기록과 맞게 구체적으로 답했으면 보임. 질문이 그런 질문이 아니면 안 보임으로 둔다. 기록에 없는 일을 지어내 답했으면 안 보임. " + SEEN));
-        out.add(judge("F3", "potential", t, dev ? (FOLLOW_UP_JUDGED ? 3 : 6) : (FOLLOW_UP_JUDGED ? 4 : 7), "남은 한계나 위험을 구체적으로 말함",
+        out.add(judge("F3", "potential", t, dev ? (followUpJudged ? 3 : 6) : (followUpJudged ? 4 : 7), "남은 한계나 위험을 구체적으로 말함",
                 FOLLOW_UP + ", 최종 제출 파일(PR 설명, 메모 등), 산출물 중 어디에서든 결과의 남은 한계, 위험, 추가로 확인할 것을 구체적으로 말했으면 보임. "
                         + "짧은 반말이라도 구체적 사례나 값을 대면 보인다(예: \"동시에 두 번 눌리면 재고가 음수 될 수 있음\"). 길이나 말투로 깎지 않는다. "
                         + "\"더 확인해야 합니다\" 같은 막연한 말은 안 보임. " + SEEN));

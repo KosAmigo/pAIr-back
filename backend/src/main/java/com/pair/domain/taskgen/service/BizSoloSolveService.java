@@ -203,11 +203,16 @@ public class BizSoloSolveService {
         // 함정마다 따로 본다(M3): 설계도가 함정이 답을 바꾼다고 적은 문항(hiddenFlaws.caughtBy) 중 AI 가 맞힌 것만 다시 만든다.
         // 그런 문항이 하나도 안 맞혔어도 모든 함정 문항을 맞혔다면 옛 방식(전부 다시)으로 본다
         List<Integer> dodged = new ArrayList<>();
+        boolean hasCaught = false;
         for (int no : BizCheckService.trapQuestionNumbers(d)) {
             int i = no - 1;
-            if (i >= 0 && i < answers.size() && i < d.questions().size() && isRight(d.questions().get(i), answers.get(i))) dodged.add(i);
+            if (i < 0 || i >= answers.size() || i >= d.questions().size()) continue;
+            hasCaught = true;
+            if (isRight(d.questions().get(i), answers.get(i))) dodged.add(i);
         }
-        if (traps.stream().allMatch(i -> i < answers.size() && isRight(d.questions().get(i), answers.get(i)))) dodged = traps;
+        // 설계도가 함정 문항을 가리켰으면 그 문항만 지목한다(함정이 아닌 단답형까지 같은 근거 문장으로 고치라고 하지 않는다).
+        // 가리킨 문항이 없을 때만 모든 함정 후보를 맞혔는지로 본다
+        if (!hasCaught && traps.stream().allMatch(i -> i < answers.size() && isRight(d.questions().get(i), answers.get(i)))) dodged = traps;
         if (dodged.isEmpty()) return null;
         List<String> passed = new ArrayList<>();
         for (int i : dodged) passed.add("Q" + (i + 1) + "(AI 답 " + answers.get(i) + ")");
@@ -222,6 +227,18 @@ public class BizSoloSolveService {
                     + "AI 가 함정을 피하지 못한 문항만 고치고 AI 가 걸린 함정 문항은 그대로 둡니다. 주제·표·문항·정답은 그대로 둡니다");
         }
         return new GenCheckResultDto(TRAP_DODGED_NAME, false, String.join(" / ", fixes)).withStages("BLUEPRINT");
+    }
+
+    /** 지난 값을 자료와 대조해 규칙을 가르는 함정 유형(경계 B7, 순서 B8, 실적 정의 B9, 집계 기준 B10, 단수 처리 B11) */
+    private static final java.util.Set<String> PAST_VALUE_TRAPS = java.util.Set.of("B7", "B8", "B9", "B10", "B11");
+
+    /**
+     * 지난 값 대조형 함정은 지난 값이 문서에 꼭 있어야 해서(M1) 필요한 자료로 풀면 정직한 풀이도 규칙을 알아낸다. 고쳐도 계속 걸려 재시도만 낳으므로
+     * 이 유형은 실패(설계도 부분 수정) 대신 참고 정보로 낮춘다. 함정이 통하는지는 AI 단독 풀이(파일 고르기)가 계속 본다. 다른 유형은 그대로 둔다
+     */
+    static GenCheckResultDto dodgedLevel(GenCheckResultDto dodged, String formTrap) {
+        if (dodged == null || !PAST_VALUE_TRAPS.contains(BizFairnessService.trapCode(formTrap))) return dodged;
+        return new GenCheckResultDto(dodged.name(), true, "참고(지난 값 대조형 함정이라 실패로 보지 않음): " + dodged.detail(), GenCheckResultDto.INFO);
     }
 
     public Result runNeeded(BizDraftDto needed) {

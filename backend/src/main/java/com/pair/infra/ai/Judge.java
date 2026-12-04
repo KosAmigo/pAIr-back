@@ -13,6 +13,14 @@ public interface Judge {
         public Result(T value, long inputTokens, long outputTokens, long cachedInputTokens) {
             this(value, inputTokens, outputTokens, cachedInputTokens, 0);
         }
+
+        public Result(T value, TokenUsage usage) {
+            this(value, usage.input(), usage.output(), usage.cachedInput(), usage.cacheWrite());
+        }
+
+        public TokenUsage usage() {
+            return new TokenUsage(inputTokens, outputTokens, cachedInputTokens, cacheWriteTokens);
+        }
     }
 
     /** "claude" 또는 "openai" */

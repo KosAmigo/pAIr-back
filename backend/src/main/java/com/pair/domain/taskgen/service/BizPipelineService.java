@@ -325,6 +325,18 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
          * 모자람이 크거나 여유 있는 문서가 없으면 null
          */
         private FillerDto lengthenOne(BizWritingDto written) {
+            // 모델이 늘린 글이 목표보다 짧게 나와 또 조금 모자라는 일이 있어(2026-12-04 store 4회차 0.9% 부족) 닿을 때까지 최대 3번 늘린다
+            FillerDto result = null;
+            for (int round = 0; round < LENGTHEN_ROUNDS; round++) {
+                FillerDto next = lengthenOnce(written);
+                if (next == null) break;
+                filler = next;
+                result = next;
+            }
+            return result;
+        }
+
+        private FillerDto lengthenOnce(BizWritingDto written) {
             int total = 0;
             for (var d : written.documents()) total += attachedText(d.pages()).length();
             for (var f : BizNumbersService.csvFiles(bp)) total += f.content().length();
@@ -333,7 +345,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             int min = (int) Math.ceil(limits.contextChars() * MaterialGateService.TOTAL_MIN_RATIO);
             int deficit = min - total;
             if (deficit <= 0 || deficit > min * BizLengthService.SHORT_FIX_RATIO) return null;
-            int want = deficit + Math.max(300, deficit / 5); // 늘린 글이 조금 짧아도 넘게
+            int want = deficit + Math.max(500, deficit / 2); // 모델이 목표보다 짧게 써도 넘게
             DevDraftDto.FileDraft pick = null;
             int bestRoom = 0;
             for (var f : filler.files()) {
@@ -712,5 +724,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
 
     /** BIZ 작성 문서 호출의 입력 첫 줄(요청 글 호출과 가른다) */
     static final String DOC_CALL_MARK = "[문서 하나만 쓴다]";
+    /** 자료 전체가 조금 모자랄 때 관련 적은 문서를 늘리는 최대 횟수 */
+    static final int LENGTHEN_ROUNDS = 3;
 
 }
