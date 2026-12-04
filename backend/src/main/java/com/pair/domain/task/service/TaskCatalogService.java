@@ -1,5 +1,8 @@
 package com.pair.domain.task.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.domain.rating.entity.TaskRating;
 import com.pair.domain.rating.repository.TaskRatingRepository;
 
@@ -33,6 +36,7 @@ public class TaskCatalogService {
 
     private final TaskRatingRepository ratings;
     private final TaskStarService taskStars;
+    private final ObjectMapper json;
 
     @Transactional(readOnly = true)
     public Task require(String code) {
@@ -72,7 +76,7 @@ public class TaskCatalogService {
      * variants: 언어를 골라 풀 수 있는 과제만 채운다(기준 과제 포함, 응시 가능한 것). 아니면 빈 목록.
      */
     public record Summary(String id, String type, String title, int minutes, Task.Status status, int people, Double averageScore,
-            Double averageStars, int starCount, List<Variant> variants, String origin) {}
+            Double averageStars, int starCount, List<Variant> variants, String origin, List<String> competencies) {}
 
     /** 언어판 하나. id 는 이 언어로 시작할 때 쓰는 과제 code, language 는 java | python | cpp */
     public record Variant(String id, String language) {}
@@ -103,8 +107,21 @@ public class TaskCatalogService {
             return new Summary(t.getCode(), t.getTrack().toLowerCase(), t.getTitle(), t.getTimeLimitMin(), t.getStatus(),
                     r == null ? 0 : r.getScoredCount(), avg == null ? null : Math.round(avg * 10) / 10.0,
                     stars == null ? null : stars.average(), stars == null ? 0 : stars.count(),
-                    variants(t, others.getOrDefault(t.getId(), List.of())), originOf(t, parents.get(t.getParentTaskId())));
+                    variants(t, others.getOrDefault(t.getId(), List.of())), originOf(t, parents.get(t.getParentTaskId())), competenciesOf(t));
         }).toList();
+    }
+
+    /** settings.competencies(과제 행에 이미 있어 따로 조회하지 않는다). 없거나 읽을 수 없으면 빈 목록 */
+    public List<String> competenciesOf(Task t) {
+        if (t.getSettings() == null) return List.of();
+        try {
+            List<String> out = new ArrayList<>();
+            JsonNode arr = json.readTree(t.getSettings()).get("competencies");
+            if (arr != null && arr.isArray()) for (JsonNode n : arr) if (n.isTextual()) out.add(n.asText());
+            return out;
+        } catch (JsonProcessingException e) {
+            return List.of();
+        }
     }
 
     /** 실전에서 은퇴해 옮긴 자가진단 복사본이면 "LIVE_RETIRED", 아니면 null. 복사본의 원본(parent)이 실전(LIVE)인지로 정한다 */

@@ -150,18 +150,8 @@ public class TaskConsoleService {
         return summary(t, parent, reports, competenciesOf(t), others, TaskExposureService.Exposure.NONE);
     }
 
-    /** settings 에서 목록에 필요한 값만: competencies */
     private List<String> competenciesOf(Task t) {
-        if (t.getSettings() == null) return List.of();
-        try {
-            JsonNode root = json.readTree(t.getSettings());
-            List<String> out = new java.util.ArrayList<>();
-            JsonNode arr = root.get("competencies");
-            if (arr != null && arr.isArray()) for (JsonNode n : arr) if (n.isTextual()) out.add(n.asText());
-            return out;
-        } catch (Exception e) {
-            return List.of();
-        }
+        return catalog.competenciesOf(t);
     }
 
     private TaskSummary summary(Task t, Task parent, Map<Long, Boolean> reports, List<String> competencies, List<Task> others,
