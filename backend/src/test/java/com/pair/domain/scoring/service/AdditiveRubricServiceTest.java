@@ -44,9 +44,11 @@ class AdditiveRubricServiceTest {
             assertThat(points(checks, "J1")).isEqualTo(6);
             // 후속 질문이 고정이라 F2 는 판정하지 않고 5점을 F1(+2), F3(+3)에 나눔 (FOLLOW_UP_JUDGED=false)
             assertThat(AdditiveRubricService.FOLLOW_UP_JUDGED).isFalse();
-            assertThat(points(checks, "F1")).isEqualTo(8);
+            // 개발은 F4(PR 설명) 4점이 더 있어 F1 5, F3 6. 설명 항목 합은 둘 다 15
+            assertThat(points(checks, "F1")).isEqualTo(dev ? 5 : 8);
             assertThat(points(checks, "F2")).isZero();
-            assertThat(points(checks, "F3")).isEqualTo(7);
+            assertThat(points(checks, "F3")).isEqualTo(dev ? 6 : 7);
+            assertThat(points(checks, "F1") + points(checks, "F3") + (dev ? points(checks, "F4") : 0)).isEqualTo(15);
             assertThat(AdditiveRubricService.notJudged("F2")).isTrue();
             assertThat(AdditiveRubricService.notJudged("F1")).isFalse();
             assertThat(points(checks, "R")).isEqualTo(30);

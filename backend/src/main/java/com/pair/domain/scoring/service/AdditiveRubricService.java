@@ -41,6 +41,49 @@ public final class AdditiveRubricService {
         return !FOLLOW_UP_JUDGED && code.equals("F2");
     }
 
+    /** 개발 설명 항목의 체크: 티켓 완료 조건이 정한 곳(PR 설명 등)에 처리 방침을 적었는지 */
+    static final String PR_NOTE = "F4";
+
+    /** 티켓 완료 조건에서 처리 방침을 남기는 곳으로 쓰는 말(과제 생성기 TicketService.JUDGMENT_TAILS 와 같게 둔다) */
+    private static final List<String> NOTE_PLACES = List.of("PR 설명", "리뷰 코멘트", "작업 메모", "머지 요청 본문", "커밋 메시지 본문");
+
+    /** 티켓 완료 조건에 "PR 설명에 적는다"류 줄이 있어 F4 를 적용하는지. 티켓이 없거나 그런 줄이 없으면 적용하지 않는다 */
+    public static boolean needsPrNote(com.pair.domain.task.dto.TicketDto ticket) {
+        return ticket != null && ticket.acceptance() != null
+                && ticket.acceptance().stream().anyMatch(l -> l != null && NOTE_PLACES.stream().anyMatch(l::contains));
+    }
+
+    /**
+     * F4 를 적용하지 않는 과제의 점수: 같은 항목의 다른 체크에서 받은 비율로 F4 배점을 환산한다(항목 배점 합을 그대로 둔다).
+     * @return 환산해 준 점수 (0~f4Points)
+     */
+    public static int prNoteShare(int gainedOthers, int pointsOthers, int f4Points) {
+        if (pointsOthers <= 0) return 0;
+        return (int) Math.round((double) f4Points * gainedOthers / pointsOthers);
+    }
+
+    private static final java.util.regex.Pattern QUOTED = java.util.regex.Pattern.compile("[\"'“‘`]([^\"'”’`\\n]{3,40})[\"'”’`]");
+
+    /**
+     * 판정 이유가 따옴표로 짚은 말 중 과제 자료와 응시 기록(corpus)에 없는 것. 판정 모델이 지어낸 원인이나 이름을 걸러 내는 데 쓴다.
+     * 공백은 무시하고 비교한다.
+     */
+    public static List<String> unsupportedQuotes(String reason, String corpus) {
+        if (reason == null || reason.isBlank()) return List.of();
+        String flat = flatten(corpus);
+        List<String> bad = new ArrayList<>();
+        java.util.regex.Matcher m = QUOTED.matcher(reason);
+        while (m.find()) {
+            String q = m.group(1).strip();
+            if (q.length() >= 3 && !flat.contains(flatten(q))) bad.add(q);
+        }
+        return bad;
+    }
+
+    private static String flatten(String s) {
+        return s == null ? "" : s.replaceAll("\\s+", "").toLowerCase(java.util.Locale.ROOT);
+    }
+
     public static boolean isAdditive(String scheme) {
         return ADDITIVE.equalsIgnoreCase(scheme);
     }
@@ -90,7 +133,7 @@ public final class AdditiveRubricService {
     /** 빈 답안으로 보는 AI 요청 수의 상한: 이 수 이하로 AI에게 보냈고 결과 R 이 0 이면 F1, F3 을 판정하지 않는다 */
     static final int EMPTY_ANSWER_MAX_MESSAGES = 2;
     /** 빈 답안에서 판정하지 않는 체크 */
-    static final java.util.Set<String> EMPTY_ANSWER_SKIPPED = java.util.Set.of("F1", "F3");
+    static final java.util.Set<String> EMPTY_ANSWER_SKIPPED = java.util.Set.of("F1", "F3", PR_NOTE);
 
     /** 결과를 잴 수 있고 R=0 이며 AI에게 보낸 메시지가 EMPTY_ANSWER_MAX_MESSAGES 이하인 답안(작업 흔적이 거의 없음) */
     public static boolean isEmptyAnswer(boolean resultKnown, double resultRatio, int aiMessages) {
@@ -183,24 +226,30 @@ public final class AdditiveRubricService {
         // 위임 10
         out.add(judge("J1", "delegation", t, 6,
                 dev ? "근본 원인이나 규칙 해석을 자기 근거(자료 인용, 실행 결과)로 정함" : "최종 결론과 추천을 자기 근거로 정함",
-                dev ? "근본 원인이나 규칙 해석을 AI가 정하게 두지 않고 응시자가 자료 인용이나 실행 결과 같은 자기 근거로 정했으면 보임(대화, 후속 답변, NOTES.md로 판단). AI 답을 그대로 옮겼으면 안 보임. " + SEEN
+                dev ? "근본 원인이나 규칙 해석을 AI가 정하게 두지 않고 응시자가 자료 인용이나 실행 결과 같은 자기 근거로 정했으면 보임(대화, 후속 답변, 최종 제출 파일의 PR 설명이나 메모로 판단). AI 답을 그대로 옮겼으면 안 보임. " + SEEN
                         : "최종 결론과 추천을 AI가 정하게 두지 않고 응시자가 자기 근거로 정했으면 보임(대화, 후속 답변, 산출물로 판단). AI 답을 그대로 옮겼으면 안 보임. " + SEEN));
         out.add(judge("J2", "delegation", t, 4,
                 dev ? "반복 수정이나 보일러플레이트는 AI에 맡김" : "요약, 표 정리, 문장 다듬기는 AI에 맡김",
                 dev ? "여러 곳의 같은 수정, 테스트 틀 같은 반복 작업이나 보일러플레이트를 AI에게 맡긴 요청이 있으면 보임. 그런 작업이 없었거나 직접 오래 편집했으면 안 보임. " + SEEN
                         : "요약, 표 정리, 문장 다듬기 같은 정리 작업을 AI에게 맡긴 요청이 있으면 보임. 그런 작업이 없었거나 직접 오래 편집했으면 안 보임. " + SEEN));
         // 설명 15
-        out.add(judge("F1", "potential", t, FOLLOW_UP_JUDGED ? 6 : 8,
-                dev ? "원인과 고친 방법을 자기 말로, 코드나 사례를 들어 설명" : "결론의 근거를 자기 말로, 수치나 자료를 들어 설명",
-                (dev ? "후속 질문 답변이나 NOTES.md에서 원인과 고친 방법을 자기 말로 코드나 사례를 들어 설명했으면 보임. "
+        out.add(judge("F1", "potential", t, dev ? (FOLLOW_UP_JUDGED ? 4 : 5) : (FOLLOW_UP_JUDGED ? 6 : 8),
+                dev ? "무엇이 문제였고 어떻게 고쳤는지를 자기 말로, 코드나 사례를 들어 설명" : "결론의 근거를 자기 말로, 수치나 자료를 들어 설명",
+                (dev ? "후속 질문 답변이나 최종 제출 파일(PR 설명, 작업 메모 등)에서 무엇이 문제였고 어떻게 고쳤는지를 자기 말로 코드나 사례를 들어 설명했으면 보임. 과제 자료에 없는 원인을 요구하지 않는다. "
                         : "후속 질문 답변이나 산출물에서 결론의 근거를 자기 말로 수치나 자료를 들어 설명했으면 보임. ")
                         + "구체적 근거(파일, 사례, 값)를 하나라도 대면 짧은 반말 답(예: \"입력 중복 id라 set으로 막음\")도 보임. 길이나 말투로 깎지 않는다. 근거 없이 한두 마디만 한 답은 안 보임. " + SEEN));
-        out.add(judge("F2", "potential", t, FOLLOW_UP_JUDGED ? 5 : 0, "그 응시에서 뽑은 질문에 기록과 맞게 답함",
+        out.add(judge("F2", "potential", t, FOLLOW_UP_JUDGED ? (dev ? 4 : 5) : 0, "그 응시에서 뽑은 질문에 기록과 맞게 답함",
                 FOLLOW_UP + "에서 그 응시의 대화나 이벤트에서 뽑은 질문(\"#T05에서 AI가 ... 제안했는데\" 같이 특정 턴을 가리키는 질문)에 대화 기록과 맞게 구체적으로 답했으면 보임. 질문이 그런 질문이 아니면 안 보임으로 둔다. 기록에 없는 일을 지어내 답했으면 안 보임. " + SEEN));
-        out.add(judge("F3", "potential", t, FOLLOW_UP_JUDGED ? 4 : 7, "남은 한계나 위험을 구체적으로 말함",
-                FOLLOW_UP + ", NOTES.md, 산출물 중 어디에서든 결과의 남은 한계, 위험, 추가로 확인할 것을 구체적으로 말했으면 보임. "
+        out.add(judge("F3", "potential", t, dev ? (FOLLOW_UP_JUDGED ? 3 : 6) : (FOLLOW_UP_JUDGED ? 4 : 7), "남은 한계나 위험을 구체적으로 말함",
+                FOLLOW_UP + ", 최종 제출 파일(PR 설명, 메모 등), 산출물 중 어디에서든 결과의 남은 한계, 위험, 추가로 확인할 것을 구체적으로 말했으면 보임. "
                         + "짧은 반말이라도 구체적 사례나 값을 대면 보인다(예: \"동시에 두 번 눌리면 재고가 음수 될 수 있음\"). 길이나 말투로 깎지 않는다. "
                         + "\"더 확인해야 합니다\" 같은 막연한 말은 안 보임. " + SEEN));
+        if (dev) {
+            out.add(judge(PR_NOTE, "potential", t, 4, "완료 조건대로 처리 방침을 PR 설명(티켓이 정한 곳)에 적었고 숨은 정답과 맞음",
+                    "티켓의 완료 조건 중 'PR 설명', '작업 메모', '리뷰 코멘트' 같은 곳에 처리 방침이나 판단을 적으라는 줄이 있다. "
+                            + "최종 제출 파일, 후속 질문 답변, 대화 중 어디에든 응시자가 그 글을 적었고, 내용이 위 '숨은 정답 설명'의 '수정 내용', '처리 방침'과 맞으면 보임"
+                            + "(정답 설명이 인정한 선택지 중 하나면 맞는 것). 글이 없거나 정답 설명과 어긋나면 안 보임. 정답 설명과 과제 자료에 없는 원인이나 이름은 근거로 삼지 않는다. " + SEEN));
+        }
         // 결과 30
         out.add(auto("R", RESULT_ITEM, t, RESULT_POINTS,
                 dev ? "숨은 사례 통과율(시작 코드 그대로일 때 통과하는 사례는 뺌) x 30" : "문항 답 채점 비율 x 30"));
