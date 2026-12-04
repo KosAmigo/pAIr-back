@@ -67,6 +67,30 @@ public final class PdfMarkdownService {
         return out;
     }
 
+    /**
+     * 같은 글의 ## 소제목이 앞에서 이미 나왔으면 그 소제목 줄만 뺀다(내용은 앞 소제목 아래로 이어진다).
+     * 문서 안 섹션을 쪽으로 잇는 과정에서 "2. 논의 내용, 3. 논의 내용, 4. 논의 내용"처럼 같은 소제목이 되풀이되는 것을 막는다(6차 비개발 store 회의록)
+     */
+    public static List<String> mergedHeadings(List<String> pages) {
+        if (pages == null) return null;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        List<String> out = new ArrayList<>();
+        for (String page : pages) {
+            if (page == null) {
+                out.add(null);
+                continue;
+            }
+            List<String> kept = new ArrayList<>();
+            for (String l : lines(page)) {
+                Matcher h = HEADING.matcher(l.strip());
+                if (h.matches() && h.group(1).length() == 2 && !seen.add(h.group(2).replace("**", "").replaceFirst("^\\d+[.)]\\s*", "").strip())) continue;
+                kept.add(l);
+            }
+            out.add(String.join("\n", kept));
+        }
+        return out;
+    }
+
     /** 기호를 걷어 낸 일반 글 */
     public static String plain(String page) {
         if (page == null) return "";

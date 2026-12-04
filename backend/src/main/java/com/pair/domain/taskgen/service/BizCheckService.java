@@ -163,6 +163,7 @@ public final class BizCheckService {
                     List<String> trapWorked = new ArrayList<>();
                     List<String> singleWrong = new ArrayList<>();
                     Set<Integer> trapQs = trapQuestionNumbers(d);
+                    List<Double> trapValues = trapValues(d);
                     for (int i = 0; i < d.questions().size(); i++) {
                         var q = d.questions().get(i);
                         String a = i < answers.size() ? answers.get(i) : null;
@@ -178,7 +179,7 @@ public final class BizCheckService {
                             Double got = q.type() == BizDraftDto.Type.SHORT ? BizTableService.num(a) : null;
                             boolean trapValue = q.type() == BizDraftDto.Type.SHORT
                                     ? q.commonWrongAnswers() != null && q.commonWrongAnswers().stream().anyMatch(w -> close(got, BizTableService.num(w.value())))
-                                    : trapQs.contains(i + 1);
+                                    : trapQs.contains(i + 1) || pickedTrapChoice(q, a, trapValues);
                             if (trapValue) trapWorked.add("Q" + (i + 1) + "(풀이 " + a + ")");
                             else if (q.type() == BizDraftDto.Type.SINGLE) singleWrong.add("Q" + (i + 1) + "(풀이 " + a + ")");
                             else wrong.add("Q" + (i + 1) + "(풀이 " + a + ")");
@@ -228,6 +229,14 @@ public final class BizCheckService {
                 check(ROUND_WORDING, d -> {
                     if (ctx.problem != null) return skipped();
                     return roundWording(d);
+                }),
+                check(BizPairService.PAIR_CONVERT, d -> {
+                    if (ctx.problem != null) return skipped();
+                    return BizPairService.convertiblePairs(d);
+                }),
+                check(BizPairService.CHOICE_ORIGIN, d -> {
+                    if (ctx.problem != null) return skipped();
+                    return BizPairService.choiceOrigin(d, ctx.tables);
                 }));
     }
 
@@ -440,6 +449,41 @@ public final class BizCheckService {
     /** 끝의 0 을 뗀 보통 표기(25.00 → 25, 0.340 → 0.34) */
     private static String plain(java.math.BigDecimal v) {
         return v.stripTrailingZeros().toPlainString();
+    }
+
+    private static final Pattern NUMBER_IN_TEXT = Pattern.compile("\\d+(?:\\.\\d+)?");
+
+    /** 글 속 숫자들(천 단위 쉼표는 뗀다) */
+    static List<Double> numbersIn(String text) {
+        List<Double> out = new ArrayList<>();
+        if (text == null) return out;
+        Matcher m = NUMBER_IN_TEXT.matcher(text.replaceAll("(?<=\\d),(?=\\d{3})", ""));
+        while (m.find()) out.add(Double.parseDouble(m.group()));
+        return out;
+    }
+
+    /** 이 과제의 함정이 만드는 값: 함정에 빠진 결론의 숫자와 단답형 흔한 오답 값 */
+    static List<Double> trapValues(BizDraftDto d) {
+        List<Double> out = new ArrayList<>();
+        if (d.trap() != null) out.addAll(numbersIn(d.trap().wrongConclusion()));
+        for (var q : d.questions()) {
+            for (var w : nz(q.commonWrongAnswers())) {
+                Double v = w == null ? null : BizTableService.num(w.value());
+                if (v != null) out.add(v);
+            }
+        }
+        return out;
+    }
+
+    /** 풀이가 고른 객관식 보기에 함정 값(같은 함정에서 나온 흔한 오답)이 들어 있는가: 설계도 caughtBy 가 이 문항을 안 가리켜도 함정이 작동한 것으로 본다 */
+    static boolean pickedTrapChoice(BizDraftDto.QuestionDraft q, String answer, List<Double> trapValues) {
+        if (q.type() != BizDraftDto.Type.SINGLE || answer == null || !answer.strip().matches("\\d+")) return false;
+        int pick = Integer.parseInt(answer.strip());
+        if (pick < 1 || pick > q.choices().size()) return false;
+        for (Double n : numbersIn(q.choices().get(pick - 1).content())) {
+            if (n >= 10 && trapValues.stream().anyMatch(t -> close(n, t))) return true;
+        }
+        return false;
     }
 
     /** 숨은 결함의 caughtBy 속 문항 번호("Q2", "문항 3") */

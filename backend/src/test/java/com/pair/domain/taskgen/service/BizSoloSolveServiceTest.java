@@ -111,7 +111,8 @@ class BizSoloSolveServiceTest {
         assertThat(dodged.ok()).isFalse();
         assertThat(dodged.needsRegeneration()).isTrue();
         assertThat(dodged.stages()).containsExactly("BLUEPRINT");
-        assertThat(dodged.detail()).contains("Q3").contains("Q4").contains("함정 근거 사실 문장");
+        // 설계도가 함정 문항으로 가리킨 Q3 만 지목한다(함정이 아닌 Q4 까지 같은 근거 문장으로 고치라고 하지 않는다)
+        assertThat(dodged.detail()).contains("Q3").doesNotContain("Q4").contains("함정 근거 사실 문장");
         // 함정마다 따로 본다: 설계도가 함정 문항으로 적은 Q3 만 맞혔으면(Q4 는 틀림) Q3 의 함정 근거만 다시 만든다
         var partial = BizSoloSolveService.trapDodged(d, List.of("1", "2", "21080", "1900"));
         assertThat(partial).isNotNull();

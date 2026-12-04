@@ -67,6 +67,8 @@ final class BizFairnessService {
     }
 
     private static final Pattern ORDER_WORD = Pattern.compile("인정\\s*한도|인정\\s*상한|상한액|상한");
+    /** B10: 어느 기준의 날짜·월인지 드러내는 열 이름(신청월, 지급 완료월, 주문일, 결제일자 …) */
+    private static final Pattern BASIS_COLUMN = Pattern.compile("(신청|접수|요청|주문|지급|완료|승인|결제|처리|집행|결재|사용|이용|발생|납부)\\s*(완료\\s*)?(월|일자|일|연월)$");
     private static final Pattern EXCLUDE_COLUMN = Pattern.compile("환불|취소|반품|체험|제외|재주문|무료|반려");
 
     /**
@@ -95,6 +97,16 @@ final class BizFairnessService {
                 List<String> hit = nz(t.columns()).stream().filter(c -> c != null && EXCLUDE_COLUMN.matcher(c).find()).toList();
                 if (asksRecord && !hit.isEmpty()) {
                     bad.add("B9 실적 정의 함정인데 " + t.path() + " 에 제외 항목 열(" + String.join(", ", hit) + ")이 따로 있고 문항이 '실적'을 묻습니다. 열 이름이 규칙을 가르니 열을 합치거나 이름을 비추지 않는 말로 바꾸세요");
+                    break;
+                }
+            }
+        }
+        if (code.equals("B10")) {
+            for (var t : nz(bp.tables())) {
+                List<String> hit = nz(t.columns()).stream().filter(c -> c != null && BASIS_COLUMN.matcher(c).find()).toList();
+                if (hit.size() >= 2) {
+                    bad.add("B10 집계 기준 함정인데 " + t.path() + " 에 기준이 다른 날짜·월 열(" + String.join(", ", hit) + ")이 나란히 있습니다. 열 이름이 어느 기준인지 가르니 "
+                            + "'처리월'처럼 기준을 비추지 않는 열 하나만 두세요");
                     break;
                 }
             }

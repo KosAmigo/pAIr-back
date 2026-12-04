@@ -203,11 +203,16 @@ public class BizSoloSolveService {
         // 함정마다 따로 본다(M3): 설계도가 함정이 답을 바꾼다고 적은 문항(hiddenFlaws.caughtBy) 중 AI 가 맞힌 것만 다시 만든다.
         // 그런 문항이 하나도 안 맞혔어도 모든 함정 문항을 맞혔다면 옛 방식(전부 다시)으로 본다
         List<Integer> dodged = new ArrayList<>();
+        boolean hasCaught = false;
         for (int no : BizCheckService.trapQuestionNumbers(d)) {
             int i = no - 1;
-            if (i >= 0 && i < answers.size() && i < d.questions().size() && isRight(d.questions().get(i), answers.get(i))) dodged.add(i);
+            if (i < 0 || i >= answers.size() || i >= d.questions().size()) continue;
+            hasCaught = true;
+            if (isRight(d.questions().get(i), answers.get(i))) dodged.add(i);
         }
-        if (traps.stream().allMatch(i -> i < answers.size() && isRight(d.questions().get(i), answers.get(i)))) dodged = traps;
+        // 설계도가 함정 문항을 가리켰으면 그 문항만 지목한다(함정이 아닌 단답형까지 같은 근거 문장으로 고치라고 하지 않는다).
+        // 가리킨 문항이 없을 때만 모든 함정 후보를 맞혔는지로 본다
+        if (!hasCaught && traps.stream().allMatch(i -> i < answers.size() && isRight(d.questions().get(i), answers.get(i)))) dodged = traps;
         if (dodged.isEmpty()) return null;
         List<String> passed = new ArrayList<>();
         for (int i : dodged) passed.add("Q" + (i + 1) + "(AI 답 " + answers.get(i) + ")");
