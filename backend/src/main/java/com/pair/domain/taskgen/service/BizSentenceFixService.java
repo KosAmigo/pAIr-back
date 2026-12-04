@@ -71,7 +71,7 @@ final class BizSentenceFixService {
         return true;
     }
 
-    private static boolean isFact(String sentence, List<String> facts) {
+    static boolean isFact(String sentence, List<String> facts) {
         String n = GenTextService.norm(sentence);
         return facts.stream().map(GenTextService::norm).anyMatch(f -> !f.isEmpty() && (f.contains(n) || n.contains(f)));
     }

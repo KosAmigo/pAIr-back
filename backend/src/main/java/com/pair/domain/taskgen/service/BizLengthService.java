@@ -29,6 +29,8 @@ final class BizLengthService {
     static final double NEEDED_PLAN_MIN_RATIO = 0.45;
     /** 자료 전체 계획이 이 비율보다 작으면 다시 만든다(관문 1.5배에 모델이 짧게 쓰는 여유 5%) */
     static final double TOTAL_PLAN_MIN_RATIO = 1.575;
+    /** 60분 과제의 자료 전체 계획 하한(모델이 목표보다 짧게 쓰는 만큼의 여유를 더 둔다) */
+    static final double LONG_PLAN_MIN_RATIO = 1.72;
     /** 생성 뒤 자료 전체가 관문보다 이 비율 이내로 모자라면 관련 적은 문서 하나만 늘린다 */
     static final double SHORT_FIX_RATIO = 0.15;
     /** 종류를 모르는 문서의 상한(보고서·회의록과 같게) */
@@ -77,13 +79,27 @@ final class BizLengthService {
         int fixed = neededTotal + extraBody + HEAD_CHARS * extraDocs.size() + extraCsv;
         Map<String, Integer> fillers = fillerTargets(bp, ctx, fixed, avg);
         int total = fixed + fillerChars(fillers);
-        if (!nz(bp.fillers()).isEmpty() && total < ctx * TOTAL_PLAN_MIN_RATIO) {
+        double planMin = planMinRatio(bp, minutes);
+        if (!nz(bp.fillers()).isEmpty() && total < ctx * planMin) {
             int room = nz(bp.fillers()).stream().mapToInt(f -> fillerKindCap(bp, f.path(), avg)).max().orElse(3000);
-            int more = (int) Math.ceil((ctx * TOTAL_PLAN_MIN_RATIO - total) / (double) (room + HEAD_CHARS));
+            int more = (int) Math.ceil((ctx * planMin - total) / (double) (room + HEAD_CHARS));
             problems.add("관련 적은 문서를 종류별 분량 상한까지 채워도 자료 전체가 약 " + total + "자라 맥락 한도의 1.5배(" + (int) Math.ceil(ctx * MaterialGateService.TOTAL_MIN_RATIO)
                     + "자)에 여유 있게 닿지 못합니다. 관련 적은 문서(fillers)를 " + more + "개 더 두거나 짧은 종류(메일·공문) 대신 보고서·회의록·정산·대조서로 이름을 지으세요(파일 수 상한 안에서)");
         }
         return new Plan(docs, fillers, neededTotal, total, problems);
+    }
+
+    /**
+     * 자료 전체 계획의 하한 비율. 60분(맥락 한도 16000자)은 문서 종류 상한이 빡빡해 모델이 목표보다 12~15% 짧게 쓰면 첫 필러가 1.5배에 닿지 못했다
+     * (9차 361, 362: 1.50배, 1.47배로 attempt 와 덧붙이기 호출을 되풀이). 파일 수 상한에 여유가 있으면 이때 계획이 1.72배에 닿도록 필러를 더 두게 한다
+     */
+    static double planMinRatio(BlueprintDto bp, int minutes) {
+        if (minutes <= 50) return TOTAL_PLAN_MIN_RATIO;
+        java.util.Set<String> files = new java.util.LinkedHashSet<>(nz(bp.neededFiles()));
+        nz(bp.docs()).forEach(d -> files.add(d.path()));
+        nz(bp.tables()).forEach(t -> files.add(t.path()));
+        nz(bp.fillers()).forEach(f -> files.add(f.path()));
+        return files.size() < BlueprintService.materialRange(true, minutes)[3] ? LONG_PLAN_MIN_RATIO : TOTAL_PLAN_MIN_RATIO;
     }
 
     /**

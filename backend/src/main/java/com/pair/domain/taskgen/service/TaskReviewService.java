@@ -107,7 +107,7 @@ final class TaskReviewService {
         };
     }
 
-    private static final java.util.regex.Pattern NOT_VIOLATION = java.util.regex.Pattern.compile("위반이?\\s*(아닙니다|아니다|아님|아니므로)");
+    private static final java.util.regex.Pattern NOT_VIOLATION = java.util.regex.Pattern.compile("위반(이|은)?\\s*(아닙니다|아니다|아님|아니므로)|해당(하지\\s*않(음|습니다|으므로)|\\s*없(음|습니다))|문제(가)?\\s*없(음|습니다|으므로)");
 
     /** BIZ 객관식 보기 위치의 위반인가. 보기는 설계도 보기 후보를 코드가 그대로 넣어(정답 보기에 정답 값이 있는 게 당연) 문항 글을 다시 써도 안 바뀐다 */
     static boolean onChoice(Violation v) {

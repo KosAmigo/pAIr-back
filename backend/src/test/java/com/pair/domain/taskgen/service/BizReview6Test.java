@@ -69,9 +69,9 @@ class BizReview6Test {
         assertThat(DocDateFixService.reconcile("2026-09-24", afterDeadline)).isEqualTo("2026-09-02");
         var fine = List.of("작성일: 2026-09-01\n\n2026-08-20 회의를 열었다.\n결정 기한은 2026-09-10까지이다.");
         assertThat(DocDateFixService.reconcile("2026-09-01", fine)).isEqualTo("2026-09-01");
-        // 표의 기한 칸 날짜는 사건이 아니라 기한으로 본다: 사건 날짜가 없으면 작성일을 올리지 않는다
-        var tableOnly = List.of("작성일: 2026-08-01\n\n| 항목 | 기한 |\n| --- | --- |\n| 보완 | 2026-09-10 |");
-        assertThat(DocDateFixService.reconcile("2026-08-01", tableOnly)).isEqualTo("2026-08-01");
+        // 표의 기한 칸 날짜는 사건이 아니라 기한으로 본다: 사건 날짜가 없으면 작성일을 올리지 않는다(기한이 한 달 안이면 그대로)
+        var tableOnly = List.of("작성일: 2026-08-20\n\n| 항목 | 기한 |\n| --- | --- |\n| 보완 | 2026-09-10 |");
+        assertThat(DocDateFixService.reconcile("2026-08-20", tableOnly)).isEqualTo("2026-08-20");
     }
 
     @Test
