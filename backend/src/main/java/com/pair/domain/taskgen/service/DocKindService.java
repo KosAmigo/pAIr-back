@@ -283,12 +283,12 @@ public final class DocKindService {
             meta.remove("작성자");
             meta.put("받는 사람", personWithDept(CompanyRosterService.other(cast, meta.get("받는 사람"), path + "to", from)));
             meta.put("참조", blank(meta.get("참조")) || "없음".equals(meta.get("참조").strip()) ? "없음" : personWithDept(CompanyRosterService.other(cast, meta.get("참조"), path + "cc", from)));
-            String sent = cast.date(path) != null ? notBeforeBody(cast.date(path), bodyLatest) : normDate(meta.get("보낸 날짜") != null ? meta.get("보낸 날짜") : meta.get("작성일"), year, path);
+            String sent = notBeforeBody(cast.date(path) != null ? cast.date(path) : normDate(meta.get("보낸 날짜") != null ? meta.get("보낸 날짜") : meta.get("작성일"), year, path), bodyLatest);
             meta.put("보낸 날짜", DocDateFixService.reconcile(sent, pages));
             meta.remove("작성일");
             if (blank(meta.get("제목"))) meta.put("제목", BizCheckService.titleOf(path));
         } else {
-            String date = DocDateFixService.reconcile(cast.date(path) != null ? notBeforeBody(cast.date(path), bodyLatest) : normDate(meta.get("작성일"), year, path), pages);
+            String date = DocDateFixService.reconcile(notBeforeBody(cast.date(path) != null ? cast.date(path) : normDate(meta.get("작성일"), year, path), bodyLatest), pages);
             meta.put("작성일", date);
             CompanyRosterService.Person by = CompanyRosterService.pick(cast, meta.get("작성자"), path);
             meta.put("작성자", by.label());
@@ -330,10 +330,29 @@ public final class DocKindService {
                     String iso = DEFAULT_YEAR + "-" + String.format("%02d", Integer.parseInt(md.group(1))) + "-" + String.format("%02d", Integer.parseInt(md.group(2)));
                     if (latest == null || iso.compareTo(latest) > 0) latest = iso;
                 }
+                // 연도 없는 "09-28" 꼴(7차 299: 보낸 날짜 08-10 메일이 09-28~09-30 처리 경과를 서술)
+                Matcher bare = BARE_DATE.matcher(line);
+                while (bare.find()) {
+                    String iso = DEFAULT_YEAR + "-" + bare.group(1) + "-" + bare.group(2);
+                    if (latest == null || iso.compareTo(latest) > 0) latest = iso;
+                }
+                // 일 없이 "9월 청구값"처럼 대상월만 적힌 줄: 문서는 그 달이 끝난 뒤에 쓴다(예정, 기한 같은 앞일 말이 든 줄은 보지 않는다)
+                if (!FUTURE_WORD.matcher(line).find()) {
+                    Matcher mo = MONTH_ONLY.matcher(line);
+                    while (mo.find()) {
+                        int mon = Integer.parseInt(mo.group(1));
+                        String iso = DEFAULT_YEAR + "-" + String.format("%02d", mon) + "-" + String.format("%02d", java.time.YearMonth.of(Integer.parseInt(DEFAULT_YEAR), mon).lengthOfMonth());
+                        if (latest == null || iso.compareTo(latest) > 0) latest = iso;
+                    }
+                }
             }
         }
         return latest;
     }
+
+    private static final Pattern BARE_DATE = Pattern.compile("(?<![\\d-])(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])(?![\\d-])");
+    private static final Pattern MONTH_ONLY = Pattern.compile("(?<![\\d-])(1[0-2]|[1-9])월(?!\\s*\\d)");
+    private static final Pattern FUTURE_WORD = Pattern.compile("예정|계획|기한|마감|까지|다음|차기|이후|향후|목표|배정|편성|부터|신청|제출|개선|도입|착수|시행|추진");
 
     /** 코드가 정한 날짜가 본문 사건 날짜보다 앞서면 본문의 가장 늦은 날짜로 올린다 */
     private static String notBeforeBody(String scheduled, String bodyLatest) {
