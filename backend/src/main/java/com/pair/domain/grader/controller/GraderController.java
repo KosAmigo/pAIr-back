@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.pair.global.config.PairProperties;
+import com.pair.domain.attempt.service.FollowUpQuestionService;
 import com.pair.domain.grader.service.GraderService;
 import com.pair.domain.grader.repository.PromptVersionStateRepository;
 import com.pair.domain.grader.dto.PromptVersionStateDto;
@@ -31,6 +32,7 @@ public class GraderController {
     private final PromptVersionStateRepository prompts;
     private final GraderService grader;
     private final PairProperties props;
+    private final FollowUpQuestionService followUpQuestions;
 
     /** key 로 버전의 checks 와 연결한다. */
     public record CheckInfo(String key, String code, String item, String itemName, String track, String method, String label,
@@ -76,19 +78,27 @@ public class GraderController {
         return grader.attempts();
     }
 
+    public record FollowUpsRequest(List<String> ids) {}
+
+    /** 평가용: 샘플 응시마다 대화에서 후속 질문을 뽑아 저장한다(유료 모델 호출 1~2번씩) */
+    @PostMapping("/followups")
+    public List<Map<String, Object>> followUps(@RequestBody FollowUpsRequest req) {
+        return req.ids().stream().map(id -> grader.buildSampleFollowUps(followUpQuestions, id)).toList();
+    }
+
     @PostMapping("/estimate")
     public GraderService.Estimate estimate(@RequestBody GraderService.RunRequest req) {
         return grader.estimate(req);
     }
 
-    /** agent: 그림자 채점 에이전트도 함께 실행, agentModel: 비면 설정 값, scheme: deduct(감점식, 기본) 또는 additive(가산식) */
+    /** agent: 그림자 채점 에이전트도 함께 실행, agentModel: 비면 설정 값, scheme: deduct(감점식, 기본) 또는 additive(가산식), followUpJudged: 비면 설정 값 */
     public record StartRequest(List<GraderService.AttemptRef> attempts, String versionId, int count, int judgeRepeat, String mode,
-                               int batchWaitMinutes, boolean agent, String agentModel, String scheme) {}
+                               int batchWaitMinutes, boolean agent, String agentModel, String scheme, Boolean followUpJudged) {}
 
     @PostMapping("/runs")
     public GraderService.RunMeta start(@RequestBody StartRequest req) {
         return grader.start(new GraderService.RunRequest(req.attempts(), req.versionId(), req.count(), req.judgeRepeat(), req.mode(), req.batchWaitMinutes(),
-                req.agent(), req.agentModel(), req.scheme()));
+                req.agent(), req.agentModel(), req.scheme(), req.followUpJudged()));
     }
 
     @GetMapping("/runs")

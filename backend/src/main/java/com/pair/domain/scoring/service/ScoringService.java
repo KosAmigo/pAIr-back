@@ -290,8 +290,13 @@ public class ScoringService {
      * @param agent 채점 툴 실험용: 설정(pair.agent.grade-shadow.enabled)과 상관없이 채점 에이전트를 그림자로 돌린다
      * @param agentModel 채점 툴 실험용: 에이전트 모델(비면 설정, 정의 파일 값 순)
      * @param scheme 채점 방식: deduct(감점식, 기본) 또는 additive(가산식, AdditiveRubricService). 가산식은 프롬프트 버전의 체크 기준을 쓰지 않고 채점 에이전트와 함께 쓸 수 없다
+     * @param followUpJudged 가산식에서 후속 질문 F2 를 판정하는지(false 면 F2 배점 0, F1, F3 에 나눔)
      */
-    public record Options(PromptVersionStateDto version, int judgeRepeat, boolean agent, String agentModel, String scheme) {
+    public record Options(PromptVersionStateDto version, int judgeRepeat, boolean agent, String agentModel, String scheme, boolean followUpJudged) {
+        public Options(PromptVersionStateDto version, int judgeRepeat, boolean agent, String agentModel, String scheme) {
+            this(version, judgeRepeat, agent, agentModel, scheme, false);
+        }
+
         public Options(PromptVersionStateDto version, int judgeRepeat, boolean agent, String agentModel) {
             this(version, judgeRepeat, agent, agentModel, AdditiveRubricService.DEDUCT);
         }
@@ -309,9 +314,18 @@ public class ScoringService {
     @Value("${pair.scoring.scheme:additive}")
     private String scheme = AdditiveRubricService.DEDUCT;
 
+    /** 가산식에서 후속 질문 F2 를 판정할지(설정 pair.scoring.follow-up-judged). 기본 false */
+    @Value("${pair.scoring.follow-up-judged:false}")
+    private boolean followUpJudged;
+
     /** 활성 프롬프트 버전, 채점 모델 1번씩, 설정한 채점 방식. */
     public Options defaultOptions() {
-        return new Options(prompts.active(), 1, false, null, AdditiveRubricService.normalize(scheme));
+        return new Options(prompts.active(), 1, false, null, AdditiveRubricService.normalize(scheme), followUpJudged);
+    }
+
+    /** 채점 툴 요청이 값을 정하지 않았으면(null) 설정값을 쓴다 */
+    public boolean followUpJudgedOr(Boolean requested) {
+        return requested != null ? requested : followUpJudged;
     }
 
     public void submit(Runnable task) {
@@ -578,7 +592,7 @@ public class ScoringService {
         TaskDefDto task = tasks.get(a.taskId());
         boolean dev = task.isDev();
         boolean additive = opt.additive();
-        List<Check> checks = additive ? AdditiveRubricService.checksFor(dev) : opt.version().apply(RubricService.checksFor(dev));
+        List<Check> checks = additive ? AdditiveRubricService.checksFor(dev, opt.followUpJudged()) : opt.version().apply(RubricService.checksFor(dev));
         List<ChatTurnStateDto> turns = src.turns(attemptId);
         Map<String, String> files = src.readFiles(attemptId);
         List<JsonNode> events = src.events(attemptId);
@@ -700,7 +714,7 @@ public class ScoringService {
                 .filter(c -> !additive || !c.code().equals(AdditiveRubricService.PR_NOTE) || prNote)
                 .filter(c -> additive || !dev || !c.code().equals("D4") || notesTask)
                 .filter(c -> usedAi || !NEEDS_AI.contains(c.item()))
-                .filter(c -> !additive || !AdditiveRubricService.notJudged(c.code()))
+                .filter(c -> !additive || !AdditiveRubricService.notJudged(c.code(), opt.followUpJudged()))
                 .filter(c -> !emptyAnswer || !AdditiveRubricService.EMPTY_ANSWER_SKIPPED.contains(c.code()))
                 .toList();
         if (emptyAnswer) {
@@ -708,7 +722,7 @@ public class ScoringService {
                     .forEach(c -> results.put(c.code(), skippedAdditive(c, "결과 없음, 작업 흔적 거의 없음")));
         }
         if (additive) {
-            checks.stream().filter(c -> AdditiveRubricService.notJudged(c.code()))
+            checks.stream().filter(c -> AdditiveRubricService.notJudged(c.code(), opt.followUpJudged()))
                     .forEach(c -> results.put(c.code(), notJudgedAdditive(c)));
         }
         if (!additive && dev && !notesTask) {
@@ -1428,7 +1442,7 @@ public class ScoringService {
         return sb.toString();
     }
 
-    /** 후속 질문이 아직 고정 질문이라 판정하지 않는 체크(AdditiveRubricService.FOLLOW_UP_JUDGED): 판정 호출에 넣지 않고 점수 0 */
+    /** 설정(pair.scoring.follow-up-judged)이 꺼져 판정하지 않는 체크: 판정 호출에 넣지 않고 점수 0 */
     private static CheckOutcome notJudgedAdditive(Check c) {
         return new CheckOutcome(c.code(), c.label(), c.method().name(), c.points(), c.points(),
                 "SKIPPED", List.of(), "후속 질문이 아직 응시별 질문이 아니라 판정하지 않음 (배점은 F1, F3에 나눔)");
