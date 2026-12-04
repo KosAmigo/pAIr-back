@@ -101,6 +101,15 @@ class DiagnosticsApiTest extends BearerIntegrationTest {
     }
 
     @Test
+    void 파이썬_파일도_샌드박스_검사로_간다() throws Exception {
+        var error = new CodeRunner.CompileDiagnostic("src/main.py", 1, 1, "error", "name 'asd' is not defined");
+        when(runner.check(any())).thenReturn(new CodeRunner.BuildResult(false, List.of(), List.of(error), 10));
+        diagnose(devId, token, java.util.Map.of("src/main.py", "asd"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.diagnostics[0].message").value("name 'asd' is not defined"));
+    }
+
+    @Test
     void C_플러스플러스_검사는_분당_횟수를_넘으면_429로_거절한다() throws Exception {
         when(runner.check(any())).thenReturn(new CodeRunner.BuildResult(true, List.of(), List.of(), 10));
         for (int i = 0; i < 20; i++) diagnose(devId, token, java.util.Map.of("src/main.cpp", "int main() {}")).andExpect(status().isOk());
