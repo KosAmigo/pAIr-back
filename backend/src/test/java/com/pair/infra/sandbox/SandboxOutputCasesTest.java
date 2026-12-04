@@ -91,6 +91,32 @@ class SandboxOutputCasesTest {
         assertThat(judged.lines()).anyMatch(l -> l.contains("['sample_1.in', 'sample_2.in']"));
     }
 
+    @org.junit.jupiter.api.Test
+    void 시간_초과가_세_번_나면_남은_사례는_돌리지_않는다() {
+        Map<String, String> sources = new HashMap<>(Map.of("src/main.py", "while True:\n    pass\n"));
+        for (int i = 1; i <= 6; i++) sources.put("cases/c" + i + ".in", i + "\n");
+        var r = runner.run(sources);
+        assertThat(r.tests()).hasSize(3).allSatisfy(t -> assertThat(t.exitCode()).isEqualTo(124));
+        assertThat(r.lines()).anyMatch(l -> l.contains("남은 사례는 실행하지 않았습니다"));
+        assertThat(r.millis()).isLessThan(25_000);
+    }
+
+    @org.junit.jupiter.api.Test
+    void 시간_초과가_두_번만_나면_나머지_사례는_끝까지_돌린다() {
+        Map<String, String> sources = new HashMap<>(Map.of("src/main.py", """
+                n = int(input())
+                if n <= 2:
+                    while True:
+                        pass
+                print(n)
+                """));
+        for (int i = 1; i <= 5; i++) sources.put("cases/c" + i + ".in", i + "\n");
+        var r = runner.run(sources);
+        assertThat(r.tests()).hasSize(5);
+        assertThat(r.tests().stream().filter(t -> Integer.valueOf(124).equals(t.exitCode()))).hasSize(2);
+        assertThat(r.tests().stream().filter(t -> Integer.valueOf(0).equals(t.exitCode()))).hasSize(3);
+    }
+
     @ParameterizedTest
     @CsvSource({ "java", "python" })
     void 오류로_끝난_사례는_표준_오류를_사례_아래에_서버_경로_없이_보여_준다(String language) {
