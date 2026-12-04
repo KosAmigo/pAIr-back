@@ -103,7 +103,7 @@ public class TranslationService {
             정답·다른 풀이·오답에서 .cpp 의 함수·생성자 선언(이름, 매개변수 타입)을 바꾸면 짝이 되는 .h 도 같은 묶음에 넣습니다. 선언을 바꾸지 않으면 .cpp 정의를 시작 코드 헤더의 선언 그대로 씁니다.
             모든 .cpp 가 한 실행 파일로 함께 컴파일되므로 파일 안에서만 쓰는 함수·상수는 익명 namespace 나 static 으로 둡니다. 금액은 long long, 목록·맵은 vector·map, 레코드는 struct + operator== 입니다.
             std 표기: 모든 .cpp 는 #include 들 바로 아래에 using namespace std; 한 줄을 두고 본문에서 std:: 를 쓰지 않습니다(vector, string, to_string, logic_error 처럼 씁니다). 헤더(.h)에는 using namespace 를 쓰지 않고 std::vector, std::string 처럼 std:: 를 그대로 붙입니다.
-            날짜는 날짜 헤더의 struct(멤버 int y, m, d 순서), 시각은 struct(멤버 int y, m, d, h, min 순서)이고 Main 이 집합 초기화({y, m, d})로 만듭니다. 원본에 날짜 헤더 파일이 없으면 [Main 이 부르는 모양]의 경로에 만들어 files 에 넣습니다.
+            날짜는 날짜 헤더의 struct(멤버 int y, m, d 순서), 시각은 struct(멤버 int y, m, d, h, min 순서)이고 Main 이 집합 초기화({y, m, d})로 만듭니다. 날짜 헤더 파일(Date, DateTime 정의)은 서버가 만들어 넣으므로 만들지 않습니다(files 에 넣어도 버려집니다). Date 와 DateTime 은 ==, <, > 같은 비교 연산자를 이미 갖습니다. 날짜 타입을 쓰는 파일은 날짜 헤더를 #include 만 합니다.
             날짜 계산(더하기·빼기·요일·월말·영업일)은 std::chrono 달력 연산(year_month, year_month_day 의 operator/, sys_days 산술, 월 더하기)을 쓰지 않고, 정수 일수(1970-01-01부터 며칠)로 바꾸는 직접 만든 작은 함수(daysFromCivil·civilFromDays 꼴)로 계산합니다. 이 컴파일러에서는 chrono 달력 연산이 컴파일되지 않습니다.
             C++ 다운 코드로 씁니다: vector·map·string 같은 큰 인자는 const& 로 받고(값만 읽을 때), 반복은 range-for 를 씁니다. new·delete 를 직접 쓰지 않습니다. getTotal() 같은 Java식 getter 를 만들지 않습니다(Main 이 부르는 메서드 이름은 Java 그대로).
             """ + CPP_NAME_RULES;
@@ -148,6 +148,33 @@ public class TranslationService {
         while (m.find()) out.add(m.group());
     }
 
+    /** task_gen_calls 에 저장하는 번역 호출의 단계 이름(label 은 대상 언어). 생성 내용 조회는 이 단계를 읽지 않는다 */
+    static final String CALL_STAGE = "TRANSLATE";
+
+    /**
+     * 번역 모델 호출 1번. 생성 작업 안에서 불리면 결과를 task_gen_calls 에 저장하고, 이어 하기로 다시 돌 때 같은 입력(해시, nth)이면 저장된 결과를 쓴다
+     * (실패 원인 진단과 번역비 절약). 작업 밖(테스트, 이미 만든 과제에 언어판 붙이기)이면 저장하지 않고 그냥 부른다
+     */
+    <T> TaskGenAiService.Output<T> call(SourceLanguage target, String system, String user, Class<T> type) {
+        JobCallService saved = JobCallService.current();
+        if (saved == null) return ai.generate(cfg.model(), system, user, type, cfg.maxTokens(), cfg.effort());
+        String hash = JobCallService.hash(cfg.model(), cfg.effort(), cfg.maxTokens(), system, user, type.getName());
+        int nth = saved.nextNth(hash);
+        var stored = saved.find(hash, nth);
+        if (stored.isPresent()) {
+            var value = saved.read(stored.get(), type);
+            if (value.isPresent()) {
+                var c = stored.get();
+                saved.markReused();
+                return new TaskGenAiService.Output<>(value.get(), c.getInputTokens(), c.getOutputTokens(), c.getCachedInputTokens(), c.getCacheWriteInputTokens(), false);
+            }
+        }
+        TaskGenAiService.Output<T> out = ai.generate(cfg.model(), system, user, type, cfg.maxTokens(), cfg.effort());
+        saved.save(hash, nth, CALL_STAGE, target.name(), cfg.model(), out.value(), out.inputTokens(), out.outputTokens(), out.cachedInputTokens(), out.cacheWriteTokens(),
+                StageUsageDto.DIRECT, 0);
+        return out;
+    }
+
     /** feedback: 앞 시도가 통과하지 못한 검사들(이름: 설명). 처음에는 빈 글 */
     Translated translate(DevDraftDto java, SourceLanguage target, String feedback) {
         String label = LanguageRuleService.label(target);
@@ -160,7 +187,7 @@ public class TranslationService {
             fillers.forEach(f -> paths.add(f.path()));
             core = withFiles(java, nz(java.files()).stream().filter(f -> f == null || !paths.contains(f.path())).toList());
         }
-        TaskGenAiService.Output<TranslationDto> out = ai.generate(cfg.model(), system, input(core, label, feedback), TranslationDto.class, cfg.maxTokens(), cfg.effort());
+        TaskGenAiService.Output<TranslationDto> out = call(target, system, input(core, label, feedback), TranslationDto.class);
         TranslationDto result = out.value();
         long inTokens = out.inputTokens(), outTokens = out.outputTokens();
         if (!fillers.isEmpty()) {
@@ -169,7 +196,7 @@ public class TranslationService {
             m.put("language", label);
             m.put("files", fillers);
             String fillerInput = "아래 Java 파일들을 " + label + " 로 옮겨 주세요(독립된 파일).\n" + StageCallService.json(m);
-            TaskGenAiService.Output<TranslationDto> f = ai.generate(cfg.model(), fillerSystem, fillerInput, TranslationDto.class, cfg.maxTokens(), cfg.effort());
+            TaskGenAiService.Output<TranslationDto> f = call(target, fillerSystem, fillerInput, TranslationDto.class);
             List<DevDraftDto.FileDraft> files = new ArrayList<>(nz(result.files()));
             files.addAll(nz(f.value().files()));
             result = new TranslationDto(files, result.hiddenTests(), result.solution(), result.altSolutions(), result.wrongFixes());
@@ -242,7 +269,7 @@ public class TranslationService {
         java.util.Set<String> fillerPaths = new HashSet<>();
         fillers.forEach(f -> fillerPaths.add(f.path()));
         long started = System.nanoTime();
-        TaskGenAiService.Output<OutputTranslationDto> out = ai.generate(cfg.model(), system, outputInput(java, list, target, fillerPaths, feedback), OutputTranslationDto.class, cfg.maxTokens(), cfg.effort());
+        TaskGenAiService.Output<OutputTranslationDto> out = call(target, system, outputInput(java, list, target, fillerPaths, feedback), OutputTranslationDto.class);
         OutputTranslationDto result = out.value();
         long inTokens = out.inputTokens(), outTokens = out.outputTokens();
         if (!fillers.isEmpty()) {
@@ -250,8 +277,8 @@ public class TranslationService {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("language", label);
             m.put("files", fillers);
-            TaskGenAiService.Output<OutputTranslationDto> f = ai.generate(cfg.model(), fillerSystem, "아래 Java 클래스들을 " + label + " 로 옮겨 주세요(독립된 파일).\n" + StageCallService.json(m),
-                    OutputTranslationDto.class, cfg.maxTokens(), cfg.effort());
+            TaskGenAiService.Output<OutputTranslationDto> f = call(target, fillerSystem, "아래 Java 클래스들을 " + label + " 로 옮겨 주세요(독립된 파일).\n" + StageCallService.json(m),
+                    OutputTranslationDto.class);
             List<DevDraftDto.FileDraft> files = new ArrayList<>(nz(result.files()));
             files.addAll(nz(f.value().files()));
             result = new OutputTranslationDto(files, result.solution());
@@ -282,7 +309,7 @@ public class TranslationService {
                     .append("멤버 이름이 표준 함수와 겹치면 다른 이름으로 바꾸고, 공개 메서드의 시그니처는 헤더와 구현이 글자 그대로 같게 하세요.");
         }
         String fillerSystem = system + "\n이번 입력은 다른 파일이 쓰지 않는 독립된 클래스들입니다. files 에 이 파일들만 옮기고, solution 은 빈 목록으로 둡니다.";
-        TaskGenAiService.Output<OutputTranslationDto> f = ai.generate(cfg.model(), fillerSystem, in.toString(), OutputTranslationDto.class, cfg.maxTokens(), cfg.effort());
+        TaskGenAiService.Output<OutputTranslationDto> f = call(target, fillerSystem, in.toString(), OutputTranslationDto.class);
         List<DevDraftDto.FileDraft> files = new ArrayList<>(nz(retry.last.files()).stream().filter(x -> x != null && x.path() != null && !redo.contains(fileKey(x.path()))).toList());
         files.addAll(nz(f.value().files()));
         OutputTranslationDto result = new OutputTranslationDto(files, retry.last.solution());
@@ -341,7 +368,7 @@ public class TranslationService {
         else {
             sb.append("- 파일: src/").append(list.cppHeader()).append(" (Main 이 #include \"").append(list.cppHeader()).append("\"), 클래스 ").append(list.className()).append(" 는 namespace 없이 전역\n");
             if (list.cppDateHeader() != null) {
-                sb.append("- 날짜 헤더: src/").append(list.cppDateHeader()).append(", struct ").append(list.cppDateType() == null ? "Date" : list.cppDateType()).append("{int y; int m; int d;}, struct ")
+                sb.append("- 날짜 헤더(서버가 만듦, 만들지 않음): src/").append(list.cppDateHeader()).append(", struct ").append(list.cppDateType() == null ? "Date" : list.cppDateType()).append("{int y; int m; int d;}, struct ")
                         .append(list.cppDateTimeType() == null ? "DateTime" : list.cppDateTimeType()).append("{int y; int m; int d; int h; int min;} (멤버 순서 그대로)\n");
             }
         }
@@ -379,16 +406,18 @@ public class TranslationService {
      * 숨은 사례·글·숨은 결함은 Java 것. 요구사항 끝의 입출력 형식 줄은 그 언어 메서드 이름으로 바꾼다
      */
     static DevDraftDto assembleOutput(DevDraftDto java, OutputTranslationDto t, SourceLanguage target, CommandListDto list, OutputMainService mains) {
-        List<DevDraftDto.FileDraft> files = new ArrayList<>(nz(t.files()).stream().filter(f -> f != null && f.path() != null && f.content() != null
+        List<DevDraftDto.FileDraft> files = distinctByPath(nz(t.files()).stream().filter(f -> f != null && f.path() != null && f.content() != null
                 && !com.pair.infra.sandbox.OutputCases.isFixed(f.path())).toList());
-        List<DevDraftDto.FileDraft> solution = nz(t.solution()).stream().filter(f -> f != null).toList();
-        if (target == SourceLanguage.CPP) { // 파일 이름 규칙을 하나로(필요한 파일만 다른 이름꼴이면 이름으로 드러난다)와 날짜 헤더 include 를 코드가 맞춘다
-            List<List<DevDraftDto.FileDraft>> fixed = CppNameService.fixed(files, solution, list);
+        List<DevDraftDto.FileDraft> solution = distinctByPath(nz(t.solution()).stream().filter(f -> f != null).toList());
+        if (target == SourceLanguage.CPP) { // 날짜 헤더는 서버가 만들고(모델이 낸 같은 경로 파일은 버림), 파일 이름 규칙을 하나로(필요한 파일만 다른 이름꼴이면 이름으로 드러난다)와 날짜 헤더 include 를 코드가 맞춘다
+            List<List<DevDraftDto.FileDraft>> withDate = CppNameService.withServerDateHeader(files, solution, list);
+            List<List<DevDraftDto.FileDraft>> fixed = CppNameService.fixed(withDate.get(0), withDate.get(1), list);
             files = new ArrayList<>(fixed.get(0));
             solution = fixed.get(1);
         }
         files.add(target == SourceLanguage.PYTHON ? new DevDraftDto.FileDraft("src/main.py", mains.pythonMain(list)) : new DevDraftDto.FileDraft("src/main.cpp", mains.cppMain(list)));
         nz(java.files()).stream().filter(f -> f != null && f.path() != null && !SourceLanguage.isAnySource(f.path())).forEach(files::add);
+        files = distinctByPath(files);
         DevDraftDto assembled = new DevDraftDto(java.title(), java.summary(), java.code(), java.category(), java.description(), ioLines(java.requirements(), list, target), java.answer(),
                 files, java.hiddenTests(), solution, java.difficulty(), java.competencies(), java.trapKeywords(),
                 List.of(), java.taskFollowUp(), List.of(), java.judgmentPoints(), java.hiddenFlaws());
@@ -406,6 +435,24 @@ public class TranslationService {
             if (io && line != null) for (var c : nz(list.commands())) line = line.replace("`" + c.method() + "(", "`" + OutputMainService.snake(c.method()) + "(");
             out.add(line);
         }
+        return out;
+    }
+
+    /**
+     * 같은 경로 파일이 둘이면 뒤의 것 하나만 남긴다(처음 나온 자리). 핵심 호출과 필러 호출 결과를 합칠 때 같은 파일(예: 날짜 헤더)을 둘 다 만들면
+     * 저장(task_files 경로 유니크)에서 터진다
+     */
+    static List<DevDraftDto.FileDraft> distinctByPath(List<DevDraftDto.FileDraft> files) {
+        Map<String, DevDraftDto.FileDraft> byPath = new LinkedHashMap<>();
+        List<DevDraftDto.FileDraft> out = new ArrayList<>();
+        for (DevDraftDto.FileDraft f : nz(files)) {
+            if (f == null || f.path() == null) {
+                if (f != null) out.add(f);
+                continue;
+            }
+            byPath.put(f.path(), f);
+        }
+        out.addAll(byPath.values());
         return out;
     }
 
@@ -438,11 +485,12 @@ public class TranslationService {
     static DevDraftDto assemble(DevDraftDto java, TranslationDto t) {
         List<DevDraftDto.FileDraft> files = new ArrayList<>(nz(t.files()).stream().filter(f -> f != null).toList());
         nz(java.files()).stream().filter(f -> f != null && f.path() != null && !SourceLanguage.isAnySource(f.path())).forEach(files::add);
-        List<DevDraftDto.FileDraft> hidden = nz(t.hiddenTests()).stream().filter(f -> f != null).toList();
+        files = distinctByPath(files);
+        List<DevDraftDto.FileDraft> hidden = distinctByPath(nz(t.hiddenTests()).stream().filter(f -> f != null).toList());
         List<DevDraftDto.AltSolution> alts = keepNotes(nz(java.altSolutions()), nz(t.altSolutions()));
         List<DevDraftDto.WrongFix> wrongs = keepReasons(nz(java.wrongFixes()), nz(t.wrongFixes()));
         DevDraftDto assembled = new DevDraftDto(java.title(), java.summary(), java.code(), java.category(), java.description(), java.requirements(), java.answer(),
-                files, hidden, nz(t.solution()).stream().filter(f -> f != null).toList(), java.difficulty(), java.competencies(), java.trapKeywords(),
+                files, hidden, distinctByPath(nz(t.solution()).stream().filter(f -> f != null).toList()), java.difficulty(), java.competencies(), java.trapKeywords(),
                 wrongs, java.taskFollowUp(), alts, java.judgmentPoints(), flaws(java, hidden));
         // 요구사항의 "만들 기능" 시그니처·매개변수·예시 이름과 설명의 메서드 이름을 그 언어판 코드 이름으로(글 자체는 번역하지 않는다)
         SourceLanguage lang = SourceLanguage.of(nz(t.files()).stream().filter(f -> f != null && f.path() != null).map(DevDraftDto.FileDraft::path).toList());

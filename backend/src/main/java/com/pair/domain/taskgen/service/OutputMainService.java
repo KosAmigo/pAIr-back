@@ -96,7 +96,7 @@ public class OutputMainService {
                 .replace("@@CASES@@", cases.toString());
     }
 
-    private static boolean usesDate(CommandListDto list) {
+    static boolean usesDate(CommandListDto list) {
         return list.commands().stream().anyMatch(c -> c.args().contains(ArgType.DATE) || c.args().contains(ArgType.DATETIME))
                 || list.constructorArgs().stream().anyMatch(l -> l.type() == ArgType.DATE || l.type() == ArgType.DATETIME);
     }
