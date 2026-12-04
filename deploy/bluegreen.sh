@@ -5,6 +5,7 @@
 #   bluegreen.sh rollback   꺼 둔 옛 색(직전 버전)을 다시 켜서 라우터를 돌린다. 새 이미지를 받지 않아 빠르다
 #   bluegreen.sh status     지금 받는 색과 두 색의 상태를 보여 준다
 #   bluegreen.sh gate       진행 중이거나 곧 시작하는 실전 회차가 없을 때만 통과(종료 코드 0). 프런트 배포(pAIr-front release.yml)가 부른다
+#   bluegreen.sh prune      오래된 백엔드 이미지(sha-* 태그)를 지운다. deploy 가 성공하면 알아서 부른다(디스크가 차는 것을 막는다)
 #
 # 요청 흐름: Caddy → 프런트 nginx → backend-router(이름 backend, L4) → backend-blue 또는 backend-green.
 # 받는 색은 router-state/upstream.conf 에 적힌다. 라우터를 reload 하면 새 연결만 새 색으로 가고, 이미 이어진 AI 답변·WebSocket 은 옛 색에 남는다.
@@ -20,6 +21,8 @@
 #   GATE_WAIT_SECONDS=600  block 일 때 진행 중인 회차가 있으면 이 시간까지 기다렸다가 실패한다
 #   STOP_TIMEOUT_SECONDS=420  옛 색에 종료 신호를 보낸 뒤 기다리는 최대 시간(compose 의 stop_grace_period 와 맞춘다)
 #   LEGACY_FRONT_FIX=0     프런트가 포트를 열어 둔 옛 구성을 고치는 단계를 끈다(리허설의 프런트는 시험용 포트를 열어 둔다)
+#   KEEP_BACKEND_IMAGES=3  prune 이 남기는 가장 최근 백엔드 이미지 수(실행 중·꺼 둔 옛 색이 쓰는 이미지와 rollback·latest 태그는 이 수와 상관없이 남긴다)
+#   BACKEND_IMAGE_REPO     prune 이 정리할 백엔드 이미지 저장소 이름(기본 ghcr.io/kosamigo/pair-back, 리허설은 가짜 이미지로 바꾼다)
 #   REFRESH_MONITORING=1   성공하면 prometheus·grafana 를 새로 만들어 설정 파일을 다시 읽게 한다(deploy.yml)
 #   PAIR_DIR, COMPOSE_PROJECT_NAME, BASE_SERVICES, SKIP_PULL, SMOKE_URL, SMOKE_CURL_ARGS, HEALTH_TRIES, ROUTER_SETTLE_SECONDS: 리허설·서버 차이
 set -euo pipefail
@@ -194,6 +197,31 @@ save_tag() { # color tag
   mv -f "$TAGS_FILE.tmp" "$TAGS_FILE"
 }
 
+# 오래된 백엔드 이미지를 지운다. 배포마다 sha-<커밋> 태그 이미지가 하나(약 1GB)씩 남아 디스크가 차기 때문이다(docker image prune 은 태그 없는 이미지만 지운다).
+# 지우지 않는 것: 가장 최근 KEEP_BACKEND_IMAGES 개, 컨테이너(꺼 둔 옛 색 포함)가 쓰는 이미지, rollback·latest 태그가 가리키는 이미지.
+# 지워도 옛 버전은 Actions > Deploy 가 GHCR 에서 다시 받아 올 수 있다. 실패해도 배포 결과에는 영향이 없다
+prune_old_images() {
+  local repo="${BACKEND_IMAGE_REPO:-ghcr.io/kosamigo/pair-back}" keep="${KEEP_BACKEND_IMAGES:-3}" protected=" " n=0 c ref id
+  for c in $(docker ps -aq 2> /dev/null); do
+    id=$(docker inspect -f '{{.Image}}' "$c" 2> /dev/null || true)
+    protected="$protected${id#sha256:} "
+  done
+  for ref in "$repo:rollback" "$repo:latest"; do
+    id=$(docker image inspect -f '{{.Id}}' "$ref" 2> /dev/null || true)
+    protected="$protected${id#sha256:} "
+  done
+  # 만든 시각이 새것부터 나오게 정렬한다
+  while IFS= read -r ref; do
+    n=$((n + 1))
+    if [ "$n" -le "$keep" ]; then continue; fi
+    id=$(docker image inspect -f '{{.Id}}' "$ref" 2> /dev/null || true)
+    if [ -z "$id" ]; then continue; fi
+    case "$protected" in *" ${id#sha256:} "*) continue ;; esac
+    if docker rmi "$ref" > /dev/null 2>&1; then log "오래된 이미지를 지웠습니다: $ref"; fi
+  done < <(docker image ls "$repo" --format '{{.CreatedAt}}|{{.Repository}}:{{.Tag}}' 2> /dev/null | grep '|.*:sha-' | sort -r | cut -d'|' -f2 || true)
+  return 0
+}
+
 # 옛 색: 새 연결이 더 오지 않으므로 종료 신호를 보내 하던 요청(AI 답변 스트림)과 채점을 마치게 하고 끈다
 drain_old() { # color | legacy
   local old=$1
@@ -283,6 +311,7 @@ cmd_deploy() {
   log "라우터를 $new 로 돌렸습니다"
   drain_old "$active"
   refresh_monitoring
+  prune_old_images
   log "배포 완료: 받는 색 = $new (이전 $active 는 꺼 둡니다. 되돌리려면 rollback)"
 }
 
@@ -337,5 +366,6 @@ case "${1:-}" in
   rollback) cmd_rollback ;;
   status) cmd_status ;;
   gate) cmd_gate ;;
-  *) echo "사용법: $0 deploy | rollback | status | gate" >&2; exit 2 ;;
+  prune) prune_old_images ;;
+  *) echo "사용법: $0 deploy | rollback | status | gate | prune" >&2; exit 2 ;;
 esac
