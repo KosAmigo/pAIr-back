@@ -12,7 +12,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** status: DEDUCTED/PASSED/SPLIT/NO_EVIDENCE/SKIPPED */
+/** status: DEDUCTED/PASSED/SPLIT/NO_EVIDENCE/SKIPPED (감점식), AWARDED/NOT_SHOWN/PARTIAL (가산식 추가) */
 @Entity
 @Table(name = "check_results", uniqueConstraints = @UniqueConstraint(columnNames = {"scoring_id", "check_id"}))
 @Getter
