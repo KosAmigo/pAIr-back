@@ -2,6 +2,7 @@ package com.pair.domain.task;
 
 import com.pair.global.config.ExamIntegrationTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
@@ -12,6 +13,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
+
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,6 +39,7 @@ class TaskListApiTest extends ExamIntegrationTest {
     @Autowired TaskFileRepository files;
     @Autowired TaskQuestionRepository questions;
     @Autowired AttemptService attempts;
+    @Autowired EntityManagerFactory emf;
 
     @BeforeEach
     void setUp() {
@@ -73,6 +79,46 @@ class TaskListApiTest extends ExamIntegrationTest {
                 .andExpect(jsonPath("$[0].variants[1].id").value(PYTHON_VARIANT))
                 .andExpect(jsonPath("$[0].variants[1].language").value("python"))
                 .andExpect(jsonPath("$[1].variants", hasSize(0)));
+    }
+
+    /** 역량이 든 settings 로 바꾼다. 같은 settings 에 정답 같은 값을 넣어 두고 응답에 새지 않는지 본다 */
+    private void setCompetencies(String code, String settingsJson) {
+        Task t = records.findByCode(code).orElseThrow();
+        t.setContent("설명", "요구사항", settingsJson);
+        records.save(t);
+    }
+
+    @Test
+    void 목록은_과제마다_핵심_역량을_담고_settings_의_다른_값은_내보내지_않는다() throws Exception {
+        setCompetencies(TestTasks.SELF_DEV, "{\"competencies\":[\"문제 분해\",\"AI 활용\",\"검증\"],\"answerKey\":\"SECRET-ANSWER\"}");
+        setCompetencies(TestTasks.SELF_BIZ, "{\"openFile\":\"a.md\"}");
+        mvc.perform(get("/api/tasks"))
+                .andExpect(jsonPath("$[0].competencies", hasSize(3)))
+                .andExpect(jsonPath("$[0].competencies[0]").value("문제 분해"))
+                .andExpect(jsonPath("$[1].competencies", hasSize(0)))
+                .andExpect(content().string(not(containsString("SECRET-ANSWER"))));
+    }
+
+    @Test
+    void 과제가_늘어도_목록_쿼리_수는_그대로다() throws Exception {
+        long before = listStatements();
+        for (long id = 91; id < 96; id++) {
+            Task t = new Task(id, "extra-" + id, "추가 과제 " + id, "BIZ", 30, Task.Usage.SELF, Task.Status.OPEN, null, 1L, Instant.now());
+            t.setContent("설명", "요구사항", "{\"competencies\":[\"A\",\"B\"]}");
+            records.save(t);
+        }
+        try {
+            assertThat(listStatements()).as("과제 7개일 때 쿼리 수").isEqualTo(before);
+        } finally {
+            for (long id = 91; id < 96; id++) records.findByCode("extra-" + id).ifPresent(records::delete);
+        }
+    }
+
+    private long listStatements() throws Exception {
+        Statistics stats = emf.unwrap(SessionFactory.class).getStatistics();
+        stats.clear();
+        mvc.perform(get("/api/tasks")).andExpect(status().isOk());
+        return stats.getPrepareStatementCount();
     }
 
     @Test

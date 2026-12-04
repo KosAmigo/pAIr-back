@@ -51,3 +51,14 @@ groups:
         expr: sum(increase(pair_client_errors_total[10m])) >= 15
         annotations:
           summary: "브라우저에서 보고된 프런트 오류가 10분 동안 15건 이상입니다 (내용: grep '프런트 오류' ~/pair/logs/backend/*.log, 같은 요청은 요청 ID 로)"
+      - alert: ScoringSplitHigh
+        # 6시간 동안 판정한 체크가 100개 이상일 때만 본다(채점 몇 건으로 흔들리지 않게). 기준 15%는 비기능 점검표 G2
+        expr: |
+          (
+            sum by (scheme, job) (increase(pair_scoring_split_checks_total[6h]))
+              / clamp_min(sum by (scheme, job) (increase(pair_scoring_checks_total[6h])), 1)
+          ) > 0.15
+          and sum by (scheme, job) (increase(pair_scoring_checks_total[6h])) >= 100
+        for: 30m
+        annotations:
+          summary: "채점 모델끼리 판정이 엇갈린 체크 비율이 6시간 동안 15%를 넘었습니다 (채점 방식 scheme, 직군 job 라벨 확인. 채점 프롬프트나 모델 변경을 의심하고 평가 세트를 돌려 보세요: pAIr-docs 평가/채점_평가_세트.md)"

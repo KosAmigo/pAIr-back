@@ -53,7 +53,7 @@ final class FillerService {
         int made = 0;
         for (int j = 0; j < n && made < smallCount; j += 2) {
             int idx = Math.min(sorted.size() - 1, (int) ((made + 0.5) * sorted.size() / smallCount));
-            small[j] = Math.max(800, (int) Math.ceil(sorted.get(idx) * 1.1 / 100.0) * 100);
+            small[j] = Math.max(floorOf(maxNeeded), (int) Math.ceil(sorted.get(idx) * 1.1 / 100.0) * 100);
             used += small[j];
             made++;
         }
@@ -63,18 +63,59 @@ final class FillerService {
         return out;
     }
 
-    /** 필요한 파일 최대 크기가 필러 최소 크기보다 작은가(필러가 둘 이상일 때): 크기만 보고 필요한 파일이 가려진다 */
-    static boolean neededHiddenBySize(List<Integer> neededSizes, List<Integer> fillerSizes) {
-        if (neededSizes.isEmpty() || fillerSizes.size() < 2) return false;
-        return neededSizes.stream().mapToInt(Integer::intValue).max().getAsInt() < fillerSizes.stream().mapToInt(Integer::intValue).min().getAsInt();
+    /** 필러 바닥: 800자, 필요한 클래스가 작으면 그 최대의 0.9배(필요한 클래스보다 작은 필러를 쓸 수 있게) */
+    static int floorOf(int maxNeeded) {
+        return Math.max(1, Math.min(800, (int) (maxNeeded * 0.9)));
     }
 
-    /** 크기 균형 실패 설명: 다시 쓸 때 필러 몇 개를 얼마 이하로 쓸지 알려 준다(필요한 파일 최대의 1.1배) */
-    static String sizeProblem(List<Integer> neededSizes, List<Integer> fillerSizes) {
+    /** 크기 검사 허용 오차: 필러 최소가 필요한 클래스 최대의 이 배수 이하면 가려지지 않은 것으로 본다(55자 차이로 실패하지 않게) */
+    static final double SIZE_TOLERANCE = 1.15;
+    /** 크기 검사에 걸렸을 때 작은 필러만 다시 쓰는 최대 횟수. 그래도 걸리면 경고로 내려 저장한다 */
+    static final int SIZE_REWRITES = 2;
+    /** 한 번에 다시 쓰는 작은 필러 수 */
+    static final int REWRITE_COUNT = 2;
+
+    /**
+     * 필요한 클래스 전부가 src 클래스 중 가장 작은 k개(k = 필요한 클래스 수)이고 필러 최소가 필요한 최대의 1.15배보다 크면 true(필러가 둘 이상일 때).
+     * 순위 기준이라 필러가 하나라도 필요한 클래스 사이에 끼면 가려지지 않은 것이다
+     */
+    static boolean neededHiddenBySize(List<Integer> neededSizes, List<Integer> fillerSizes) {
+        if (neededSizes.isEmpty() || fillerSizes.size() < 2) return false;
+        return neededSizes.stream().mapToInt(Integer::intValue).max().getAsInt() * SIZE_TOLERANCE < fillerSizes.stream().mapToInt(Integer::intValue).min().getAsInt();
+    }
+
+    /** 작은 필러를 다시 쓸 때의 목표 글자 수 N(필요한 클래스 최대의 0.95배: 최대 1.2N이어도 허용 오차 안) */
+    static int smallTarget(List<Integer> neededSizes) {
         int maxNeeded = neededSizes.stream().mapToInt(Integer::intValue).max().orElse(0);
-        int target = Math.max(800, (int) Math.ceil(maxNeeded * 1.1 / 100.0) * 100);
-        return "필요한 클래스 파일 최대 " + maxNeeded + "자가 관련 적은 파일 최소 " + fillerSizes.stream().mapToInt(Integer::intValue).min().orElse(0)
-                + "자보다 작아 크기만 보고 필요한 파일이 가려집니다. 관련 적은 파일 중 절반은 " + target + "자 이하로 짧게 써야 합니다";
+        return Math.max(floorOf(maxNeeded), (int) Math.ceil(maxNeeded * 0.95 / 10.0) * 10);
+    }
+
+    /** 크기 균형 실패 설명: 작은 필러만 정확히 N자 안팎(최대 1.2N자)으로 다시 쓴다 */
+    static String sizeProblem(List<Integer> neededSizes, List<Integer> fillerSizes) {
+        int target = smallTarget(neededSizes);
+        return "필요한 클래스 파일 최대 " + neededSizes.stream().mapToInt(Integer::intValue).max().orElse(0) + "자가 관련 적은 클래스 파일 최소 "
+                + fillerSizes.stream().mapToInt(Integer::intValue).min().orElse(0) + "자보다 작아 크기 순위로 필요한 파일이 가려집니다. 가장 작은 필러 "
+                + REWRITE_COUNT + "개만 정확히 " + target + "자 안팎(최대 " + (int) (target * 1.2) + "자, 필드 2개, 메서드 3개 이내)으로 다시 써야 합니다";
+    }
+
+    /** 이 크기 계획에서 작게 쓰기로 한 필러(가장 큰 값보다 작은 값). 모두 같으면 없다 */
+    static Set<String> smallPaths(Map<String, Integer> sizes) {
+        int max = sizes.values().stream().mapToInt(Integer::intValue).max().orElse(0);
+        Set<String> out = new LinkedHashSet<>();
+        sizes.forEach((p, v) -> { if (v < max) out.add(p); });
+        return out;
+    }
+
+    /** 글 길이가 가장 짧은 src 필러 count 개의 경로(크기 검사에 걸렸을 때 다시 쓸 필러) */
+    static Set<String> smallestSrc(FillerDto filler, int count) {
+        return devFiles(filler).stream().filter(f -> f.path().startsWith("src/") && f.content() != null)
+                .sorted(java.util.Comparator.comparingInt(f -> f.content().length())).limit(count).map(DevDraftDto.FileDraft::path)
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    /** 필러 중 src 클래스 파일의 글자 수들(필요한 클래스와 같은 종류끼리 순위를 본다) */
+    static List<Integer> srcSizes(FillerDto filler) {
+        return devFiles(filler).stream().filter(f -> f.path().startsWith("src/")).map(f -> f.content() == null ? 0 : f.content().length()).toList();
     }
 
     /** 파일마다 따로 부를 입력들(동시 호출용). 같은 시나리오·필요한 묶음 이름에 파일 하나씩만 만들게 한다. 헷갈리는 자료는 표시한다 */
@@ -123,6 +164,11 @@ final class FillerService {
 
     /** only: 이 경로의 파일만 입력을 만든다(null 이면 전부). 걸린 문서만 다시 쓸 때 쓴다 */
     static List<String> inputs(BlueprintDto bp, Map<String, Integer> requested, String feedback, Set<String> only) {
+        return inputs(bp, requested, feedback, only, Set.of());
+    }
+
+    /** small: 이 경로의 코드 파일은 "정확히 N자 안팎, 최대 1.2N자"로만 쓰게 한다("N자 이상"은 큰 파일에만 쓴다: 둘이 섞이면 작은 파일도 길어진다) */
+    static List<String> inputs(BlueprintDto bp, Map<String, Integer> requested, String feedback, Set<String> only, Set<String> small) {
         Map<String, Integer> charsByPath = capByKind(bp, requested);
         List<String> out = new ArrayList<>();
         for (var f : bp.fillers()) {
@@ -141,6 +187,12 @@ final class FillerService {
             if (f.path().endsWith(".csv")) {
                 sb.append("\n[파일 하나의 분량] CSV 전체(머리글·쉼표·줄바꿈 포함)가 ").append(want).append("자 이하. 짧은 이름 하나와 숫자 3~4칸인 행이 약 35~40자이니 데이터 행은 ")
                         .append(Math.max(2, want / 40)).append("개 안팎. 글 칸은 30자 이하이고 메모·확인 기록 칸은 없다. 넘는 행은 코드가 잘라 낸다.\n");
+                if (feedback != null && !feedback.isBlank()) sb.append('\n').append(feedback);
+                out.add(sb.toString());
+                continue;
+            }
+            if (small.contains(f.path()) && f.path().startsWith("src/")) {
+                sb.append("\n[파일 하나의 분량] 정확히 ").append(want).append("자 안팎의 작은 파일(최대 ").append((int) (want * 1.2)).append("자, 이보다 길게 쓰지 않는다). 필드 2개, 메서드 3개 이내\n");
                 if (feedback != null && !feedback.isBlank()) sb.append('\n').append(feedback);
                 out.add(sb.toString());
                 continue;

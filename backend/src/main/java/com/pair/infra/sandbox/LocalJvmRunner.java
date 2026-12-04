@@ -157,12 +157,27 @@ public class LocalJvmRunner implements CodeRunner {
         List<Path> files = new ArrayList<>();
         for (Map.Entry<String, String> e : sources.entrySet()) {
             if (!e.getKey().endsWith(".java")) continue;
-            Path p = src.resolve(e.getKey()).normalize();
+            Path p = resolveInside(src, e.getKey());
             Files.createDirectories(p.getParent());
             Files.writeString(p, e.getValue(), StandardCharsets.UTF_8);
             files.add(p);
         }
         return files;
+    }
+
+    /** 받은 상대 경로를 작업 폴더 안의 경로로 바꾼다. ../ 나 절대 경로로 폴더 밖을 가리키면 거부한다 */
+    static Path resolveInside(Path root, String name) {
+        Path base = root.toAbsolutePath().normalize();
+        Path p;
+        try {
+            p = base.resolve(name).normalize();
+        } catch (java.nio.file.InvalidPathException e) {
+            throw new IllegalArgumentException("작업 폴더 밖 경로는 쓸 수 없습니다: " + name, e);
+        }
+        if (!p.startsWith(base) || p.equals(base)) {
+            throw new IllegalArgumentException("작업 폴더 밖 경로는 쓸 수 없습니다: " + name);
+        }
+        return p;
     }
 
     private static void requireJava(Map<String, String> sources) {

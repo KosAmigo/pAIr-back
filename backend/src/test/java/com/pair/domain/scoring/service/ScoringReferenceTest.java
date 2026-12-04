@@ -302,7 +302,7 @@ class ScoringReferenceTest {
         assertThat(score).containsEntry("usage", 10).containsEntry("control", 8).containsEntry("decomposition", 5)
                 .containsEntry("delegation", 5).containsEntry("potential", 8).containsEntry("delivery", 0);
         assertThat(report.get("total")).isEqualTo(score.values().stream().mapToInt(Integer::intValue).sum()).isEqualTo(36);
-        assertThat(report.get("result")).isEqualTo(Map.of("known", true, "ratio", 0.0, "g", 0.5));
+        assertThat(report.get("result")).isEqualTo(Map.of("known", true, "ratio", 0.0, "g", 0.5, "points", 0, "max", 30));
         // 점수는 DB 가 다시 계산해도(배점 - 체크별 못 받은 점수 합) 같다
         for (ScoringService.ItemResult it : items) {
             assertThat(Math.max(0, it.max() - it.checks().stream().mapToInt(ScoringService.CheckOutcome::deducted).sum())).as(it.key()).isEqualTo(it.score());
@@ -311,6 +311,30 @@ class ScoringReferenceTest {
         assertThat(seen.getFirst().body()).contains("첨부: 자료/큰보고서.pdf(6쪽)").contains("그 행동이 보이면 true");
         assertThat(seen.getFirst().system()).contains("가점식");
         assertThat(seen.getFirst().prefix()).contains("A2:").contains("S1:").doesNotContain("U1:");
+    }
+
+    @Test
+    void 채점_모델이_표기가_다른_근거를_대면_저장_전에_통일하고_후속_질문_번호는_후속_Q로_보여_준다() {
+        String id = newAttempt(BIG, 60L, Map.of("기획안.md", "# 기획안\n가격은 5,900원이다."));
+        addChat(id, "표를 보고 요약해 줘");
+        List<Prompt> seen = Collections.synchronizedList(new ArrayList<>());
+        ScoringService.Calls fake = (Judge base, int repeat, String system, String prefix, String body) -> {
+            seen.add(new Prompt(system, prefix, body));
+            // 근거를 "T1"(표기가 다른 근거)로 대면 저장 전에 "#T01" 로 맞춰진다
+            List<ScoringService.CheckVerdict> verdicts = AdditiveRubricService.BIZ.stream()
+                    .filter(c -> c.method() == RubricService.Method.JUDGE)
+                    .map(c -> new ScoringService.CheckVerdict(c.code(), !AdditiveRubricService.isPenalty(c.code()), 0, List.of("T1"), "이유"))
+                    .toList();
+            return new Judge.Result<>(new ScoringService.JudgeResult(verdicts), 0, 0, 0);
+        };
+        ScoringService.Options additive = new ScoringService.Options(version, 1, false, null, "additive");
+        Map<String, Object> report = scoring.evaluate(store, id, additive, fake);
+
+        assertThat(report).containsEntry("scheme", "additive").doesNotContainKey("shadow");
+        assertThat(seen.getFirst().system()).contains("후속 질문 \"후속 Q2\"");
+        @SuppressWarnings("unchecked")
+        List<ScoringService.ItemResult> items = (List<ScoringService.ItemResult>) report.get("items");
+        assertThat(items.stream().flatMap(i -> i.checks().stream()).flatMap(c -> c.evidence().stream())).contains("#T01").doesNotContain("T1");
     }
 
     @Test

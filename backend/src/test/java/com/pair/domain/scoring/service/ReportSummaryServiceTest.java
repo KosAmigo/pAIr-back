@@ -54,6 +54,22 @@ class ReportSummaryServiceTest {
     }
 
     @Test
+    void 체크_결과와_어긋난_문장은_한_번_다시_만들고_그래도_어긋나면_summary_없이_끝난다() {
+        answer(new SummaryOutput("질문이 구체적이었어요.", "통과한 C1 을 검증 안 했다고 썼어요.", "다음엔 실행해 보세요."));
+        when(models.json(anyString(), anyString(), isNull(), anyString(), eq(NarrativeGuardService.GuardOutput.class), anyInt(), any(), any()))
+                .thenReturn(new ModelClient.Result<>(new NarrativeGuardService.GuardOutput(
+                        List.of(new NarrativeGuardService.Contradiction("weakness", "C1 은 PASSED"))), 10, 5, 0));
+        Map<String, Object> r = report(false);
+        service.attach(r);
+
+        assertThat(r).doesNotContainKeys("summary", "summaryUsage");
+        assertThat(r.get("summaryGuard")).isEqualTo(Map.of("regenerated", true, "dropped", List.of("weakness")));
+        // 만드는 호출 두 번(처음, 다시) 모두 같은 모델 호출
+        org.mockito.Mockito.verify(models, org.mockito.Mockito.times(2))
+                .json(anyString(), anyString(), isNull(), anyString(), eq(SummaryOutput.class), anyInt(), any(), any(ModelClient.CacheHint.class));
+    }
+
+    @Test
     void 모델_호출이_실패하면_summary_없이_끝난다() {
         when(models.json(anyString(), anyString(), isNull(), anyString(), any(), anyInt(), any(), any(ModelClient.CacheHint.class))).thenThrow(new AiUnavailableException("연결 실패"));
         Map<String, Object> r = report(true);
@@ -81,7 +97,8 @@ class ReportSummaryServiceTest {
     @Test
     void 입력에는_감점_체크의_이유와_근거_턴이_들어가고_감점이_없으면_그렇게_적는다() {
         String withDeduction = ReportSummaryService.buildInput(report(true));
-        assertThat(withDeduction).contains("주문 교착 고치기", "AI 통제력: 10/15", "AI 코드를 실행 없이 넣음", "테스트를 돌리지 않았다", "#T03");
-        assertThat(ReportSummaryService.buildInput(report(false))).contains("(감점 없음)");
+        assertThat(withDeduction).contains("주문 교착 고치기", "AI 통제력: 10/15", "AI 코드를 실행 없이 넣음", "테스트를 돌리지 않았다", "#T03", "상태 DEDUCTED");
+        // 감점이 없는 체크는 PASSED 로 적혀, 요약이 감점처럼 말하지 않는다
+        assertThat(ReportSummaryService.buildInput(report(false))).contains("상태 PASSED").doesNotContain("상태 DEDUCTED");
     }
 }

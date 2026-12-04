@@ -302,7 +302,8 @@ public final class DocKindService {
         return PdfMarkdownService.withMeta(pages, meta, List.of("문서 종류", "회사명", "문서번호"));
     }
 
-    private static final Pattern ISO_DATE = Pattern.compile("(?<!\\d)((?:19|20)\\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])(?!\\d)");
+    private static final Pattern MONTH_DAY = Pattern.compile("(?<![\\d-])(1[0-2]|[1-9])월\\s*(3[01]|[12]\\d|[1-9])일");
+    private static final Pattern ISO_DATE =Pattern.compile("(?<!\\d)((?:19|20)\\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])(?!\\d)");
 
     /**
      * 본문 줄글·목록에 적힌 가장 늦은 날짜(yyyy-MM-dd). 표 줄(기한 칸의 앞날짜가 든다)과 머리 정보 줄은 보지 않는다. 없으면 null.
@@ -322,6 +323,12 @@ public final class DocKindService {
                 if (line.strip().startsWith("|")) continue;
                 Matcher m = ISO_DATE.matcher(line);
                 while (m.find()) if (latest == null || m.group().compareTo(latest) > 0) latest = m.group();
+                // "9월 30일" 꼴 날짜도 본다(연도는 기본 연도). 5차 facility: 작성일 09-28 보고서가 "9월 30일 반영"을 서술
+                Matcher md = MONTH_DAY.matcher(line);
+                while (md.find()) {
+                    String iso = DEFAULT_YEAR + "-" + String.format("%02d", Integer.parseInt(md.group(1))) + "-" + String.format("%02d", Integer.parseInt(md.group(2)));
+                    if (latest == null || iso.compareTo(latest) > 0) latest = iso;
+                }
             }
         }
         return latest;

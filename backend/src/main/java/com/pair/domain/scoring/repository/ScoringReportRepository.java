@@ -24,8 +24,25 @@ import com.pair.domain.scoring.entity.JudgeVerdict;
 import com.pair.domain.scoring.entity.RubricCheck;
 import com.pair.domain.scoring.entity.RubricItem;
 import com.pair.domain.scoring.entity.Scoring;
+import com.pair.domain.scoring.service.ScoringService;
 
-/** 점수와 판정은 채점 테이블이 기준이고, 표에 없는 부분(대화 기록, 안내 문구, 숨은 테스트 결과 등)은 attempt_reports 의 JSON 에서 가져온다. 채점 기록이 없는 옛 응시는 JSON 그대로. */
+/**
+ * GET /attempts/{id}/report 의 report 칸을 만든다(가산식 응답 형식. 예시: additive-report-example.json).
+ * <pre>
+ * scheme           "additive" 또는 "deduct" (옛 리포트는 없음 = deduct)
+ * total, max       총점, 만점(100)
+ * result           가산식만. {known, ratio(R 0~1), g(0.5~1), points(결과 점수), max(30)}. known=false 면 결과를 잴 수 없어 g=1
+ * items[]          {key, name, max, score(최종 항목 점수), checks[]}. score = (받은 점수 합) x g(R)(결과 항목 delivery 는 곱하지 않음) - 큰 감점
+ * items[].checks[] {code, label, method(AUTO|JUDGE), points(배점, S 는 감점폭), deducted(못 받은 점수, S 는 깎은 점수), status,
+ *                   earned(받은 점수. S, G 는 0), kind(GAIN|RESULT|PENALTY|SCALE), reason, evidence[], judges[]}
+ *   status         AWARDED 받음, NOT_SHOWN 안 보임, SPLIT 판정 엇갈려 일부만, NO_EVIDENCE 근거 없어 인정 안 함, SKIPPED 판정 안 함,
+ *                  PARTIAL 결과 R 의 일부, 감점식은 PASSED/DEDUCTED. 큰 감점(S)은 DEDUCTED(깎음)나 PASSED(해당 없음)
+ *   kind=SCALE     g(R)로 줄어든 점수를 보여 주는 줄(Gu 등). deducted = 줄어든 점수. 화면에서는 항목 아래 한 줄 설명으로 쓰면 된다
+ *   evidence       "#T05"(대화 턴), "후속 Q1"(후속 질문 번호), 파일 이름, 한글로 푼 이벤트("실행: 공개 3개 통과") 중 하나
+ * summary          {strength, weakness, next}. 없을 수 있음(모델 실패, 체크 결과와 어긋나 뺌)
+ * coachingText     자가진단만. 역량key -> {did, why, next, reason, practice[]}. 없을 수 있음
+ * </pre>
+ * 점수와 판정은 채점 테이블이 기준이고, 표에 없는 부분(대화 기록, 안내 문구, 숨은 테스트 결과 등)은 attempt_reports 의 JSON 에서 가져온다. 채점 기록이 없는 옛 응시는 JSON 그대로. */
 @Component
 @RequiredArgsConstructor
 public class ScoringReportRepository {
@@ -162,10 +179,12 @@ public class ScoringReportRepository {
         n.put("points", c.getPoints());
         n.put("deducted", r.getDeducted());
         n.put("status", r.getStatus());
-        // 근거: 걸림/엇갈림은 걸렸다고 한 판정의 근거, 통과는 모든 판정의 근거, 근거 없음은 비움 (ScoringService.combine 과 같은 규칙)
+        n.put("earned", ScoringService.CheckOutcome.earnedOf(c.getCode(), c.getPoints(), r.getDeducted()));
+        n.put("kind", ScoringService.CheckOutcome.kindOf(c.getCode()));
+        // 근거: 걸림/받음/엇갈림은 그렇다고 한 판정의 근거, 통과/못 받음은 모든 판정의 근거, 근거 없음은 비움 (ScoringService.combine, combineAdditive 와 같은 규칙)
         Set<String> evidence = new LinkedHashSet<>();
-        boolean violatedOnly = r.getStatus().equals("DEDUCTED") || r.getStatus().equals("SPLIT");
-        if (violatedOnly || r.getStatus().equals("PASSED")) {
+        boolean violatedOnly = r.getStatus().equals("DEDUCTED") || r.getStatus().equals("AWARDED") || r.getStatus().equals("SPLIT");
+        if (violatedOnly || r.getStatus().equals("PASSED") || r.getStatus().equals("NOT_SHOWN")) {
             for (JudgeVerdict v : vs) {
                 if (!violatedOnly || (v.isViolated() && !v.getEvidences().isEmpty())) evidence.addAll(v.getEvidences());
             }

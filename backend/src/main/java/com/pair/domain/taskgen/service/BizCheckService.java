@@ -446,7 +446,7 @@ public final class BizCheckService {
     private static final Pattern QUESTION_REF = Pattern.compile("(?:Q|문항\\s*)(\\d+)", Pattern.CASE_INSENSITIVE);
 
     /** 숨은 결함이 잡힌다고 한 문항 번호들(Q2 → 2) */
-    private static Set<Integer> trapQuestionNumbers(BizDraftDto d) {
+    static Set<Integer> trapQuestionNumbers(BizDraftDto d) {
         Set<Integer> trap = new LinkedHashSet<>();
         if (d.hiddenFlaws() != null) {
             for (var f : d.hiddenFlaws()) {

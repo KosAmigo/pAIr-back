@@ -42,6 +42,7 @@ class RubricD4PromptTest {
         String prefix = svc.judgePrefix(task, d4, null);
 
         assertTrue(prefix.contains("잠금 순서 불일치로 인한 교착"), "answer.md 의 핵심 원인이 프롬프트에 들어간다");
-        assertTrue(prefix.contains("가장 중요하다고 표시된 원인"), "일반 D4 기준");
+        assertTrue(prefix.contains("NOTES.md가 있을 때만"), "일반 D4 기준");
+        assertFalse(prefix.contains("핵심 원인(가장 중요하다고"), "옛 핵심 원인 가정이 없다");
     }
 }
