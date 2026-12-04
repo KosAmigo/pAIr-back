@@ -8,10 +8,14 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 문서 작성일을 본문 날짜에 맞춘다(기준 문서 5장 "작성일은 코드가 맞춘다", 6차 비개발 검토 2026-12-04).
+ * 문서 작성일을 본문 날짜에 맞춘다(기준 문서 5장 "작성일은 코드가 맞춘다", 6차 비개발 검토 2026-12-04, 9차 2026-12-05).
  * 작성일은 본문에 나오는 가장 이른 사건일 이후여야 하고(그 전에 쓴 글이 사건을 서술하면 안 된다),
- * 가장 이른 기한 이전이어야 한다(기한이 작성일보다 앞서면 안 된다). 둘이 부딪치면 기한이 이긴다(작성일을 기한 하루 전으로).
- * 기한 날짜는 "기한·마감·까지·납기"가 든 줄의 날짜, 표에서는 머리글이 그런 말인 칸의 날짜다(표의 다른 날짜 칸은 보지 않는다). 모델을 부르지 않는다
+ * 문서가 다루는 대상 기간(N부터 M까지의 M, "N월 월보"의 N월 말일)이 끝난 뒤여야 하며,
+ * 가장 이른 기한 이전이어야 한다(기한이 작성일보다 앞서면 안 된다). 기한과 부딪치면 기한이 이긴다(작성일을 기한 하루 전으로).
+ * 기한이 한 달 넘게 뒤이면 작성일을 기한 2주 전으로 당긴다(사건일 없는 문서의 작성일이 기한과 몇 달씩 벌어지지 않게).
+ * 기한 날짜는 "기한·마감·까지·납기"가 든 줄의 날짜, 표에서는 머리글이 그런 말인 칸의 날짜다(표의 다른 날짜 칸은 보지 않는다).
+ * 단 "N부터 M까지" 기간, "마감본·마감값" 같은 명사, 따옴표 안의 말은 기한 말로 세지 않는다(9차 6개 모두: "2026-04-01부터 2026-06-30까지"가
+ * 기한 줄이 되어 작성일이 대상 기간 시작 전날로 밀렸다). 모델을 부르지 않는다
  */
 final class DocDateFixService {
 
@@ -20,12 +24,54 @@ final class DocDateFixService {
     private static final Pattern ISO = Pattern.compile("(?<!\\d)((?:19|20)\\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])(?!\\d)");
     private static final Pattern MONTH_DAY = Pattern.compile("(?<![\\d-])(1[0-2]|[1-9])월\\s*(3[01]|[12]\\d|[1-9])일");
     private static final Pattern DEADLINE_WORD = Pattern.compile("기한|마감|까지|납기");
+    /** 기한이 아닌 쓰임의 "마감": 마감본, 마감값, 마감 자료 같은 명사 */
+    private static final Pattern CLOSED_NOUN = Pattern.compile("마감\\s?(본|값|분|자료|대장|표|내역|실적|수치|결과|월|액)");
+    /** "N부터 M까지" 기간 범위(앞날 말이 아니라 대상 기간) */
+    private static final Pattern RANGE = Pattern.compile("부터([^\\n]{0,60}?)까지");
+    private static final Pattern QUOTED = Pattern.compile("\"[^\"\\n]*\"|“[^”\\n]*”|'[^'\\n]*'|‘[^’\\n]*’|「[^」\\n]*」");
+    /** 앞날을 말하는 줄: 기간 범위나 월보 월이 있어도 대상 기간 끝으로 보지 않는다 */
+    private static final Pattern PLAN_WORD = Pattern.compile("예정|계획|다음|차기|향후|편성|착수|추진|신청|접수|제출|시행|기한");
+    /** "6월 월보", "2026년 6월분", "9월 정산" 처럼 대상월을 가리키는 말 */
+    private static final Pattern TARGET_MONTH = Pattern.compile("(?:((?:19|20)\\d{2})년\\s*)?(1[0-2]|[1-9])월\\s*(?:월보|분(?![가-힣])|실적|정산|청구|결산)");
+    /** 기한이 작성일보다 이만큼(일) 넘게 뒤이면 기한 N일 전으로 당긴다 */
+    static final int GAP_DAYS = 30;
+    static final int GAP_TARGET_DAYS = 14;
 
-    /** 본문 날짜 범위: earliestEvent(기한이 아닌 날짜 중 가장 이른 것), earliestDeadline(기한 날짜 중 가장 이른 것). 없으면 null */
-    record Bounds(String earliestEvent, String earliestDeadline) {}
+    /**
+     * 본문 날짜 범위: earliestEvent(기한이 아닌 날짜 중 가장 이른 것), earliestDeadline(기한 날짜 중 가장 이른 것),
+     * periodEnd(문서가 다루는 대상 기간의 끝날: 기간 범위의 끝 날짜, 대상월 말일 중 가장 늦은 것). 없으면 null
+     */
+    record Bounds(String earliestEvent, String earliestDeadline, String periodEnd) {}
+
+    /** 이 줄(칸)이 기한 줄인가: 따옴표 안의 말, "N부터 M까지" 기간, 마감본 같은 명사를 뺀 글에 기한 말이 있어야 한다 */
+    static boolean isDeadlineText(String text) {
+        String t = QUOTED.matcher(text).replaceAll(" ");
+        t = RANGE.matcher(t).replaceAll(" ");
+        t = CLOSED_NOUN.matcher(t).replaceAll(" ");
+        return DEADLINE_WORD.matcher(t).find();
+    }
+
+    /** 이 줄이 가리키는 대상 기간의 끝날들(앞날 말이 든 줄은 없음) */
+    private static List<String> periodEnds(String line) {
+        List<String> out = new ArrayList<>();
+        if (PLAN_WORD.matcher(line).find()) return out;
+        Matcher r = RANGE.matcher(line);
+        while (r.find()) {
+            String last = null;
+            for (String iso : dates(line.substring(Math.max(0, r.start() - 12), r.end()))) last = last == null || iso.compareTo(last) > 0 ? iso : last;
+            if (last != null) out.add(last);
+        }
+        Matcher m = TARGET_MONTH.matcher(line);
+        while (m.find()) {
+            int year = m.group(1) == null ? Integer.parseInt(DocKindService.DEFAULT_YEAR) : Integer.parseInt(m.group(1));
+            int mon = Integer.parseInt(m.group(2));
+            out.add(java.time.YearMonth.of(year, mon).atEndOfMonth().toString());
+        }
+        return out;
+    }
 
     static Bounds bounds(List<String> pages) {
-        String event = null, deadline = null;
+        String event = null, deadline = null, periodEnd = null;
         boolean first = true;
         List<String> header = List.of();
         for (String page : pages == null ? List.<String>of() : pages) {
@@ -46,20 +92,21 @@ final class DocDateFixService {
                     }
                     // 표의 날짜 칸은 사건일로 쓰지 않는다(계획 날짜가 들어 있어 작성일을 끌어올리면 안 된다). 기한 칸만 기한으로 본다
                     for (int c = 0; c < cells.size(); c++) {
-                        if (c >= header.size() || !DEADLINE_WORD.matcher(header.get(c)).find()) continue;
+                        if (c >= header.size() || !isDeadlineText(header.get(c))) continue;
                         for (String iso : dates(cells.get(c))) deadline = min(deadline, iso);
                     }
                     continue;
                 }
                 header = List.of();
-                boolean isDeadline = DEADLINE_WORD.matcher(line).find();
+                boolean isDeadline = isDeadlineText(line);
                 for (String iso : dates(line)) {
                     if (isDeadline) deadline = min(deadline, iso);
                     else event = min(event, iso);
                 }
+                for (String end : periodEnds(line)) if (periodEnd == null || end.compareTo(periodEnd) > 0) periodEnd = end;
             }
         }
-        return new Bounds(event, deadline);
+        return new Bounds(event, deadline, periodEnd);
     }
 
     /** 작성일이 본문 날짜와 맞게 고친 날짜(고칠 것이 없으면 그대로) */
@@ -68,14 +115,27 @@ final class DocDateFixService {
         Bounds b = bounds(pages);
         String out = date;
         if (b.earliestEvent() != null && out.compareTo(b.earliestEvent()) < 0) out = b.earliestEvent();
-        if (b.earliestDeadline() != null && out.compareTo(b.earliestDeadline()) >= 0) {
-            LocalDate d = LocalDate.parse(b.earliestDeadline()).minusDays(1);
+        // 대상 기간이 끝난 다음 날이 하한이다. 기한이 그보다 앞이면(기간 끝이 기한과 겹치면) 기한이 이기므로 하한을 쓰지 않는다
+        String after = b.periodEnd() == null ? null : LocalDate.parse(b.periodEnd()).plusDays(1).toString();
+        if (after != null && (b.earliestDeadline() == null || after.compareTo(b.earliestDeadline()) < 0) && out.compareTo(after) < 0) out = after;
+        String deadline = b.earliestDeadline();
+        if (deadline == null) return out;
+        LocalDate due = LocalDate.parse(deadline);
+        if (out.compareTo(deadline) >= 0) {
+            LocalDate d = due.minusDays(1);
             LocalDate floor = b.earliestEvent() == null ? LocalDate.MIN : LocalDate.parse(b.earliestEvent());
-            LocalDate weekday = d;
-            while (weekday.getDayOfWeek() == DayOfWeek.SATURDAY || weekday.getDayOfWeek() == DayOfWeek.SUNDAY) weekday = weekday.minusDays(1);
-            out = (weekday.isBefore(floor) ? d : weekday).toString();
+            out = weekdayBefore(d, floor).toString();
+        } else if (java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(out), due) > GAP_DAYS) {
+            out = weekdayBefore(due.minusDays(GAP_TARGET_DAYS), LocalDate.MIN).toString();
         }
         return out;
+    }
+
+    /** d 이전(d 포함) 가장 가까운 평일. floor 보다 앞서게 되면 d 그대로 */
+    private static LocalDate weekdayBefore(LocalDate d, LocalDate floor) {
+        LocalDate weekday = d;
+        while (weekday.getDayOfWeek() == DayOfWeek.SATURDAY || weekday.getDayOfWeek() == DayOfWeek.SUNDAY) weekday = weekday.minusDays(1);
+        return weekday.isBefore(floor) ? d : weekday;
     }
 
     private static List<String> cells(String row) {

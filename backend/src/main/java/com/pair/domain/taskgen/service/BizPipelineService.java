@@ -169,6 +169,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                     writing = rewriteDocs(TaskWritingService.fillerFeedback(filler), filler);
                 }
                 writing = polishStyle(writing);
+                writing = emptyNeededGate(writing);
                 earlyWritingGate(onStep);
             }
             if (st.contains(Stage.QUESTIONS)) {
@@ -278,10 +279,14 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         }
 
         private FillerDto writeFillers(Map<String, Integer> chars, String feedback, Set<String> only) {
-            FillerDto raw = FillerService.merge(calls.callParallel(Stage.FILLER, TaskPromptService.filler(true), FillerService.inputs(bp, chars, feedback, only.isEmpty() ? null : only), FillerDto.class));
-            // 표 줄이 많거나 CSV 가 크면 다시 쓰지 않고 코드로 줄인다
-            FillerDto fresh = FillerService.csvTrimmed(FillerService.tablesTrimmed(FillerService.sanitized(raw, bp)), FillerService.capByKind(bp, chars));
+            FillerDto fresh = freshFiller(FillerService.inputs(bp, chars, feedback, only.isEmpty() ? null : only), chars);
             return only.isEmpty() || filler == null ? fresh : FillerService.replaced(filler, fresh, bp);
+        }
+
+        /** 입력들로 필러를 동시에 불러 받은 문서를 돌려준다. 표 줄이 많거나 CSV 가 크면 다시 쓰지 않고 코드로 줄인다 */
+        private FillerDto freshFiller(List<String> inputs, Map<String, Integer> chars) {
+            FillerDto raw = FillerService.merge(calls.callParallel(Stage.FILLER, TaskPromptService.filler(true), inputs, FillerDto.class));
+            return FillerService.csvTrimmed(FillerService.tablesTrimmed(FillerService.sanitized(raw, bp)), FillerService.capByKind(bp, chars));
         }
 
         /** 이미 쓴 필요한 문서·CSV 의 실제 첨부 글자로 다시 계산한 관련 적은 자료 목표 */
@@ -356,23 +361,32 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             int deficit = min - total;
             if (deficit <= 0 || deficit > min * BizLengthService.SHORT_FIX_RATIO) return null;
             int want = deficit + Math.max(500, deficit / 2); // 모델이 목표보다 짧게 써도 넘게
-            DevDraftDto.FileDraft pick = null;
-            int bestRoom = 0;
-            for (var f : filler.files()) {
-                if (!f.path().endsWith(".pdf")) continue;
-                DocKindService.Limit l = DocKindService.limitOf(FillerService.kindOf(bp, f.path()));
-                int room = (int) ((l == null ? 6000 : l.chars()) * 0.95) - PdfMarkdownService.plain(f.content()).length();
-                if (room > bestRoom) {
-                    bestRoom = room;
-                    pick = f;
-                }
+            // 여유가 큰 문서부터 나눠 한 번의 동시 호출로 늘린다(한 문서씩 차례로 부르면 호출마다 대기가 겹쳐 시간이 길어졌다: 9차 362 덧붙이기 5번)
+            List<DevDraftDto.FileDraft> byRoom = filler.files().stream().filter(f -> f.path().endsWith(".pdf"))
+                    .sorted(java.util.Comparator.comparingInt((DevDraftDto.FileDraft f) -> -roomOf(f))).toList();
+            Map<String, Integer> chars = new java.util.LinkedHashMap<>();
+            List<String> inputs = new ArrayList<>();
+            int left = want;
+            for (var f : byRoom) {
+                int add = Math.min(left, roomOf(f));
+                if (left <= 0 || add < 300) break;
+                int now = PdfMarkdownService.plain(f.content()).length();
+                String extend = "[지금 글: 그대로 두고 늘린다]\n" + f.content() + "\n\n위 글의 머리 정보·소제목·문장을 그대로 두고, 같은 종류의 실제 기록(날짜·항목·담당이 있는 줄, 표 행, 짧은 문단)을 더해 본문이 약 "
+                        + (now + add) + "자가 되게 글 전체를 다시 낸다(지금 약 " + now + "자, 약 " + add + "자 더). 다른 파일 내용은 지어내지 않는다.";
+                chars.put(f.path(), now + add);
+                inputs.addAll(FillerService.inputs(bp, chars, extend, Set.of(f.path())));
+                left -= add;
             }
-            if (pick == null || bestRoom < want) return null;
-            int now = PdfMarkdownService.plain(pick.content()).length();
-            String extend = "[지금 글: 그대로 두고 늘린다]\n" + pick.content() + "\n\n위 글의 머리 정보·소제목·문장을 그대로 두고, 같은 종류의 실제 기록(날짜·항목·담당이 있는 줄, 표 행, 짧은 문단)을 더해 본문이 약 "
-                    + (now + want) + "자가 되게 글 전체를 다시 낸다(지금 약 " + now + "자, 약 " + want + "자 더). 다른 파일 내용은 지어내지 않는다.";
-            return writeFillers(Map.of(pick.path(), now + want), extend, Set.of(pick.path()));
+            if (left > 0) return null;
+            return FillerService.replaced(filler, freshFiller(inputs, chars), bp);
         }
+
+        /** 종류 상한(0.95)까지 이 필러 문서에 더 쓸 수 있는 본문 글자 수 */
+        private int roomOf(DevDraftDto.FileDraft f) {
+            DocKindService.Limit l = DocKindService.limitOf(FillerService.kindOf(bp, f.path()));
+            return (int) ((l == null ? 6000 : l.chars()) * 0.95) - PdfMarkdownService.plain(f.content()).length();
+        }
+
 
         /** 응시자가 첨부할 수 있는 파일(경로 → 글): 문서(응시 화면 첨부와 같은 글), CSV */
         private static java.util.Map<String, String> materials(BizDraftDto d) {
@@ -507,6 +521,36 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             }
             if (redo.isEmpty()) return new BizWritingDto(writing.description(), writing.requirements(), docs, writing.taskFollowUp());
             return rewriteAt(redo, feedback, docs);
+        }
+
+        /**
+         * 필요한 문서에 사건 없이 항목만 나열하는 문장(사실 문장 제외)이 문서 검사 기준(3개 이상, 20% 이상)을 넘어 남으면 그 문서만 한 번 다시 쓴다
+         * (9차: 6개 과제 필요한 문서 12개 대부분이 "…를 …항목으로 올림" 나열, 문장 고치기만으로는 모자랐다). 다시 쓴 글이 자기 자리 사실을 잃으면 이전 글을 둔다.
+         * 한 번만 하고 남으면 문서 검사가 경고로 남긴다
+         */
+        private BizWritingDto emptyNeededGate(BizWritingDto w) {
+            List<Integer> idx = new ArrayList<>();
+            List<String> samples = new ArrayList<>();
+            for (int i = 0; i < bp.docs().size(); i++) {
+                String path = bp.docs().get(i).path();
+                if (!bp.neededFiles().contains(path)) continue;
+                var doc = w.documents().stream().filter(d -> path.equals(d.path())).findFirst();
+                if (doc.isEmpty()) continue;
+                String text = doc.get().pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"));
+                List<String> free = TaskWritingService.circularHits(text).stream().filter(s -> !BizSentenceFixService.isFact(s, factsAt(path))).toList();
+                if (free.isEmpty()) continue;
+                idx.add(i);
+                samples.addAll(free.subList(0, Math.min(3, free.size())));
+            }
+            if (idx.isEmpty()) return w;
+            blueprintFixes.add("필요한 문서에 사건 없이 항목만 나열하는 문장이 남아 그 문서만 다시 씀: " + idx.stream().map(i -> bp.docs().get(i).path()).toList());
+            String feedback = TaskWritingService.emptyFeedback(samples);
+            BizWritingDto redone = rewriteAt(idx, feedback, w.documents());
+            Map<String, BizDraftDto.DocDraft> before = new java.util.HashMap<>();
+            w.documents().forEach(d -> before.put(d.path(), d));
+            List<BizDraftDto.DocDraft> docs = new ArrayList<>();
+            for (var d : redone.documents()) docs.add(!missingFacts(d.path(), d.pages()).isEmpty() && before.containsKey(d.path()) ? before.get(d.path()) : d);
+            return polishStyle(new BizWritingDto(redone.description(), redone.requirements(), docs, redone.taskFollowUp()));
         }
 
         /**
