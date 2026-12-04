@@ -23,7 +23,11 @@ final class DocDateFixService {
 
     private static final Pattern ISO = Pattern.compile("(?<!\\d)((?:19|20)\\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])(?!\\d)");
     private static final Pattern MONTH_DAY = Pattern.compile("(?<![\\d-])(1[0-2]|[1-9])월\\s*(3[01]|[12]\\d|[1-9])일");
-    private static final Pattern DEADLINE_WORD = Pattern.compile("기한|마감|까지|납기");
+    private static final Pattern DEADLINE_WORD = Pattern.compile("기한|마감|까지|납기|예정일");
+    /** 이미 끝난 일을 말하는 표 줄("청구 및 입금 대조 완료"): 이 줄의 날짜는 기한 칸에 있어도 사건일이다(10차) */
+    private static final Pattern FINISHED_ROW = Pattern.compile("완료|종료|확인|입금|마쳤|처리함");
+    /** 과거형으로 끝나는 문장("…진행함", "…접수했다"). 앞날 말이 든 문장은 뺀다 */
+    private static final Pattern PAST_END = Pattern.compile("(했다|했습니다|하였다|였다|었다|았다|됐다|되었다|함|됨|마침|받음)[.]?$");
     /** 기한이 아닌 쓰임의 "마감": 마감본, 마감값, 마감 자료 같은 명사 */
     private static final Pattern CLOSED_NOUN = Pattern.compile("마감\\s?(본|값|분|자료|대장|표|내역|실적|수치|결과|월|액)");
     /** "N부터 M까지" 기간 범위(앞날 말이 아니라 대상 기간) */
@@ -41,7 +45,7 @@ final class DocDateFixService {
      * 본문 날짜 범위: earliestEvent(기한이 아닌 날짜 중 가장 이른 것), earliestDeadline(기한 날짜 중 가장 이른 것),
      * periodEnd(문서가 다루는 대상 기간의 끝날: 기간 범위의 끝 날짜, 대상월 말일 중 가장 늦은 것). 없으면 null
      */
-    record Bounds(String earliestEvent, String earliestDeadline, String periodEnd) {}
+    record Bounds(String earliestEvent, String earliestDeadline, String periodEnd, String latestPastEvent) {}
 
     /** 이 줄(칸)이 기한 줄인가: 따옴표 안의 말, "N부터 M까지" 기간, 마감본 같은 명사를 뺀 글에 기한 말이 있어야 한다 */
     static boolean isDeadlineText(String text) {
@@ -71,7 +75,7 @@ final class DocDateFixService {
     }
 
     static Bounds bounds(List<String> pages) {
-        String event = null, deadline = null, periodEnd = null;
+        String event = null, deadline = null, periodEnd = null, latestPast = null;
         boolean first = true;
         List<String> header = List.of();
         for (String page : pages == null ? List.<String>of() : pages) {
@@ -90,10 +94,17 @@ final class DocDateFixService {
                         header = cells;
                         continue;
                     }
-                    // 표의 날짜 칸은 사건일로 쓰지 않는다(계획 날짜가 들어 있어 작성일을 끌어올리면 안 된다). 기한 칸만 기한으로 본다
+                    // 기한 칸의 날짜는 기한이다. 단 줄이 이미 끝난 일("…완료")이면 그 날짜는 사건일이다. 기한 칸이 아닌 날짜 칸도 사건일이다(10차)
+                    boolean finished = FINISHED_ROW.matcher(String.join(" ", cells)).find();
                     for (int c = 0; c < cells.size(); c++) {
-                        if (c >= header.size() || !isDeadlineText(header.get(c))) continue;
-                        for (String iso : dates(cells.get(c))) deadline = min(deadline, iso);
+                        boolean deadlineCell = c < header.size() && isDeadlineText(header.get(c));
+                        for (String iso : dates(cells.get(c))) {
+                            if (finished) {
+                                event = min(event, iso);
+                                latestPast = max(latestPast, iso);
+                            } else if (deadlineCell) deadline = min(deadline, iso);
+                            else event = min(event, iso);
+                        }
                     }
                     continue;
                 }
@@ -103,10 +114,16 @@ final class DocDateFixService {
                     if (isDeadline) deadline = min(deadline, iso);
                     else event = min(event, iso);
                 }
+                if (!isDeadline && !PLAN_WORD.matcher(line).find()) {
+                    for (String sentence : line.split("(?<=[.!?])\\s+")) {
+                        if (!PAST_END.matcher(sentence.strip()).find()) continue;
+                        for (String iso : dates(sentence)) latestPast = max(latestPast, iso);
+                    }
+                }
                 for (String end : periodEnds(line)) if (periodEnd == null || end.compareTo(periodEnd) > 0) periodEnd = end;
             }
         }
-        return new Bounds(event, deadline, periodEnd);
+        return new Bounds(event, deadline, periodEnd, latestPast);
     }
 
     /** 작성일이 본문 날짜와 맞게 고친 날짜(고칠 것이 없으면 그대로) */
@@ -118,15 +135,21 @@ final class DocDateFixService {
         // 대상 기간이 끝난 다음 날이 하한이다. 기한이 그보다 앞이면(기간 끝이 기한과 겹치면) 기한이 이기므로 하한을 쓰지 않는다
         String after = b.periodEnd() == null ? null : LocalDate.parse(b.periodEnd()).plusDays(1).toString();
         if (after != null && (b.earliestDeadline() == null || after.compareTo(b.earliestDeadline()) < 0) && out.compareTo(after) < 0) out = after;
+        // 과거형으로 쓴 사건 중 가장 늦은 날짜 이후에 써야 한다(그 전에 쓴 글이 일어난 일을 서술하면 안 된다)
+        String past = b.latestPastEvent();
+        if (past != null && out.compareTo(past) < 0) out = past;
         String deadline = b.earliestDeadline();
-        if (deadline == null) return out;
+        // 첫 기한이 이미 서술된 사건일과 같거나 앞이면 기한이 이기지 않는다(작성일을 기한 전으로 눌러 사건보다 앞서게 하지 않는다)
+        if (deadline == null || (past != null && deadline.compareTo(past) <= 0)) return out;
         LocalDate due = LocalDate.parse(deadline);
+        LocalDate floor = b.earliestEvent() == null ? LocalDate.MIN : LocalDate.parse(b.earliestEvent());
         if (out.compareTo(deadline) >= 0) {
-            LocalDate d = due.minusDays(1);
-            LocalDate floor = b.earliestEvent() == null ? LocalDate.MIN : LocalDate.parse(b.earliestEvent());
-            out = weekdayBefore(d, floor).toString();
+            out = weekdayBefore(due.minusDays(1), floor).toString();
         } else if (java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(out), due) > GAP_DAYS) {
-            out = weekdayBefore(due.minusDays(GAP_TARGET_DAYS), LocalDate.MIN).toString();
+            LocalDate target = weekdayBefore(due.minusDays(GAP_TARGET_DAYS), LocalDate.MIN);
+            if (past != null && target.isBefore(LocalDate.parse(past))) target = LocalDate.parse(past);
+            if (target.isBefore(floor)) target = floor;
+            out = target.toString();
         }
         return out;
     }
@@ -160,5 +183,9 @@ final class DocDateFixService {
 
     private static String min(String a, String b) {
         return a == null || b.compareTo(a) < 0 ? b : a;
+    }
+
+    private static String max(String a, String b) {
+        return a == null || b.compareTo(a) > 0 ? b : a;
     }
 }
