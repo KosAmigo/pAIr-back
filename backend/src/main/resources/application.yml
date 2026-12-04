@@ -497,8 +497,8 @@ pair:
     # 가산식 채점에서 claude 를 부르는 횟수. openai(pair.judge.openai.calls)와 합쳐 판정 표 수가 정해진다(기본 claude 2 + openai 2 = 4표)
     additive:
       claude-calls: ${PAIR_SCORING_ADDITIVE_CLAUDE_CALLS:2}
-    # 실제 채점 방식: deduct(감점식, 기본) 또는 additive(가산식)
-    scheme: ${PAIR_SCORING_SCHEME:deduct}
+    # 실제 채점 방식: additive(가산식, 기본) 또는 deduct(감점식). 감점식으로 되돌리려면 환경변수 PAIR_SCORING_SCHEME=deduct
+    scheme: ${PAIR_SCORING_SCHEME:additive}
     # 실전 시험(LIVE) 채점은 기본으로 Batch API(50% 할인)로 보낸다. 처음 접수한 때부터 wait-minutes 안에 결과가 다 오지 않으면
     # 끝나지 않은 배치는 취소하고 남은 호출은 바로 호출로 채점한다. 자가진단(SELF)·다시 채점은 그대로 바로 호출. 끄려면 PAIR_SCORING_LIVE_BATCH=false
     live-batch:
