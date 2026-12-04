@@ -80,7 +80,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
     static Set<Stage> owners(GenCheckResultDto c, List<String> fillers) {
         Set<Stage> s = EnumSet.noneOf(Stage.class);
         s.addAll(switch (c.name()) {
-            case OutputCaseService.CASE_INPUT_CHECK, OutputQualityService.CASE_OVERLAP, OutputQualityService.ID_CASE_CHECK -> EnumSet.of(Stage.CASES);
+            case OutputCaseService.CASE_INPUT_CHECK, OutputQualityService.CASE_OVERLAP, OutputQualityService.ID_CASE_CHECK, BoundaryMutantService.CHECK -> EnumSet.of(Stage.CASES);
             case OutputQualityService.ID_TEXT_CHECK, OutputQualityService.DEMO_CHECK -> EnumSet.of(Stage.WRITING);
             case AnswerScopeService.CHECK, OutputCaseService.ANSWER_RUN_CHECK, OutputCaseService.REPRO_CHECK, OutputCaseService.ORDER_CHECK -> EnumSet.of(Stage.ANSWER);
             case OutputCaseService.START_COMPILE_CHECK -> EnumSet.of(Stage.CODE);
@@ -130,7 +130,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             onStep.accept(GenStepDto.of(GenStep.CASES, TaskPipelineService.STEP_CASES));
             List<GenCheckResultDto> inputFailed = p == null ? List.of() : p.byStage().getOrDefault(Stage.CASES, List.of()).stream()
                     .filter(c -> c.name().equals(OutputCaseService.CASE_INPUT_CHECK) || c.name().equals(OutputQualityService.CASE_OVERLAP)
-                            || c.name().equals(OutputQualityService.ID_CASE_CHECK)).toList();
+                            || c.name().equals(OutputQualityService.ID_CASE_CHECK) || c.name().equals(BoundaryMutantService.CHECK)).toList();
             boolean onlyCases = st.contains(Stage.CASES) && !st.contains(Stage.CODE) && !st.contains(Stage.ANSWER); // 사례 단계부터 이어 만들기 등
             boolean rewrite = cases == null || st.contains(Stage.BLUEPRINT) || !inputFailed.isEmpty() || onlyCases;
             cases(rewrite, restart || inputFailed.isEmpty() ? "" : StageRouteService.feedback(inputFailed));
@@ -232,6 +232,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         List<String> problems = new ArrayList<>(OutputCaseService.blueprintProblems(plan, b, form.minutes()));
         problems.addAll(ArtifactService.problems(plan, b, artifactKinds, artifactNames, e6));
         problems.addAll(sequencedIdProblems(plan));
+        problems.addAll(hesitationProblems(plan));
         if (e6) problems.addAll(BlueprintService.materialProblems(b, false, form.minutes()));
         return problems;
     }
@@ -243,6 +244,12 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
     static List<String> sequencedIdProblems(DevOutputBlueprintDto plan) {
         List<String> bad = OutputQualityService.badIdsInText(StageCallService.json(plan));
         return bad.isEmpty() ? List.of() : List.of("설계도에 차례 이름처럼 보이는 ID 가 있습니다: " + bad + ". " + OutputQualityService.ID_FIX);
+    }
+
+    /** 설계도의 판단 지점과 사실이 "맞았는지 확신이 없다" 틀이면 글 단계가 그대로 옮겨 쓰므로 설계도 단계에서 고친다(Q2) */
+    static List<String> hesitationProblems(DevOutputBlueprintDto plan) {
+        List<String> found = OutputQualityService.hesitations(StageCallService.json(plan.judgments()) + "\n" + StageCallService.json(plan.facts()));
+        return found.isEmpty() ? List.of() : List.of("설계도의 판단 지점이나 사실에 화자 망설임 문장이 있습니다: " + found + ". " + OutputQualityService.HESITATION_FIX);
     }
 
     /** 결함 근거가 한 자료에 몰렸으면 코드가 가르는 사례의 근거 사실을 다른 근거 자료로 옮긴다(비개발 spreadTrapFacts 와 같은 방식) */
@@ -340,6 +347,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         List<GenCheckResultDto> found = new ArrayList<>();
         OutputCaseService.Outputs run = null;
         Map<String, String> bad = Map.of();
+        String boundaryLeft = null;
         for (int round = 0; round <= CASE_REWRITES; round++) {
             Map<String, String> problems = new LinkedHashMap<>(formatProblems(current));
             List<OutputCaseDto> readable = current.stream().filter(c -> !problems.containsKey(c.name())).toList();
@@ -350,6 +358,13 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             bad = new LinkedHashMap<>(problems);
             // 설명·업무 자료의 시연과 값이 겹치는 사례도 이 단계 안에서(작업 전체 시도를 늘리지 않고) 그 사례만 다시 쓴다. 끝까지 남으면 마지막 검사(숨은 사례가 시연과 다름)가 잡는다
             overlapProblems(current).forEach(problems::putIfAbsent);
+            // M3: 다른 문제가 없을 때 경계 변형 오답이 required 를 모두 통과하는지 본다. 통과하면 필수 사례 하나를 경계 정각 값으로 다시 쓴다(끝까지 남으면 마지막 검사가 잡는다)
+            boundaryLeft = null;
+            if (problems.isEmpty()) {
+                BoundaryMutantService.Mutant surviving = survivingMutant(current, run, main);
+                if (surviving != null && round < CASE_REWRITES) problems.put(boundaryRedoName(current), BoundaryMutantService.feedback(surviving));
+                else if (surviving != null) boundaryLeft = BoundaryMutantService.feedback(surviving);
+            }
             if (problems.isEmpty() || round == CASE_REWRITES) break;
             List<OutputCaseDto> redo = current.stream().filter(c -> problems.containsKey(c.name())).toList();
             current = withIds(merge(current, writeInputs(redo, current, rewriteFeedback(redo, problems))));
@@ -367,6 +382,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             found.add(reproducible(current, main, first));
             found.add(planMatch(current));
             found.add(listOrder(current, first));
+            if (boundaryLeft != null) found.add(new GenCheckResultDto(BoundaryMutantService.CHECK, false, boundaryLeft));
         }
         found.add(startCompiles(main, current));
         cases = current;
@@ -378,6 +394,29 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         List<String> bad = OutputCaseService.orderRunProblems(commands(), list, run.outputs());
         return bad.isEmpty() ? new GenCheckResultDto(OutputCaseService.ORDER_CHECK, true, "목록 출력이 정한 순서(이름순, 값 순)와 같습니다.")
                 : new GenCheckResultDto(OutputCaseService.ORDER_CHECK, false, String.join(" / ", bad) + ". 정답이 목록을 명령 목록의 order 대로 정렬해 돌려줘야 합니다");
+    }
+
+    /** 경계 변형 중 required 사례를 모두 통과하는 첫 번째(없으면 null). 컴파일되지 않는 변형은 건너뛴다 */
+    private BoundaryMutantService.Mutant survivingMutant(List<OutputCaseDto> list, OutputCaseService.Outputs base, String main) {
+        String text = String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()) + "\n" + writing.notes() + "\n" + writing.artifactText();
+        List<OutputCaseDto> required = list.stream().filter(c -> OutputRunService.required(c.name()) && base.outputs().containsKey(c.name())).toList();
+        if (required.isEmpty()) return null;
+        for (var m : BoundaryMutantService.mutants(code.files(), answer.solution(), text)) {
+            List<FileDraft> overlay = new ArrayList<>(answer.solution());
+            overlay.removeIf(f -> f != null && m.path().equals(f.path()));
+            overlay.add(new FileDraft(m.path(), m.content()));
+            OutputCaseService.Outputs r = OutputCaseService.run(runner, code.files(), overlay, main, required);
+            if (!r.compiled()) continue;
+            boolean differs = required.stream().anyMatch(c -> !Objects.equals(base.outputs().get(c.name()), r.outputs().get(c.name())));
+            if (!differs) return m;
+        }
+        return null;
+    }
+
+    /** 경계 사례로 다시 쓸 필수 사례: 결함을 겨누는 사례 중 마지막, 없으면 마지막 required */
+    private static String boundaryRedoName(List<OutputCaseDto> list) {
+        List<OutputCaseDto> required = list.stream().filter(c -> OutputRunService.required(c.name())).toList();
+        return required.stream().filter(OutputCaseDto::targetsFlaw).reduce((a, b) -> b).orElse(required.getLast()).name();
     }
 
     private Map<String, String> overlapProblems(List<OutputCaseDto> list) {
@@ -571,7 +610,8 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
     private void earlyWritingGate() {
         List<GenCheckResultDto> failed = List.of(TaskWritingService.factsCheck(bp, modelText(), String.join("\n", writing.requirements())),
                 TaskWritingService.basisCheck(bp, modelText()), ArtifactService.writtenCheck(plan, bp, writing), TicketService.check(plan, bp, writing),
-                OutputQualityService.idsInText(allWrittenText()), OutputQualityService.artifactDates(writing.artifactList())).stream().filter(GenCheckResultDto::needsRegeneration).toList();
+                OutputQualityService.idsInText(allWrittenText()), OutputQualityService.artifactDates(writing.artifactList()),
+                OutputQualityService.hesitation(allWrittenText())).stream().filter(GenCheckResultDto::needsRegeneration).toList();
         if (failed.isEmpty()) return;
         blueprintFixes.add("작성 직후 검사에 걸려 시작 코드·정답 쪽을 만들기 전에 작성만 다시 함: " + failed.stream().map(GenCheckResultDto::name).collect(java.util.stream.Collectors.joining(", ")));
         writing = write(TaskWritingService.writerFeedback(failed, modelText()) + qualityDetails(failed));
@@ -587,7 +627,8 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
     private static String qualityDetails(List<GenCheckResultDto> failed) {
         StringBuilder sb = new StringBuilder();
         for (GenCheckResultDto c : failed) {
-            if (c.name().equals(OutputQualityService.ID_TEXT_CHECK) || c.name().equals(OutputQualityService.DATE_CHECK)) sb.append("\n- ").append(c.name()).append(" 상세: ").append(c.detail());
+            if (c.name().equals(OutputQualityService.ID_TEXT_CHECK) || c.name().equals(OutputQualityService.DATE_CHECK)
+                    || c.name().equals(OutputQualityService.HESITATION_CHECK)) sb.append("\n- ").append(c.name()).append(" 상세: ").append(c.detail());
         }
         return sb.toString();
     }
@@ -627,6 +668,8 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         out.add(OutputQualityService.idsInCases(cases));
         out.add(OutputQualityService.idsInText(instructions + "\n" + writing.notes() + "\n" + writing.artifactText() + "\n" + ticketText));
         out.add(OutputQualityService.artifactDates(writing.artifactList()));
+        GenCheckResultDto hesitation = OutputQualityService.hesitation(allWrittenText()); // 작성 직후 한 번 다시 쓴 뒤에도 남으면 경고로만 알린다
+        out.add(new GenCheckResultDto(hesitation.name(), hesitation.ok(), hesitation.detail(), GenCheckResultDto.WARN));
         out.add(OutputQualityService.idShape(commands(), bp.api(), cases, writing.artifactText()));
         out.add(OutputQualityService.demos(cases, writing.description(), bp.facts()));
         out.add(OutputQualityService.artifactDemos(cases, writing.description(), writing.notes() + "\n" + writing.artifactText(), bp.facts()));
