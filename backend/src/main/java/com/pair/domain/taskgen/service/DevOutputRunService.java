@@ -26,7 +26,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Random;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -46,9 +45,9 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
     private final CodeRunner runner;
     private final OutputMainService mains;
     /** 이 과제의 업무 자료 형태 2~3가지(코드가 고른다). 설계도·작성 입력에 붙고 설계도 검사가 지켰는지 본다 */
-    private final List<String> artifactKinds = ArtifactService.pickKinds(new Random());
+    private final List<String> artifactKinds = ArtifactService.pickKinds(JobCallService.promptRandom());
     /** 업무 자료 파일 이름과 날짜(코드가 과제마다 다르게 정한다) */
-    private final ArtifactService.Names artifactNames = ArtifactService.pickNames(artifactKinds, new Random());
+    private final ArtifactService.Names artifactNames = ArtifactService.pickNames(artifactKinds, JobCallService.promptRandom());
 
     private DevOutputBlueprintDto plan;
     /** 번호 이름 → 설계도에서 모델이 지은 이름 */

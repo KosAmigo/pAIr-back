@@ -384,6 +384,12 @@ class TaskGenQueueTest extends ExamIntegrationTest {
         assertThat(s.status(waiting).status()).isEqualTo(State.CANCELED);
         gate.countDown();
         await(() -> s.status(running).status() == State.DONE);
+
+        // 다시 시도: 취소된 작업은 대기로 돌아가고, 끝난 작업(DONE)이나 없는 작업은 거절
+        assertThat(s.retry(waiting).status()).isEqualTo(State.QUEUED);
+        assertThatThrownBy(() -> s.retry(waiting)).isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> s.retry(running)).isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> s.retry("none")).isInstanceOf(NoSuchElementException.class);
     }
 
     @Test

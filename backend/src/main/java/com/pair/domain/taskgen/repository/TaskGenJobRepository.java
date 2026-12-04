@@ -65,6 +65,13 @@ public interface TaskGenJobRepository extends JpaRepository<TaskGenJob, String> 
     @Query("update TaskGenJob j set j.status = 'CANCELED', j.finishedAt = :now, j.step = '취소됨' where j.id = :id and j.status = 'QUEUED'")
     int cancel(@Param("id") String id, @Param("now") Instant now);
 
+    /** 실패·취소된 작업을 다시 대기로 돌린다(같은 작업 id 라 저장된 호출을 재사용한다). 1행이면 돌아감 */
+    @Transactional
+    @Modifying
+    @Query("update TaskGenJob j set j.status = 'QUEUED', j.workerId = null, j.step = '다시 대기', j.stepKey = null, j.attempt = null, j.stepDetail = null, j.redoKeys = null, "
+            + "j.error = null, j.finishedAt = null, j.seenAt = null where j.id = :id and j.status in ('FAILED', 'CANCELED') and j.taskCode is null")
+    int retry(@Param("id") String id);
+
     @Transactional
     @Modifying
     @Query("update TaskGenJob j set j.heartbeatAt = :now where j.status = 'RUNNING' and j.workerId = :worker")
