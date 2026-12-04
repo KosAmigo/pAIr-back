@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
 final class BoundaryMutantService {
 
     /** 변형 하나: 어느 파일 몇 줄을 어떻게 바꿨는지(재생성 피드백에 쓴다)와 바꾼 파일 내용 */
-    record Mutant(String path, String before, String after, String content) {
+    record Mutant(String path, String before, String after, String content, String method) {
         String describe() {
             return "`" + before.strip() + "` 를 `" + after.strip() + "` 로";
         }
@@ -28,11 +28,20 @@ final class BoundaryMutantService {
 
     static final String CHECK = "숨은 필수 사례가 경계 변형을 가름";
 
-    /** 사례 다시 쓰기 피드백. change 는 Mutant.describe() */
-    static String feedback(Mutant m) {
-        return "정답의 " + m.path() + " 에서 " + m.describe() + " 바꾼 오답이 숨은 필수 사례를 모두 통과합니다(경계 정각 값을 확인하는 필수 사례가 없음). "
+    /** 한 번에 피드백에 싣는 생존 변형 수 */
+    static final int MAX_FEEDBACK = 3;
+
+    /** 사례 다시 쓰기 피드백(살아남은 변형 전부, 앞의 MAX_FEEDBACK 개) */
+    static String feedback(List<Mutant> survivors) {
+        StringBuilder sb = new StringBuilder();
+        for (Mutant m : survivors.stream().limit(MAX_FEEDBACK).toList()) {
+            if (!sb.isEmpty()) sb.append("; ");
+            sb.append("정답의 ").append(m.path()).append(" 에서 ").append(m.describe());
+        }
+        return sb + " 바꾼 오답이 숨은 필수 사례를 모두 통과합니다(경계 정각 값을 확인하는 필수 사례가 없음). "
                 + "이 사례를 같은 규칙을 시험하되, 그 줄이 비교하는 값과 정확히 같은 입력(마감 시각 정각, 기준 금액과 같은 금액)을 쓰도록 다시 쓰세요. "
-                + "그 값의 어느 쪽인지 자료가 정하는 값만 쓰고, 설명이나 자료의 시연과 같은 값은 피하세요";
+                + "그 값은 required 입력에 정확히 그 값으로 넣습니다(한 칸 위나 아래 값으로 바꾸지 마세요). "
+                + "그 값의 어느 쪽인지 자료가 정하는 값만 쓰고, 설명이나 자료의 시연과 같은 입력 전체를 되풀이하지는 마세요";
     }
 
     /** 한 번에 돌리는 변형 수(실행기 부담) */
@@ -90,7 +99,100 @@ final class BoundaryMutantService {
         return OPERATOR.matcher(line).find() || COMPARE_CALL.matcher(line).find();
     }
 
+    private static final Pattern MIN_MAX = Pattern.compile("(\\w+(?:\\(\\))?)\\s*(?:>=|<=|>|<)\\s*(\\w+(?:\\(\\))?)\\s*\\?\\s*(\\w+(?:\\(\\))?)\\s*:\\s*(\\w+(?:\\(\\))?)");
+    private static final Pattern METHOD_DECL = Pattern.compile("^\\s*(?:(?:public|private|protected|static|final|synchronized)\\s+)*[\\w<>\\[\\],.? ]+\\s+(\\w+)\\s*\\([^;]*\\{\\s*$");
+
+    /**
+     * 같을 때 결과가 같은 줄(동치 변형만 나오는 줄): 두 값을 맞바꾸는 방어 코드(`if (a.isAfter(b)) { tmp = a; a = b; b = tmp; }`)와
+     * 큰 쪽이나 작은 쪽을 고르는 삼항식(`a > b ? a : b`). 경계 연산자를 바꿔도 어떤 입력도 못 가른다(10차 검토 pickup)
+     */
+    static boolean equivalentWhenEqual(String[] lines, int i) {
+        String line = lines[i];
+        Matcher mm = MIN_MAX.matcher(line);
+        while (mm.find()) {
+            Set<String> pair = Set.of(mm.group(1), mm.group(2));
+            if (pair.size() == 2 && Set.of(mm.group(3), mm.group(4)).equals(pair)) return true;
+        }
+        Matcher c = COMPARE_CALL.matcher(line);
+        if (!c.find()) return false;
+        int close = closing(line, c.end() - 1);
+        if (close < 0) return false;
+        String left = c.group(1), right = line.substring(c.end(), close).strip();
+        if (!left.matches("\\w+") || !right.matches("\\w+")) return false;
+        Pattern assignLeft = Pattern.compile("\\b" + Pattern.quote(left) + "\\s*=[^=]"), assignRight = Pattern.compile("\\b" + Pattern.quote(right) + "\\s*=[^=]");
+        boolean l = false, r = false;
+        for (int k = i + 1; k < Math.min(lines.length, i + 6); k++) {
+            l |= assignLeft.matcher(lines[k]).find();
+            r |= assignRight.matcher(lines[k]).find();
+            if (lines[k].contains("}")) break;
+        }
+        return l && r;
+    }
+
+    /** i 줄을 품은 메서드 이름(못 찾으면 빈 문자열) */
+    static String methodOf(String[] lines, int i) {
+        for (int k = i; k >= 0; k--) {
+            Matcher d = METHOD_DECL.matcher(lines[k]);
+            if (d.find() && !Set.of("if", "for", "while", "switch", "catch", "return", "new").contains(d.group(1))) return d.group(1);
+        }
+        return "";
+    }
+
+    /** 정답 파일들에서 method 를 (한 단계씩 거슬러) 부르는 메서드 이름 집합: method 자신도 든다 */
+    static Set<String> callers(List<FileDraft> solution, String method) {
+        Set<String> out = new HashSet<>();
+        if (method == null || method.isEmpty()) return out;
+        out.add(method);
+        for (int round = 0; round < 4; round++) {
+            Set<String> add = new HashSet<>();
+            for (FileDraft f : nz(solution)) {
+                if (f == null || f.content() == null) continue;
+                String[] lines = f.content().split("\n", -1);
+                for (int k = 0; k < lines.length; k++) {
+                    for (String name : out) {
+                        if (lines[k].contains(name + "(") && !METHOD_DECL.matcher(lines[k]).find()) {
+                            String owner = methodOf(lines, k);
+                            if (!owner.isEmpty()) add.add(owner);
+                        }
+                    }
+                }
+            }
+            if (!out.addAll(add)) break;
+        }
+        return out;
+    }
+
+    /**
+     * 정답이 바꾼 줄의 비교 상수(설명·자료에 나온 값): 사례 단계 프롬프트의 금지 값 목록에서 빼야 하는 경계 값.
+     * 숫자와 "17:20" 꼴 시각을 낸다
+     */
+    static Set<String> thresholds(List<FileDraft> start, List<FileDraft> solution, String text) {
+        Set<String> mentioned = OutputQualityService.numbers(text);
+        Set<String> mentionedTimes = times(text);
+        Set<String> out = new HashSet<>();
+        for (FileDraft f : nz(solution)) {
+            if (f == null || f.path() == null || f.content() == null || !f.path().endsWith(".java")) continue;
+            Set<String> before = startLines(start, f.path());
+            for (String line : f.content().split("\n", -1)) {
+                if (!candidate(line) || before.contains(line.strip()) || !hasComparison(line)) continue;
+                Matcher t = TIME_CALL.matcher(line);
+                while (t.find()) {
+                    String key = Integer.parseInt(t.group(1)) + ":" + String.format("%02d", Integer.parseInt(t.group(2)));
+                    if (mentionedTimes.contains(key)) out.add(key);
+                }
+                if (TIME_CALL.matcher(line).find()) continue;
+                Matcher n = NUMBER.matcher(line);
+                while (n.find()) {
+                    String digits = n.group(1).replace("_", "").replaceFirst("^0+(?=\\d)", "");
+                    if (mentioned.contains(digits)) out.add(digits);
+                }
+            }
+        }
+        return out;
+    }
+
     private static void operators(FileDraft f, String[] lines, int i, List<Mutant> out) {
+        if (equivalentWhenEqual(lines, i)) return;
         String line = lines[i];
         Matcher m = OPERATOR.matcher(line);
         while (m.find()) {
@@ -143,7 +245,7 @@ final class BoundaryMutantService {
     private static Mutant replaced(FileDraft f, String[] lines, int i, String newLine) {
         String[] copy = lines.clone();
         copy[i] = newLine;
-        return new Mutant(f.path(), lines[i], newLine, String.join("\n", copy));
+        return new Mutant(f.path(), lines[i], newLine, String.join("\n", copy), methodOf(lines, i));
     }
 
     /** open 위치의 여는 괄호에 맞는 닫는 괄호 위치(없으면 -1) */

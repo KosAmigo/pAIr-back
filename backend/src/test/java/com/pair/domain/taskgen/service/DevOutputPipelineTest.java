@@ -101,13 +101,14 @@ class DevOutputPipelineTest {
     }
 
     @Test
-    @DisplayName("실행기에는 Main, 정답 클래스, 입력만 보내고 기대 출력(.out)은 보내지 않는다. 정답 실행 2번(재현성) + 시작 코드 컴파일 1번")
+    @DisplayName("실행기에는 Main, 정답 클래스, 입력만 보내고 기대 출력(.out)은 보내지 않는다. 시작 코드 컴파일 확인(CODE 직후) 1번 + 정답 실행 2번(재현성) + 시작 코드 컴파일 1번")
     void runnerGetsInputsOnly() {
         FakeRunner runner = new FakeRunner();
         run(ai(OutputTaskFixtures.caseInputs(Map.of())), runner).create(s -> {});
 
-        assertThat(runner.calls).hasSize(3);
-        Map<String, String> first = runner.calls.getFirst();
+        assertThat(runner.calls).hasSize(4);
+        assertThat(runner.calls.getFirst()).containsEntry("src/order/RewardPolicy.java", OutputTaskFixtures.POLICY); // CODE 직후 컴파일 확인도 정답 없이
+        Map<String, String> first = runner.calls.get(1);
         assertThat(first).containsKey("src/Main.java").containsEntry("src/order/RewardPolicy.java", OutputTaskFixtures.POLICY_FIXED);
         assertThat(first.keySet()).noneMatch(p -> p.endsWith(".out") || p.startsWith("test/"));
         assertThat(first.keySet().stream().filter(p -> p.startsWith("cases/"))).hasSize(8);
