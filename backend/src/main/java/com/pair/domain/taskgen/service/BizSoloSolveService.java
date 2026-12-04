@@ -200,11 +200,17 @@ public class BizSoloSolveService {
         if (answers == null) return null;
         List<Integer> traps = trapQuestions(d);
         if (traps.isEmpty()) return null;
-        List<String> passed = new ArrayList<>();
-        for (int i : traps) {
-            if (i >= answers.size() || !isRight(d.questions().get(i), answers.get(i))) return null;
-            passed.add("Q" + (i + 1));
+        // 함정마다 따로 본다(M3): 설계도가 함정이 답을 바꾼다고 적은 문항(hiddenFlaws.caughtBy) 중 AI 가 맞힌 것만 다시 만든다.
+        // 그런 문항이 하나도 안 맞혔어도 모든 함정 문항을 맞혔다면 옛 방식(전부 다시)으로 본다
+        List<Integer> dodged = new ArrayList<>();
+        for (int no : BizCheckService.trapQuestionNumbers(d)) {
+            int i = no - 1;
+            if (i >= 0 && i < answers.size() && i < d.questions().size() && isRight(d.questions().get(i), answers.get(i))) dodged.add(i);
         }
+        if (traps.stream().allMatch(i -> i < answers.size() && isRight(d.questions().get(i), answers.get(i)))) dodged = traps;
+        if (dodged.isEmpty()) return null;
+        List<String> passed = new ArrayList<>();
+        for (int i : dodged) passed.add("Q" + (i + 1) + "(AI 답 " + answers.get(i) + ")");
         // 새 주제로 다시 만들지 않고 그 함정 문항의 근거 사실 문장만 한 단계 추론이 되게 설계도 부분 수정을 한 번 건다(StagedRunService.redo).
         // 고친 뒤에도 맞히면 TaskGeneratorService 가 이 검사를 경고로 낮춰 남긴다(자료에 기록된 회사 정의(B9·B10)를 읽고 맞힌 정상 함정까지 떨어뜨리지 않으려고)
         String evidence = d.trap() == null || d.trap().evidence() == null ? "" : d.trap().evidence().strip();
@@ -212,7 +218,8 @@ public class BizSoloSolveService {
         for (String q : passed) {
             fixes.add("문항 " + q + " 의 함정 근거 문장" + (evidence.isEmpty() ? "" : "(" + (evidence.length() > 120 ? evidence.substring(0, 120) + "…" : evidence) + ")")
                     + "이 필요한 자료만 붙여도 한 번에 읽혀 AI 가 함정을 피했습니다. 그 문항의 함정 근거 사실 문장(flaws.evidence 와 같은 문장의 cases.basis)만 고치세요: "
-                    + "규칙이나 확정 결과를 직접 말하지 말고, 다른 자료의 값과 함께 읽어야 뜻이 나오는 기록(지난 기간의 값, 시스템 이름, 표 칸의 출처)으로 바꿔 한 단계 추론이 남게 하세요. 주제·표·문항·정답은 그대로 둡니다");
+                    + "규칙이나 확정 결과를 직접 말하지 말고, 다른 자료의 값과 함께 읽어야 뜻이 나오는 기록(지난 기간의 값, 시스템 이름, 표 칸의 출처)으로 바꿔 한 단계 추론이 남게 하세요. 지난 기간의 값은 지우지 말고 그대로 두며(M1), 열 이름이나 표 머리글이 정답을 가르지 않게 하세요. "
+                    + "AI 가 함정을 피하지 못한 문항만 고치고 AI 가 걸린 함정 문항은 그대로 둡니다. 주제·표·문항·정답은 그대로 둡니다");
         }
         return new GenCheckResultDto(TRAP_DODGED_NAME, false, String.join(" / ", fixes)).withStages("BLUEPRINT");
     }
@@ -301,7 +308,20 @@ public class BizSoloSolveService {
             return false;
         }
         Double got = BizTableService.num(answer);
-        return q.accepted().stream().anyMatch(x -> BizCheckService.close(got, BizTableService.num(x)));
+        return q.accepted().stream().anyMatch(x -> sameAtDigits(got, x));
+    }
+
+    /**
+     * AI 답이 정답 키와 같은 자릿수에서 같은 값인지 본다(오차는 정답 자릿수의 반 단위 미만: 정수 답 0.5, 소수 한 자리 0.05).
+     * 정답 키 검산의 0.5% 오차(BizCheckService.close)를 쓰면 96.9 와 97.0 이 같다고 나와 B11 같은 소수 한 자리 함정이 안 잡힌다
+     */
+    static boolean sameAtDigits(Double got, String accepted) {
+        Double want = BizTableService.num(accepted);
+        if (got == null || want == null) return false;
+        String v = accepted.replaceAll("[,\\s원%명건개]", "");
+        int dot = v.indexOf('.');
+        int digits = dot < 0 ? 0 : v.length() - dot - 1;
+        return Math.abs(got - want) < 0.5 * Math.pow(10, -digits) - 1e-9;
     }
 
     private static String correctText(BizDraftDto.QuestionDraft q) {

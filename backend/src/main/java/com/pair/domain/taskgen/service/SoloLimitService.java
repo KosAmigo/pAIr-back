@@ -75,10 +75,10 @@ final class SoloLimitService {
     /** AI 가 고른 결과: 붙인 자료, 고른 경로(받은 그대로), 고르기에 쓴 토큰, 고르기가 실패해 이름순으로 붙였는지 */
     record Picked(Attached attached, List<String> chosen, long inputTokens, long outputTokens, boolean fallback) {}
 
-    /** 고르기 질문: 과제 글 + 파일 목록(경로·글자 수, 이름순) + 한도. 파일 내용은 넣지 않는다 */
+    /** 고르기 질문: 과제 글 + 파일 목록(경로만, 이름순) + 한도. 응시 화면이 파일 크기를 보이지 않으므로 글자 수도 넣지 않는다. 파일 내용은 넣지 않는다 */
     static String pickPrompt(String taskText, List<Material> files, AiLimitsDto limits) {
-        StringBuilder sb = new StringBuilder(taskText).append("\n\n[파일 목록] (경로, 글자 수)\n");
-        for (Material m : byName(files)) sb.append("- ").append(m.path()).append(" (").append(m.text() == null ? 0 : m.text().length()).append("자)\n");
+        StringBuilder sb = new StringBuilder(taskText).append("\n\n[파일 목록]\n");
+        for (Material m : byName(files)) sb.append("- ").append(m.path()).append('\n');
         return sb.append("\n이 과제를 AI 어시스턴트와 풀려고 합니다. 질문 한 번에 파일을 ").append(limits.maxAttach()).append("개까지, 글자 합계 ")
                 .append(limits.contextChars()).append("자까지 붙일 수 있습니다. 풀이에 가장 필요한 파일을 골라 files 에 경로를 중요한 순서대로 담으세요.").toString();
     }

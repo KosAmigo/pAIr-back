@@ -43,6 +43,8 @@ public interface TaskPipelineService<D> {
     String FLAW_POINTER_CHECK = "설명이 결함 위치를 지목하지 않음";
     String M6_NEEDED_MIN_CHECK = "필요한 묶음이 맥락 한도의 40% 이상(M6)";
     String M6_CONFUSING_CHECK = "헷갈리는 자료가 1/3 이상(M6)";
+    String M6_ONE_SENTENCE_CHECK = "근거가 한 문서 한 문장으로 완결되지 않음(M6)";
+    String M6_DENSITY_CHECK = "필요한 문서의 숫자 밀도가 필러의 2배 이하(M6)";
     String M6_TOTAL_CHECK = "자료 전체가 맥락 한도를 넘음(M6)";
 
     String BASIS_CHECK = "사례 근거 문장이 글에 그대로 있음";

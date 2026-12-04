@@ -21,8 +21,10 @@ finish() {
   exit 0
 }
 
-# 입력 하나당 5초, 표준 출력은 64KB 까지. 출력은 표식 줄과 섞이지 않게 base64 로 보낸다
+# 입력 하나당 5초, 표준 출력은 64KB 까지. 출력은 표식 줄과 섞이지 않게 base64 로 보낸다.
+# 시간 초과(124)가 3번 나오면 남은 사례는 돌리지 않는다: 끝나지 않는 코드가 사례 수 × 5초 동안 실행 자리를 잡지 않게 한다
 run_cases() {
+  timeouts=0
   for input in /workspace/src/cases/*.in; do
     [ -f "$input" ] || continue
     name=$(basename "$input" .in)
@@ -33,6 +35,11 @@ run_cases() {
     head -c 65536 /tmp/case.out | base64 -w 0
     echo
     echo "$M END"
+    [ "$code" = 124 ] && timeouts=$((timeouts + 1))
+    if [ "$timeouts" -ge 3 ]; then
+      echo "시간 초과가 3번 나와 남은 사례는 실행하지 않았습니다."
+      break
+    fi
   done
   finish 0
 }

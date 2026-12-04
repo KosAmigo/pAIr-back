@@ -56,13 +56,13 @@ class TaskGenG8Test {
     }
 
     @Test
-    @DisplayName("AI 단독 풀이 고르기: 파일 목록(경로·글자 수)만 보이고, 고른 순서대로 한도까지 붙이며 없는·겹친 경로는 버린다")
+    @DisplayName("AI 단독 풀이 고르기: 파일 목록(경로만, 글자 수는 안 보임)만 보이고, 고른 순서대로 한도까지 붙이며 없는·겹친 경로는 버린다")
     void pickAttachesChosenFiles() {
         var files = List.of(new SoloLimitService.Material("src/a/A.java", "a".repeat(100)), new SoloLimitService.Material("NOTES.md", "비밀기록".repeat(10)),
                 new SoloLimitService.Material("src/a/B.java", "b".repeat(100)));
         var limits = new AiLimitsDto(10, 2, 1000);
         String q = SoloLimitService.pickPrompt("[설명]\n결제액 조회를 추가하세요.", files, limits);
-        assertThat(q).contains("- NOTES.md (40자)").contains("- src/a/A.java (100자)").contains("2개까지").doesNotContain("비밀기록");
+        assertThat(q).contains("- NOTES.md\n").contains("- src/a/A.java\n").contains("2개까지").doesNotContain("비밀기록").doesNotContain("40자").doesNotContain("100자");
         var a = SoloLimitService.attachChosen(files, List.of("NOTES.md", "없는/파일.java", "NOTES.md", "src/a/B.java", "src/a/A.java"), limits);
         assertThat(a.attached()).extracting(SoloLimitService.Material::path).containsExactly("NOTES.md", "src/a/B.java");
         assertThat(a.omitted()).containsExactly("src/a/A.java");
