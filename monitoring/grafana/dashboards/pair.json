@@ -2,7 +2,7 @@
  "uid": "pair-overview",
  "title": "pAIr 한눈에",
  "schemaVersion": 39,
- "version": 3,
+ "version": 4,
  "refresh": "15s",
  "time": {
   "from": "now-1h",
@@ -526,6 +526,36 @@
      "refId": "B",
      "expr": "(sum by (model) (increase(pair_ai_tokens_total{direction=\"out\"}[1h])) * on(model) max by (model) (pair_ai_price_usd_per_million_tokens{direction=\"out\"})) / 1000000",
      "legendFormat": "{{model}} 출력"
+    }
+   ]
+  },
+  {
+   "id": 16,
+   "type": "timeseries",
+   "title": "프런트 오류 (10분당 건수, 종류별)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 38,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "description": "브라우저에서 보고된 오류(POST /api/client-errors). 내용은 백엔드 로그에서 grep \"프런트 오류\".",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (kind) (increase(pair_client_errors_total[10m]))",
+     "legendFormat": "{{kind}}"
     }
    ]
   }
