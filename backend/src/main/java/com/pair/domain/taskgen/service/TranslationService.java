@@ -16,6 +16,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -103,7 +104,7 @@ public class TranslationService {
             정답·다른 풀이·오답에서 .cpp 의 함수·생성자 선언(이름, 매개변수 타입)을 바꾸면 짝이 되는 .h 도 같은 묶음에 넣습니다. 선언을 바꾸지 않으면 .cpp 정의를 시작 코드 헤더의 선언 그대로 씁니다.
             모든 .cpp 가 한 실행 파일로 함께 컴파일되므로 파일 안에서만 쓰는 함수·상수는 익명 namespace 나 static 으로 둡니다. 금액은 long long, 목록·맵은 vector·map, 레코드는 struct + operator== 입니다.
             std 표기: 모든 .cpp 는 #include 들 바로 아래에 using namespace std; 한 줄을 두고 본문에서 std:: 를 쓰지 않습니다(vector, string, to_string, logic_error 처럼 씁니다). 헤더(.h)에는 using namespace 를 쓰지 않고 std::vector, std::string 처럼 std:: 를 그대로 붙입니다.
-            날짜는 날짜 헤더의 struct(멤버 int y, m, d 순서), 시각은 struct(멤버 int y, m, d, h, min 순서)이고 Main 이 집합 초기화({y, m, d})로 만듭니다. 날짜 헤더 파일(Date, DateTime 정의)은 서버가 만들어 넣으므로 만들지 않습니다(files 에 넣어도 버려집니다). Date 와 DateTime 은 ==, <, > 같은 비교 연산자를 이미 갖습니다. 날짜 타입을 쓰는 파일은 날짜 헤더를 #include 만 합니다.
+            날짜는 날짜 헤더의 struct(멤버 int y, m, d 순서), 시각은 struct(멤버 int y, m, d, h, min 순서)이고 Main 이 집합 초기화({y, m, d})로 만듭니다. 날짜 헤더 파일(Date, DateTime 정의)은 서버가 만들어 넣으므로 만들지 않습니다(files 에 넣어도 버려집니다). Date 와 DateTime 은 ==, <, > 같은 비교 연산자를 이미 갖습니다. 날짜 타입을 쓰는 파일은 날짜 헤더를 #include 만 합니다. include 경로는 입력의 [Main 이 부르는 모양]이나 [날짜 헤더]에 적힌 경로 그대로 쓰고 "date.h" 처럼 줄여 쓰지 않습니다. 그 경로가 입력 어디에도 없으면 서버가 날짜 헤더를 만들지 않으니 Date 를 쓰지 말고 y, m, d 정수나 파일 안의 작은 struct 로 처리합니다.
             날짜 계산(더하기·빼기·요일·월말·영업일)은 std::chrono 달력 연산(year_month, year_month_day 의 operator/, sys_days 산술, 월 더하기)을 쓰지 않고, 정수 일수(1970-01-01부터 며칠)로 바꾸는 직접 만든 작은 함수(daysFromCivil·civilFromDays 꼴)로 계산합니다. 이 컴파일러에서는 chrono 달력 연산이 컴파일되지 않습니다.
             C++ 다운 코드로 씁니다: vector·map·string 같은 큰 인자는 const& 로 받고(값만 읽을 때), 반복은 range-for 를 씁니다. new·delete 를 직접 쓰지 않습니다. getTotal() 같은 Java식 getter 를 만들지 않습니다(Main 이 부르는 메서드 이름은 Java 그대로).
             """ + CPP_NAME_RULES;
@@ -260,7 +261,7 @@ public class TranslationService {
 
     Translated translateOutput(DevDraftDto java, SourceLanguage target, String feedback, OutputMainService mains, OutputRetry retry) {
         String label = LanguageRuleService.label(target);
-        CommandListDto list = outputCommands(java.commandList());
+        CommandListDto list = withDateHeaderForJavaDates(outputCommands(java.commandList()), java);
         String system = OUTPUT_SYSTEM.formatted(label, target == SourceLanguage.PYTHON ? PYTHON_OUTPUT_RULES : CPP_OUTPUT_RULES, OUTPUT_RULES_TABLE);
         List<DevDraftDto.FileDraft> fillers = fillerFiles(java);
         retry.fillerKeys = new HashSet<>(fillers.stream().map(f -> fileKey(f.path())).toList());
@@ -277,8 +278,8 @@ public class TranslationService {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("language", label);
             m.put("files", fillers);
-            TaskGenAiService.Output<OutputTranslationDto> f = call(target, fillerSystem, "아래 Java 클래스들을 " + label + " 로 옮겨 주세요(독립된 파일).\n" + StageCallService.json(m),
-                    OutputTranslationDto.class);
+            TaskGenAiService.Output<OutputTranslationDto> f = call(target, fillerSystem, "아래 Java 클래스들을 " + label + " 로 옮겨 주세요(독립된 파일).\n" + StageCallService.json(m)
+                    + dateHeaderNote(list, target), OutputTranslationDto.class);
             List<DevDraftDto.FileDraft> files = new ArrayList<>(nz(result.files()));
             files.addAll(nz(f.value().files()));
             result = new OutputTranslationDto(files, result.solution());
@@ -302,7 +303,7 @@ public class TranslationService {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("language", label);
         m.put("files", fillers.stream().filter(f -> redo.contains(fileKey(f.path()))).toList());
-        StringBuilder in = new StringBuilder("아래 Java 클래스들을 ").append(label).append(" 로 옮겨 주세요(독립된 파일).\n").append(StageCallService.json(m));
+        StringBuilder in = new StringBuilder("아래 Java 클래스들을 ").append(label).append(" 로 옮겨 주세요(독립된 파일).\n").append(StageCallService.json(m)).append(dateHeaderNote(list, target));
         in.append("\n\n앞서 옮긴 결과에서 이 파일들이 컴파일되지 않았습니다. 오류가 가리킨 이 파일들만 다시 옮깁니다(다른 파일은 그대로 둡니다). 오류:\n").append(feedback);
         if (simpler) {
             in.append("\n\n같은 오류가 되풀이됐습니다. 이번에는 더 단순하게 옮겨 주세요: 쓰는 표준 라이브러리 기능을 줄이고, 오버로드·템플릿·람다·멤버와 같은 이름의 표준 함수 호출을 피하고, ")
@@ -342,6 +343,30 @@ public class TranslationService {
         String module = l.pythonModule() != null ? l.pythonModule() : pkg == null ? snake : pkg + "." + snake;
         String header = l.cppHeader() != null ? l.cppHeader() : (pkg == null ? "" : pkg.replace('.', '/') + "/") + snake + ".h";
         return new CommandListDto(l.className(), l.javaImport(), module, header, l.cppDateHeader(), l.cppDateType(), l.cppDateTimeType(), l.constructorArgs(), l.commands());
+    }
+
+    private static final Pattern JAVA_TIME = Pattern.compile("\\bjava\\.time\\.|\\bLocalDate(Time)?\\b");
+
+    /**
+     * 명령 인자에는 날짜가 없어도 클래스(핵심이든 관련 적은 자료든)가 java.time 날짜를 쓰면 C++ 날짜 헤더가 필요하다. 헤더 경로가 비어 있으면 패키지 폴더의 date.h 로 정한다
+     * (서버가 그 파일을 만들고 번역 모델에게도 그 경로를 알려 준다. 안 그러면 모델이 없는 "date.h" 를 include 한다)
+     */
+    static CommandListDto withDateHeaderForJavaDates(CommandListDto l, DevDraftDto java) {
+        if (l.cppDateHeader() != null || l.javaImport() == null || !l.javaImport().contains(".")) return l;
+        boolean javaDates = Stream.concat(nz(java.files()).stream(), nz(java.solution()).stream())
+                .anyMatch(f -> f != null && f.content() != null && f.path() != null && f.path().endsWith(".java") && JAVA_TIME.matcher(f.content()).find());
+        if (!javaDates) return l;
+        String header = l.javaImport().substring(0, l.javaImport().lastIndexOf('.')).replace('.', '/') + "/date.h";
+        return new CommandListDto(l.className(), l.javaImport(), l.pythonModule(), l.cppHeader(), header, l.cppDateType(), l.cppDateTimeType(), l.constructorArgs(), l.commands());
+    }
+
+    /** C++ 번역 입력 끝에 붙이는 날짜 헤더 안내(독립 파일 호출에도 경로를 알려 준다). 헤더가 없거나 Python 이면 빈 글 */
+    static String dateHeaderNote(CommandListDto list, SourceLanguage target) {
+        if (target != SourceLanguage.CPP || list.cppDateHeader() == null) return "";
+        String date = list.cppDateType() == null ? "Date" : list.cppDateType();
+        String dateTime = list.cppDateTimeType() == null ? "DateTime" : list.cppDateTimeType();
+        return "\n\n[날짜 헤더] 서버가 src/" + list.cppDateHeader() + " 를 만들어 넣습니다(만들지 않습니다). LocalDate 는 struct " + date + "{int y; int m; int d;}, LocalDateTime 은 struct "
+                + dateTime + "{int y; int m; int d; int h; int min;} 로 옮기고, 날짜를 쓰는 파일은 정확히 #include \"" + list.cppDateHeader() + "\" 만 씁니다(\"date.h\" 처럼 줄여 쓰지 않습니다).";
     }
 
     /** 번역 입력: Java 클래스(Main 과 관련 적은 자료 제외), 정답, Main 이 부르는 모양, 앞 시도의 실패 */
