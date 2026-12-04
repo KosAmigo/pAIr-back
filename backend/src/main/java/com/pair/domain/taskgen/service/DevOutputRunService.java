@@ -117,6 +117,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         if (st.contains(Stage.CODE)) {
             onStep.accept(GenStepDto.of(GenStep.CODE, TaskPipelineService.STEP_CODE));
             code = writeCode(restart ? "" : StageRouteService.feedback(p.byStage().get(Stage.CODE)));
+            sizeRewrites = 0; // 필요한 클래스 크기가 바뀌었으니 이전 필러 다시 쓰기는 새 크기에 맞춘 것이 아니다
         }
         if (st.contains(Stage.ANSWER)) {
             onStep.accept(GenStepDto.of(GenStep.ANSWER, TaskPipelineService.STEP_ANSWER));
@@ -134,7 +135,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         }
         if (e6 && st.contains(Stage.FILLER)) {
             onStep.accept(GenStepDto.of(GenStep.FILLER, TaskPipelineService.STEP_FILLER));
-            filler = fill(restart ? "" : StageRouteService.feedback(p.byStage().get(Stage.FILLER)));
+            filler = fill(restart ? "" : fillerFeedback(p));
         }
         return build();
     }
@@ -416,14 +417,42 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
 
     // ---- 6. 관련 적은 자료 ----
 
+    /** 이번 관련 적은 자료 단계에서 작은 필러만 다시 쓴 횟수(크기 검사가 경고로 내릴지 정한다) */
+    private int sizeRewrites;
+
+    /**
+     * 관련 적은 자료를 쓴다. 작은 필러(크기 계획에서 필요한 클래스 크기로 맞춘 절반)는 "정확히 N자 안팎, 최대 1.2N자"로만 쓰게 하고,
+     * 크기 검사에 걸리면 가장 작은 필러 2개만 FillerService.SIZE_REWRITES 번까지 다시 쓴다(필러 전체를 다시 쓰지 않는다)
+     */
     private FillerDto fill(String feedback) {
+        sizeRewrites = 0;
         if (bp.fillers().isEmpty()) return new FillerDto(List.of());
         Map<String, String> mats = materials(assemble(null));
         int neededChars = MaterialGateService.bundleChars(mats, bp.neededFiles());
         int per = MaterialGateService.perFillerChars(bp, neededChars, limits);
-        Map<String, Integer> sizes = FillerService.devSizes(bp.fillers().stream().map(BlueprintDto.Filler::path).toList(), neededSizes(mats), per);
-        FillerDto raw = FillerService.merge(calls.callParallel(Stage.FILLER, TaskPromptService.filler(false), FillerService.inputs(bp, sizes, feedback), FillerDto.class));
-        return FillerService.sanitized(raw, bp);
+        List<Integer> needed = neededSizes(mats);
+        Map<String, Integer> sizes = FillerService.devSizes(bp.fillers().stream().map(BlueprintDto.Filler::path).toList(), needed, per);
+        Set<String> small = FillerService.smallPaths(sizes);
+        FillerDto result = FillerService.sanitized(FillerService.merge(calls.callParallel(Stage.FILLER, TaskPromptService.filler(false),
+                FillerService.inputs(bp, sizes, feedback, null, small), FillerDto.class)), bp);
+        while (sizeRewrites < FillerService.SIZE_REWRITES && FillerService.neededHiddenBySize(needed, FillerService.srcSizes(result))) {
+            Set<String> redo = FillerService.smallestSrc(result, FillerService.REWRITE_COUNT);
+            if (redo.isEmpty()) break;
+            int target = FillerService.smallTarget(needed);
+            Map<String, Integer> targets = new LinkedHashMap<>();
+            redo.forEach(p -> targets.put(p, target));
+            FillerDto fresh = FillerService.sanitized(FillerService.merge(calls.callParallel(Stage.FILLER, TaskPromptService.filler(false),
+                    FillerService.inputs(bp, targets, "", redo, redo), FillerDto.class)), bp);
+            result = FillerService.replaced(result, fresh, bp);
+            sizeRewrites++;
+        }
+        return result;
+    }
+
+    /** 관련 적은 자료 단계에 줄 안내: 크기 검사는 단계 안에서 작은 필러만 다시 써서 풀므로(입력과 모순되지 않게) 뺀다 */
+    private static String fillerFeedback(StageRouteService.Plan p) {
+        if (p == null) return "";
+        return StageRouteService.feedback(p.byStage().getOrDefault(Stage.FILLER, List.of()).stream().filter(c -> !FillerService.SIZE_CHECK.equals(c.name())).toList());
     }
 
     /** 필요한 묶음 파일 중 클래스 파일(src/…)의 글자 수들 */
@@ -431,12 +460,20 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         return MaterialGateService.bundle(bp.neededFiles()).stream().filter(p -> p.startsWith("src/") && mats.containsKey(p)).map(p -> mats.get(p).length()).toList();
     }
 
-    /** 필요한 클래스 파일 최대 크기가 필러 최소 크기보다 작으면 실패(크기만 보고 필요한 파일이 가려진다): 관련 적은 자료 단계를 다시 돌린다 */
+    /**
+     * 필요한 클래스 전부가 src 클래스 중 가장 작은 k개이면(순위 기준, 허용 오차 1.15배) 실패: 관련 적은 자료 단계를 다시 돌린다.
+     * 작은 필러를 SIZE_REWRITES 번 다시 쓰고도 걸리면 실패로 계속 돌리지 않고 경고로 내려 저장한다(report 에 남는다)
+     */
     private GenCheckResultDto fillerSizes(Map<String, String> mats) {
-        List<Integer> fillerSizes = FillerService.devFiles(filler).stream().map(f -> f.content() == null ? 0 : f.content().length()).toList();
+        List<Integer> fillerSizes = FillerService.srcSizes(filler);
         List<Integer> needed = neededSizes(mats);
         if (FillerService.neededHiddenBySize(needed, fillerSizes)) {
-            return new GenCheckResultDto(FillerService.SIZE_CHECK, false, FillerService.sizeProblem(needed, fillerSizes));
+            String why = FillerService.sizeProblem(needed, fillerSizes);
+            if (sizeRewrites >= FillerService.SIZE_REWRITES) {
+                return new GenCheckResultDto(FillerService.SIZE_CHECK, false, "작은 필러를 " + sizeRewrites + "번 다시 써도 걸려 경고로 저장합니다(검수 때 필요한 클래스 순위를 확인): " + why,
+                        GenCheckResultDto.WARN);
+            }
+            return new GenCheckResultDto(FillerService.SIZE_CHECK, false, why);
         }
         return new GenCheckResultDto(FillerService.SIZE_CHECK, true, "필요한 클래스 파일 크기와 관련 적은 파일 크기가 겹칩니다.");
     }
@@ -512,6 +549,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         out.add(OutputQualityService.idsInCases(cases));
         out.add(OutputQualityService.idsInText(instructions + "\n" + writing.notes() + "\n" + writing.artifactText() + "\n" + ticketText));
         out.add(OutputQualityService.demos(cases, writing.description(), bp.facts()));
+        out.add(OutputQualityService.artifactDemos(cases, writing.description(), writing.notes() + "\n" + writing.artifactText(), bp.facts()));
         out.add(OutputQualityService.rewrite(code.files(), answer.solution()));
         out.add(AnswerScopeService.check(bp, code.files(), answer.solution()));
         if (e6) {
@@ -520,6 +558,8 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             out.add(MaterialGateService.neededMin(bp, mats, limits));
             out.add(MaterialGateService.evidence(bp));
             out.add(MaterialGateService.confusing(bp));
+            out.add(MaterialGateService.oneSentence(bp));
+            out.add(MaterialGateService.density(bp, mats));
             out.add(MaterialGateService.total(bp, mats, limits));
             out.add(fillerSizes(mats));
         }

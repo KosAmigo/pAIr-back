@@ -408,6 +408,7 @@ final class TaskPromptService {
             + "Do not create the artifact files (issues/, logs/, data/, docs/, CHANGELOG.md; another stage writes them) or any other file; the fillers paths are written by another stage. "
             + "The src files together have the number of characters given as src characters under [Task parameters], counting every character of the files; stay inside this range (over the upper end the task is rejected). "
             + "Reach the size with domain content (more fields of the record, a summary or display method, input parsing the api needs), never with layers of guards around the same value. "
+            + "Every needed src class is at least 800 characters: a class that would be shorter (for example a small policy class) gets the normal-path lookup and input validation of its domain, so that no needed class is the smallest file of src (5th review: a 276-character needed class could not be made larger than the fillers). "
             + "Validate an input once where it enters. This overrides any file-count statement.\n";
 
     /** 2단계(BIZ) 작성 ① 요청 글: 설명·요구사항·후속 질문만(문서는 문서별 호출이 쓴다) */
@@ -539,7 +540,7 @@ final class TaskPromptService {
                 - Pure Java 21 with JDK classes only. Never call, extend or import classes from the other files (the names you are given). Each file compiles alone, and class names do not clash with other files. The public class name equals the file name.
                 - No comments (no Javadoc). Ordinary business code matching the one-line content (fields, constructors, methods, validation, formatting). Implement only what the one-line content says; no extra handling of duplicates, boundaries, rounding or special input formats. No main method, no tests. You do not know this task's bug or solution, so do not try to write them.
                 - String literals and identifiers in English or Korean only; never Chinese characters (漢字) or Japanese.
-                - Reach the per-file character count in the input (short files are regenerated) with enough fields and methods.
+                - Size: when the input says "N자 이상", reach that count with enough fields and methods. When the input says "정확히 N자 안팎 ... 최대 M자", it is a deliberately small file: stay between N and M characters with at most 2 fields and 3 methods, and never write more than M (a longer file is rewritten).
                 """;
     }
 

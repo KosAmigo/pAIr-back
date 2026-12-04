@@ -30,7 +30,7 @@ class DevReview4Test {
         List<Integer> needed = List.of(992, 1025);
         assertThat(FillerService.neededHiddenBySize(needed, List.of(2154, 7357))).isTrue();
         String why = FillerService.sizeProblem(needed, List.of(2154, 7357));
-        assertThat(why).contains("1025", "2154", "1200자 이하");
+        assertThat(why).contains("1025", "2154", "980자 안팎", "최대 1176자");
         GenCheckResultDto failed = new GenCheckResultDto(FillerService.SIZE_CHECK, false, why);
         assertThat(failed.needsRegeneration()).isTrue();
         assertThat(DevOutputRunService.owners(failed, List.of())).containsExactly(TaskPipelineService.Stage.FILLER);
