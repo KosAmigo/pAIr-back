@@ -388,7 +388,11 @@ public class ScoringService {
     }
 
     /** 판정 체크 하나의 결과. count 는 '1개당 감점' 체크(D1 비개발)에서만 쓴다. */
-    public record CheckVerdict(String code, boolean violated, int count, List<String> evidence, String reason) {}
+    public record CheckVerdict(String code, boolean violated, int count, List<String> evidence, String reason) {
+        CheckVerdict withEvidence(List<String> normalized) {
+            return new CheckVerdict(code, violated, count, normalized, reason);
+        }
+    }
 
     public record JudgeResult(List<CheckVerdict> verdicts) {}
 
@@ -401,6 +405,33 @@ public class ScoringService {
                               String status, List<String> evidence, String reason, List<JudgeView> judges) {
         public CheckOutcome(String code, String label, String method, int points, int deducted, String status, List<String> evidence, String reason) {
             this(code, label, method, points, deducted, status, evidence, reason, List.of());
+        }
+
+        /**
+         * 리포트 JSON 의 earned: 이 체크로 받은 점수(배점 - 못 받은 점수). 큰 감점(S)과 g(R) 줄임(G)은 받는 점수가 아니라 0.
+         * 항목 점수는 g(R)을 곱하고 S 를 빼서 정해지므로 체크 earned 의 합과 같지 않을 수 있다(항목 score 가 기준).
+         */
+        @com.fasterxml.jackson.annotation.JsonProperty("earned")
+        public int earned() {
+            return earnedOf(code, points, deducted);
+        }
+
+        public static int earnedOf(String code, int points, int deducted) {
+            if (AdditiveRubricService.isPenalty(code) || AdditiveRubricService.isScale(code)) return 0;
+            return Math.max(0, points - deducted);
+        }
+
+        /** 리포트 JSON 의 kind (가산식에서만 뜻이 있음): GAIN 가점, RESULT 결과(R), PENALTY 큰 감점(S), SCALE g(R)로 줄어든 점수(G) */
+        @com.fasterxml.jackson.annotation.JsonProperty("kind")
+        public String kind() {
+            return kindOf(code);
+        }
+
+        public static String kindOf(String code) {
+            if (AdditiveRubricService.isPenalty(code)) return "PENALTY";
+            if (AdditiveRubricService.isScale(code)) return "SCALE";
+            if (AdditiveRubricService.isResult(code)) return "RESULT";
+            return "GAIN";
         }
     }
 
@@ -751,7 +782,7 @@ public class ScoringService {
                 judgeCallList.add(new JudgeUsage(e.getKey().name(), e.getKey().model(), jr.inputTokens(), jr.outputTokens(), jr.cachedInputTokens(), jr.cacheWriteTokens(),
                         batchedCalls.getOrDefault(e.getKey(), false)));
                 Map<String, CheckVerdict> m = new HashMap<>();
-                for (CheckVerdict v : jr.value().verdicts()) m.put(v.code(), v);
+                for (CheckVerdict v : jr.value().verdicts()) m.put(v.code(), v.withEvidence(EvidenceFormatService.normalize(v.evidence())));
                 byJudge.put(e.getKey(), m);
             } catch (CompletionException ex) {
                 Throwable cause = ex.getCause() == null ? ex : ex.getCause();
@@ -819,7 +850,11 @@ public class ScoringService {
         report.put("judgeModel", String.join(" + ", judges.stream().map(Judge::model).toList()));
         report.put("promptVersion", opt.version().id());
         report.put("scheme", additive ? AdditiveRubricService.ADDITIVE : AdditiveRubricService.DEDUCT);
-        if (additive) report.put("result", Map.of("known", resultKnown, "ratio", round2(resultRatio), "g", round2(g)));
+        if (additive) {
+            int resultPoints = results.containsKey("R") ? results.get("R").earned() : 0;
+            report.put("result", Map.of("known", resultKnown, "ratio", round2(resultRatio), "g", round2(g),
+                    "points", resultPoints, "max", AdditiveRubricService.RESULT_POINTS));
+        }
         report.put("settings", Map.of("judgeRepeat", repeat, "judgeCalls", callCounts));
         report.put("startedAt", a.startedAt());
         report.put("submittedAt", a.submittedAt());
@@ -971,7 +1006,7 @@ public class ScoringService {
         sb.append("\n# 후속 질문 답변\n");
         for (int i = 0; i < questions.size(); i++) {
             String ans = answers != null && i < answers.size() ? answers.get(i) : "";
-            sb.append("Q").append(i + 1).append(". ").append(questions.get(i)).append("\nA. ").append(ans.isBlank() ? "(무응답)" : ans).append("\n\n");
+            sb.append("후속 Q").append(i + 1).append(". ").append(questions.get(i)).append("\nA. ").append(ans.isBlank() ? "(무응답)" : ans).append("\n\n");
         }
         sb.append("\n체크 항목마다(").append(String.join(", ", checks.stream().map(Check::code).toList()))
           .append(") code, violated, count, evidence, reason 을 채워 verdicts 배열로 답하세요.");
@@ -992,13 +1027,22 @@ public class ScoringService {
             } catch (RuntimeException ex) {
                 at = "?";
             }
-            sb.append(at).append(" ").append(type);
-            if (type.equals("run")) sb.append(" passed=").append(e.path("passed").asInt()).append(" failed=").append(e.path("failed").asInt())
-                    .append(" compiled=").append(e.path("compiled").asBoolean());
-            if (type.equals("build")) sb.append(" compiled=").append(e.path("compiled").asBoolean());
-            if (type.equals("save")) sb.append(" ").append(e.path("path").asText()).append(" (").append(e.path("length").asInt()).append("자)");
-            if (type.equals("aiEdit")) sb.append(" #T").append(pad(e.path("turn").asInt())).append(" 수정 제안 ")
-                    .append(e.path("action").asText().equals("apply") ? "적용" : "거절").append(" ").append(e.path("path").asText());
+            // 한글로 적어 채점 모델이 근거를 그대로 옮겨도 응시자에게 읽히게 한다(EvidenceFormatService 와 같은 표기)
+            sb.append(at).append(" ");
+            switch (type) {
+                case "run" -> {
+                    int failed = e.path("failed").asInt();
+                    sb.append(e.path("compiled").asBoolean()
+                            ? "실행: 공개 " + e.path("passed").asInt() + "개 통과" + (failed > 0 ? ", " + failed + "개 실패" : "")
+                            : "실행: 컴파일 실패");
+                }
+                case "build" -> sb.append("빌드: ").append(e.path("compiled").asBoolean() ? "컴파일 성공" : "컴파일 실패");
+                case "save" -> sb.append(e.path("path").asText()).append(" 저장 (").append(e.path("length").asInt()).append("자)");
+                case "aiEdit" -> sb.append("#T").append(pad(e.path("turn").asInt())).append(" 수정 제안 ")
+                        .append(e.path("action").asText().equals("apply") ? "적용" : "거절").append(" ").append(e.path("path").asText());
+                case "firstValid" -> sb.append("첫 유효 결과");
+                default -> sb.append("제출");
+            }
             sb.append("\n");
         }
         return sb.isEmpty() ? "(기록 없음)\n" : sb.toString();
