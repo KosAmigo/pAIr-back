@@ -304,8 +304,8 @@ public class ScoringService {
         }
     }
 
-    /** 실제 응시 채점의 방식(설정 pair.scoring.scheme: deduct 또는 additive). 기본 deduct */
-    @Value("${pair.scoring.scheme:deduct}")
+    /** 실제 응시 채점의 방식(설정 pair.scoring.scheme: deduct 또는 additive). 기본 additive */
+    @Value("${pair.scoring.scheme:additive}")
     private String scheme = AdditiveRubricService.DEDUCT;
 
     /** 활성 프롬프트 버전, 채점 모델 1번씩, 설정한 채점 방식. */
