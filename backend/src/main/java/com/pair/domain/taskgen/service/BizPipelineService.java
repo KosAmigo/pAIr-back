@@ -176,6 +176,11 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 String qFeedback = restart ? "" : TaskWritingService.writerFeedback(plan.byStage().get(Stage.QUESTIONS), questionsText());
                 if (!qFeedback.isEmpty() && !questionsText().isEmpty()) qFeedback += "\n직전 문항 원문(같은 문구를 되풀이하지 말고 표현을 바꿔 다시 쓴다):\n" + questionsText();
                 questions = questions(qFeedback);
+                BizQuestionsDto basisFixed = BizQuestionFixService.fix(calls, Stage.QUESTIONS, bp, form.trap(), questions, visibleText());
+                if (!basisFixed.equals(questions)) {
+                    blueprintFixes.add("함정 문항 문장이 보고 기준을 가리키지 않아 그 문항 문장만 고쳐 씀");
+                    questions = basisFixed;
+                }
             }
             if (st.contains(Stage.ANSWER)) {
                 onStep.accept(GenStepDto.of(GenStep.ANSWER, STEP_ANSWER));
@@ -661,6 +666,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             out.add(TaskWritingService.hanCheck(han));
             out.add(BizQuestionService.check(bp, questions));
             out.add(BizFairnessService.reportBasis(bp, form.trap(), questions));
+            out.add(BizFairnessService.nameWords(bp, String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()), questions));
             out.add(BizExposureService.questionCheck(bp, questions));
             out.add(BizExposureService.frameCheck(bp));
             if (e6 && filler != null) out.add(BizDensityService.check(bp, writing.documents(), FillerService.bizDocs(filler, bp)));
