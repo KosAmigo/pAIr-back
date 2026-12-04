@@ -12,6 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -78,8 +79,12 @@ public class VisionPromotionService {
         return base.plusMillis(SETTLE_MS);
     }
 
-    /** 승격 후보를 주기적으로 처리한다 (최근 15분 안에 받은 것). 못 뽑은 이벤트도 그동안은 다시 시도한다 */
+    /**
+     * 승격 후보를 주기적으로 처리한다 (최근 15분 안에 받은 것). 못 뽑은 이벤트도 그동안은 다시 시도한다.
+     * 블루그린 배포 중 두 서버가 같은 이벤트를 동시에 승격해 같은 구간을 두 번 복사하지 않도록 ShedLock 으로 한 대만 돈다.
+     */
     @Scheduled(fixedDelay = 30_000, initialDelay = 30_000)
+    @SchedulerLock(name = "visionPromoteDue", lockAtMostFor = "PT2M", lockAtLeastFor = "PT20S")
     public void promoteDue() {
         if (!props.enabled()) return;
         try {
