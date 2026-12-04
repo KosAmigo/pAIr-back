@@ -10,7 +10,6 @@ import com.pair.domain.auth.dto.RankingSettingRequest;
 import com.pair.domain.auth.dto.OnboardingEmailVerificationRequest;
 import com.pair.domain.auth.dto.PasswordChangeRequest;
 import com.pair.domain.auth.dto.ProfileUpdateRequest;
-import com.pair.domain.auth.dto.RefreshRequest;
 import com.pair.domain.auth.dto.SignupRequest;
 import com.pair.domain.auth.dto.UserResponse;
 import com.pair.domain.auth.dto.WithdrawalRequest;
@@ -118,11 +117,10 @@ public class AuthController {
         return auth.updateRanking(bearerToken(authorization), request);
     }
 
-    /** Refresh Token(쿠키, 옛 프런트는 본문)을 교체하고 새 토큰을 반환한다. 새 갱신 토큰은 쿠키로 내려간다 */
+    /** 쿠키의 Refresh Token 을 교체하고 새 Access Token 을 반환한다. 새 갱신 토큰은 쿠키로만 내려간다(본문에는 없다) */
     @PostMapping("/refresh")
-    public ResponseEntity<AuthResponse> refresh(@Valid @RequestBody(required = false) RefreshRequest request,
-            @CookieValue(name = RefreshCookieService.NAME, required = false) String cookie) {
-        String token = RefreshCookieService.tokenOf(request, cookie);
+    public ResponseEntity<AuthResponse> refresh(@CookieValue(name = RefreshCookieService.NAME, required = false) String cookie) {
+        String token = RefreshCookieService.tokenOf(cookie);
         if (token == null) throw new UnauthorizedException("로그인이 만료되었습니다. 다시 로그인해 주세요.");
         return RefreshCookieService.issue(HttpStatus.OK, auth.refresh(token));
     }
@@ -132,9 +130,8 @@ public class AuthController {
      * 갱신 토큰이 아예 없으면(쿠키가 이미 만료) 지울 세션이 없으므로 쿠키만 지운다.
      */
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(@Valid @RequestBody(required = false) RefreshRequest request,
-            @CookieValue(name = RefreshCookieService.NAME, required = false) String cookie) {
-        String token = RefreshCookieService.tokenOf(request, cookie);
+    public ResponseEntity<Void> logout(@CookieValue(name = RefreshCookieService.NAME, required = false) String cookie) {
+        String token = RefreshCookieService.tokenOf(cookie);
         if (token != null) auth.logout(token);
         return RefreshCookieService.cleared();
     }
