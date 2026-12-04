@@ -108,6 +108,22 @@ final class OutputQualityService {
      * 사례 단계가 이 값을 처음부터 피하게 해서, 끝난 뒤 시연 겹침 검사(caseOverlap)에 걸려 단계 전체를 다시 도는 일을 줄인다. 값이 하나도 없으면 빈 문자열
      */
     static String forbiddenValues(List<String> description, String artifactText, List<OutputCaseDto> samples) {
+        return forbiddenValues(description, artifactText, samples, Set.of());
+    }
+
+    /**
+     * boundary: 정답이 비교하는 경계 값(BoundaryMutantService.thresholds). 이 값은 금지하지 않고, 오히려 required 사례에 정확히 그 값으로 쓰라고 알린다
+     * (10차 검토 food: 임계값 50이 금지 목록에 들어가 사례가 49, 48만 써서 4번 모두 탈락)
+     */
+    static String forbiddenValues(List<String> description, String artifactText, List<OutputCaseDto> samples, Set<String> boundary) {
+        String text = forbiddenList(description, artifactText, samples, boundary);
+        if (boundary.isEmpty()) return text;
+        String keep = "[경계 값: 금지 값이 아니라 꼭 써야 하는 값] " + String.join(", ", boundary.stream().sorted().toList())
+                + ". 이 값은 정답이 비교하는 경계입니다. 경계를 겨누는 required_ 사례의 입력에는 이 값을 정확히 그 값으로 넣으세요(한 칸 위나 아래로 바꾸지 마세요). 다른 값(수량 말고 이름, 다른 수치)만 바꿉니다.";
+        return text.isEmpty() ? keep : text + "\n" + keep;
+    }
+
+    private static String forbiddenList(List<String> description, String artifactText, List<OutputCaseDto> samples, Set<String> boundary) {
         Set<String> numbers = new LinkedHashSet<>();
         Set<String> stamps = new LinkedHashSet<>();
         for (String text : joined(description, artifactText)) {
@@ -124,6 +140,8 @@ final class OutputQualityService {
             Matcher w = HANGUL.matcher(s.input());
             while (w.find()) if (w.group().length() >= 2) words.add(w.group());
         }
+        numbers.removeAll(boundary);
+        stamps.removeAll(boundary);
         if (numbers.isEmpty() && stamps.isEmpty() && words.isEmpty()) return "";
         StringBuilder sb = new StringBuilder("[금지 값: 응시자가 이미 읽었거나 공개 예시가 보여 주는 값]\n");
         if (!numbers.isEmpty()) sb.append("숫자: ").append(String.join(", ", numbers.stream().limit(MAX_FORBIDDEN).toList())).append('\n');
@@ -294,13 +312,16 @@ final class OutputQualityService {
     // ---- 판단 지점 서술 틀(Q2): 화자가 맞았는지 자신이 없다고 말하는 문장 ----
 
     static final String HESITATION_CHECK = "글에 화자 망설임 문장이 없음";
-    static final String HESITATION_FIX = "\"한 차례 수작업으로 안내했지만 맞았는지 확신이 없다\" 같은 화자의 망설임 문장으로 판단 지점을 열지 말고, 서로 다른 두 요청이나 기록의 차이로 다른 방식으로 쓰세요";
-    private static final Pattern HESITATION = Pattern.compile("(?:자신|확신)(?:이|은)?\\s*(?:없|서지 않)|확신하(?:지 못|기 어렵)|자신하(?:지 못|기 어렵)|맞았는지\\s*(?:모르|확신|자신)");
+    static final String HESITATION_FIX = "\"한 차례 수작업으로 안내했지만 맞았는지 확신이 없다\" 같은 화자의 망설임 문장으로 판단 지점을 열지 말고, 서로 다른 두 요청이나 기록의 차이로 다른 방식으로 쓰세요. \"정수빈: 정수빈의 전표는\" 처럼 말한 사람이 줄 머리의 자기 이름을 곧바로 3인칭으로 되풀이하지 말고 \"정수빈: 제 전표는\", \"정수빈: 혼합 매입 전표는\" 처럼 쓰세요";
+    /** 회의록, 이슈 댓글에서 말한 사람이 줄 머리에 이름을 달고 곧바로 자기 이름을 3인칭으로 되풀이하는 말투("정수빈: 정수빈의 ...", "**배유진** (04-03 10:18): 배유진은 ...", 10차 검토 Q2) */
+    private static final Pattern SELF_NAME = Pattern.compile("^\\s*(?:[-*]\\s+)?(?:\\*\\*)?([가-힣]{2,4})(?:\\*\\*)?(?:\\s*\\([^)]*\\))?\\s*:\\s*(?:\\*\\*)?\\1(?:은|는|이|가|의|도|에게|를|을|과|와)?(?=[\\s,.]|$)");
+    private static final Pattern HESITATION =Pattern.compile("(?:자신|확신)(?:이|은)?\\s*(?:없|서지 않)|확신하(?:지 못|기 어렵)|자신하(?:지 못|기 어렵)|맞았는지\\s*(?:모르|확신|자신)");
 
     /** 걸린 문장(앞 40자) 목록. 판단 지점 근거 문서마다 같은 틀이 되풀이된다(8, 9차 검토: 9개 중 4개, 6개 중 2개) */
     static List<String> hesitations(String text) {
         List<String> out = new ArrayList<>();
         for (String line : (text == null ? "" : text).split("\\R")) {
+            if (SELF_NAME.matcher(line).find()) out.add(clip(line.strip()));
             for (String sentence : line.split("(?<=[.!?。])\\s+")) {
                 if (HESITATION.matcher(sentence).find()) out.add(clip(sentence.strip()));
             }

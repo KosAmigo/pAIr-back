@@ -16,6 +16,7 @@ import com.pair.domain.taskgen.dto.FillerDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.GenStepDto;
 import com.pair.domain.taskgen.dto.OutputCaseDto;
+import com.pair.domain.taskgen.dto.ReviewResultDto;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import com.pair.domain.taskgen.entity.GenStep;
 import com.pair.domain.taskgen.service.TaskPipelineService.Stage;
@@ -29,6 +30,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 출력 비교형 개발 과제의 단계별 생성(pAIr-docs 설계/출력_비교형_개발_과제.md, 과제_생성_파이프라인.md):
@@ -41,6 +44,8 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
     private static final Set<Stage> ALL_E6 = EnumSet.of(Stage.BLUEPRINT, Stage.WRITING, Stage.CODE, Stage.ANSWER, Stage.CASES, Stage.FILLER);
     /** 실행 결과가 나쁜 사례만 다시 쓰는 횟수 */
     static final int CASE_REWRITES = 2;
+    /** 사례 입력이 원인일 수 있어, 걸리면 사례 입력도 다시 쓰게 하는 검사(오답과 결함을 숨은 사례가 못 가름) */
+    private static final Set<String> CASE_CAUSED = Set.of(OutputCheckService.START_FLAW, OutputCheckService.WRONG, OutputCheckService.FLAW_CASES);
 
     private final CodeRunner runner;
     private final OutputMainService mains;
@@ -117,7 +122,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         }
         if (st.contains(Stage.CODE)) {
             onStep.accept(GenStepDto.of(GenStep.CODE, TaskPipelineService.STEP_CODE));
-            code = writeCode(restart ? "" : StageRouteService.feedback(p.byStage().get(Stage.CODE)));
+            code = writeCompilableCode(restart ? "" : StageRouteService.feedback(p.byStage().get(Stage.CODE)));
             sizeRewrites = 0; // 필요한 클래스 크기가 바뀌었으니 이전 필러 다시 쓰기는 새 크기에 맞춘 것이 아니다
         }
         if (st.contains(Stage.ANSWER)) {
@@ -132,8 +137,13 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
                     .filter(c -> c.name().equals(OutputCaseService.CASE_INPUT_CHECK) || c.name().equals(OutputQualityService.CASE_OVERLAP)
                             || c.name().equals(OutputQualityService.ID_CASE_CHECK) || c.name().equals(BoundaryMutantService.CHECK)).toList();
             boolean onlyCases = st.contains(Stage.CASES) && !st.contains(Stage.CODE) && !st.contains(Stage.ANSWER); // 사례 단계부터 이어 만들기 등
-            boolean rewrite = cases == null || st.contains(Stage.BLUEPRINT) || !inputFailed.isEmpty() || onlyCases;
-            cases(rewrite, restart || inputFailed.isEmpty() ? "" : StageRouteService.feedback(inputFailed));
+            // 사례가 오답이나 결함을 못 가려 탈락했는데 CODE, ANSWER 만 다시 쓰면 같은 사례 입력을 다시 써서 같은 이유로 또 탈락한다(10차 검토 food 2차, 4차).
+            // 그 검사가 걸렸으면 사례 입력도 그 이유를 알려 다시 쓴다(피드백이 달라 호출 캐시도 쓰지 않는다)
+            List<GenCheckResultDto> caseCaused = p == null ? List.of() : p.all().stream().filter(c -> CASE_CAUSED.contains(c.name())).toList();
+            boolean rewrite = cases == null || st.contains(Stage.BLUEPRINT) || !inputFailed.isEmpty() || onlyCases || !caseCaused.isEmpty();
+            List<GenCheckResultDto> why = new ArrayList<>(inputFailed);
+            why.addAll(caseCaused);
+            cases(rewrite, restart || why.isEmpty() ? "" : StageRouteService.feedback(why));
         }
         // 근거와 사례 판별 점검(테스트 근거 관문)을 관련 적은 자료를 쓰기 전에 돌린다: 걸리면 그 비싼 단계와 뒤의 관문 검사를 하지 않고 바로 다시 만든다
         if (casesRan || st.contains(Stage.WRITING) || st.contains(Stage.BLUEPRINT)) earlyBackingReview();
@@ -176,16 +186,60 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             String input = TaskReviewService.devInput(TaskReviewService.Check.BACKING, form, bp, assemble(null));
             if (input == null) return;
             var found = new TaskReviewService(calls).run(TaskReviewService.Check.BACKING, Stage.REVIEW, input);
+            BackingFilter filtered = filterBacking(found.violations(), this::startDiffersOnCase);
             List<GenCheckResultDto> out = new ArrayList<>();
-            GenCheckResultDto gate = TaskReviewService.result(TaskReviewService.BACKING_GATE, found.violations());
+            GenCheckResultDto gate = TaskReviewService.result(TaskReviewService.BACKING_GATE, filtered.kept());
             out.add(gate);
-            found.violations().stream().filter(v -> !v.mustFix()).forEach(v -> out.add(new GenCheckResultDto(TaskGeneratorService.WARN_CHECK, false,
+            filtered.kept().stream().filter(v -> !v.mustFix()).forEach(v -> out.add(new GenCheckResultDto(TaskGeneratorService.WARN_CHECK, false,
                     v.item() + " " + v.location() + ": " + TaskGeneratorService.clip(v.quote()) + " → " + v.fix(), GenCheckResultDto.WARN)));
+            filtered.softened().forEach(v -> out.add(new GenCheckResultDto(TaskGeneratorService.WARN_CHECK, false,
+                    "optional 사례 근거 지적(경고로 낮춤) " + v.item() + " " + v.location() + ": " + TaskGeneratorService.clip(v.quote()) + " → " + v.fix(), GenCheckResultDto.WARN)));
+            filtered.dropped().forEach(v -> blueprintFixes.add("근거 점검의 \"두 규칙이 같다\" 주장을 시작 코드 실행으로 확인해 버림(시작 코드 출력이 정답과 다름): " + v.location()));
             earlyBacking = out;
             backingChecked = gate.ok();
         } catch (RuntimeException e) {
             blueprintFixes.add("사례 단계 직후 테스트 근거 점검 호출 실패(마지막 관문이 다시 본다): " + e.getMessage());
         }
+    }
+
+    /** 근거 점검 위반을 거른 결과: 남길 것, optional 사례라 경고로 낮출 것, 주장이 틀려 버린 것 */
+    record BackingFilter(List<ReviewResultDto.Violation> kept, List<ReviewResultDto.Violation> softened, List<ReviewResultDto.Violation> dropped) {}
+
+    private static final Pattern CASE_IN_LOCATION = Pattern.compile("(required|optional|sample)_\\d+");
+    /** "두 규칙의 결과가 같아 사례로 가를 수 없다" 꼴의 주장 */
+    private static final Pattern SAME_CLAIM = Pattern.compile("같(?:은|다|으므로|아|게|고)|구별|구분|가르지|가를 수 없|무관");
+
+    /**
+     * M2 위반 거르기(10차 검토 joint: 검수 모델의 계산 실수로 탈락, optional 사례의 엄격한 지적으로 탈락).
+     * (1) optional 사례에 대한 지적은 실패가 아니라 경고로 낮춘다(응시자 필수 판정에 쓰이지 않음).
+     * (2) 필수 사례에 대한 "두 규칙이 같은 값이라 못 가른다" 주장은, 시작 코드(결함 있는 규칙)가 그 사례 입력에서 정답과 다른 출력을 내면 코드로 틀렸음이 확인되므로 버린다.
+     * 검수 모델이 고칠 단계(stage)를 정해 준 위반은 건드리지 않는다.
+     * startDiffers: 사례 이름 → 시작 코드 출력이 정답(기대 출력)과 다른가
+     */
+    static BackingFilter filterBacking(List<ReviewResultDto.Violation> violations, java.util.function.Predicate<String> startDiffers) {
+        List<ReviewResultDto.Violation> kept = new ArrayList<>(), softened = new ArrayList<>(), dropped = new ArrayList<>();
+        for (var v : nz(violations)) {
+            Matcher m = CASE_IN_LOCATION.matcher(v.location() == null ? "" : v.location());
+            if (!v.mustFix() || !m.find()) {
+                kept.add(v);
+            } else if ("optional".equals(m.group(1))) {
+                softened.add(v);
+            } else if ("required".equals(m.group(1)) && (v.stage() == null || v.stage().isBlank()) && SAME_CLAIM.matcher((v.quote() == null ? "" : v.quote()) + " " + (v.fix() == null ? "" : v.fix())).find()
+                    && startDiffers.test(m.group())) {
+                dropped.add(v);
+            } else {
+                kept.add(v);
+            }
+        }
+        return new BackingFilter(kept, softened, dropped);
+    }
+
+    /** 이름의 필수 사례를 시작 코드로 돌린 출력이 정답으로 만든 기대 출력과 다른가(돌릴 수 없으면 false) */
+    private boolean startDiffersOnCase(String name) {
+        OutputCaseDto c = nz(cases).stream().filter(x -> name.equals(x.name())).findFirst().orElse(null);
+        if (c == null || c.input() == null || c.expected() == null) return false;
+        OutputCaseService.Outputs r = OutputCaseService.run(runner, code.files(), List.of(), mains.javaMain(commands()), List.of(c));
+        return r.compiled() && r.outputs().containsKey(name) && !Objects.equals(r.outputs().get(name), OutputCaseService.normalize(c.expected()));
     }
 
     /** 답 노출 문장만 고침: 설명, 요구사항, NOTES, 후속 질문에서 문장을 바꾼다(입력 형식과 공개 예시는 조립 때 코드가 붙인다) */
@@ -302,6 +356,26 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         return new DevCodeDto(FeatureCheckService.withStubs(bp.api(), classesOnly(c.files())));
     }
 
+    /** 시작 코드를 CODE 직후 다시 쓰는 최대 횟수(컴파일되지 않을 때) */
+    static final int CODE_COMPILE_REWRITES = 2;
+
+    /**
+     * 시작 코드를 쓰고 바로 생성 Main 과 컴파일해 본다(10차 검토 pickup: 명령 목록과 다른 API 를 쓴 시작 코드가 사례 단계 끝에서야 걸려 정답, 사례, 필러 단계가 헛돌았다).
+     * 컴파일되지 않으면 오류 문구와 명령 목록의 시그니처를 알려 그 자리에서 다시 쓴다(최대 CODE_COMPILE_REWRITES 번). 그래도 안 되면 뒤의 검사가 잡는다
+     */
+    private DevCodeDto writeCompilableCode(String feedback) {
+        DevCodeDto c = writeCode(feedback);
+        String main = mains.javaMain(commands());
+        for (int i = 0; i < CODE_COMPILE_REWRITES; i++) {
+            OutputCaseService.Outputs r = OutputCaseService.run(runner, c.files(), List.of(), main, List.of(new OutputCaseDto("sample_0", "", false, "", "", null, null)));
+            if (r.compiled()) break;
+            blueprintFixes.add("시작 코드가 생성한 Main 과 컴파일되지 않아 시작 코드만 다시 씀: " + r.compileProblem());
+            c = writeCode((feedback.isEmpty() ? "" : feedback + "\n\n") + "앞서 쓴 시작 코드가 생성한 Main 과 함께 컴파일되지 않았습니다: " + r.compileProblem()
+                    + ". [명령 목록]의 클래스 이름, 생성자 인자, 메서드 이름과 시그니처(정수는 long)를 그대로 지키고 다른 메서드나 생성자로 바꾸지 마세요.");
+        }
+        return c;
+    }
+
     /** 필요한 묶음에 드는 업무 자료(근거 자료)의 글자 수: 시작 코드 글자 수 범위에서 빼는 값 */
     private int neededArtifactChars(DevWritingDto w) {
         List<String> evidence = plan.artifactList().stream().filter(a -> ArtifactService.EVIDENCE.equals(a.role())).map(DevOutputBlueprintDto.Artifact::path).toList();
@@ -361,9 +435,13 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             // M3: 다른 문제가 없을 때 경계 변형 오답이 required 를 모두 통과하는지 본다. 통과하면 필수 사례 하나를 경계 정각 값으로 다시 쓴다(끝까지 남으면 마지막 검사가 잡는다)
             boundaryLeft = null;
             if (problems.isEmpty()) {
-                BoundaryMutantService.Mutant surviving = survivingMutant(current, run, main);
-                if (surviving != null && round < CASE_REWRITES) problems.put(boundaryRedoName(current), BoundaryMutantService.feedback(surviving));
-                else if (surviving != null) boundaryLeft = BoundaryMutantService.feedback(surviving);
+                List<BoundaryMutantService.Mutant> surviving = survivingMutants(current, run, main);
+                if (!surviving.isEmpty() && round < CASE_REWRITES) {
+                    // 살아남은 변형마다 (겹치지 않게) 필수 사례 하나씩 경계 값으로 다시 쓴다
+                    for (var m : surviving.stream().limit(BoundaryMutantService.MAX_FEEDBACK).toList()) {
+                        problems.put(boundaryRedoName(current, m, problems.keySet()), BoundaryMutantService.feedback(List.of(m)));
+                    }
+                } else if (!surviving.isEmpty()) boundaryLeft = BoundaryMutantService.feedback(surviving);
             }
             if (problems.isEmpty() || round == CASE_REWRITES) break;
             List<OutputCaseDto> redo = current.stream().filter(c -> problems.containsKey(c.name())).toList();
@@ -396,27 +474,62 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
                 : new GenCheckResultDto(OutputCaseService.ORDER_CHECK, false, String.join(" / ", bad) + ". 정답이 목록을 명령 목록의 order 대로 정렬해 돌려줘야 합니다");
     }
 
-    /** 경계 변형 중 required 사례를 모두 통과하는 첫 번째(없으면 null). 컴파일되지 않는 변형은 건너뛴다 */
-    private BoundaryMutantService.Mutant survivingMutant(List<OutputCaseDto> list, OutputCaseService.Outputs base, String main) {
-        String text = String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()) + "\n" + writing.notes() + "\n" + writing.artifactText();
+    /** 설명과 업무 자료 전체(경계 말과 경계 상수의 근거) */
+    private String boundaryText() {
+        return String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()) + "\n" + writing.notes() + "\n" + writing.artifactText();
+    }
+
+    /**
+     * 경계 변형 중 required 사례를 모두 통과하는 것 전부(없으면 빈 목록). 컴파일되지 않는 변형은 건너뛴다.
+     * 다른 사례(optional, sample)가 가르는 변형(진짜 경계 누락)을 앞에 둔다: 어느 사례도 못 가르는 변형은 뒤로 간다
+     */
+    private List<BoundaryMutantService.Mutant> survivingMutants(List<OutputCaseDto> list, OutputCaseService.Outputs base, String main) {
         List<OutputCaseDto> required = list.stream().filter(c -> OutputRunService.required(c.name()) && base.outputs().containsKey(c.name())).toList();
-        if (required.isEmpty()) return null;
-        for (var m : BoundaryMutantService.mutants(code.files(), answer.solution(), text)) {
+        if (required.isEmpty()) return List.of();
+        List<OutputCaseDto> others = list.stream().filter(c -> !OutputRunService.required(c.name()) && base.outputs().containsKey(c.name())).toList();
+        List<BoundaryMutantService.Mutant> proven = new ArrayList<>(), unproven = new ArrayList<>();
+        for (var m : BoundaryMutantService.mutants(code.files(), answer.solution(), boundaryText())) {
             List<FileDraft> overlay = new ArrayList<>(answer.solution());
             overlay.removeIf(f -> f != null && m.path().equals(f.path()));
             overlay.add(new FileDraft(m.path(), m.content()));
             OutputCaseService.Outputs r = OutputCaseService.run(runner, code.files(), overlay, main, required);
             if (!r.compiled()) continue;
             boolean differs = required.stream().anyMatch(c -> !Objects.equals(base.outputs().get(c.name()), r.outputs().get(c.name())));
-            if (!differs) return m;
+            if (differs) continue;
+            boolean otherDiffers = !others.isEmpty() && othersDiffer(overlay, main, others, base);
+            (otherDiffers ? proven : unproven).add(m);
         }
-        return null;
+        proven.addAll(unproven);
+        return proven;
     }
 
-    /** 경계 사례로 다시 쓸 필수 사례: 결함을 겨누는 사례 중 마지막, 없으면 마지막 required */
-    private static String boundaryRedoName(List<OutputCaseDto> list) {
-        List<OutputCaseDto> required = list.stream().filter(c -> OutputRunService.required(c.name())).toList();
-        return required.stream().filter(OutputCaseDto::targetsFlaw).reduce((a, b) -> b).orElse(required.getLast()).name();
+    private boolean othersDiffer(List<FileDraft> overlay, String main, List<OutputCaseDto> others, OutputCaseService.Outputs base) {
+        OutputCaseService.Outputs r = OutputCaseService.run(runner, code.files(), overlay, main, others);
+        return r.compiled() && others.stream().anyMatch(c -> !Objects.equals(base.outputs().get(c.name()), r.outputs().get(c.name())));
+    }
+
+    /**
+     * 경계 사례로 다시 쓸 필수 사례: 변형 줄이 속한 메서드를 (직접 또는 거쳐서) 부르는 명령을 쓰는 required 중 결함을 겨누는 마지막(없으면 그중 마지막).
+     * 그런 사례가 없으면 결함을 겨누는 사례 중 마지막, 그것도 없으면 마지막 required(10차 검토 workshop: AFFORDABLE 줄의 경계를 PAYABLE 사례를 고쳐 헛돌았다)
+     */
+    private String boundaryRedoName(List<OutputCaseDto> list, BoundaryMutantService.Mutant m, Set<String> taken) {
+        List<OutputCaseDto> all = list.stream().filter(c -> OutputRunService.required(c.name())).toList();
+        List<OutputCaseDto> free = all.stream().filter(c -> !taken.contains(c.name())).toList();
+        List<OutputCaseDto> required = free.isEmpty() ? all : free;
+        Set<String> methods = BoundaryMutantService.callers(answer.solution(), m.method());
+        Set<String> names = new java.util.HashSet<>();
+        commands().commands().forEach(c -> {
+            if (methods.contains(c.method())) names.add(c.name());
+        });
+        List<OutputCaseDto> using = required.stream().filter(c -> usesCommand(c.input(), names)).toList();
+        List<OutputCaseDto> pool = using.isEmpty() ? required : using;
+        return pool.stream().filter(OutputCaseDto::targetsFlaw).reduce((a, b) -> b).orElse(pool.getLast()).name();
+    }
+
+    /** 입력의 어느 줄이 names 의 명령으로 시작하는가 */
+    private static boolean usesCommand(String input, Set<String> names) {
+        if (input == null || names.isEmpty()) return false;
+        return input.lines().anyMatch(l -> names.contains(l.strip().split("\\s+", 2)[0]));
     }
 
     private Map<String, String> overlapProblems(List<OutputCaseDto> list) {
@@ -437,7 +550,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         sb.append("\n\n[쓸 사례]\n").append(StageCallService.json(wanted.stream().map(c -> byName.get(c.name())).filter(Objects::nonNull).toList()));
         for (var f : code.files()) sb.append("\n[시작 코드 ").append(f.path()).append("]\n").append(f.content()).append('\n');
         String forbidden = OutputQualityService.forbiddenValues(writing.description(), writing.notes() + "\n" + writing.artifactText(),
-                all.stream().filter(OutputCaseDto::sample).toList());
+                all.stream().filter(OutputCaseDto::sample).toList(), BoundaryMutantService.thresholds(code.files(), answer.solution(), boundaryText()));
         if (!forbidden.isEmpty()) sb.append('\n').append(forbidden).append('\n');
         if (!feedback.isEmpty()) sb.append("\n\n").append(feedback);
         return calls.call(Stage.CASES, OutputPromptService.CASES, sb.toString(), CaseInputDto.class);

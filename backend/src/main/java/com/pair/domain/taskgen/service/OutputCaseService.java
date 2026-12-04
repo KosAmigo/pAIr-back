@@ -627,7 +627,9 @@ final class OutputCaseService {
                     : c.output() == Output.NONE ? "부른 뒤 `-` 한 줄" : "결과를 " + outputWord(c.output()) + " 한 줄로 출력";
             out.add("- `" + usage + "`: `" + call + "` 을 부릅니다. " + effect + (argWords(c).isEmpty() ? "" : " (값: " + argWords(c) + ")"));
         }
+        List<String> joinedStrings = list.commands().stream().filter(c -> c.kind() == Kind.QUERY && c.output() == Output.STRING && c.order() != null).map(c -> "`" + c.name() + "`").toList();
         out.add("출력 형식: 조회 명령마다 한 줄을 출력합니다. 정수는 그대로, 참거짓은 true 또는 false, 여러 값은 쉼표로 잇고(A,B,C), 값이 없으면 - 입니다. "
+                + (joinedStrings.isEmpty() ? "" : String.join(", ", joinedStrings) + " 는 항목을 이은 문자열 한 줄을 그대로 출력하며, 항목을 잇는 기호(쉼표나 세미콜론 등)는 공개 예시의 출력을 따릅니다.")
                 + "날짜는 YYYY-MM-DD, 날짜와 시각은 YYYY-MM-DDTHH:MM 입니다. 명령이 오류로 끝나거나 모르는 명령이면 그 줄에 ERROR 를 출력하고 다음 명령을 계속합니다.");
         list.commands().stream().filter(c -> ordered(c) && c.order() != null && c.order().by() != null)
                 .forEach(c -> out.add(orderSentence(c)));
