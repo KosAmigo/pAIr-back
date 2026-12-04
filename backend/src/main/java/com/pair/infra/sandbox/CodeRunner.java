@@ -40,6 +40,14 @@ public interface CodeRunner {
 
     BuildResult build(Map<String, String> sources);
 
+    /**
+     * 입력 중인 코드의 컴파일 검사. {@link #build} 와 같되, 실행 자리가 바로 비어 있지 않으면 기다리지 않고
+     * {@link SandboxRunner.BusyException} 을 던져 응시자의 빌드·실행 버튼을 늦추지 않는다. 컨테이너를 쓰지 않는 실행기는 build 를 그대로 쓴다.
+     */
+    default BuildResult check(Map<String, String> sources) {
+        return build(sources);
+    }
+
     /** 이 실행기가 코드를 돌리는 환경의 언어 버전(java, python, gpp ...). 알 수 없으면 빈 맵 */
     default Map<String, String> versions() {
         return Map.of();

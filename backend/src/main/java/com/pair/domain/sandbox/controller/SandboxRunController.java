@@ -52,6 +52,14 @@ public class SandboxRunController {
         return runner.build(sources(req));
     }
 
+    /** 입력 중 컴파일 검사. 자리가 바로 비어 있지 않으면 기다리지 않고 503 */
+    @PostMapping("/check")
+    public CodeRunner.BuildResult check(@RequestHeader(value = "Authorization", required = false) String auth,
+            @RequestBody SandboxSourcesRequest req) {
+        authorize(auth);
+        return runner.check(sources(req));
+    }
+
     /** 이 샌드박스 서버 이미지의 언어 버전(java, python, gpp, junit). 앱 서버와 과제 생성기가 기대 버전과 맞는지 볼 때 쓴다 */
     @GetMapping("/version")
     public java.util.Map<String, String> version(@RequestHeader(value = "Authorization", required = false) String auth) {

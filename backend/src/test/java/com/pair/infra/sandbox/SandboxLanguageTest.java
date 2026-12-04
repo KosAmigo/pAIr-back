@@ -100,6 +100,14 @@ class SandboxLanguageTest {
     }
 
     @Test
+    void cpp_check_reportsTheSameLocationAsBuild() {
+        Map<String, String> broken = Map.of("src/shop/discount.cpp", "int f() {\n    return missing;\n}\n");
+        var d = runner.check(broken).diagnostics().getFirst();
+        assertEquals(List.of("src/shop/discount.cpp", 2L, 12L), List.of(d.file(), d.line(), d.column()));
+        assertTrue(runner.check(Map.of("src/shop/discount.cpp", "int f() { return 1; }\n")).compiled());
+    }
+
+    @Test
     void cpp_crash_isReportedAsFailure() {
         CodeRunner.RunResult r = runner.run(cpp("#include <cstdlib>\nint discounted(int) { std::abort(); }\n"));
         r.lines().forEach(System.out::println);
