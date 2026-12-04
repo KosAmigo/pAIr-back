@@ -248,10 +248,11 @@ public abstract class TaskGeneratorService<D> {
     /** 관문 1번의 실행 결과 */
     record GateRun(TaskReviewService.Gate gate, GenCheckResultDto result, List<Violation> warnings, int dropped, Map<String, Object> notes) {}
 
-    private List<GateRun> runGates(TaskReviewService reviewer, TaskGenRequest form, BlueprintDto bp, D draft) {
+    private List<GateRun> runGates(TaskReviewService reviewer, TaskGenRequest form, BlueprintDto bp, D draft, boolean backingChecked) {
         List<GateRun> out = new ArrayList<>();
         for (TaskReviewService.Gate g : TaskReviewService.gates(devTrack())) {
             if (g.check() == TaskReviewService.Check.FILLER && !props.materialGate()) continue;
+            if (g.check() == TaskReviewService.Check.BACKING && backingChecked) continue; // 사례 단계 직후에 이미 통과했다
             String input = g.check() == TaskReviewService.Check.FILLER ? TaskReviewService.fillerInput(bp, fillerTexts(draft, bp)) : checkInput(g.check(), form, bp, draft);
             if (input == null) continue;
             List<Violation> violations;
@@ -369,7 +370,7 @@ public abstract class TaskGeneratorService<D> {
             if (gated && allPassed(results)) { // 코드 검사를 통과한 뒤에만 AI 관문을 돈다(비용)
                 onStep.accept(GenStepDto.of(GenStep.GATE, STEP_REVIEW));
                 try {
-                    gates = runGates(reviewer, form, run.blueprint(), draft);
+                    gates = runGates(reviewer, form, run.blueprint(), draft, run.backingChecked());
                     round.put("gates", GenReportService.gateRecords(gates));
                 } catch (RuntimeException e) { // 관문 호출이 실패하면 과제를 버리지 않고 경고로 남긴다
                     retryError = "관문 검사 호출 실패: " + e.getMessage();
