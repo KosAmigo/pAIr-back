@@ -291,6 +291,29 @@ final class OutputQualityService {
     /** 같은 줄에서 이 거리(칸) 안의 두 글자만 차례로 본다(문의가·문의하, 신청자·신청서처럼 줄 안에서 먼 글자는 낱말 어미일 뿐) */
     private static final int SEQUENCE_GAP = 2;
 
+    // ---- 판단 지점 서술 틀(Q2): 화자가 맞았는지 자신이 없다고 말하는 문장 ----
+
+    static final String HESITATION_CHECK = "글에 화자 망설임 문장이 없음";
+    static final String HESITATION_FIX = "\"한 차례 수작업으로 안내했지만 맞았는지 확신이 없다\" 같은 화자의 망설임 문장으로 판단 지점을 열지 말고, 서로 다른 두 요청이나 기록의 차이로 다른 방식으로 쓰세요";
+    private static final Pattern HESITATION = Pattern.compile("(?:자신|확신)(?:이|은)?\\s*(?:없|서지 않)|확신하(?:지 못|기 어렵)|자신하(?:지 못|기 어렵)|맞았는지\\s*(?:모르|확신|자신)");
+
+    /** 걸린 문장(앞 40자) 목록. 판단 지점 근거 문서마다 같은 틀이 되풀이된다(8, 9차 검토: 9개 중 4개, 6개 중 2개) */
+    static List<String> hesitations(String text) {
+        List<String> out = new ArrayList<>();
+        for (String line : (text == null ? "" : text).split("\\R")) {
+            for (String sentence : line.split("(?<=[.!?。])\\s+")) {
+                if (HESITATION.matcher(sentence).find()) out.add(clip(sentence.strip()));
+            }
+        }
+        return out;
+    }
+
+    static GenCheckResultDto hesitation(String text) {
+        List<String> found = hesitations(text);
+        return found.isEmpty() ? new GenCheckResultDto(HESITATION_CHECK, true, "화자가 자신이 없다고 말하는 문장이 없습니다.")
+                : new GenCheckResultDto(HESITATION_CHECK, false, "화자 망설임 문장: " + found + ". " + HESITATION_FIX);
+    }
+
     /** 글에서 같은 이름(두 글자 이상)에 이웃한 가나다·한자음 숫자 끝글자만 붙은 낱말 묶음(회원칠, 회원팔). 낱말 어미(문의가, 문의하)는 이웃하지 않아 걸리지 않는다 */
     static List<String> badIdsInText(String text) {
         Map<String, Set<Character>> bySuffix = new LinkedHashMap<>();
