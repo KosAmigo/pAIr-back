@@ -44,6 +44,24 @@ public interface AttemptRepository extends JpaRepository<Attempt, Long> {
     @Query("select count(a) from Attempt a, com.pair.domain.exam.entity.ExamParticipant p where a.participantId = p.id and p.session.id = :sessionId")
     long countBySession(@Param("sessionId") Long sessionId);
 
+    /** 회차의 후속 질문 생성 비용: 모델별 호출 수(모델을 부른 응시 수)와 토큰 합계 */
+    @Query("""
+            select a.followupGenModel as model, count(a) as calls, coalesce(sum(a.followupGenInputTokens), 0) as inputTokens,
+                   coalesce(sum(a.followupGenOutputTokens), 0) as outputTokens
+            from Attempt a, com.pair.domain.exam.entity.ExamParticipant p
+            where a.participantId = p.id and p.session.id = :sessionId and a.followupGenModel is not null
+            group by a.followupGenModel
+            """)
+    List<FollowUpUsage> followUpUsageBySession(@Param("sessionId") Long sessionId);
+
+    @SuppressWarnings("unused")
+    interface FollowUpUsage {
+        String getModel();
+        long getCalls();
+        long getInputTokens();
+        long getOutputTokens();
+    }
+
     /** 상태별 응시 ID (서버 시작 때 채점이 끊긴 응시 찾기) */
     @Query("select a.id from Attempt a where a.status = :status order by a.id")
     List<Long> findIdsByStatus(@Param("status") com.pair.domain.attempt.dto.AttemptStateDto.Status status);
@@ -57,6 +75,11 @@ public interface AttemptRepository extends JpaRepository<Attempt, Long> {
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from Attempt a where a.id = :id")
     java.util.Optional<Attempt> findForScoring(@Param("id") Long id);
+
+    /** 후속 질문을 채우기 전에 응시 행을 잠근다(만드는 쪽과 시간 초과로 대체하는 쪽 중 먼저 온 하나만 채우게). 트랜잭션 안에서만 쓴다 */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Attempt a where a.id = :id")
+    java.util.Optional<Attempt> findForFollowUps(@Param("id") Long id);
 
     /** 여러 대상자의 응시를 한 번에 (목록 화면에서 대상자마다 따로 읽지 않도록) */
     List<Attempt> findByParticipantIdIn(Collection<Long> participantIds);

@@ -37,6 +37,7 @@ import com.pair.infra.ai.Judge;
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
 import com.pair.domain.attempt.dto.ChatTurnStateDto;
+import com.pair.domain.attempt.dto.FollowUpMetaDto;
 import com.pair.domain.question.service.QuestionService;
 import com.pair.global.config.PairProperties;
 import com.pair.domain.scoring.dto.AgentShadowDto;
@@ -755,7 +756,7 @@ public class ScoringService {
         String prefix = judgePrefix(task, judgeChecks, prefixReference);
         String body = judgeBody(task, judgeChecks, transcript(turns, a.startedAt()), files, reference,
                 a.followUpQuestions() != null && !a.followUpQuestions().isEmpty() ? a.followUpQuestions() : task.followUps(),
-                a.followUpAnswers(), eventSummary(events, a.startedAt()), additive, hiddenSummary);
+                a.followUpAnswers(), a.followUpMeta(), turns, eventSummary(events, a.startedAt()), additive, hiddenSummary);
         // 그림자 에이전트: 기존 판정과 나란히 돌리고 점수에는 쓰지 않는다. 가산식은 에이전트의 판정 방향이 달라 돌리지 않는다.
         ShadowRun shadowRun = additive ? null : startShadow(src, attemptId, opt, calls, a, task, judgeChecks, turns, events, files);
         // 두 채점 모델을 동시에 부른다. 한쪽이 실패하면 남은 한쪽으로만 판정한다.
@@ -998,7 +999,8 @@ public class ScoringService {
 
     /** 응시마다 다른 뒷부분(대화, 이벤트, 파일, 후속 답변). */
     private String judgeBody(TaskDefDto task, List<Check> checks, String transcript, Map<String, String> files, String reference,
-                             List<String> questions, List<String> answers, String events, boolean additive, String hiddenSummary) {
+                             List<String> questions, List<String> answers, List<FollowUpMetaDto> meta, List<ChatTurnStateDto> turns,
+                             String events, boolean additive, String hiddenSummary) {
         StringBuilder sb = new StringBuilder();
         sb.append("\n# 대화 기록 (응시자는 AI가 대화창에 붙여 넣은 내용만 볼 수 있다는 것을 안내받았음)\n").append(transcript).append("\n");
         sb.append("# 응시 이벤트 요약 (저장, 빌드, 테스트 실행)\n").append(events).append("\n");
@@ -1014,7 +1016,9 @@ public class ScoringService {
         sb.append("\n# 후속 질문 답변\n");
         for (int i = 0; i < questions.size(); i++) {
             String ans = answers != null && i < answers.size() ? answers.get(i) : "";
-            sb.append("후속 Q").append(i + 1).append(". ").append(questions.get(i)).append("\nA. ").append(ans.isBlank() ? "(무응답)" : ans).append("\n\n");
+            sb.append("후속 Q").append(i + 1).append(". ").append(questions.get(i)).append("\n");
+            sb.append(followUpContext(meta, i, turns));
+            sb.append("A. ").append(ans.isBlank() ? "(무응답)" : ans).append("\n\n");
         }
         sb.append("\n체크 항목마다(").append(String.join(", ", checks.stream().map(Check::code).toList()))
           .append(") code, violated, count, evidence, reason 을 채워 verdicts 배열로 답하세요.");
@@ -1022,8 +1026,28 @@ public class ScoringService {
         return sb.toString();
     }
 
+    /** 이 응시의 대화에서 뽑은 후속 질문이면 질문 종류와 가리킨 턴 원문을 판정 입력에 붙인다(F2 판정용). 고정 질문이면 빈 글 */
+    static String followUpContext(List<FollowUpMetaDto> meta, int index, List<ChatTurnStateDto> turns) {
+        if (meta == null || index >= meta.size() || !meta.get(index).generated()) return "";
+        FollowUpMetaDto m = meta.get(index);
+        StringBuilder sb = new StringBuilder("(질문 종류: ").append(switch (String.valueOf(m.kind())) {
+            case FollowUpMetaDto.DECISION -> "결정";
+            case FollowUpMetaDto.CHECK -> "확인";
+            default -> "한계";
+        }).append(")\n");
+        if (m.turn() != null && turns != null) {
+            for (ChatTurnStateDto t : turns) {
+                if (t.turn() != m.turn()) continue;
+                String text = t.text() == null ? "" : t.text();
+                sb.append("가리킨 턴 #T").append(pad(t.turn())).append(" 원문: ").append(text.length() > 1500 ? text.substring(0, 1500) + " (이하 생략)" : text).append("\n");
+                break;
+            }
+        }
+        return sb.toString();
+    }
+
     /** 채점 모델이 검증 흐름(C1, P3)과 직접 편집 흐름(J3)을 볼 수 있게 이벤트를 짧게 요약한다. */
-    static String eventSummary(List<JsonNode> events, Instant start) {
+    public static String eventSummary(List<JsonNode> events, Instant start) {
         StringBuilder sb = new StringBuilder();
         for (JsonNode e : events) {
             String type = e.path("type").asText();
@@ -1154,7 +1178,7 @@ public class ScoringService {
      * 대화 기록. 응시자 턴에 붙인 첨부는 본문에 없고 그 질문에 답한 AI 턴의 요청(request.messages 마지막 user 메시지의 &lt;attachment&gt; 블록)에만 있어서,
      * 응시자 턴 아래에 "첨부: 파일명" 줄로 적는다. 채점 모델이 무엇을 골라 붙였는지 볼 수 있게 한다.
      */
-    static String transcript(List<ChatTurnStateDto> turns, Instant start) {
+    public static String transcript(List<ChatTurnStateDto> turns, Instant start) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < turns.size(); i++) {
             ChatTurnStateDto t = turns.get(i);
