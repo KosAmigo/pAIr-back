@@ -147,6 +147,8 @@ public class ScoringService {
      * 예전처럼 8개로 고정하면 동시 채점 수를 늘려도 호출이 이 풀에서 줄을 서서 처리량이 늘지 않았다(부하 테스트 2026-11-26).
      */
     private final ExecutorService judgePool;
+    /** 가산식에서 claude 를 부르는 횟수(pair.scoring.additive.claude-calls, 기본 2) */
+    private final int additiveClaudeCalls;
     /** 채점 에이전트(그림자) 실행. 에이전트는 오래 걸려 채점 모델 호출 풀(judgePool)과 섞지 않는다 */
     private final ExecutorService agentPool = Executors.newVirtualThreadPerTaskExecutor();
     @Autowired
@@ -166,7 +168,9 @@ public class ScoringService {
                           ObjectProvider<com.pair.domain.rating.service.RatingService> ratings,
                           ReportNarrativeService narratives,
                           @Value("${pair.scoring.shutdown-wait:90s}") Duration shutdownWait,
-                          @Value("${pair.env-name:local}") String env) {
+                          @Value("${pair.env-name:local}") String env,
+                          @Value("${pair.scoring.additive.claude-calls:2}") int additiveClaudeCalls) {
+        this.additiveClaudeCalls = Math.max(1, additiveClaudeCalls);
         this.workerId = env + ":" + UUID.randomUUID().toString().substring(0, 8);
         this.narratives = narratives;
         this.queues = queues;
@@ -182,7 +186,7 @@ public class ScoringService {
         this.records = records;
         this.questions = questions;
         int parallel = props.grader() == null || props.grader().parallel() < 1 ? 4 : props.grader().parallel();
-        int judgeThreads = judgeThreads(parallel, judges);
+        int judgeThreads = judgeThreads(parallel, judges, this.additiveClaudeCalls);
         this.judgePool = Executors.newFixedThreadPool(judgeThreads, r -> {
             Thread t = new Thread(r, "judge");
             t.setDaemon(true);
@@ -218,8 +222,28 @@ public class ScoringService {
 
     /** 동시 채점 수 × 채점 1건의 모델 호출 수(모델별 calls 합). 최소 8 */
     static int judgeThreads(int parallel, List<Judge> judges) {
-        int perScoring = judges.stream().mapToInt(Judge::calls).sum();
-        return Math.max(8, parallel * Math.max(1, perScoring));
+        return judgeThreads(parallel, judges, 1);
+    }
+
+    /** 가산식은 claude 를 additiveClaudeCalls 번 부르므로, 감점식 호출 수와 가산식 호출 수 중 큰 쪽으로 잡는다 */
+    static int judgeThreads(int parallel, List<Judge> judges, int additiveClaudeCalls) {
+        int deduct = judges.stream().mapToInt(Judge::calls).sum();
+        int additive = judges.stream().mapToInt(j -> callsFor(j, true, additiveClaudeCalls)).sum();
+        return Math.max(8, parallel * Math.max(1, Math.max(deduct, additive)));
+    }
+
+    /** 채점 모델 한 개를 한 번의 채점에 부르는 횟수(반복 배수 전). 가산식은 claude 를 additiveClaudeCalls 번 부른다(claude 2 + openai 2 = 4표) */
+    static int callsFor(Judge base, boolean additive, int additiveClaudeCalls) {
+        return additive && "claude".equals(base.name()) ? Math.max(1, additiveClaudeCalls) : base.calls();
+    }
+
+    public int callsFor(Judge base, boolean additive) {
+        return callsFor(base, additive, additiveClaudeCalls);
+    }
+
+    /** 채점 방식에 따른 채점 모델별 호출 수 합 (비용 추정용) */
+    public int callsFor(String modelName, boolean additive) {
+        return judges.stream().filter(j -> j.name().equals(modelName)).mapToInt(j -> callsFor(j, additive)).sum();
     }
 
     /**
@@ -627,11 +651,19 @@ public class ScoringService {
                         d5 > 0 ? "초과" : "이내",
                         dev ? "src 코드를 고친 뒤 테스트가 전부 통과한 첫 실행" : "필수 제목을 모두 채운 첫 저장")));
 
+        // 가산식: AI에게 보낸 메시지가 거의 없고 결과 R 이 0 이면 빈 답안이라 F1, F3(결과 없는 말뿐인 점수)을 판정하지 않는다
+        int aiMessages = (int) turns.stream().filter(t -> "ai".equals(t.role()) && t.request() != null).count();
+        boolean emptyAnswer = additive && AdditiveRubricService.isEmptyAnswer(resultKnown, resultRatio, aiMessages);
         List<Check> judgeChecks = checks.stream()
                 .filter(c -> c.method() == Method.JUDGE)
                 .filter(c -> usedAi || !NEEDS_AI.contains(c.item()))
                 .filter(c -> !additive || !AdditiveRubricService.notJudged(c.code()))
+                .filter(c -> !emptyAnswer || !AdditiveRubricService.EMPTY_ANSWER_SKIPPED.contains(c.code()))
                 .toList();
+        if (emptyAnswer) {
+            checks.stream().filter(c -> AdditiveRubricService.EMPTY_ANSWER_SKIPPED.contains(c.code()))
+                    .forEach(c -> results.put(c.code(), skippedAdditive(c, "결과 없음, 작업 흔적 거의 없음")));
+        }
         if (additive) {
             checks.stream().filter(c -> AdditiveRubricService.notJudged(c.code()))
                     .forEach(c -> results.put(c.code(), notJudgedAdditive(c)));
@@ -688,7 +720,7 @@ public class ScoringService {
         int repeat = Math.max(1, opt.judgeRepeat());
         Map<String, Integer> callCounts = new LinkedHashMap<>();
         for (Judge base : judges) {
-            int n = base.calls() * repeat;
+            int n = callsFor(base, additive) * repeat;
             callCounts.put(base.model(), n);
             for (int r = 1; r <= n; r++) {
                 Judge j = n == 1 ? base : new Repeated(base, r);
@@ -735,7 +767,7 @@ public class ScoringService {
                     + (resultKnown ? "R = " + round1(resultRatio) + ", g = " + round1(g) : "결과를 객관적으로 잴 수 없어(문항이나 숨은 사례 없음) 결과 0점, g = 1")
                     + ". 항목 점수는 g(R)을 곱한 값이고 큰 감점(S)은 해당 항목에서 뺀 값(0 미만이면 0)이라 총점은 항목 점수의 합");
             notes.add("이중 채점: 판정 체크는 두 채점 모델(" + String.join(", ", judges.stream().map(Judge::model).toList())
-                    + ")을 여러 번 불러(Haiku 1번 + terra 2번 등) 호출마다 '보임'을 정한 뒤, 모든 호출이 근거와 함께 보인다고 할 때만 점수를 줌(큰 감점도 모두 해당한다고 할 때만)"
+                    + ")을 여러 번 불러(Haiku 2번 + terra 2번 = 4표) 호출마다 '보임'을 정한 뒤, 보인다고 한 표의 비율만큼 점수를 줌(큰 감점은 과반일 때만 깎음)"
                     + (repeat > 1 ? "(모델마다 " + repeat + "배로 호출)" : "") + ". 일부만 보인다고 하면 '판정 엇갈림'으로 표시하고 점수를 주지 않음");
         } else {
             notes.add("채점 기준: pAIr-docs 평가/채점_기준표.md (감점식, 총점 " + RubricService.total() + "점)");
@@ -1173,8 +1205,12 @@ public class ScoringService {
 
     /** 가산식에서 AI를 안 써서 판정하지 않은 체크: 가점 체크는 점수 없음(못 받은 점수 = 배점), 큰 감점은 없음 */
     private static CheckOutcome skippedAdditive(Check c) {
+        return skippedAdditive(c, "AI를 쓰지 않아 판정하지 않음 (과정 점수 0)");
+    }
+
+    private static CheckOutcome skippedAdditive(Check c, String reason) {
         return new CheckOutcome(c.code(), c.label(), c.method().name(), c.points(), AdditiveRubricService.isPenalty(c.code()) ? 0 : c.points(),
-                "SKIPPED", List.of(), "AI를 쓰지 않아 판정하지 않음 (과정 점수 0)");
+                "SKIPPED", List.of(), reason);
     }
 
     /** 가산식의 자동 가점 체크(보였으면 점수) */

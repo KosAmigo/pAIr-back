@@ -10,9 +10,10 @@ on:
     branches-ignore: [main]
   workflow_dispatch:
 
+# 기능 브랜치에서 실행이 쌓이면 이전 실행은 취소한다. develop·main 은 취소하지 않는다.
 concurrency:
   group: qodana-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read

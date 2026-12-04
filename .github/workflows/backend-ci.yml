@@ -9,10 +9,11 @@ on:
   workflow_dispatch:
   workflow_call:
 
-# 같은 브랜치에서 실행이 쌓이면 이전 실행은 취소한다.
+# 기능 브랜치에서 실행이 쌓이면 이전 실행은 취소한다.
+# develop·main 은 취소하지 않고 끝까지 돈다(그룹당 진행 1개 + 대기 1개, 대기 중인 것은 새 실행이 오면 건너뜀).
 concurrency:
   group: backend-ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
