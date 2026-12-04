@@ -29,7 +29,7 @@ final class BizQuestionFixService {
     static final String SYSTEM = """
             You fix question sentences of one Korean business task so that each says which company reporting standard its value belongs to. You receive the situation, standard words the documents really use, and a numbered list of question sentences with what each asks for.
             Rules:
-            - Rewrite each listed sentence so it states that the asked value is the one reported under the company's reporting standard, using one of the given standard words ("분기 보고에 기재되는 …", "공동 성과표에 기재되는 …", "월보에 기재할 …"). Keep the asked value, the unit, the period and every number exactly. Keep it 1–2 sentences.
+            - Rewrite each listed sentence so it states that the asked value is the one reported under the company's reporting standard, using one of the given standard words exactly as given (for example "<word>에 기재되는 …"). Never use a generic phrase such as "회사 보고에 기재되는" and never add a word that is not in the given list. Keep the asked value, the unit, the period and every number exactly. Keep it 1–2 sentences.
             - Never say how to calculate, in which order, which rule or which cause. Only name whose standard the value is reported under.
             - Never copy a material title or a file name into the sentence, and never name which material to use. Use only the standard words given.
             - Do not add choices, hints about the right answer, or any new fact.
@@ -52,7 +52,7 @@ final class BizQuestionFixService {
     /** 모델 입력: 상황, 기준 말 후보, 고칠 문장(문항 번호, 구할 값) */
     static String input(BlueprintDto bp, List<String> words, Map<String, String> targets) {
         StringBuilder sb = new StringBuilder("상황: ").append(bp.scenario()).append("\n[문서가 쓰는 기준 말]\n");
-        sb.append(words.isEmpty() ? "(없음: 문서의 보고, 월보, 성과표, 심사표 같은 일반 말로 쓴다)" : String.join(", ", words)).append("\n[고칠 문장]\n");
+        sb.append(String.join(", ", words)).append("\n[고칠 문장]\n");
         int i = 1;
         for (var e : targets.entrySet()) {
             var c = nz(bp.cases()).stream().filter(x -> e.getKey().equals(x.name() == null ? "" : x.name().replace(" ", ""))).findFirst().orElse(null);
@@ -66,6 +66,11 @@ final class BizQuestionFixService {
      * 문항 번호가 targets 에 없는 문항은 그대로 둔다
      */
     static BizQuestionsDto apply(BizQuestionsDto questions, BizSentenceFixDto result, Map<String, String> targets, List<String> titles) {
+        return apply(questions, result, targets, titles, null);
+    }
+
+    /** words 가 있으면 고친 문장이 그 기준 말(문서에 실제로 있는 말) 중 하나를 써야 한다. 일반 대체 문구("회사 보고에 기재되는")는 쓰지 않는다 */
+    static BizQuestionsDto apply(BizQuestionsDto questions, BizSentenceFixDto result, Map<String, String> targets, List<String> titles, List<String> words) {
         if (questions == null || result == null || result.fixes() == null) return questions;
         Map<String, String> after = new LinkedHashMap<>();
         for (var fix : result.fixes()) {
@@ -74,6 +79,7 @@ final class BizQuestionFixService {
             if (text.isEmpty() || !targets.containsValue(before)) continue;
             if (!BizNumbersService.numbers(before).equals(BizNumbersService.numbers(text))) continue;
             if (!BizFairnessService.pointsAtBasis(text)) continue;
+            if (words != null && words.stream().noneMatch(text::contains)) continue;
             if (titles.stream().anyMatch(t -> t.length() >= 3 && text.contains(t) && !before.contains(t))) continue;
             after.put(before, text);
         }
@@ -85,11 +91,15 @@ final class BizQuestionFixService {
         return new BizQuestionsDto(out);
     }
 
-    /** 보고 기준을 가리키지 않는 함정 문항 번호 → 문장 */
+    /** 문항 문장이 이미 기준이 되는 달, 시점을 말하는가("9월 출장", "9월 지급"): 거기에 보고 기준 말을 끼우면 다른 읽기가 열린다 */
+    private static final Pattern CLOSED_BASIS = Pattern.compile("\\d+\\s*월\\s*(?:출장|지급|신청|접수|결제|주문|승인|완료|사용|이용)");
+
+    /** 함정에 걸린 문항(caughtBy, 기본 해석 값이 정답과 다름) 중 보고 기준을 가리키지 않고 기준이 닫혀 있지도 않은 문항 번호 → 문장 */
     static Map<String, String> targets(BlueprintDto bp, String formTrap, BizQuestionsDto questions) {
         Map<String, String> out = new LinkedHashMap<>();
-        for (String id : BizFairnessService.reportBasisMissing(bp, formTrap, questions)) {
+        for (String id : BizFairnessService.reportBasisMissingCaught(bp, formTrap, questions)) {
             nz(questions.questions()).stream().filter(q -> q != null && id.equalsIgnoreCase(String.valueOf(q.id()).replace(" ", ""))).findFirst()
+                    .filter(q -> !CLOSED_BASIS.matcher(q.content()).find())
                     .ifPresent(q -> out.put(id, q.content().strip()));
         }
         return out;
@@ -102,12 +112,13 @@ final class BizQuestionFixService {
         for (var d : nz(bp.docs())) if (seen.add(d.path())) titles.add(BizCheckService.titleOf(d.path()));
         for (var f : nz(bp.fillers())) if (seen.add(f.path())) titles.add(BizCheckService.titleOf(f.path()));
         List<String> words = standardWords(visibleText, titles);
+        if (words.isEmpty()) return questions; // 문서에 기준 말이 없으면 일반 말로 대체하지 않고 고치지 않는다
         BizQuestionsDto cur = questions;
         for (int i = 0; i < TRIES; i++) {
             Map<String, String> t = targets(bp, formTrap, cur);
             if (t.isEmpty()) break;
             BizSentenceFixDto r = calls.call(stage, SYSTEM, input(bp, words, t), BizSentenceFixDto.class);
-            cur = apply(cur, r, t, titles);
+            cur = apply(cur, r, t, titles, words);
         }
         return cur;
     }

@@ -30,6 +30,8 @@ final class MaterialGateService {
     static final double PLAIN_MAX_RATIO = 2.0;
     /** 단계 4' 가 노리는 자료 전체(한도의 1.7배): 1.5배 선에 아슬아슬하게 걸리지 않게 여유를 둔다 */
     static final double TOTAL_TARGET_RATIO = 1.7;
+    /** 비개발 필러를 쓸 때의 목표(1.9배): 쓰고 나면 하한 1.5배에 58자, 511자 모자라 attempt 를 통째로 쓰던 일이 있었다(8차 338, 336). 종류 상한 안에서만 늘어난다 */
+    static final double FILLER_TARGET_RATIO = 1.9;
 
     private MaterialGateService() {}
 

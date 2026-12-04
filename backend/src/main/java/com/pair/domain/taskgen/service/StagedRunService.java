@@ -140,11 +140,16 @@ abstract class StagedRunService<D> implements Run<D> {
         Map<String, String> targets = GateSentenceFixService.targets(failed, StageRouteService.blueprintSentences(bp));
         if (targets.isEmpty()) return null;
         var result = calls.call(Stage.WRITING, "LEAKFIX", GateSentenceFixService.SYSTEM, GateSentenceFixService.input(targets), BizSentenceFixDto.class);
-        Map<String, String> fixes = GateSentenceFixService.accepted(targets, result);
+        Map<String, String> fixes = GateSentenceFixService.accepted(targets, result, keepBasisWords());
         if (fixes.isEmpty()) return null;
         D fixed = replaceSentences(fixes);
         if (fixed != null) blueprintFixes.add("답 노출 문장 " + fixes.size() + "개만 고침(단계는 다시 만들지 않음)");
         return fixed;
+    }
+
+    /** 답 노출 문장 고침이 보고 기준 말을 지우지 못하게 하는가(비개발) */
+    boolean keepBasisWords() {
+        return false;
     }
 
     /** 글 단계 결과에서 문장(before → after)을 바꾸고 Draft 와 검사를 새로 만든다. 바뀐 곳이 없으면 null. 기본은 지원 안 함 */

@@ -115,7 +115,64 @@ final class BizFairnessService {
         return out;
     }
 
-    private static final Set<String> NAME_STOP = Set.of("보고서", "회의록", "메일", "공문", "수치표", "대장", "자료", "명세", "정산", "결과", "요약", "내역", "문서", "기록", "현황");
+    /**
+     * 자동 재작성 대상: 함정에 실제로 걸린(caughtBy) 문항이면서 그 답이 함정의 기본 해석 값과 다른 문항만.
+     * 함정 설명 낱말을 쓰거나 흔한 오답만 같은 문항은 뺀다(8차 308: 출장월 기준 문항에 "월보에 기재할"을 끼워 지급월로도 읽혔다)
+     */
+    static List<String> reportBasisMissingCaught(BlueprintDto bp, String formTrap, BizQuestionsDto questions) {
+        Set<String> caught = new LinkedHashSet<>();
+        for (var f : nz(bp.flaws())) {
+            if (f.wrongAnswer() == null || f.wrongAnswer().isBlank()) continue;
+            Matcher q = Q_NUM.matcher(f.caughtBy() == null ? "" : f.caughtBy());
+            while (q.find()) {
+                String id = "Q" + q.group(1);
+                var c = caseOf(bp, id);
+                if (c != null && !GenTextService.norm(c.expected()).equals(GenTextService.norm(f.wrongAnswer()))) caught.add(id);
+            }
+        }
+        return reportBasisMissing(bp, formTrap, questions).stream().filter(id -> caught.stream().anyMatch(c -> c.equalsIgnoreCase(id))).toList();
+    }
+
+    private static final Pattern KEY_METHOD_WORD = Pattern.compile("산출|계산\\s*방식|계산법|산식|규칙|평균|가중|정해지지|하나로");
+
+    /**
+     * 지난 값 대조형 함정(pastResult, altPastResult, altRule 이 있고 pastResult 숫자가 필요한 문서에 있으며 altPastResult 와 다름)이 있으면
+     * 규칙은 지난 값으로 하나로 정해진다. 그 경우 정답 키 점검이 "산출 방식이 자료에 없다"고 내는 M2 위반은 버린다(8차 regional-appointment: 답 노출 점검과 반대로 요구해 교착)
+     */
+    static boolean settledByPastValue(BlueprintDto bp, List<BizDraftDto.DocDraft> docs) {
+        return !settledFlaws(bp, docs).isEmpty();
+    }
+
+    static List<String> settledFlaws(BlueprintDto bp, List<BizDraftDto.DocDraft> docs) {
+        Set<String> inDocs = new LinkedHashSet<>();
+        for (var d : nz(docs)) {
+            if (!nz(bp.neededFiles()).contains(d.path())) continue;
+            for (String p : nz(d.pages())) inDocs.addAll(BizNumbersService.numbers(PdfMarkdownService.plain(p)));
+        }
+        List<String> out = new ArrayList<>();
+        for (var f : nz(bp.flaws())) {
+            if (blankText(f.pastResult()) || blankText(f.altPastResult()) || blankText(f.altRule())) continue;
+            Set<String> want = BizNumbersService.numbers(f.pastResult());
+            if (want.isEmpty() || want.stream().noneMatch(inDocs::contains) || want.equals(BizNumbersService.numbers(f.altPastResult()))) continue;
+            out.add("- " + f.what() + " | 지난 값 " + f.pastResult() + " (정답 규칙), 다른 규칙(" + f.altRule() + ")이면 " + f.altPastResult() + ": 자료의 지난 값과 맞는 규칙은 하나뿐");
+        }
+        return out;
+    }
+
+    private static boolean blankText(String s) {
+        return s == null || s.isBlank();
+    }
+
+    /** 정답 키 점검 위반 중 지난 값으로 이미 정해진 계산 규칙을 문제 삼는 M2 위반인가 */
+    static boolean keyViolationSettled(com.pair.domain.taskgen.dto.ReviewResultDto.Violation v) {
+        if (v == null || v.item() == null || !v.item().strip().equalsIgnoreCase("M2")) return false;
+        String stage = v.stage() == null ? "" : v.stage().strip().toUpperCase();
+        String text = (v.quote() == null ? "" : v.quote()) + " " + (v.fix() == null ? "" : v.fix());
+        if (stage.equals("ANSWER") || stage.equals("QUESTIONS") || text.contains("단위") || text.contains("판단 지점")) return false;
+        return KEY_METHOD_WORD.matcher(text).find();
+    }
+
+    private static final Set<String> NAME_STOP =Set.of("보고서", "회의록", "메일", "공문", "수치표", "대장", "자료", "명세", "정산", "결과", "요약", "내역", "문서", "기록", "현황");
     private static final String[][] KO_MONTHS = {{"십이월", "12월"}, {"십일월", "11월"}, {"시월", "10월"}, {"십월", "10월"}, {"구월", "9월"}, {"팔월", "8월"}, {"칠월", "7월"},
             {"유월", "6월"}, {"육월", "6월"}, {"오월", "5월"}, {"사월", "4월"}, {"삼월", "3월"}, {"이월", "2월"}, {"일월", "1월"}};
 

@@ -210,6 +210,11 @@ public abstract class TaskGeneratorService<D> {
         return null;
     }
 
+    /** 정답 키 점검 위반에서 버릴 것을 거른다(직군별). 기본은 그대로 */
+    protected List<Violation> keyViolations(BlueprintDto bp, D draft, List<Violation> violations) {
+        return violations;
+    }
+
     /** 관문 검사(답 노출·정답 키·테스트 근거·다른 풀이)를 하는 직군인가. false 면 코드 검사만 한다 */
     protected boolean reviewable() {
         return false;
@@ -264,8 +269,8 @@ public abstract class TaskGeneratorService<D> {
                 notes = x.notes();
             } else {
                 TaskReviewService.Findings f = reviewer.run(g.check(), g.stage(), input);
-                violations = f.violations();
-                dropped = f.dropped();
+                violations = g.check() == TaskReviewService.Check.ANSWER_KEY ? keyViolations(bp, draft, f.violations()) : f.violations();
+                dropped = f.dropped() + f.violations().size() - violations.size();
             }
             GateRun run = new GateRun(g, TaskReviewService.result(g, violations), violations.stream().filter(v -> !v.mustFix()).toList(), dropped, notes);
             out.add(run);

@@ -49,20 +49,20 @@ class BizReview7Test {
     @DisplayName("문장 고침은 숫자가 같고 자료 이름을 새로 넣지 않고 보고 기준을 가리킬 때만 받는다")
     void applyKeepsOnlySafeRewrites() {
         BlueprintDto bp = farm(List.of(), List.of());
-        String old1 = "이번 분기 판매실적이 기준을 충족하는 권역은 몇 개입니까?";
-        var q = questions(old1, "공동 성과표에 기재되는 전체 판매실적은 목표보다 몇 원 부족합니까?", "배송상자 예산은 몇 원 부족합니까?");
+        String old2 = "이번 분기 전체 판매실적은 목표보다 몇 원 부족합니까?";
+        var q = questions("공동 성과표에 기재되는 판매실적이 기준을 충족하는 권역은 몇 개입니까?", old2, "배송상자 예산은 몇 원 부족합니까?");
         Map<String, String> targets = BizQuestionFixService.targets(bp, TRAP, q);
-        assertThat(targets).containsOnlyKeys("Q1");
+        assertThat(targets).containsOnlyKeys("Q2");
         List<String> titles = List.of("공동 성과표 보고서");
-        String fixed = "분기 보고에 기재되는 이번 분기 판매실적이 기준을 충족하는 권역은 몇 개입니까?";
-        var ok = BizQuestionFixService.apply(q, new BizSentenceFixDto(List.of(new BizSentenceFixDto.Fix(old1, fixed))), targets, titles);
-        assertThat(ok.questions().getFirst().content()).isEqualTo(fixed);
-        assertThat(ok.questions().get(1)).isEqualTo(q.questions().get(1));
+        String fixed = "분기 보고에 기재되는 이번 분기 전체 판매실적은 목표보다 몇 원 부족합니까?";
+        var ok = BizQuestionFixService.apply(q, new BizSentenceFixDto(List.of(new BizSentenceFixDto.Fix(old2, fixed))), targets, titles);
+        assertThat(ok.questions().get(1).content()).isEqualTo(fixed);
+        assertThat(ok.questions().getFirst()).isEqualTo(q.questions().getFirst());
         assertThat(BizFairnessService.reportBasisMissing(bp, TRAP, ok)).isEmpty();
         // 숫자가 바뀜, 자료 이름을 넣음, 보고 기준을 안 가리킴: 원문 그대로
-        for (String bad : List.of("분기 보고에 기재되는 판매실적이 기준을 충족하는 권역은 3개입니까?", "공동 성과표 보고서의 판매실적이 기준을 충족하는 권역은 몇 개입니까?", "이번 분기 판매실적을 충족하는 권역은 몇 개입니까?")) {
-            var same = BizQuestionFixService.apply(q, new BizSentenceFixDto(List.of(new BizSentenceFixDto.Fix(old1, bad))), targets, titles);
-            assertThat(same.questions().getFirst().content()).isEqualTo(old1);
+        for (String bad : List.of("분기 보고에 기재되는 전체 판매실적은 목표보다 3원 부족합니까?", "공동 성과표 보고서의 전체 판매실적은 목표보다 몇 원 부족합니까?", "이번 분기 전체 판매실적은 목표 대비 몇 원 부족합니까?")) {
+            var same = BizQuestionFixService.apply(q, new BizSentenceFixDto(List.of(new BizSentenceFixDto.Fix(old2, bad))), targets, titles);
+            assertThat(same.questions().get(1).content()).isEqualTo(old2);
         }
     }
 

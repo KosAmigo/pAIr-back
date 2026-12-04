@@ -43,6 +43,8 @@ final class RegenBudgetService {
     /** 직전 시도의 실패 서명(검사 이름 + 설명)과, 같은 실패가 연달아 나온 시도 수(첫 실패 포함) */
     private Set<String> lastFailures = Set.of();
     private int sameStreak;
+    static final int KEY_GATE_FAIL_STOP = 3;
+    private int keyGateFails;
     private String sameFailDetail;
 
     /**
@@ -171,6 +173,13 @@ final class RegenBudgetService {
         sameStreak = same ? sameStreak + 1 : 1;
         lastFailures = now;
         int limit = props.sameFailStop();
+        // 정답 키 점검이 시도 3번에서 실패하면(사이에 다른 검사가 끼어도) 답 노출 점검과 번갈아 반대로 요구하는 교착으로 보고 멈춘다(8차 regional-appointment)
+        if (failed.stream().anyMatch(c -> TaskPipelineService.KEY_GATE.equals(c.name()))) keyGateFails++;
+        if (limit != 0 && keyGateFails >= KEY_GATE_FAIL_STOP) {
+            sameFailDetail = "정답 키 점검이 시도 " + keyGateFails + "번 실패해 남은 시도를 쓰지 않음: "
+                    + failed.stream().map(c -> c.name() + ": " + TaskGeneratorService.clip(c.detail())).collect(Collectors.joining(" / "));
+            return true;
+        }
         if (limit == 0 || sameStreak < limit) return false;
         sameFailDetail = "시도 " + sameStreak + "번 연달아 같은 이유로 실패해 남은 시도를 쓰지 않음: "
                 + failed.stream().map(c -> c.name() + ": " + TaskGeneratorService.clip(c.detail())).collect(Collectors.joining(" / "));
