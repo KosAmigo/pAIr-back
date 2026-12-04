@@ -2,6 +2,7 @@ plugins {
     id 'java'
     id 'org.springframework.boot' version '3.5.8'
     id 'io.spring.dependency-management' version '1.1.7'
+    id 'jacoco'
 }
 
 group = 'com.pair'
@@ -102,7 +103,26 @@ tasks.withType(Test).configureEach {
     environment 'PAIR_RUN_MODE', 'local'
 }
 
+// 커버리지(jacoco)는 -Pcoverage 일 때만 잰다. 에이전트가 붙어 테스트가 느려지고 로컬 build 는 빨라야 해서, CI 가 켠다
+// (./gradlew build -PfullTest -Pcoverage). 리포트: build/reports/jacoco/test/ (html, jacocoTestReport.xml). 기준 미달로 실패시키지는 않는다.
+def measureCoverage = project.hasProperty('coverage') // 설정 단계에서 정한다(설정 캐시는 실행 때 project 를 읽지 못한다)
+jacoco {
+    toolVersion = '0.8.13'
+}
+tasks.withType(Test).configureEach {
+    jacoco { enabled = measureCoverage }
+}
+tasks.named('jacocoTestReport') {
+    onlyIf { measureCoverage }
+    reports {
+        xml.required = true
+        html.required = true
+        csv.required = false
+    }
+}
+
 tasks.named('test') {
+    finalizedBy tasks.named('jacocoTestReport')
     if (runAllTests) {
         useJUnitPlatform()
     } else {
