@@ -33,6 +33,12 @@ public class ReportNarrativeService {
 
     public record EvaluationOutput(List<String> strengths, List<String> risks, List<StrengthLine> byCompetency) {}
 
+    /** 코칭 문장 출력 한도. 2500 은 가산식 리포트(항목 6개, 체크 많음)에서 JSON 이 중간에 끊겨 문장이 비었다 */
+    static final int COACH_MAX_TOKENS = 6000;
+
+    /** 역량별 평가 문장 출력 한도. 1200 은 6개 역량 JSON 이 중간에 끊겼다 */
+    static final int EVALUATION_MAX_TOKENS = 3000;
+
     static final String COACH_SYSTEM = """
             당신은 AI 활용 역량 평가 결과를 응시자 본인에게 알려 주는 코치입니다.
             입력으로 받은 채점 결과만 보고, 역량(key)마다 아래 칸을 JSON 으로 만드세요. 입력에 나온 역량 key 를 모두 한 번씩 씁니다.
@@ -97,7 +103,7 @@ public class ReportNarrativeService {
         Set<String> keys = items.stream().map(ItemResult::key).collect(Collectors.toSet());
         String input = buildInput(report);
         NarrativeGuardService.Checked<CoachOutput> checked = NarrativeGuardService.generate(models, model, ReportFactsService.facts(report),
-                extra -> models.json(model, COACH_SYSTEM, null, input + extra, CoachOutput.class, 2500, null, ModelClient.CacheHint.OFF),
+                extra -> models.json(model, COACH_SYSTEM, null, input + extra, CoachOutput.class, COACH_MAX_TOKENS, null, ModelClient.CacheHint.OFF),
                 out -> coachingSentences(coachingText(out, keys)));
         Map<String, Object> text = coachingText(checked.result().value(), keys);
         List<String> dropped = dropContradicted(text, checked.remaining());
@@ -187,7 +193,7 @@ public class ReportNarrativeService {
         Set<String> keys = ((List<ItemResult>) report.get("items")).stream().map(ItemResult::key).collect(Collectors.toSet());
         String input = buildInput(report);
         NarrativeGuardService.Checked<EvaluationOutput> checked = NarrativeGuardService.generate(models, model, ReportFactsService.facts(report),
-                extra -> models.json(model, EVALUATION_SYSTEM, null, input + extra, EvaluationOutput.class, 1200, null, ModelClient.CacheHint.OFF),
+                extra -> models.json(model, EVALUATION_SYSTEM, null, input + extra, EvaluationOutput.class, EVALUATION_MAX_TOKENS, null, ModelClient.CacheHint.OFF),
                 out -> evaluationSentences(evaluationText(out, keys)));
         if (checked.result().value() == null) return;
         Map<String, Object> text = evaluationText(checked.result().value(), keys);

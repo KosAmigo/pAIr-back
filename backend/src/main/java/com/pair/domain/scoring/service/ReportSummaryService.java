@@ -21,6 +21,9 @@ public class ReportSummaryService {
 
     public record SummaryOutput(String strength, String weakness, String next) {}
 
+    /** 요약 출력 한도. 600 은 Haiku 가 한도를 다 써 빈 응답이 온 적이 있다 */
+    static final int SUMMARY_MAX_TOKENS = 1500;
+
     static final String SYSTEM = """
             당신은 AI 활용 역량 평가 결과를 응시자에게 알려 주는 안내자입니다.
             입력으로 받은 채점 결과만 보고, 응시자에게 말하듯 3문장 요약을 JSON으로 만드세요.
@@ -55,7 +58,7 @@ public class ReportSummaryService {
         try {
             String user = buildInput(report);
             NarrativeGuardService.Checked<SummaryOutput> checked = NarrativeGuardService.generate(models, model, ReportFactsService.facts(report),
-                    extra -> models.json(model, SYSTEM, null, user + extra, SummaryOutput.class, 600, null, ModelClient.CacheHint.OFF),
+                    extra -> models.json(model, SYSTEM, null, user + extra, SummaryOutput.class, SUMMARY_MAX_TOKENS, null, ModelClient.CacheHint.OFF),
                     ReportSummaryService::sentences);
             SummaryOutput s = checked.result().value();
             if (s == null || blank(s.strength()) || blank(s.weakness()) || blank(s.next())) {
