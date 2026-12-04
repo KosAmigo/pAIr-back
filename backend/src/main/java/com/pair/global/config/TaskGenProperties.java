@@ -1,5 +1,6 @@
 package com.pair.global.config;
 
+import com.pair.infra.ai.TokenUsage;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -172,13 +173,17 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
      * 호출 1번의 비용($). 가격을 모르는 모델은 0. cachedInputTokens(읽기, 캐시 가격)와 cacheWriteTokens(쓰기, 입력 가격의 1.25배)는
      * inputTokens 에 포함된 값
      */
-    public double cost(String model, long inputTokens, long outputTokens, long cachedInputTokens, long cacheWriteTokens) {
+    public double cost(String model, TokenUsage usage) {
         Price p = pricing.get(model);
         if (p == null) return 0;
-        long cached = Math.clamp(cachedInputTokens, 0, inputTokens);
-        long written = Math.clamp(cacheWriteTokens, 0, inputTokens - cached);
-        return ((inputTokens - cached - written) * p.input() + cached * p.cachedInputPrice() + written * p.input() * CACHE_WRITE_FACTOR
-                + outputTokens * p.output()) / 1_000_000.0;
+        long cached = Math.clamp(usage.cachedInput(), 0, usage.input());
+        long written = Math.clamp(usage.cacheWrite(), 0, usage.input() - cached);
+        return ((usage.input() - cached - written) * p.input() + cached * p.cachedInputPrice() + written * p.input() * CACHE_WRITE_FACTOR
+                + usage.output() * p.output()) / 1_000_000.0;
+    }
+
+    public double cost(String model, long inputTokens, long outputTokens, long cachedInputTokens, long cacheWriteTokens) {
+        return cost(model, new TokenUsage(inputTokens, outputTokens, cachedInputTokens, cacheWriteTokens));
     }
 
     public double cost(String model, long inputTokens, long outputTokens, long cachedInputTokens) {
