@@ -107,6 +107,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         if (st.contains(Stage.BLUEPRINT)) {
             onStep.accept(GenStepDto.of(GenStep.BLUEPRINT, TaskPipelineService.STEP_BLUEPRINT));
             bp = blueprint(p == null ? "" : StageRouteService.feedback(p.all()));
+            filler = null; // 설계도가 바뀌었으니 앞 시도의 필러는 낡았다(근거 점검에 걸려 필러를 건너뛰어도 낡은 필러가 저장되거나 총량 검사에 쓰이지 않게)
         }
         if (st.contains(Stage.WRITING)) {
             onStep.accept(GenStepDto.of(GenStep.WRITING, TaskPipelineService.STEP_WRITING));
