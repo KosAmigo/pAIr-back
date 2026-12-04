@@ -94,7 +94,7 @@ final class BizLengthService {
         Map<String, Integer> out = new LinkedHashMap<>();
         List<BlueprintDto.Filler> fillers = nz(bp.fillers());
         if (fillers.isEmpty()) return out;
-        int rest = (int) Math.ceil(ctx * MaterialGateService.TOTAL_TARGET_RATIO) - fixed;
+        int rest = (int) Math.ceil(ctx * MaterialGateService.FILLER_TARGET_RATIO) - fixed;
         Map<String, Integer> ratioCap = new LinkedHashMap<>();
         for (var f : fillers) {
             double r = f.confusingFlag() ? MaterialGateService.LIKE_RATIO : MaterialGateService.PLAIN_MAX_RATIO;

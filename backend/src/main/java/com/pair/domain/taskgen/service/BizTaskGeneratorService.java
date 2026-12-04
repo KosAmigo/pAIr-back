@@ -211,6 +211,13 @@ public class BizTaskGeneratorService extends TaskGeneratorService<BizDraftDto> {
     }
 
     @Override
+    protected List<com.pair.domain.taskgen.dto.ReviewResultDto.Violation> keyViolations(com.pair.domain.taskgen.dto.BlueprintDto bp, BizDraftDto draft,
+            List<com.pair.domain.taskgen.dto.ReviewResultDto.Violation> violations) {
+        if (bp == null || draft == null || !BizFairnessService.settledByPastValue(bp, draft.documents())) return violations;
+        return violations.stream().filter(v -> !BizFairnessService.keyViolationSettled(v)).toList();
+    }
+
+    @Override
     String checkInput(TaskReviewService.Check check, TaskGenRequest form, com.pair.domain.taskgen.dto.BlueprintDto bp, BizDraftDto draft) {
         return TaskReviewService.bizInput(check, form, bp, draft);
     }

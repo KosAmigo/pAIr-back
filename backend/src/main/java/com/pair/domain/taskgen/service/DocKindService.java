@@ -352,7 +352,7 @@ public final class DocKindService {
 
     private static final Pattern BARE_DATE = Pattern.compile("(?<![\\d-])(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])(?![\\d-])");
     private static final Pattern MONTH_ONLY = Pattern.compile("(?<![\\d-])(1[0-2]|[1-9])월(?!\\s*\\d)");
-    private static final Pattern FUTURE_WORD = Pattern.compile("예정|계획|기한|마감|까지|다음|차기|이후|향후|목표|배정|편성|부터|신청|제출|개선|도입|착수|시행|추진");
+    private static final Pattern FUTURE_WORD = Pattern.compile("예정|계획|기한|다음|차기|향후|편성|착수|추진"); // 마감, 목표, 배정, 제출, 신청, 까지, 부터는 지난 사실 문장에도 흔해 뺐다(8차 306, 310)
 
     /** 코드가 정한 날짜가 본문 사건 날짜보다 앞서면 본문의 가장 늦은 날짜로 올린다 */
     private static String notBeforeBody(String scheduled, String bodyLatest) {

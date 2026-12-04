@@ -234,6 +234,11 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             return draft;
         }
 
+        @Override
+        boolean keepBasisWords() {
+            return true;
+        }
+
         /** 답 노출 문장만 고침: 설명, 요구사항, 문서 쪽 글, 후속 질문, 문항 문구에서 문장을 바꾼다 */
         @Override
         BizDraftDto replaceSentences(Map<String, String> fixes) {

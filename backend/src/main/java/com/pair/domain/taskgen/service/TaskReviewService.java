@@ -293,6 +293,10 @@ final class TaskReviewService {
             }
             case ANSWER_KEY -> {
                 sb.append("[함정(설계도, 출제자만 아는 정보. 아래 \"함정 예외\" 참고)]\n").append(flawsDetailed(bp));
+                if (bp != null) {
+                    List<String> settled = BizFairnessService.settledFlaws(bp, d.documents());
+                    if (!settled.isEmpty()) sb.append("[지난 값으로 규칙이 정해진 함정]\n").append(String.join("\n", settled)).append('\n');
+                }
                 sb.append("[판단 지점(설계도)]\n").append(StageCallService.json(bp == null ? List.of() : bp.judgments())).append('\n');
                 sb.append("[설계도 사례(기대 결과)]\n").append(StageCallService.json(bp == null ? List.of() : bp.cases())).append('\n');
                 sb.append(questions(d, true));
