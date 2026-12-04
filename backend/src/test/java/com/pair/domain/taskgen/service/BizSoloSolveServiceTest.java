@@ -123,6 +123,24 @@ class BizSoloSolveServiceTest {
     }
 
     @Test
+    @DisplayName("지난 값 대조형 함정(B7~B11)의 함정 통함은 실패가 아닌 참고(info)로, 다른 유형(B2 등)은 그대로 실패")
+    void trapDodgedInfoForPastValueTraps() {
+        BizDraftDto d = BizFixtures.good("biz-solo");
+        var dodged = BizSoloSolveService.trapDodged(d, List.of("1", "2", "21080", "2000"));
+        for (String code : List.of("B7", "B8", "B9", "B10", "B11")) {
+            var info = BizSoloSolveService.dodgedLevel(dodged, "[" + code + " 유형] 함정");
+            assertThat(info.ok()).isTrue();
+            assertThat(info.level()).isEqualTo(com.pair.domain.taskgen.dto.GenCheckResultDto.INFO);
+            assertThat(info.needsRegeneration()).isFalse();
+            assertThat(info.name()).isEqualTo(BizSoloSolveService.TRAP_DODGED_NAME);
+        }
+        var same = BizSoloSolveService.dodgedLevel(dodged, "[B2 합산 기준] 단순평균");
+        assertThat(same).isSameAs(dodged);
+        assertThat(same.needsRegeneration()).isTrue();
+        assertThat(BizSoloSolveService.dodgedLevel(null, "[B9 실적 정의] x")).isNull();
+    }
+
+    @Test
     @DisplayName("(b) 결론 객관식은 보기가 trap 결론 문구와 같으면 함정 문항이다: 단답형은 맞혀도 결론을 틀리면 ok")
     void conclusionQuestionMissed() {
         ai.script.add(answers("1", "2", "21080", "2000"));

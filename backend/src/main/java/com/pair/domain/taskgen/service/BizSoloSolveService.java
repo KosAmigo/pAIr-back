@@ -229,6 +229,18 @@ public class BizSoloSolveService {
         return new GenCheckResultDto(TRAP_DODGED_NAME, false, String.join(" / ", fixes)).withStages("BLUEPRINT");
     }
 
+    /** 지난 값을 자료와 대조해 규칙을 가르는 함정 유형(경계 B7, 순서 B8, 실적 정의 B9, 집계 기준 B10, 단수 처리 B11) */
+    private static final java.util.Set<String> PAST_VALUE_TRAPS = java.util.Set.of("B7", "B8", "B9", "B10", "B11");
+
+    /**
+     * 지난 값 대조형 함정은 지난 값이 문서에 꼭 있어야 해서(M1) 필요한 자료로 풀면 정직한 풀이도 규칙을 알아낸다. 고쳐도 계속 걸려 재시도만 낳으므로
+     * 이 유형은 실패(설계도 부분 수정) 대신 참고 정보로 낮춘다. 함정이 통하는지는 AI 단독 풀이(파일 고르기)가 계속 본다. 다른 유형은 그대로 둔다
+     */
+    static GenCheckResultDto dodgedLevel(GenCheckResultDto dodged, String formTrap) {
+        if (dodged == null || !PAST_VALUE_TRAPS.contains(BizFairnessService.trapCode(formTrap))) return dodged;
+        return new GenCheckResultDto(dodged.name(), true, "참고(지난 값 대조형 함정이라 실패로 보지 않음): " + dodged.detail(), GenCheckResultDto.INFO);
+    }
+
     public Result runNeeded(BizDraftDto needed) {
         return answer(needed, SoloLimitService.attach(materials(needed), null), "필요한 자료만 모두 붙임. ", NEEDED_NAME, 0, 0);
     }
