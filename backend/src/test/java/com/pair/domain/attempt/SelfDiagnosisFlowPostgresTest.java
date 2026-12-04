@@ -38,13 +38,13 @@ import com.pair.infra.ai.FakeAiTestConfig;
  * 시작 → AI 대화 3번 → 제출 → 후속 질문 생성과 답 → 가산식 채점(check_results, judge_verdicts 저장) → 리포트 조회.
  * H2 와 가짜 응답만 쓰는 기존 테스트가 못 잡던, 운영 스키마에서만 터지는 저장 오류(예: check_results.status CHECK, V63)를 잡는다.
  * 과제는 Flyway(V3, V9)가 넣는 비개발 자가진단 과제 pricing-plan 을 쓴다(코드 실행 샌드박스가 필요 없다).
- * PAIR_PG_TEST_URL 이 있을 때만 돌고, 빈 로컬 DB 에 마이그레이션을 새로 적용한다.
+ * PAIR_E2E_PG_URL 이 있을 때만 돌고(CI 는 서비스 컨테이너가 채운다), 빈 DB 에 마이그레이션을 새로 적용한다.
  *   docker run -d -p 55432:5432 -e POSTGRES_PASSWORD=verify -e POSTGRES_DB=pair pgvector/pgvector:pg16
- *   PAIR_PG_TEST_URL=jdbc:postgresql://localhost:55432/pair PAIR_PG_TEST_PASSWORD=verify sh gradlew test --tests '*SelfDiagnosisFlowPostgresTest'
+ *   PAIR_E2E_PG_URL=jdbc:postgresql://localhost:55432/pair PAIR_E2E_PG_PASSWORD=verify sh gradlew test --tests '*SelfDiagnosisFlowPostgresTest'
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(FakeAiTestConfig.class)
-@EnabledIfEnvironmentVariable(named = "PAIR_PG_TEST_URL", matches = ".+")
+@EnabledIfEnvironmentVariable(named = "PAIR_E2E_PG_URL", matches = ".+")
 @Tag("slow")
 class SelfDiagnosisFlowPostgresTest {
 
@@ -56,9 +56,9 @@ class SelfDiagnosisFlowPostgresTest {
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         r.add("pair.data-dir", () -> dataDir.toString());
-        r.add("spring.datasource.url", () -> System.getenv("PAIR_PG_TEST_URL"));
-        r.add("spring.datasource.username", () -> System.getenv().getOrDefault("PAIR_PG_TEST_USER", "postgres"));
-        r.add("spring.datasource.password", () -> System.getenv("PAIR_PG_TEST_PASSWORD"));
+        r.add("spring.datasource.url", () -> System.getenv("PAIR_E2E_PG_URL"));
+        r.add("spring.datasource.username", () -> System.getenv().getOrDefault("PAIR_E2E_PG_USER", "postgres"));
+        r.add("spring.datasource.password", () -> System.getenv("PAIR_E2E_PG_PASSWORD"));
         r.add("pair.exam.scheduler-enabled", () -> "false");
         r.add("pair.scoring.recovery-enabled", () -> "false");
         r.add("pair.report-summary.enabled", () -> "false");

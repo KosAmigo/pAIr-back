@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # 실제 PostgreSQL(운영과 같은 pgvector 이미지). 테스트가 Flyway 전체를 새 DB 에 적용해 운영 스키마에서만 터지는 저장 오류를 잡는다
-    # (*PostgresTest 와 SelfDiagnosisFlowPostgresTest 가 PAIR_PG_TEST_URL 이 있을 때만 돈다)
+    # (SelfDiagnosisFlowPostgresTest 가 PAIR_E2E_PG_URL 이 있을 때만 돈다. 옛 *PostgresTest 는 로컬 전용이라 PAIR_PG_TEST_URL 을 넣지 않는다)
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -38,9 +38,9 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      PAIR_PG_TEST_URL: jdbc:postgresql://localhost:5432/pair
-      PAIR_PG_TEST_USER: postgres
-      PAIR_PG_TEST_PASSWORD: verify
+      PAIR_E2E_PG_URL: jdbc:postgresql://localhost:5432/pair
+      PAIR_E2E_PG_USER: postgres
+      PAIR_E2E_PG_PASSWORD: verify
     defaults:
       run:
         working-directory: backend
