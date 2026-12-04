@@ -84,6 +84,21 @@ public class Attempt {
     @Column(name = "followup_answers")
     private String followupAnswers;
 
+    /** 후속 질문 목록과 같은 순서의 [{kind, turn, quote, generated}] (JSON). 옛 응시는 null */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "followup_meta")
+    private String followupMeta;
+
+    /** 후속 질문을 대화에서 뽑은 모델과 토큰(비용 기록). 호출하지 않았으면 null */
+    @Column(name = "followup_gen_model", length = 50)
+    private String followupGenModel;
+
+    @Column(name = "followup_gen_input_tokens")
+    private Integer followupGenInputTokens;
+
+    @Column(name = "followup_gen_output_tokens")
+    private Integer followupGenOutputTokens;
+
     /** 응시자가 지운 시각. 먼저 읽어 둔 엔티티를 저장해도 지워지지 않게 AttemptRepository.softDelete 만 쓴다 */
     @Column(name = "deleted_at", updatable = false)
     private Instant deletedAt;
@@ -126,7 +141,7 @@ public class Attempt {
     }
 
     /** questions·answers 는 JSON 문자열 */
-    public void apply(AttemptStateDto a, String questionsJson, String answersJson) {
+    public void apply(AttemptStateDto a, String questionsJson, String answersJson, String metaJson) {
         sync(a.status(), a.submittedAt(), a.followupsDoneAt());
         this.provider = a.provider();
         if (a.model() != null) this.assistantModel = a.model();
@@ -134,6 +149,21 @@ public class Attempt {
         this.error = a.error();
         this.followupQuestions = questionsJson;
         this.followupAnswers = answersJson;
+        this.followupMeta = metaJson;
+    }
+
+    /** 후속 질문 목록이 아직 비어 있는지(옛 응시, 아직 안 만든 응시) */
+    public boolean hasNoFollowUpQuestions() {
+        return followupQuestions == null || followupQuestions.isBlank() || "[]".equals(followupQuestions.strip()) || "null".equals(followupQuestions.strip());
+    }
+
+    /** 응시별 후속 질문을 한 번 채운다. 모델을 부르지 않았으면 model 이 null 이다 */
+    public void fillFollowUps(String questionsJson, String metaJson, String genModel, Integer inputTokens, Integer outputTokens) {
+        this.followupQuestions = questionsJson;
+        this.followupMeta = metaJson;
+        this.followupGenModel = genModel;
+        this.followupGenInputTokens = inputTokens;
+        this.followupGenOutputTokens = outputTokens;
     }
 
     /** 응시 상태를 맞춘다. 제출 시각은 한 번 정해지면 바꾸지 않는다 */
