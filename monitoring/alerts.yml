@@ -47,3 +47,7 @@ groups:
         for: 2m
         annotations:
           summary: "채점 큐(Redis)에 2분 넘게 연결할 수 없습니다. 채점은 서버 안에서 계속되지만 재시작 때 대기 작업을 잃을 수 있습니다 (docker compose ps redis)"
+      - alert: FrontendErrorSpike
+        expr: sum(increase(pair_client_errors_total[10m])) >= 15
+        annotations:
+          summary: "브라우저에서 보고된 프런트 오류가 10분 동안 15건 이상입니다 (내용: grep '프런트 오류' ~/pair/logs/backend/*.log, 같은 요청은 요청 ID 로)"
