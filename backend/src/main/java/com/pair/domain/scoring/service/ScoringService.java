@@ -49,6 +49,7 @@ import com.pair.domain.scoring.service.RubricService.Check;
 import com.pair.domain.scoring.service.RubricService.Method;
 import com.pair.domain.task.dto.TaskDefDto;
 import com.pair.domain.task.dto.MaterialFileDto;
+import com.pair.domain.task.dto.TicketDto;
 import com.pair.domain.task.repository.TaskDefRepository;
 
 import jakarta.annotation.PreDestroy;
@@ -623,7 +624,9 @@ public class ScoringService {
             }
             List<Map<String, Object>> hidden = new ArrayList<>();
             for (CodeRunner.TestCase tc : hr.tests()) {
-                hidden.add(Map.of("name", tc.name().replaceFirst("^shop\\.HiddenOrderTest\\.", ""), "passed", tc.passed()));
+                String raw = tc.name().replaceFirst("^shop\\.HiddenOrderTest\\.", "");
+                // 이름은 응시자가 읽을 짧은 한글 설명(무엇을 확인하는 사례인지만). 사례 파일 이름은 case 에 남긴다
+                hidden.add(Map.of("name", outputTask ? caseLabel(raw, hiddenFiles.get("cases/" + raw + ".in")) : raw, "case", raw, "passed", tc.passed()));
             }
             extras.put("hiddenTests", hidden);
         } else if (additive) {
@@ -654,8 +657,13 @@ public class ScoringService {
         // 가산식: AI에게 보낸 메시지가 거의 없고 결과 R 이 0 이면 빈 답안이라 F1, F3(결과 없는 말뿐인 점수)을 판정하지 않는다
         int aiMessages = (int) turns.stream().filter(t -> "ai".equals(t.role()) && t.request() != null).count();
         boolean emptyAnswer = additive && AdditiveRubricService.isEmptyAnswer(resultKnown, resultRatio, aiMessages);
+        // 티켓에 "PR 설명에 적는다"류 완료 조건이 없는 개발 과제는 F4 를 적용하지 않고, NOTES.md 가 없는 개발 과제는 감점식 D4 를 적용하지 않는다
+        boolean prNote = dev && AdditiveRubricService.needsPrNote(task.ticket());
+        boolean notesTask = dev && tasks.visibleFiles(task.id()).containsKey("NOTES.md");
         List<Check> judgeChecks = checks.stream()
                 .filter(c -> c.method() == Method.JUDGE)
+                .filter(c -> !additive || !c.code().equals(AdditiveRubricService.PR_NOTE) || prNote)
+                .filter(c -> additive || !dev || !c.code().equals("D4") || notesTask)
                 .filter(c -> usedAi || !NEEDS_AI.contains(c.item()))
                 .filter(c -> !additive || !AdditiveRubricService.notJudged(c.code()))
                 .filter(c -> !emptyAnswer || !AdditiveRubricService.EMPTY_ANSWER_SKIPPED.contains(c.code()))
@@ -667,6 +675,10 @@ public class ScoringService {
         if (additive) {
             checks.stream().filter(c -> AdditiveRubricService.notJudged(c.code()))
                     .forEach(c -> results.put(c.code(), notJudgedAdditive(c)));
+        }
+        if (!additive && dev && !notesTask) {
+            results.put("D4", new CheckOutcome("D4", check(checks, "D4").label(), "JUDGE", check(checks, "D4").points(), 0, "SKIPPED", List.of(),
+                    "이 과제에는 NOTES.md 가 없어 적용하지 않음"));
         }
         if (!usedAi) {
             checks.stream().filter(c -> NEEDS_AI.contains(c.item()) && c.method() == Method.JUDGE)
@@ -749,7 +761,27 @@ public class ScoringService {
         }
         if (byJudge.isEmpty()) throw new AiUnavailableException("채점 모델 두 개가 모두 실패했습니다. " + String.join(" / ", failures));
         if (!failures.isEmpty()) notes.add("채점 모델 한쪽이 실패해 남은 모델로만 판정함 (" + String.join(" / ", failures) + ")");
+        if (dev) {
+            int dropped = dropInventedEvidence(byJudge, judgeCorpus(task, turns, files, a));
+            if (dropped > 0) notes.add("판정 이유가 과제 자료에 없는 말을 따옴표로 짚은 판정 " + dropped + "건은 근거 없음으로 처리함");
+        }
         for (Check c : judgeChecks) results.put(c.code(), additive ? combineAdditive(c, byJudge) : combine(c, byJudge));
+        if (additive && dev && !prNote) {
+            // F4 를 적용하지 않는 과제: 같은 항목의 다른 체크에서 받은 비율로 F4 배점을 환산해 항목 배점 합(15)을 지킨다
+            Check f4 = check(checks, AdditiveRubricService.PR_NOTE);
+            int gained = 0;
+            int others = 0;
+            for (Check c : checks) {
+                if (!c.item().equals(f4.item()) || c == f4 || AdditiveRubricService.isScale(c.code())) continue;
+                CheckOutcome r = results.get(c.code());
+                if (r == null) continue;
+                gained += r.points() - r.deducted();
+                others += r.points();
+            }
+            int share = AdditiveRubricService.prNoteShare(gained, others, f4.points());
+            results.put(f4.code(), new CheckOutcome(f4.code(), f4.label(), "JUDGE", f4.points(), f4.points() - share, "SKIPPED", List.of(),
+                    "티켓 완료 조건에 PR 설명 같은 곳에 적으라는 줄이 없어 판정하지 않음 (배점은 같은 항목의 다른 체크 비율로 환산: " + share + "점)"));
+        }
         AgentShadowDto shadow = finishShadow(shadowRun, results);
         if (shadow != null) notes.add("채점 에이전트 그림자 실행(" + shadow.model() + "): 점수에 반영하지 않고 리포트 agentShadow 에 기존 판정과 비교해 남김");
 
@@ -895,8 +927,13 @@ public class ScoringService {
         sb.append("\n## 요구사항\n");
         task.requirements().forEach(r -> sb.append("- ").append(r).append("\n"));
         if (task.isDev()) {
+            if (task.ticket() != null && task.ticket().acceptance() != null && !task.ticket().acceptance().isEmpty()) {
+                sb.append("\n## 티켓 완료 조건\n");
+                task.ticket().acceptance().forEach(l -> sb.append("- ").append(l).append("\n"));
+            }
             sb.append("\n## 숨은 정답 설명 (응시자는 보지 못함)\n")
-              .append(tasks.hiddenFiles(task.id()).getOrDefault("answer.md", "")).append("\n");
+              .append(tasks.hiddenFiles(task.id()).getOrDefault("answer.md", "")).append("\n")
+              .append("\n판정 이유(reason)에는 위 과제 글, 정답 설명, 응시 기록에 있는 내용만 쓴다. 이 과제에 없는 원인이나 이름을 지어내 따옴표로 짚지 않는다.\n");
         }
         if (!task.isDev()) {
             if (task.deliverable() != null) { // 응시자가 쓰는 산출물 형태: 판정 기준의 '산출물'이 가리키는 파일
@@ -1183,6 +1220,65 @@ public class ScoringService {
         }
         List<String> pev = views.stream().flatMap(v -> v.evidence().stream()).distinct().toList();
         return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), notShown, penalty ? "PASSED" : "NOT_SHOWN", pev, views.getFirst().reason(), views);
+    }
+
+    private static final int CASE_LABEL_MAX = 40;
+
+    /**
+     * 숨은 사례의 한글 설명: "필수 사례 1: 입력 첫 줄" 꼴. 입력 파일 맨 위가 주석(#, //)이면 그 글을 쓰고, 아니면 첫 줄을 줄여 쓴다.
+     * 기대 출력은 쓰지 않아 정답이 새지 않는다(입력은 응시자가 읽는 자료에도 나오는 값).
+     */
+    static String caseLabel(String name, String input) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(required|optional)_(\\d+)$").matcher(name);
+        String kind = !m.matches() ? name : (m.group(1).equals("required") ? "필수 사례 " : "선택 사례 ") + m.group(2);
+        String first = input == null ? "" : input.lines().map(String::strip).filter(l -> !l.isEmpty()).findFirst().orElse("");
+        boolean comment = first.startsWith("#") || first.startsWith("//");
+        String text = comment ? first.replaceFirst("^(#|//)+\\s*", "") : first;
+        if (text.isEmpty()) return kind;
+        if (text.length() > CASE_LABEL_MAX) text = text.substring(0, CASE_LABEL_MAX) + "…";
+        return kind + ": " + (comment ? text : "입력 " + text);
+    }
+
+    /** 판정 이유가 과제 자료나 응시 기록에 없는 말을 따옴표로 짚은 판정이 쓸 수 있는 글 전체(비교는 공백을 무시한다) */
+    String judgeCorpus(TaskDefDto task, List<ChatTurnStateDto> turns, Map<String, String> files, AttemptStateDto a) {
+        StringBuilder sb = new StringBuilder(task.title()).append('\n');
+        task.description().forEach(d -> sb.append(d).append('\n'));
+        task.requirements().forEach(r -> sb.append(r).append('\n'));
+        if (task.ticket() != null) {
+            TicketDto t = task.ticket();
+            sb.append(t.title()).append('\n');
+            for (List<String> part : List.of(nz(t.background()), nz(t.acceptance()), nz(t.links()))) part.forEach(s -> sb.append(s).append('\n'));
+        }
+        tasks.hiddenFiles(task.id()).values().forEach(v -> sb.append(v).append('\n'));
+        tasks.visibleFiles(task.id()).values().forEach(v -> sb.append(v).append('\n'));
+        files.values().forEach(v -> sb.append(v).append('\n'));
+        turns.forEach(t -> sb.append(t.text()).append('\n'));
+        nz(a.followUpQuestions()).forEach(s -> sb.append(s).append('\n'));
+        nz(a.followUpAnswers()).forEach(s -> sb.append(s).append('\n'));
+        nz(task.followUps()).forEach(s -> sb.append(s).append('\n'));
+        return sb.toString();
+    }
+
+    private static <T> List<T> nz(List<T> l) {
+        return l == null ? List.of() : l;
+    }
+
+    /**
+     * 판정 이유가 corpus 에 없는 말을 따옴표로 짚으면(지어낸 원인이나 이름) 그 판정의 근거를 비운다: 보였다는 판정은 근거 없음(NO_EVIDENCE)이 된다.
+     * @return 근거를 비운 판정 수
+     */
+    static int dropInventedEvidence(Map<Judge, Map<String, CheckVerdict>> byJudge, String corpus) {
+        int dropped = 0;
+        for (Map<String, CheckVerdict> m : byJudge.values()) {
+            for (var e : m.entrySet()) {
+                CheckVerdict v = e.getValue();
+                if (!v.violated() || v.evidence() == null || v.evidence().isEmpty()) continue;
+                if (AdditiveRubricService.unsupportedQuotes(v.reason(), corpus).isEmpty()) continue;
+                e.setValue(new CheckVerdict(v.code(), true, v.count(), List.of(), "과제 자료에 없는 내용을 근거로 삼아 인정하지 않음: " + v.reason()));
+                dropped++;
+            }
+        }
+        return dropped;
     }
 
     /** 숨은 사례 결과 요약(이름과 통과 여부만, 내용은 보이지 않음). 컴파일 실패나 결과 없음도 적는다 */
