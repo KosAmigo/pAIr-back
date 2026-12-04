@@ -91,6 +91,16 @@ class SandboxLanguageTest {
     }
 
     @Test
+    void python_undefinedName_failsTheBuildButUnusedImportDoesNot() {
+        CodeRunner.BuildResult r = runner.build(Map.of("src/shop/discount.py", "import os\n\nasd\n\ndef f():\n    return missing\n"));
+        r.lines().forEach(System.out::println);
+        assertFalse(r.compiled());
+        assertEquals(List.of(3L, 1L), List.of(r.diagnostics().getFirst().line(), r.diagnostics().getFirst().column()));
+        assertEquals(2, r.diagnostics().size());
+        assertTrue(runner.check(Map.of("src/shop/discount.py", "import os\n\ndef f(x):\n    return [i for i in x]\n")).compiled());
+    }
+
+    @Test
     void cpp_compileError_reportsLocation() {
         CodeRunner.BuildResult r = runner.build(Map.of("src/shop/discount.cpp", "int f() {\n    return missing;\n}\n"));
         r.lines().forEach(System.out::println);

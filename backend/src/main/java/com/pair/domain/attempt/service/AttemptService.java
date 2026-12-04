@@ -234,21 +234,22 @@ public class AttemptService {
      * 파일을 저장하거나 기록을 남기지 않는다.
      */
     public List<CodeRunner.CompileDiagnostic> diagnostics(String id, Map<String, String> overrides) {
-        if (isCppRequest(overrides)) return cppCheck(id, overrides);
+        if (isSandboxCheckRequest(overrides)) return sandboxCheck(id, overrides);
         return diagnostics.check(editorSources(id, overrides));
     }
 
-    /** 화면이 보낸 파일이 C++ 뿐이면 C++ 검사로 본다. 과제 언어가 아니면 아래에서 보낸 파일이 쓰이지 않아 해가 없다 */
-    private static boolean isCppRequest(Map<String, String> overrides) {
-        return overrides != null && overrides.keySet().stream().anyMatch(SourceLanguage.CPP::isSource)
+    /** 화면이 보낸 파일이 Python·C++ 뿐이면 샌드박스 검사로 본다. 과제 언어가 아니면 아래에서 보낸 파일이 쓰이지 않아 해가 없다 */
+    private static boolean isSandboxCheckRequest(Map<String, String> overrides) {
+        return overrides != null
+                && overrides.keySet().stream().anyMatch(k -> SourceLanguage.CPP.isSource(k) || SourceLanguage.PYTHON.isSource(k))
                 && overrides.keySet().stream().noneMatch(SourceLanguage.JAVA::isSource);
     }
 
     /**
-     * C++ 입력 중 오류: 저장된 파일 위에 화면의 저장 전 내용을 덮어 샌드박스 서버의 컴파일러로 검사한다.
+     * Python·C++ 입력 중 오류: 저장된 파일 위에 화면의 저장 전 내용을 덮어 샌드박스 서버의 컴파일러로 검사한다.
      * 서버가 바쁘거나 닿지 않으면 null(이번엔 분석하지 못함). 파일을 저장하거나 기록을 남기지 않는다.
      */
-    private List<CodeRunner.CompileDiagnostic> cppCheck(String id, Map<String, String> overrides) {
+    private List<CodeRunner.CompileDiagnostic> sandboxCheck(String id, Map<String, String> overrides) {
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
         runRateLimit.checkLive(rateKey(id));
         Map<String, String> sources = runSources(id, tasks.visibleFiles(a.taskId()), null);
