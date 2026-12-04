@@ -191,7 +191,7 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
      */
     @Override
     protected Extra afterChecks(TaskGenRequest form, DevDraftDto draft, List<GenCheckResultDto> results, java.util.function.Consumer<GenStepDto> onStep) {
-        if (solo != null && solo.enabled() && results.stream().noneMatch(c -> c.needsRegeneration() && UNRUNNABLE.contains(c.name()))) onStep.accept(GenStepDto.of(GenStep.SOLO, STEP_SOLO));
+        if (solo != null && solo.enabled() && !soloSkipped(draft, results)) onStep.accept(GenStepDto.of(GenStep.SOLO, STEP_SOLO));
         Extra base = afterChecks(form, draft, results);
         VARIANTS.set(List.of());
         if (variants == null || variants.skipsAllLanguages()) return base;
@@ -230,12 +230,13 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
     static final String LANGUAGES_CHECK = "세 언어 출제";
 
     /**
-     * 실패한 개발 생성(passed=false)은 저장하지 않는다. 실패하면 번역을 하지 않아 Java 판만 남고(세 언어 출제 M8을 못 채움) 쓸 수 없는 과제가 DB에 쌓인다
-     * (5차: 실패 5개가 Java 판만 저장됨). 실패한 검사와 시도 기록은 작업 결과(checks)에 남는다. 세 언어 중 하나라도 실패해도 마찬가지다
+     * 세 언어 중 하나라도 실패한 개발 생성은 Java 기준 과제도 저장하지 않는다(언어판 없는 과제가 DB에 쌓이지 않게).
+     * 다른 검사 실패(passed=false)는 예전처럼 HIDDEN 으로 저장한다: 번역은 하지 않아 Java 판만 남지만 검수가 실패 원인을 과제 내용으로 읽는 근거가 되고(5차 검토),
+     * 생성기 개선(크기 검사 경고 전환)으로 실패 자체가 줄어든다
      */
     @Override
     protected boolean storable(List<GenCheckResultDto> results) {
-        return languagesOk(results) && results.stream().noneMatch(GenCheckResultDto::needsRegeneration);
+        return languagesOk(results);
     }
 
     static boolean languagesOk(List<GenCheckResultDto> results) {
@@ -252,10 +253,18 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
     /** 이 검사가 실패하면 AI 단독 풀이를 돌릴 수 없다(정답·시작 코드·설계도가 없거나 실행되지 않음) */
     private static final java.util.Set<String> UNRUNNABLE = java.util.Set.of(OutputCaseService.ANSWER_RUN_CHECK, OutputCaseService.START_COMPILE_CHECK, TaskPipelineService.BLUEPRINT_CHECK);
 
+    /**
+     * 단독 풀이를 건너뛰는가. 출력 비교형은 마지막 시도(저장 직전)에 다른 검사가 실패했어도 돌려 난이도를 남기고, 정답이나 시작 코드가 실행되지 않을 때만 건너뛴다.
+     * 옛 방식(테스트형)은 fail 검사가 하나라도 있으면 건너뛴다
+     */
+    static boolean soloSkipped(DevDraftDto draft, List<GenCheckResultDto> results) {
+        return results.stream().anyMatch(c -> c.needsRegeneration() && (!draft.outputTask() || UNRUNNABLE.contains(c.name())));
+    }
+
     private Extra soloExtra(DevDraftDto draft, List<GenCheckResultDto> results, AiLimitsDto limits) {
         if (solo == null || !solo.enabled()) return skip(solo == null ? "단독 풀이 서비스가 없음" : "pair.taskgen.solo-enabled=false");
         // 마지막 시도(저장 직전)에는 다른 검사가 실패했어도 돌려 난이도를 남긴다. 정답이나 시작 코드가 돌지 않으면 풀이를 잴 수 없어 건너뛴다
-        if (results.stream().anyMatch(c -> c.needsRegeneration() && UNRUNNABLE.contains(c.name()))) return skip("정답 또는 시작 코드가 실행되지 않아 돌리지 않음");
+        if (soloSkipped(draft, results)) return skip("다른 검사가 실패해 돌리지 않음");
         try {
             SoloSolveService.Result r = solo.run(draft, limits);
             Map<String, Object> tokens = new LinkedHashMap<>();

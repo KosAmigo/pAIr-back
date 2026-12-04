@@ -136,6 +136,18 @@ class DevReview5Test {
     }
 
     @Test
+    @DisplayName("출력 비교형은 다른 검사가 실패해도 단독 풀이를 돌리고(정답이 안 돌면 건너뜀), 옛 방식은 fail 이 있으면 건너뛴다")
+    void soloRunsOnLastAttemptForOutputTasks() {
+        var output = TaskGenFixtures.good().withOutput(new com.pair.domain.taskgen.dto.CommandListDto("OrderCheckout", "order.OrderCheckout", null, "order/order_checkout.h",
+                "order/date.h", null, null, List.of(), List.of()), List.of(), List.of(), List.of());
+        var other = new GenCheckResultDto("필러 크기 균형", false, "x");
+        var notRunnable = new GenCheckResultDto(OutputCaseService.ANSWER_RUN_CHECK, false, "x");
+        assertThat(DevTaskGeneratorService.soloSkipped(output, List.of(other))).isFalse();
+        assertThat(DevTaskGeneratorService.soloSkipped(output, List.of(other, notRunnable))).isTrue();
+        assertThat(DevTaskGeneratorService.soloSkipped(TaskGenFixtures.good(), List.of(other))).isTrue();
+    }
+
+    @Test
     @DisplayName("AI 단독 풀이가 보는 파일 목록에 글자 수가 없다")
     void soloPickPromptHidesSizes() {
         var files = List.of(new SoloLimitService.Material("src/a/A.java", "a".repeat(777)));
