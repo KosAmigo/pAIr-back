@@ -134,5 +134,10 @@ public interface TaskPipelineService<D> {
         default boolean restartsFrom(List<GenCheckResultDto> failed) {
             return false;
         }
+
+        /** 이 Run 이 만드는 도중에 테스트 근거 점검(관문)을 이미 통과했는가. true 면 마지막 관문 단계에서 같은 점검을 다시 하지 않는다 */
+        default boolean backingChecked() {
+            return false;
+        }
     }
 }

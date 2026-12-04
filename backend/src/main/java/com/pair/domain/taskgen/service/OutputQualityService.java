@@ -1,9 +1,13 @@
 package com.pair.domain.taskgen.service;
 
 import com.pair.domain.taskgen.dto.BlueprintDto;
+import com.pair.domain.taskgen.dto.CommandListDto;
 import com.pair.domain.taskgen.dto.DevDraftDto.FileDraft;
+import com.pair.domain.taskgen.dto.DevWritingDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.OutputCaseDto;
+import java.time.DateTimeException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -61,13 +65,22 @@ final class OutputQualityService {
      * 두 자리 이상 수가 둘 이상일 때만 센다(작은 수와 수 하나는 규칙의 상수와 우연히 겹친다)
      */
     static GenCheckResultDto caseOverlap(List<OutputCaseDto> cases, List<String> description, String notes) {
+        Map<String, String> found = overlapByCase(cases, description, notes);
+        if (found.isEmpty()) return new GenCheckResultDto(CASE_OVERLAP, true, "숨은 필수 사례의 입력 값이 설명·NOTES 의 시연 문장과 겹치지 않습니다.");
+        return new GenCheckResultDto(CASE_OVERLAP, false, String.join(" / ", found.values()) + ". " + OVERLAP_FIX);
+    }
+
+    static final String OVERLAP_FIX = "숨은 사례는 응시자가 읽은 시연을 되풀이하면 안 됩니다. 같은 규칙을 시험하되 입력 값(숫자·날짜·이름)을 모두 다른 값으로 바꿔 다시 쓰세요";
+
+    /** 설명·업무 자료의 시연 문장과 값이 겹치는 required 사례: 사례 이름 → 이유(사례 단계가 그 사례만 다시 쓰는 데도 쓴다) */
+    static Map<String, String> overlapByCase(List<OutputCaseDto> cases, List<String> description, String notes) {
         List<String> sentences = new ArrayList<>();
         for (String block : joined(description, notes)) {
             for (String line : block.split("\\R")) {
                 for (String sentence : line.split("(?<=[.!?。])\\s+")) if (!sentence.isBlank()) sentences.add(sentence.strip());
             }
         }
-        List<String> found = new ArrayList<>();
+        Map<String, String> found = new LinkedHashMap<>();
         for (OutputCaseDto c : cases) {
             if (c.name() == null || !c.name().startsWith(OutputCaseDto.REQUIRED) || c.input() == null) continue;
             // 한 자리 수(개수, 달·일)는 글에서 "두 대"처럼 한글로 쓰이므로 값 비교에서 뺀다
@@ -75,19 +88,48 @@ final class OutputQualityService {
             if (values.size() < 2) continue;
             for (String s : sentences) {
                 if (numbers(s).containsAll(values)) {
-                    found.add(c.name() + " 의 입력 값 " + values + " 이 \"" + clip(s) + "\" 와 같음");
+                    found.put(c.name(), c.name() + " 의 입력 값 " + values + " 이 \"" + clip(s) + "\" 와 같음");
                     break;
                 }
                 // 거꾸로: 문장이 보이는 값(세 개 이상)이 모두 입력에 들어 있고 같은 순서면, 이름만 바꾸고 명령을 더한 같은 시연이다
                 if (sameSequence(c.input(), s)) {
-                    found.add(c.name() + " 의 입력이 \"" + clip(s) + "\" 의 값을 같은 순서로 모두 되풀이함(명령·이름만 다름)");
+                    found.put(c.name(), c.name() + " 의 입력이 \"" + clip(s) + "\" 의 값을 같은 순서로 모두 되풀이함(명령·이름만 다름)");
                     break;
                 }
             }
         }
-        if (found.isEmpty()) return new GenCheckResultDto(CASE_OVERLAP, true, "숨은 필수 사례의 입력 값이 설명·NOTES 의 시연 문장과 겹치지 않습니다.");
-        return new GenCheckResultDto(CASE_OVERLAP, false, String.join(" / ", found)
-                + ". 숨은 사례는 응시자가 읽은 시연을 되풀이하면 안 됩니다. 같은 규칙을 시험하되 입력 값(숫자·날짜·이름)을 모두 다른 값으로 바꿔 다시 쓰세요");
+        return found;
+    }
+
+    private static final int MAX_FORBIDDEN = 60;
+
+    /**
+     * 사례 입력에 쓰면 안 되는 값 목록(사례 단계 프롬프트에 준다): 설명·업무 자료·공개 예시 입력에 나온 두 자리 이상 수, 날짜·시각, 공개 예시의 낱말.
+     * 사례 단계가 이 값을 처음부터 피하게 해서, 끝난 뒤 시연 겹침 검사(caseOverlap)에 걸려 단계 전체를 다시 도는 일을 줄인다. 값이 하나도 없으면 빈 문자열
+     */
+    static String forbiddenValues(List<String> description, String artifactText, List<OutputCaseDto> samples) {
+        Set<String> numbers = new LinkedHashSet<>();
+        Set<String> stamps = new LinkedHashSet<>();
+        for (String text : joined(description, artifactText)) {
+            numbers.addAll(numbers(text).stream().filter(v -> v.length() >= 2).toList());
+            Matcher d = STAMP.matcher(text);
+            while (d.find()) stamps.add(d.group());
+            Matcher t = CLOCK.matcher(text);
+            while (t.find()) stamps.add(t.group());
+        }
+        Set<String> words = new LinkedHashSet<>();
+        for (OutputCaseDto s : samples) {
+            if (s.input() == null) continue;
+            numbers.addAll(numbers(s.input()).stream().filter(v -> v.length() >= 2).toList());
+            Matcher w = HANGUL.matcher(s.input());
+            while (w.find()) if (w.group().length() >= 2) words.add(w.group());
+        }
+        if (numbers.isEmpty() && stamps.isEmpty() && words.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder("[금지 값: 응시자가 이미 읽었거나 공개 예시가 보여 주는 값]\n");
+        if (!numbers.isEmpty()) sb.append("숫자: ").append(String.join(", ", numbers.stream().limit(MAX_FORBIDDEN).toList())).append('\n');
+        if (!stamps.isEmpty()) sb.append("날짜·시각: ").append(String.join(", ", stamps.stream().limit(MAX_FORBIDDEN).toList())).append('\n');
+        if (!words.isEmpty()) sb.append("공개 예시의 이름: ").append(String.join(", ", words.stream().limit(MAX_FORBIDDEN).toList())).append('\n');
+        return sb.append("required_ 와 optional_ 사례의 입력에 위 값을 쓰지 마세요. 계획의 상황(situation)이 이 값을 말해도 같은 규칙을 시험하는 다른 값(같은 자릿수, 규칙에서 같은 쪽)으로 바꿉니다.").toString();
     }
 
     /** 글의 두 자리 이상 수 순서(쉼표 뺌, 날짜는 월·일)가 세 개 이상이고 입력의 수 순서에 (사이를 건너뛰며) 그대로 들어 있는가 */
@@ -168,7 +210,8 @@ final class OutputQualityService {
 
     /**
      * Q7(경고만): 설명과 업무 자료를 합쳐 새 기능의 결과를 직접 보여 주는 시연이 1개 이하인가. 설계도의 사실 문장(숨은 사례 근거와 결함 근거)은 시연이 아니라 세지 않는다.
-     * 어림: 사실이 아닌 문장 가운데 사례 하나의 입력 값(두 자리 이상 수) 하나 이상과 그 사례의 기대 출력 값 하나 이상을 함께 가진 문장을 시연으로 센다
+     * 어림: 사실이 아닌 문장 가운데 모든 사례(공개 예시, 필수, 선택)의 입력 값(두 자리 이상 수)을 서로 다른 것으로 둘 이상, 사례의 기대 출력 값(입력에 없는 값)을 하나 이상 함께 가진 문장을 시연으로 센다.
+     * 입력 값이 하나뿐인 문장은 규칙의 상수나 우연히 겹친 수라 세지 않고(오탐 줄이기), 사례 하나가 아니라 모든 사례의 값을 모으므로 여러 사례의 값을 섞어 쓴 시연도 센다(미탐 줄이기)
      */
     static GenCheckResultDto artifactDemos(List<OutputCaseDto> cases, List<String> description, String artifactText, List<BlueprintDto.Fact> facts) {
         Set<String> factKeys = new LinkedHashSet<>();
@@ -183,20 +226,18 @@ final class OutputQualityService {
                 }
             }
         }
+        Set<String> in = new LinkedHashSet<>();
+        Set<String> out = new LinkedHashSet<>();
+        for (OutputCaseDto c : cases) {
+            if (c.input() != null) in.addAll(numbers(c.input()));
+            if (c.expected() != null) out.addAll(numbers(c.expected()));
+        }
+        in.removeIf(v -> v.length() < 2);
+        out.removeIf(v -> v.length() < 2 || in.contains(v));
         List<String> demos = new ArrayList<>();
         for (String s : sentences) {
             Set<String> have = numbers(s);
-            for (OutputCaseDto c : cases) {
-                if (c.input() == null || c.expected() == null) continue;
-                Set<String> in = new LinkedHashSet<>(numbers(c.input()));
-                Set<String> out = new LinkedHashSet<>(numbers(c.expected()));
-                in.removeIf(v -> v.length() < 2);
-                out.removeIf(v -> v.length() < 2 || in.contains(v));
-                if (have.stream().anyMatch(in::contains) && have.stream().anyMatch(out::contains)) {
-                    demos.add(clip(s));
-                    break;
-                }
-            }
+            if (have.stream().filter(in::contains).count() >= 2 && have.stream().anyMatch(out::contains)) demos.add(clip(s));
         }
         if (demos.size() <= MAX_DEMOS) return new GenCheckResultDto(ARTIFACT_DEMO_CHECK, true, "설명과 업무 자료의 새 기능 결과 시연이 " + demos.size() + "개입니다.", GenCheckResultDto.WARN);
         return new GenCheckResultDto(ARTIFACT_DEMO_CHECK, false, "설명과 업무 자료에 사례의 입력과 기대 출력 값을 함께 보여 주는 문장이 " + demos.size() + "개입니다(1개 이하): " + demos
@@ -211,7 +252,38 @@ final class OutputQualityService {
         Matcher m = HANGUL.matcher(input == null ? "" : input);
         while (m.find()) if (m.group().length() == 1 && SINGLE_SEQ.contains(m.group())) bad.add(m.group());
         bad.addAll(badIdsInText(input));
+        for (String token : (input == null ? "" : input).split("\\s+")) if (labelSequenced(token)) bad.add(token);
         return new ArrayList<>(bad);
+    }
+
+    /** 종류 이름 뒤에 가나다 한 글자만 붙여 항목을 나눈 이름의 앞부분(공급처가, 품목나: 6차 검토 meal-delivery-billing) */
+    private static final Set<String> LABEL_NOUNS = Set.of("공급처", "거래처", "판매처", "협력사", "납품처", "품목", "부서", "지점", "창고", "고객", "회원", "주문", "접수", "담당", "업체", "상품",
+            "항목", "구역", "센터", "매장", "점포", "신청", "배송", "반품", "환불", "결제", "계약", "거래", "사업", "수령처");
+    private static final String LABEL_SUFFIX = "가나다라마바사";
+
+    /**
+     * 종류 이름(공급처, 품목 …) 바로 뒤에 가나다 한 글자만 붙은 낱말인가. 가 로 끝나는 두 글자 이름은 실제 낱말(회원가, 상품가, 계약가)이라 앞부분이 세 글자 이상일 때만 센다
+     */
+    static boolean labelSequenced(String word) {
+        if (word == null || word.length() < 3 || word.length() > 6 || !HANGUL.matcher(word).matches()) return false;
+        char last = word.charAt(word.length() - 1);
+        String stem = word.substring(0, word.length() - 1);
+        if (LABEL_SUFFIX.indexOf(last) < 0 || !LABEL_NOUNS.contains(stem)) return false;
+        return last != '가' || stem.length() >= 3;
+    }
+
+    /** 쉼표나 막대로 나눈 칸(CSV 행, 표)이 통째로 차례 이름인 낱말들. 문장 안의 조사("공급처가 늦었다")는 칸이 아니라 걸리지 않는다 */
+    static List<String> labelCells(String text) {
+        List<String> bad = new ArrayList<>();
+        for (String line : (text == null ? "" : text).split("\\R")) {
+            boolean rowLike = line.chars().filter(c -> c == ',').count() >= 2 || line.strip().startsWith("|");
+            if (!rowLike) continue;
+            for (String cell : line.split("[,|]")) {
+                String c = cell.strip().replaceAll("^[`'\"]+|[`'\"]+$", "");
+                if (labelSequenced(c) && !bad.contains(c)) bad.add(c);
+            }
+        }
+        return bad;
     }
 
     /** 차례를 이루는 글자 줄(가나다 차례 둘, 한자음 숫자). 이름 끝글자가 같은 줄에서 이웃해야 차례 이름으로 본다 */
@@ -234,6 +306,7 @@ final class OutputQualityService {
         });
         Matcher numeral = NUMERAL_ID.matcher(text == null ? "" : text);
         while (numeral.find()) if (!bad.contains(numeral.group())) bad.add(numeral.group());
+        for (String cell : labelCells(text)) if (!bad.contains(cell)) bad.add(cell);
         return bad;
     }
 
@@ -272,6 +345,89 @@ final class OutputQualityService {
         List<String> bad = badIdsInText(text);
         return bad.isEmpty() ? new GenCheckResultDto(ID_TEXT_CHECK, true, "글에 차례 이름 ID 가 없습니다.")
                 : new GenCheckResultDto(ID_TEXT_CHECK, false, "글에 차례 이름처럼 보이는 ID 가 있습니다: " + bad + ". " + ID_FIX);
+    }
+
+    // ---- 업무 자료 안의 날짜(Q2 시간 모순)와 ID 꼴(Q8) ----
+
+    static final String DATE_CHECK = "업무 자료 안의 데이터 행 날짜가 자료 날짜보다 늦지 않음";
+    static final String ID_SHAPE_CHECK = "업무 자료의 ID 꼴이 명령의 ID 꼴과 같음";
+    private static final Pattern FULL_DATE = Pattern.compile("(\\d{4})-(\\d{2})-(\\d{2})");
+    private static final Pattern ROW_DATE = Pattern.compile("(\\d{4}-\\d{2}-\\d{2})(?=,)");
+    private static final Pattern COMMENT_STAMP = Pattern.compile("\\((\\d{2})-(\\d{2})\\s+\\d{1,2}:\\d{2}\\)");
+    private static final Pattern REAL_ID = Pattern.compile("(?<![A-Za-z])([A-Z]{1,4})-\\d{3,5}");
+
+    private static LocalDate parse(String text) {
+        try {
+            return LocalDate.parse(text);
+        } catch (DateTimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * 이슈와 회의록의 데이터 행(날짜 뒤에 쉼표가 오는 2026-10-02,… 꼴)이 그 자료를 만든 날짜(이슈는 "등록" 줄의 날짜, 회의록은 머리의 날짜)보다 늦으면 시간 모순이다(6차 검토: 5월 이슈 안의 10월 행).
+     * 이슈 댓글 시각((MM-DD HH:MM))이 있으면 가장 늦은 댓글까지는 허용한다. 걸리면 작성 단계만 다시 한다
+     */
+    static GenCheckResultDto artifactDates(List<DevWritingDto.Artifact> artifacts) {
+        List<String> bad = new ArrayList<>();
+        for (var a : artifacts == null ? List.<DevWritingDto.Artifact>of() : artifacts) {
+            if (a.content() == null) continue;
+            String kind = ArtifactService.kindOf(a.path());
+            if (!ArtifactService.ISSUE.equals(kind) && !ArtifactService.MEETING.equals(kind)) continue;
+            List<String> lines = a.content().lines().toList();
+            String baseLine = null;
+            LocalDate base = null;
+            for (int i = 0; i < lines.size() && base == null; i++) {
+                if (ArtifactService.ISSUE.equals(kind) ? !lines.get(i).contains("등록") : i >= 5) continue;
+                Matcher m = FULL_DATE.matcher(lines.get(i));
+                if (m.find()) {
+                    base = parse(m.group());
+                    baseLine = lines.get(i);
+                }
+            }
+            if (base == null) continue;
+            LocalDate limit = base;
+            Matcher s = COMMENT_STAMP.matcher(a.content());
+            while (s.find()) {
+                try {
+                    LocalDate stamp = LocalDate.of(base.getYear(), Integer.parseInt(s.group(1)), Integer.parseInt(s.group(2)));
+                    if (stamp.isAfter(limit)) limit = stamp;
+                } catch (DateTimeException ignore) {
+                    // 달력에 없는 날짜는 건너뛴다
+                }
+            }
+            for (String line : lines) {
+                if (line.equals(baseLine)) continue;
+                Matcher r = ROW_DATE.matcher(line);
+                while (r.find()) {
+                    LocalDate row = parse(r.group(1));
+                    if (row != null && row.isAfter(limit)) bad.add(a.path() + ": 데이터 행 날짜 " + row + " 이 자료 날짜 " + base + (limit.equals(base) ? "" : "(댓글은 " + limit + " 까지)") + " 보다 늦습니다");
+                }
+            }
+        }
+        if (bad.isEmpty()) return new GenCheckResultDto(DATE_CHECK, true, "이슈와 회의록의 데이터 행 날짜가 자료 날짜보다 늦지 않습니다.");
+        return new GenCheckResultDto(DATE_CHECK, false, String.join(" / ", bad) + ". 자료에 인용한 데이터 행은 그 자료를 만든 날보다 앞선 날짜로 쓰세요(같은 달 안의 가까운 날짜)").withStages("WRITING");
+    }
+
+    /**
+     * 경고만: 명령이 ID 값(OutputIdService 가 R-2031 꼴 번호로 채우는 인자)을 받는데 업무 자료에 같은 꼴(접두어-숫자)의 ID 가 하나도 없으면, 응시자가 자료의 기록과 명령의 대상을 이을 수 없다
+     * (6차 검토 purchase-refund-desk: 자료는 이름으로, 명령은 ORD-꼴로 어긋남). 명령에 ID 값이 없으면 통과
+     */
+    static GenCheckResultDto idShape(CommandListDto list, List<String> api, List<OutputCaseDto> cases, String artifactText) {
+        Map<String, Set<Integer>> idArgs = OutputIdService.idArgs(list, api);
+        if (idArgs.isEmpty()) return new GenCheckResultDto(ID_SHAPE_CHECK, true, "명령에 ID 값을 받는 인자가 없습니다.", GenCheckResultDto.WARN);
+        Set<String> prefixes = new LinkedHashSet<>();
+        for (OutputCaseDto c : cases) {
+            Matcher m = REAL_ID.matcher(c.input() == null ? "" : c.input());
+            while (m.find()) prefixes.add(m.group(1));
+        }
+        if (prefixes.isEmpty()) return new GenCheckResultDto(ID_SHAPE_CHECK, true, "사례 입력에 번호 꼴 ID 가 없어 비교하지 않았습니다.", GenCheckResultDto.WARN);
+        Matcher a = REAL_ID.matcher(artifactText == null ? "" : artifactText);
+        while (a.find()) {
+            if (prefixes.contains(a.group(1))) return new GenCheckResultDto(ID_SHAPE_CHECK, true, "업무 자료에 명령과 같은 꼴의 ID 가 있습니다.", GenCheckResultDto.WARN);
+        }
+        return new GenCheckResultDto(ID_SHAPE_CHECK, false, "명령은 " + prefixes.stream().map(p -> p + "-NNNN").toList() + " 꼴 ID 를 받는데 업무 자료에는 그 꼴의 ID 가 없습니다(이름이나 다른 꼴로 적혀 응시자가 기록과 명령의 대상을 잇지 못함). "
+                + "자료의 기록이 가리키는 대상을 같은 꼴의 ID 로 적게 하세요", GenCheckResultDto.WARN);
     }
 
     // ---- 정답이 시작 코드를 갈아엎는 정도 ----

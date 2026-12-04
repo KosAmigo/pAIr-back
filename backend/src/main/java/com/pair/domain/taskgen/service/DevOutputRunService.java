@@ -110,7 +110,8 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         }
         if (st.contains(Stage.WRITING)) {
             onStep.accept(GenStepDto.of(GenStep.WRITING, TaskPipelineService.STEP_WRITING));
-            writing = write(restart ? "" : TaskWritingService.writerFeedback(p.byStage().get(Stage.WRITING), modelText()));
+            List<GenCheckResultDto> writingFailed = restart ? List.of() : p.byStage().getOrDefault(Stage.WRITING, List.of());
+            writing = write(restart ? "" : TaskWritingService.writerFeedback(writingFailed, modelText()) + qualityDetails(writingFailed));
             earlyWritingGate();
         }
         if (st.contains(Stage.CODE)) {
@@ -123,7 +124,8 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             answer = answer(restart ? "" : StageRouteService.feedback(p.byStage().get(Stage.ANSWER)));
         }
         // 기대 출력은 정답·시작 코드·명령 목록에 달려 있어 그중 하나라도 다시 만들면 사례 단계도 다시 돈다(입력은 설계도·사례 단계가 다시 돌 때만 새로 쓴다)
-        if (st.contains(Stage.CASES) || st.contains(Stage.CODE) || st.contains(Stage.ANSWER) || cases == null) {
+        boolean casesRan = st.contains(Stage.CASES) || st.contains(Stage.CODE) || st.contains(Stage.ANSWER) || cases == null;
+        if (casesRan) {
             onStep.accept(GenStepDto.of(GenStep.CASES, TaskPipelineService.STEP_CASES));
             List<GenCheckResultDto> inputFailed = p == null ? List.of() : p.byStage().getOrDefault(Stage.CASES, List.of()).stream()
                     .filter(c -> c.name().equals(OutputCaseService.CASE_INPUT_CHECK) || c.name().equals(OutputQualityService.CASE_OVERLAP)
@@ -132,7 +134,10 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             boolean rewrite = cases == null || st.contains(Stage.BLUEPRINT) || !inputFailed.isEmpty() || onlyCases;
             cases(rewrite, restart || inputFailed.isEmpty() ? "" : StageRouteService.feedback(inputFailed));
         }
-        if (e6 && st.contains(Stage.FILLER)) {
+        // 근거와 사례 판별 점검(테스트 근거 관문)을 관련 적은 자료를 쓰기 전에 돌린다: 걸리면 그 비싼 단계와 뒤의 관문 검사를 하지 않고 바로 다시 만든다
+        if (casesRan || st.contains(Stage.WRITING) || st.contains(Stage.BLUEPRINT)) earlyBackingReview();
+        boolean backingFailed = earlyBacking.stream().anyMatch(GenCheckResultDto::needsRegeneration);
+        if (e6 && !backingFailed && (st.contains(Stage.FILLER) || filler == null)) { // filler == null: 앞에서 근거 점검에 걸려 건너뛴 경우
             onStep.accept(GenStepDto.of(GenStep.FILLER, TaskPipelineService.STEP_FILLER));
             filler = fill(restart ? "" : fillerFeedback(p));
         }
@@ -143,8 +148,43 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         DevDraftDto draft = assemble(filler);
         List<GenCheckResultDto> out = new ArrayList<>(preChecks(draft));
         out.addAll(caseChecks);
+        out.addAll(earlyBacking);
         checks = out;
         return draft;
+    }
+
+    /** 사례 단계 직후의 테스트 근거 점검 결과(통과 한 줄과 경고들, 실패 한 줄). 점검을 못 했으면 비어 있다 */
+    private List<GenCheckResultDto> earlyBacking = List.of();
+    /** earlyBacking 이 통과했다: 마지막 관문 단계에서 같은 점검을 다시 하지 않는다 */
+    private boolean backingChecked;
+
+    @Override
+    public boolean backingChecked() {
+        return backingChecked;
+    }
+
+    /**
+     * 근거 문장이 사례의 기대 결과를 정하는지(정답 규칙과 그럴듯한 오답 규칙을 가르는지) 모델이 보는 점검(REVIEW/BACKING)을 사례 단계 직후에 한 번 돈다.
+     * 예전에는 관련 적은 자료와 답 노출 관문 뒤에서야 돌아, 설계도가 원인인 실패가 이미 만든 글, 정답, 사례, 자료를 모두 버리게 했다(7차 검토 carrier 시도 1).
+     * 점검 호출이 실패하면 결과 없이 두고 마지막 관문이 다시 본다
+     */
+    private void earlyBackingReview() {
+        backingChecked = false;
+        earlyBacking = List.of();
+        try {
+            String input = TaskReviewService.devInput(TaskReviewService.Check.BACKING, form, bp, assemble(null));
+            if (input == null) return;
+            var found = new TaskReviewService(calls).run(TaskReviewService.Check.BACKING, Stage.REVIEW, input);
+            List<GenCheckResultDto> out = new ArrayList<>();
+            GenCheckResultDto gate = TaskReviewService.result(TaskReviewService.BACKING_GATE, found.violations());
+            out.add(gate);
+            found.violations().stream().filter(v -> !v.mustFix()).forEach(v -> out.add(new GenCheckResultDto(TaskGeneratorService.WARN_CHECK, false,
+                    v.item() + " " + v.location() + ": " + TaskGeneratorService.clip(v.quote()) + " → " + v.fix(), GenCheckResultDto.WARN)));
+            earlyBacking = out;
+            backingChecked = gate.ok();
+        } catch (RuntimeException e) {
+            blueprintFixes.add("사례 단계 직후 테스트 근거 점검 호출 실패(마지막 관문이 다시 본다): " + e.getMessage());
+        }
     }
 
     /** 답 노출 문장만 고침: 설명, 요구사항, NOTES, 후속 질문에서 문장을 바꾼다(입력 형식과 공개 예시는 조립 때 코드가 붙인다) */
@@ -158,6 +198,8 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
                         w.ticket().acceptance() == null ? List.of() : w.ticket().acceptance().stream().map(a -> GateSentenceFixService.replaced(a, fixes)).toList(), w.ticket().links()));
         if (nw.equals(w)) return null;
         writing = nw;
+        backingChecked = false; // 글이 바뀌었으니 마지막 관문이 테스트 근거 점검을 다시 본다
+        earlyBacking = List.of();
         return build();
     }
 
@@ -227,7 +269,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
     private DevWritingDto write(String feedback) {
         DevWritingDto w = calls.call(Stage.WRITING, OutputPromptService.writing(),
                 TaskWritingService.input(bp, false, form.minutes(), feedback) + ArtifactService.writingLine(plan.artifactList(), artifactNames)
-                        + TicketService.writingLine(bp, plan.artifactList()) + LanguageRuleService.writingLine(), DevWritingDto.class);
+                        + TicketService.writingLine(bp, plan.artifactList()) + OutputIdService.writingLine(commands(), bp.api()) + LanguageRuleService.writingLine(), DevWritingDto.class);
         // 모델이 쓴 예 줄(→)은 뺀다. 입출력 형식과 공개 예시는 조립 때 코드가 붙인다
         List<String> requirements = ExampleLineService.withExamples(bp, nz(w.requirements()));
         List<String> description = ExampleLineService.descriptionWithoutExamples(bp, TaskWritingService.withoutRequirementLines(nz(w.description()), requirements));
@@ -292,7 +334,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
      */
     private void cases(boolean rewrite, String feedback) {
         List<OutputCaseDto> current = rewrite ? planned() : cases.stream().map(c -> c.withInput(c.input())).toList();
-        if (rewrite) current = withIds(merge(current, writeInputs(current, feedback)));
+        if (rewrite) current = withIds(merge(current, writeInputs(current, current, feedback)));
         String main = mains.javaMain(commands());
         List<GenCheckResultDto> found = new ArrayList<>();
         OutputCaseService.Outputs run = null;
@@ -304,10 +346,12 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
                     : OutputCaseService.run(runner, code.files(), answer.solution(), main, readable);
             if (!run.compiled()) break;
             problems.putAll(OutputCaseService.runProblems(readable, run));
-            bad = problems;
+            bad = new LinkedHashMap<>(problems);
+            // 설명·업무 자료의 시연과 값이 겹치는 사례도 이 단계 안에서(작업 전체 시도를 늘리지 않고) 그 사례만 다시 쓴다. 끝까지 남으면 마지막 검사(숨은 사례가 시연과 다름)가 잡는다
+            overlapProblems(current).forEach(problems::putIfAbsent);
             if (problems.isEmpty() || round == CASE_REWRITES) break;
             List<OutputCaseDto> redo = current.stream().filter(c -> problems.containsKey(c.name())).toList();
-            current = withIds(merge(current, writeInputs(redo, rewriteFeedback(redo, problems))));
+            current = withIds(merge(current, writeInputs(redo, current, rewriteFeedback(redo, problems))));
         }
         if (!run.compiled()) {
             found.add(new GenCheckResultDto(OutputCaseService.ANSWER_RUN_CHECK, false, "정답 코드가 생성한 Main 과 함께 컴파일되지 않아 기대 출력을 만들지 못했습니다: " + run.compileProblem()
@@ -335,18 +379,26 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
                 : new GenCheckResultDto(OutputCaseService.ORDER_CHECK, false, String.join(" / ", bad) + ". 정답이 목록을 명령 목록의 order 대로 정렬해 돌려줘야 합니다");
     }
 
+    private Map<String, String> overlapProblems(List<OutputCaseDto> list) {
+        return OutputQualityService.overlapByCase(list, writing.description(), writing.notes() + "\n" + writing.artifactText());
+    }
+
     /** 계획에서 만든 빈 사례 목록(입력·기대 출력 없음) */
     private List<OutputCaseDto> planned() {
         return plan.plans().stream().map(p -> new OutputCaseDto(p.name(), p.situation(), p.targetsFlaw(), p.basis(), null, null, planNames.get(p.name()))).toList();
     }
 
-    private CaseInputDto writeInputs(List<OutputCaseDto> wanted, String feedback) {
+    /** all: 지금까지의 모든 사례(공개 예시의 값을 금지 값 목록에 넣는다) */
+    private CaseInputDto writeInputs(List<OutputCaseDto> wanted, List<OutputCaseDto> all, String feedback) {
         Map<String, DevOutputBlueprintDto.CasePlan> byName = new LinkedHashMap<>();
         plan.plans().forEach(p -> byName.put(p.name(), p));
         StringBuilder sb = new StringBuilder("[명령 목록]\n").append(StageCallService.json(commands()));
         sb.append("\n\n[공개 API]\n").append(String.join("\n", nz(bp.api())));
         sb.append("\n\n[쓸 사례]\n").append(StageCallService.json(wanted.stream().map(c -> byName.get(c.name())).filter(Objects::nonNull).toList()));
         for (var f : code.files()) sb.append("\n[시작 코드 ").append(f.path()).append("]\n").append(f.content()).append('\n');
+        String forbidden = OutputQualityService.forbiddenValues(writing.description(), writing.notes() + "\n" + writing.artifactText(),
+                all.stream().filter(OutputCaseDto::sample).toList());
+        if (!forbidden.isEmpty()) sb.append('\n').append(forbidden).append('\n');
         if (!feedback.isEmpty()) sb.append("\n\n").append(feedback);
         return calls.call(Stage.CASES, OutputPromptService.CASES, sb.toString(), CaseInputDto.class);
     }
@@ -517,10 +569,26 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
      */
     private void earlyWritingGate() {
         List<GenCheckResultDto> failed = List.of(TaskWritingService.factsCheck(bp, modelText(), String.join("\n", writing.requirements())),
-                TaskWritingService.basisCheck(bp, modelText()), ArtifactService.writtenCheck(plan, bp, writing), TicketService.check(plan, bp, writing)).stream().filter(GenCheckResultDto::needsRegeneration).toList();
+                TaskWritingService.basisCheck(bp, modelText()), ArtifactService.writtenCheck(plan, bp, writing), TicketService.check(plan, bp, writing),
+                OutputQualityService.idsInText(allWrittenText()), OutputQualityService.artifactDates(writing.artifactList())).stream().filter(GenCheckResultDto::needsRegeneration).toList();
         if (failed.isEmpty()) return;
         blueprintFixes.add("작성 직후 검사에 걸려 시작 코드·정답 쪽을 만들기 전에 작성만 다시 함: " + failed.stream().map(GenCheckResultDto::name).collect(java.util.stream.Collectors.joining(", ")));
-        writing = write(TaskWritingService.writerFeedback(failed, modelText()));
+        writing = write(TaskWritingService.writerFeedback(failed, modelText()) + qualityDetails(failed));
+    }
+
+    /** 글 전체(요구사항, 설명, 업무 자료, 티켓): ID 검사에 쓴다 */
+    private String allWrittenText() {
+        return String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()) + "\n" + writing.notes() + "\n" + writing.artifactText() + "\n"
+                + TicketService.draftText(writing.ticket());
+    }
+
+    /** 글 단계에 알릴 ID, 날짜 검사의 상세(걸린 낱말과 자료 이름이라 결함 정보가 아니다). writerFeedback 은 이 검사들의 상세를 싣지 않는다 */
+    private static String qualityDetails(List<GenCheckResultDto> failed) {
+        StringBuilder sb = new StringBuilder();
+        for (GenCheckResultDto c : failed) {
+            if (c.name().equals(OutputQualityService.ID_TEXT_CHECK) || c.name().equals(OutputQualityService.DATE_CHECK)) sb.append("\n- ").append(c.name()).append(" 상세: ").append(c.detail());
+        }
+        return sb.toString();
     }
 
     /** 단계 결과를 코드가 확인하는 검사. 테스트에 기대던 검사(예 표, 숨은 테스트 이름·틀·호출)는 출력 비교형에 없어 뺐다(사례 검사가 대신한다) */
@@ -557,6 +625,8 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         out.add(OutputQualityService.caseOverlap(cases, writing.description(), writing.notes() + "\n" + writing.artifactText()));
         out.add(OutputQualityService.idsInCases(cases));
         out.add(OutputQualityService.idsInText(instructions + "\n" + writing.notes() + "\n" + writing.artifactText() + "\n" + ticketText));
+        out.add(OutputQualityService.artifactDates(writing.artifactList()));
+        out.add(OutputQualityService.idShape(commands(), bp.api(), cases, writing.artifactText()));
         out.add(OutputQualityService.demos(cases, writing.description(), bp.facts()));
         out.add(OutputQualityService.artifactDemos(cases, writing.description(), writing.notes() + "\n" + writing.artifactText(), bp.facts()));
         out.add(OutputQualityService.rewrite(code.files(), answer.solution()));
@@ -569,8 +639,10 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             out.add(MaterialGateService.confusing(bp));
             out.add(MaterialGateService.oneSentence(bp));
             out.add(MaterialGateService.density(bp, mats));
-            out.add(MaterialGateService.total(bp, mats, limits));
-            out.add(fillerSizes(mats));
+            if (filler != null) { // 근거 점검에 걸려 관련 적은 자료를 아직 안 썼으면 자료 총량·필러 크기는 볼 수 없다(다시 만든 뒤에 본다)
+                out.add(MaterialGateService.total(bp, mats, limits));
+                out.add(fillerSizes(mats));
+            }
         }
         return out;
     }

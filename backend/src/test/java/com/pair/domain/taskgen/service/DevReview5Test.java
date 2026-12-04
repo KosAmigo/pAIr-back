@@ -124,14 +124,16 @@ class DevReview5Test {
     @Test
     @DisplayName("설명과 업무 자료를 합쳐 사례의 입력 값과 기대 출력 값을 함께 주는 문장이 2개 이상이면 경고, 사실 문장은 세지 않는다")
     void artifactDemosCountSentencesWithResults() {
-        OutputCaseDto c = new OutputCaseDto("required_1", "", false, "", "ADD 나무방 627000\n", "나무방 12540\n");
-        String art = "나무방 627000원 정산 결과 12540원이 나왔다. 물결방 627000원은 12540원으로 나왔다. 오늘은 회의가 있었다.";
+        OutputCaseDto c = new OutputCaseDto("required_1", "", false, "", "ADD 나무방 627000\nADD 물결방 410000\n", "나무방 12540\n");
+        String art = "나무방 627000원과 물결방 410000원의 정산 결과 12540원이 나왔다. 물결방 410000원과 나무방 627000원은 12540원으로 나왔다. 오늘은 회의가 있었고 교정본 2부와 참석자 8명이었다.";
         GenCheckResultDto warned = OutputQualityService.artifactDemos(List.of(c), List.of("설명 문장이다."), art, List.of());
         assertThat(warned.ok()).isFalse();
         assertThat(warned.needsRegeneration()).isFalse();
+        // 입력 값이 하나뿐인 문장은 시연이 아니다
+        assertThat(OutputQualityService.artifactDemos(List.of(c), List.of("설명 문장이다."), "나무방 627000원 정산 결과 12540원이 나왔다. 물결방 410000원은 12540원이었다.", List.of()).ok()).isTrue();
         // 첫 두 문장이 설계도 사실이면 시연이 아니다
-        List<BlueprintDto.Fact> facts = List.of(new BlueprintDto.Fact("나무방 627000원 정산 결과 12540원이 나왔다.", "docs/a.md"),
-                new BlueprintDto.Fact("물결방 627000원은 12540원으로 나왔다.", "docs/a.md"));
+        List<BlueprintDto.Fact> facts = List.of(new BlueprintDto.Fact("나무방 627000원과 물결방 410000원의 정산 결과 12540원이 나왔다.", "docs/a.md"),
+                new BlueprintDto.Fact("물결방 410000원과 나무방 627000원은 12540원으로 나왔다.", "docs/a.md"));
         assertThat(OutputQualityService.artifactDemos(List.of(c), List.of("설명 문장이다."), art, facts).ok()).isTrue();
     }
 

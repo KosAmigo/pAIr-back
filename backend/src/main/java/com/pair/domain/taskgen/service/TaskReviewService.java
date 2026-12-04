@@ -27,7 +27,7 @@ final class TaskReviewService {
         ALT("alt-solution", true, false, Set.of("M2"), true),
         CONSISTENCY("consistency", true, true, Set.of("C1", "C2", "C3"), false),
         FILLER("filler-leak", true, true, Set.of("M6", "M5"), true),
-        BLUEPRINT("blueprint-leak", true, true, Set.of("M5", "M4"), true);
+        BLUEPRINT("blueprint-leak", true, true, Set.of("M5", "M4", "M2"), true);
 
         final String resource;
         final boolean dev, biz, gate;
@@ -46,11 +46,14 @@ final class TaskReviewService {
     /** 관문 하나: 결과에 붙는 이름, 점검, 부르는 단계(모델). 답 노출은 두 모델이 따로 본다 */
     record Gate(String name, Check check, Stage stage) {}
 
+    /** 테스트 근거 점검 관문(출력 비교형은 사례 단계 직후에 단계 안에서도 부른다) */
+    static final Gate BACKING_GATE = new Gate(TaskPipelineService.BACKING_GATE, Check.BACKING, Stage.REVIEW);
+
     static List<Gate> gates(boolean dev) {
         return dev
                 ? List.of(new Gate(TaskPipelineService.LEAK_A_GATE, Check.LEAK, Stage.REVIEW), new Gate(TaskPipelineService.LEAK_B_GATE, Check.LEAK, Stage.REVIEW2),
                         new Gate(TaskPipelineService.FILLER_GATE, Check.FILLER, Stage.FILLER_REVIEW),
-                        new Gate(TaskPipelineService.BACKING_GATE, Check.BACKING, Stage.REVIEW), new Gate(TaskPipelineService.ALT_GATE, Check.ALT, Stage.REVIEW))
+                        BACKING_GATE, new Gate(TaskPipelineService.ALT_GATE, Check.ALT, Stage.REVIEW))
                 : List.of(new Gate(TaskPipelineService.LEAK_A_GATE, Check.LEAK, Stage.REVIEW), new Gate(TaskPipelineService.LEAK_B_GATE, Check.LEAK, Stage.REVIEW2),
                         new Gate(TaskPipelineService.FILLER_GATE, Check.FILLER, Stage.FILLER_REVIEW),
                         new Gate(TaskPipelineService.KEY_GATE, Check.ANSWER_KEY, Stage.REVIEW));
@@ -159,7 +162,7 @@ final class TaskReviewService {
      * 테스트형의 예(요구사항 줄) 칸은 없다
      */
     List<String> outputBlueprintProblems(BlueprintDto bp, List<com.pair.domain.taskgen.dto.DevOutputBlueprintDto.CasePlan> samples) {
-        StringBuilder sb = new StringBuilder(OUTPUT_MODE).append('\n').append("[숨은 결함(출제자만 아는 정보)]\n").append(flaws(bp)).append("[응시자 글에 그대로 들어갈 사실]\n");
+        StringBuilder sb = new StringBuilder(OUTPUT_MODE).append('\n').append("[숨은 결함(출제자만 아는 정보, 근거 문장과 함정에 빠진 기대 오답 포함)]\n").append(flawsDetailed(bp)).append("[응시자 글에 그대로 들어갈 사실]\n");
         bp.facts().forEach(f -> sb.append("- ").append(f.text()).append('\n'));
         sb.append("[판단 지점]\n");
         bp.judgments().forEach(j -> {
