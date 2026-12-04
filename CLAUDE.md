@@ -44,7 +44,7 @@ com.pair
 - AI model calls go through `infra/ai/ModelClient` (`json(...)` for structured output, `text(...)` for plain text). Pass the model name, prompt, max tokens and effort; it picks the vendor from the name (`claude-*` → Anthropic, `gpt-*` → OpenAI) and returns token counts. Keep model names in settings, not code, so switching models is a config change. Don't add new per-vendor clients or call Spring AI chat models directly. Exceptions: streaming (`AssistantClient`) and the OpenAI Batch API (`BatchClient`). Need a new vendor or call type? Extend `ModelClient`.
 
 ### Code hygiene
-Rules for IntelliJ warnings. The shared profile is `backend/.idea/inspectionProfiles/Project_Default.xml`; CI Qodana reports new warnings.
+Rules for IntelliJ warnings. The shared profile is `backend/qodana-profile.xml` (import it in IntelliJ: Settings > Inspections > Import Profile; `.idea` is not committed); CI Qodana reports new warnings.
 - Leave no unused import, parameter, field or method in code you changed. When you remove a feature, remove its callers and test helpers too.
 - Before writing a new helper, look for an existing one that does the same job (start with the same feature's `service/`) and use it.
 - Don't write the same code (more than 3 lines) twice; extract it into a method the second time.
