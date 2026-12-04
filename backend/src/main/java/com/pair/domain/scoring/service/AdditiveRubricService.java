@@ -87,6 +87,16 @@ public final class AdditiveRubricService {
         return Math.max(0, Math.min(1, (double) (passed - base) / room));
     }
 
+    /** 빈 답안으로 보는 AI 요청 수의 상한: 이 수 이하로 AI에게 보냈고 결과 R 이 0 이면 F1, F3 을 판정하지 않는다 */
+    static final int EMPTY_ANSWER_MAX_MESSAGES = 2;
+    /** 빈 답안에서 판정하지 않는 체크 */
+    static final java.util.Set<String> EMPTY_ANSWER_SKIPPED = java.util.Set.of("F1", "F3");
+
+    /** 결과를 잴 수 있고 R=0 이며 AI에게 보낸 메시지가 EMPTY_ANSWER_MAX_MESSAGES 이하인 답안(작업 흔적이 거의 없음) */
+    public static boolean isEmptyAnswer(boolean resultKnown, double resultRatio, int aiMessages) {
+        return resultKnown && resultRatio <= 0 && aiMessages <= EMPTY_ANSWER_MAX_MESSAGES;
+    }
+
     /** 점수 계산용: 과정 점수에 g(R)을 곱하고 반올림한다 */
     public static int scale(int raw, double g) {
         return (int) Math.round(raw * g);
