@@ -165,7 +165,7 @@ final class StageCallService {
 
     /** 호출 1번의 실제 비용($): 토큰 × 가격(캐시에서 읽은 입력은 캐시 가격, 캐시에 쓴 입력은 1.25배), 배치는 50% */
     static double cost(TaskGenProperties props, StageUsageDto u) {
-        return props.cost(u.model(), u.inputTokens(), u.outputTokens(), u.cachedInputTokens(), u.cacheWriteTokens()) * u.priceFactor();
+        return props.cost(u.model(), u.tokens()) * u.priceFactor();
     }
 
     List<StageUsageDto> usage() {
