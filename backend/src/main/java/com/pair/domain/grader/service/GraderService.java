@@ -30,6 +30,7 @@ import jakarta.annotation.PreDestroy;
 import com.pair.infra.ai.BatchClient;
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
+import com.pair.domain.attempt.service.FollowUpQuestionService;
 import com.pair.global.config.PairProperties;
 import com.pair.domain.scoring.service.AdditiveRubricService;
 import com.pair.domain.scoring.service.BatchCallService;
@@ -164,6 +165,24 @@ public class GraderService {
         }
     }
 
+    /**
+     * 평가용: 샘플 응시의 대화에서 후속 질문을 새로 뽑아 attempt.json 의 followUpQuestions, followUpMeta 에 저장한다(답은 그대로).
+     * @return 질문 수, 모델이 만든 질문 수, 토큰
+     */
+    public Map<String, Object> buildSampleFollowUps(FollowUpQuestionService followUps, String id) {
+        FollowUpQuestionService.Built b = followUps.buildFrom(samples, id);
+        AttemptStateDto a = samples.load(id);
+        samples.save(new AttemptStateDto(a.id(), a.taskId(), a.provider(), a.model(), a.startedAt(), a.submittedAt(), a.followupsDoneAt(),
+                a.firstValidAt(), a.status(), a.followUpAnswers(), a.error(), b.questions(), b.meta()));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("id", id);
+        out.put("questions", b.questions());
+        out.put("meta", b.meta());
+        out.put("inputTokens", b.inputTokens());
+        out.put("outputTokens", b.outputTokens());
+        return out;
+    }
+
     private AttemptStateRepository store(String source) {
         if (SAMPLE.equals(source)) return samples;
         if (MINE.equals(source)) return mine;
@@ -172,9 +191,14 @@ public class GraderService {
 
     /* mode: api(바로 호출) 또는 batch(배치 API, 비용 절반, 결과는 몇 분~최대 24시간 뒤) */
     /** batchWaitMinutes: 배치 단계마다 기다릴 최대 시간(분). 넘으면 남은 요청을 일반 API 로 보낸다. */
-    /** scheme: deduct(감점식, 비면 기본) 또는 additive(가산식) */
+    /** scheme: deduct(감점식, 비면 기본) 또는 additive(가산식). followUpJudged: 가산식에서 후속 질문 F2 를 판정할지(비면 설정 pair.scoring.follow-up-judged) */
     public record RunRequest(List<AttemptRef> attempts, String versionId, int count, int judgeRepeat, String mode,
-                             int batchWaitMinutes, boolean agent, String agentModel, String scheme) {
+                             int batchWaitMinutes, boolean agent, String agentModel, String scheme, Boolean followUpJudged) {
+        public RunRequest(List<AttemptRef> attempts, String versionId, int count, int judgeRepeat, String mode,
+                          int batchWaitMinutes, boolean agent, String agentModel, String scheme) {
+            this(attempts, versionId, count, judgeRepeat, mode, batchWaitMinutes, agent, agentModel, scheme, null);
+        }
+
         public RunRequest(List<AttemptRef> attempts, String versionId, int count, int judgeRepeat, String mode,
                           int batchWaitMinutes, boolean agent, String agentModel) {
             this(attempts, versionId, count, judgeRepeat, mode, batchWaitMinutes, agent, agentModel, null);
@@ -204,7 +228,7 @@ public class GraderService {
         return new RunRequest(req.attempts(), req.versionId(), req.count(), 1,
                 isBatch(req.mode()) ? "batch" : "api", req.batchWaitMinutes() <= 0 ? DEFAULT_BATCH_WAIT : req.batchWaitMinutes(),
                 req.agent(), req.agentModel() == null || req.agentModel().isBlank() ? null : req.agentModel(),
-                AdditiveRubricService.normalize(req.scheme()));
+                AdditiveRubricService.normalize(req.scheme()), scoring.followUpJudgedOr(req.followUpJudged()));
     }
 
     public Estimate estimate(RunRequest req) {
@@ -302,16 +326,17 @@ public class GraderService {
     public record RunMeta(String id, Instant createdAt, Instant finishedAt, String versionId, String versionName,
                           List<AttemptRow> attempts, int count, int judgeRepeat, String status,
                           int done, int failed, int total, double estimateUsd, double actualUsd, List<String> errors,
-                          String mode, String phase, boolean agent, String agentModel, String scheme) {
+                          String mode, String phase, boolean agent, String agentModel, String scheme, Boolean followUpJudged) {
 
         RunMeta with(String status, int done, int failed, double actualUsd, List<String> errors, Instant finishedAt, String phase) {
             return new RunMeta(id, createdAt, finishedAt, versionId, versionName, attempts, count, judgeRepeat,
-                    status, done, failed, total, estimateUsd, actualUsd, errors, mode, phase, agent, agentModel, scheme);
+                    status, done, failed, total, estimateUsd, actualUsd, errors, mode, phase, agent, agentModel, scheme, followUpJudged);
         }
 
         /** 이 실험의 채점 방식. 방식이 생기기 전에 만든 기록(scheme 없음)은 감점식 */
         ScoringService.Options options(PromptVersionStateDto version) {
-            return new ScoringService.Options(version, judgeRepeat, agent, agentModel, AdditiveRubricService.normalize(scheme));
+            return new ScoringService.Options(version, judgeRepeat, agent, agentModel, AdditiveRubricService.normalize(scheme),
+                    Boolean.TRUE.equals(followUpJudged));
         }
     }
 
@@ -343,7 +368,7 @@ public class GraderService {
         boolean useBatch = isBatch(req.mode());
         RunMeta meta = new RunMeta(id, Instant.now(), null, version.id(), version.name(), rows,
                 req.count(), req.judgeRepeat(), "RUNNING", 0, 0, est.scorings(), est.usd(), 0, List.of(),
-                useBatch ? "batch" : "api", useBatch ? "배치 요청을 만드는 중" : null, req.agent(), req.agentModel(), req.scheme());
+                useBatch ? "batch" : "api", useBatch ? "배치 요청을 만드는 중" : null, req.agent(), req.agentModel(), req.scheme(), req.followUpJudged());
         RunState state = new RunState(meta);
         running.put(id, state);
         writeMeta(meta);

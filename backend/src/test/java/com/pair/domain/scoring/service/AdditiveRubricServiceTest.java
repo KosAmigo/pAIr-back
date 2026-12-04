@@ -42,19 +42,30 @@ class AdditiveRubricServiceTest {
             assertThat(points(checks, "V1")).isEqualTo(6);
             assertThat(points(checks, "K1")).isEqualTo(6);
             assertThat(points(checks, "J1")).isEqualTo(6);
-            // 후속 질문이 고정이라 F2 는 판정하지 않고 5점을 F1(+2), F3(+3)에 나눔 (FOLLOW_UP_JUDGED=false)
-            assertThat(AdditiveRubricService.FOLLOW_UP_JUDGED).isFalse();
+            // 후속 질문 F2 를 끄면(기본) 판정하지 않고 5점을 F1(+2), F3(+3)에 나눔
             // 개발은 F4(PR 설명) 4점이 더 있어 F1 5, F3 6. 설명 항목 합은 둘 다 15
             assertThat(points(checks, "F1")).isEqualTo(dev ? 5 : 8);
             assertThat(points(checks, "F2")).isZero();
             assertThat(points(checks, "F3")).isEqualTo(dev ? 6 : 7);
             assertThat(points(checks, "F1") + points(checks, "F3") + (dev ? points(checks, "F4") : 0)).isEqualTo(15);
-            assertThat(AdditiveRubricService.notJudged("F2")).isTrue();
-            assertThat(AdditiveRubricService.notJudged("F1")).isFalse();
+            assertThat(AdditiveRubricService.notJudged("F2", false)).isTrue();
+            assertThat(AdditiveRubricService.notJudged("F2", true)).isFalse();
+            assertThat(AdditiveRubricService.notJudged("F1", false)).isFalse();
             assertThat(points(checks, "R")).isEqualTo(30);
             assertThat(points(checks, "S1")).isEqualTo(5);
             assertThat(points(checks, "S2")).isEqualTo(4);
             assertThat(points(checks, "S3")).isEqualTo(5);
+        }
+    }
+
+    @Test
+    void F2를_켜면_원래_배점으로_돌아가고_항목_합은_그대로다() {
+        for (boolean dev : new boolean[] {true, false}) {
+            List<Check> checks = AdditiveRubricService.checksFor(dev, true);
+            assertThat(points(checks, "F1")).isEqualTo(dev ? 4 : 6);
+            assertThat(points(checks, "F2")).isEqualTo(dev ? 4 : 5);
+            assertThat(points(checks, "F3")).isEqualTo(dev ? 3 : 4);
+            assertThat(gainSum(checks, "potential")).isEqualTo(gainSum(AdditiveRubricService.checksFor(dev), "potential"));
         }
     }
 

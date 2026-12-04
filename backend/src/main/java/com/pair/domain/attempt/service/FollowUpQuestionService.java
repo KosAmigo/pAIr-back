@@ -53,6 +53,7 @@ public class FollowUpQuestionService {
     private static final int MAX_QUOTE_CHARS = 300;
     private static final int MAX_TURN_CHARS = 4000;
     private static final int MAX_CALLS = 2;
+    private static final long TOOL_TIMEOUT_MS = 120_000;
     private static final long WAIT_GRACE_MS = 1500;
     private static final long POLL_MS = 200;
     private static final Pattern TOKEN_SPLIT = Pattern.compile("[^\\p{L}\\p{N}_]+");
@@ -169,12 +170,22 @@ public class FollowUpQuestionService {
 
     /** 모델로 결정, 확인 질문을 뽑아 검사하고 고정 질문과 합친다. 검사를 못 넘은 종류는 고정 질문으로 대체한다 */
     Built build(AttemptStateDto a, TaskDefDto task, long startNanos) {
+        return build(store, a, task, startNanos, timeoutMs);
+    }
+
+    /** 채점 툴용: 파일 샘플 응시처럼 다른 저장소의 응시에서 질문을 만든다(시간 제한은 넉넉히). 저장은 호출한 쪽이 한다 */
+    public Built buildFrom(AttemptStateRepository src, String attemptId) {
+        AttemptStateDto a = src.load(attemptId);
+        return build(src, a, tasks.get(a.taskId()), System.nanoTime(), TOOL_TIMEOUT_MS);
+    }
+
+    private Built build(AttemptStateRepository src, AttemptStateDto a, TaskDefDto task, long startNanos, long limitMs) {
         List<String> fixed = task.followUps() == null ? List.of() : task.followUps();
-        List<ChatTurnStateDto> turns = store.turns(a.id());
+        List<ChatTurnStateDto> turns = src.turns(a.id());
         long requests = turns.stream().filter(t -> "user".equals(t.role())).count();
         if (fixed.size() < 3 || requests <= MAX_EMPTY_REQUESTS) return fixedOnly(task);
 
-        String user = userMessage(a, task, turns);
+        String user = userMessage(src, a, task, turns);
         Secrets secrets = secrets(task);
         Item decision = null;
         Item check = null;
@@ -182,7 +193,7 @@ public class FollowUpQuestionService {
         long out = 0;
         boolean called = false;
         for (int call = 0; call < MAX_CALLS && (decision == null || check == null); call++) {
-            if (elapsedMs(startNanos) >= timeoutMs) break;
+            if (elapsedMs(startNanos) >= limitMs) break;
             ModelClient.Result<Draft> r;
             try {
                 r = models.json(model, task.isDev() ? devSystem : bizSystem, user, Draft.class, 1200, effort);
@@ -193,7 +204,7 @@ public class FollowUpQuestionService {
             called = true;
             in += r.inputTokens();
             out += r.outputTokens();
-            if (elapsedMs(startNanos) >= timeoutMs) break;
+            if (elapsedMs(startNanos) >= limitMs) break;
             if (r.value() == null || r.value().questions() == null) continue;
             for (Item item : r.value().questions()) {
                 if (item == null) continue;
@@ -203,7 +214,7 @@ public class FollowUpQuestionService {
             if (decision != null && check != null && check.turn() != null && check.turn().equals(decision.turn())) check = null;
         }
         // 시간 안에 못 끝낸 호출의 결과는 쓰지 않는다(이미 고정 질문으로 대체됐을 수 있다)
-        if (elapsedMs(startNanos) >= timeoutMs) {
+        if (elapsedMs(startNanos) >= limitMs) {
             decision = null;
             check = null;
         }
@@ -258,7 +269,7 @@ public class FollowUpQuestionService {
         return SPACES.matcher(QUOTE_MARKS.matcher(s).replaceAll("")).replaceAll(" ").strip();
     }
 
-    private String userMessage(AttemptStateDto a, TaskDefDto task, List<ChatTurnStateDto> turns) {
+    private String userMessage(AttemptStateRepository src, AttemptStateDto a, TaskDefDto task, List<ChatTurnStateDto> turns) {
         List<ChatTurnStateDto> clipped = new ArrayList<>();
         for (ChatTurnStateDto t : turns) {
             String text = t.text() == null ? "" : t.text();
@@ -269,10 +280,10 @@ public class FollowUpQuestionService {
         if (task.description() != null) task.description().forEach(d -> sb.append(d).append('\n'));
         if (task.requirements() != null) task.requirements().forEach(r -> sb.append("- ").append(r).append('\n'));
         sb.append("\n# 대화 기록\n").append(ScoringService.transcript(clipped, a.startedAt()));
-        sb.append("\n# 응시 이벤트 요약\n").append(ScoringService.eventSummary(store.events(a.id()), a.startedAt()));
+        sb.append("\n# 응시 이벤트 요약\n").append(ScoringService.eventSummary(src.events(a.id()), a.startedAt()));
         sb.append("\n# 최종 제출 파일 (경로, 수정 여부)\n");
         Map<String, String> original = tasks.visibleFiles(task.id());
-        store.readFiles(a.id()).forEach((path, content) -> {
+        src.readFiles(a.id()).forEach((path, content) -> {
             if (path.startsWith("logs/") || path.startsWith("자료/")) return;
             sb.append("- ").append(path).append(content.equals(original.get(path)) ? " (원본 그대로)" : " (수정됨)").append('\n');
         });
