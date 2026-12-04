@@ -331,13 +331,17 @@ class SoloSolveServiceTest {
     }
 
     @Test
-    @DisplayName("다른 fail 검사가 실패한 Draft 에는 돌리지 않는다")
-    void skippedWhenFailed() {
+    @DisplayName("정답이 실행되지 않은 Draft 에는 돌리지 않고, 그 밖의 검사가 실패해도 마지막 시도에는 돌려 난이도를 남긴다")
+    void skippedOnlyWhenNotRunnable() {
         var gen = new DevTaskGeneratorService(ai, new TaskGenProperties(null, null, null, null, null), runner, null, service());
-        var failed = new GenCheckResultDto("형식", false, "x");
-        var extra = gen.afterChecks(new TaskGenRequest("DEV", "주제", "함정", "SELF", 60), draft(), List.of(failed));
+        var notRunnable = new GenCheckResultDto(OutputCaseService.ANSWER_RUN_CHECK, false, "x");
+        var extra = gen.afterChecks(new TaskGenRequest("DEV", "주제", "함정", "SELF", 60), draft(), List.of(notRunnable));
 
         assertThat(ai.users).isEmpty();
         assertThat(extra.checks().getFirst().detail()).startsWith("건너뜀");
+
+        var failed = new GenCheckResultDto("형식", false, "x");
+        var ran = gen.afterChecks(new TaskGenRequest("DEV", "주제", "함정", "SELF", 60), draft(), List.of(failed));
+        assertThat(ran.checks().getFirst().detail()).doesNotStartWith("건너뜀");
     }
 }

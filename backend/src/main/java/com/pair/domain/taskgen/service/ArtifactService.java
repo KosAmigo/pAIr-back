@@ -61,7 +61,7 @@ final class ArtifactService {
 
     /** 형태별 경로 예와 쓰는 법(영어 지시, 말투 예만 한국어) */
     private static final Map<String, String> GUIDE = Map.of(
-            ISSUE, "issues/ISSUE-142.md — an issue thread: a title line \"# ISSUE-142: …\", a line with 상태/담당/등록일, then comments from several named people, "
+            ISSUE, "issues/ISSUE-142.md — an issue thread: a title line \"# ISSUE-<the number in the file name>: …\" (code corrects the number), a line with 상태/담당/등록일, then comments from several named people, "
                     + "each \"**<name>** (MM-DD HH:MM): …\" (different people and times in every task). Comments about other topics are the noise.",
             LOG, "logs/2026-06-orders.log — an operations log: one event per line \"2026-06-12 14:03:11 INFO  [reward] …\" with a time and a level (INFO, WARN, ERROR). "
                     + "A fact sentence sits verbatim inside one line's message. Lines about other events are the noise.",
@@ -131,7 +131,7 @@ final class ArtifactService {
     /** 판단 지점(열린 질문)을 자료에 놓는 방식. 과제마다 하나를 코드가 골라 "한 팀 요청, 다른 팀 반대, 다음 회의 안건" 3줄 틀이 되풀이되지 않게 한다 */
     private static final List<String> JUDGMENT_STYLES = List.of(
             "one person asks a question in the thread and nobody answers it before the entries end (no agenda, no next meeting)",
-            "a clause or footnote that says the rule differs by case and does not say which applies here",
+            "a clause for a neighbouring situation that is silent about this case (the rule for this case is simply absent; no footnote saying that rules differ by case or are not settled)",
             "one operator's remark that they handled a case by hand once and are unsure it was right, with no reply",
             "two entries that were handled differently by two people on different days, each without comment on the other",
             "a partner's request that conflicts with the internal habit, mentioned in a single line without a decision");
@@ -406,8 +406,18 @@ final class ArtifactService {
         List<String> allowed = pathsOf(o);
         Map<String, DevWritingDto.Artifact> out = new LinkedHashMap<>();
         for (var a : w.artifactList()) {
-            if (a.content() != null && !a.content().isBlank() && allowed.contains(a.path())) out.putIfAbsent(a.path(), a);
+            if (a.content() != null && !a.content().isBlank() && allowed.contains(a.path())) out.putIfAbsent(a.path(), new DevWritingDto.Artifact(a.path(), withIssueTitle(a.path(), a.content())));
         }
         return List.copyOf(out.values());
+    }
+
+    private static final Pattern ISSUE_FILE = Pattern.compile("issues/ISSUE-(\\d+)\\.md");
+    private static final Pattern ISSUE_TITLE = Pattern.compile("^(?<head>\\s*#\\s*ISSUE-)\\d+");
+
+    /** 이슈 파일의 제목 줄 번호를 파일 이름의 번호로 맞춘다(모델이 프롬프트 예시의 ISSUE-142 를 그대로 쓰는 것을 막는다). 다른 글자는 건드리지 않는다 */
+    static String withIssueTitle(String path, String content) {
+        var file = ISSUE_FILE.matcher(path == null ? "" : path);
+        if (!file.matches()) return content;
+        return ISSUE_TITLE.matcher(content).replaceFirst("${head}" + file.group(1));
     }
 }

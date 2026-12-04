@@ -32,7 +32,9 @@ final class OutputQualityService {
     /** 한 글자만으로 ID 처럼 쓰인 한글(가나다 차례) */
     private static final String SINGLE_SEQ = "가나다라마바사아자차카타파하거너더러머버서어저처커터퍼허";
     /** 이름 끝에 붙어 차례를 만드는 글자: 가나다 차례와 한자음 숫자(이는 조사와 겹쳐 뺀다) */
-    private static final String SUFFIX_SEQ = SINGLE_SEQ + "일삼오육칠팔구십";
+    private static final String SUFFIX_SEQ = SINGLE_SEQ + "일삼오육칠팔구십둘셋넷";
+    /** 한자음 숫자가 둘 이상 이어진 번호 낱말(칠구일번, 팔일번, 팔이번). "이번"처럼 숫자 한 글자인 낱말은 걸리지 않는다 */
+    private static final Pattern NUMERAL_ID = Pattern.compile("[일이삼사오육칠팔구영공]{2,}번");
     private static final Pattern HANGUL = Pattern.compile("[가-힣]+");
     private static final Pattern DATE = Pattern.compile("(\\d{4})-(\\d{1,2})-(\\d{1,2})");
     private static final Pattern NUMBER = Pattern.compile("\\d+(?:,\\d{3})*");
@@ -162,6 +164,45 @@ final class OutputQualityService {
                 + ". 설명은 숫자 시연을 하나 이하로 하고, 결함이 갈리는 경계(시각·날짜)는 자료의 기록에만 두고 설명에는 쓰지 마세요");
     }
 
+    static final String ARTIFACT_DEMO_CHECK = "업무 자료의 새 기능 결과 시연(설명과 합쳐 1개 이하)";
+
+    /**
+     * Q7(경고만): 설명과 업무 자료를 합쳐 새 기능의 결과를 직접 보여 주는 시연이 1개 이하인가. 설계도의 사실 문장(숨은 사례 근거와 결함 근거)은 시연이 아니라 세지 않는다.
+     * 어림: 사실이 아닌 문장 가운데 사례 하나의 입력 값(두 자리 이상 수) 하나 이상과 그 사례의 기대 출력 값 하나 이상을 함께 가진 문장을 시연으로 센다
+     */
+    static GenCheckResultDto artifactDemos(List<OutputCaseDto> cases, List<String> description, String artifactText, List<BlueprintDto.Fact> facts) {
+        Set<String> factKeys = new LinkedHashSet<>();
+        if (facts != null) facts.forEach(f -> factKeys.add(GenTextService.norm(f.text())));
+        List<String> sentences = new ArrayList<>();
+        for (String block : joined(description, artifactText)) {
+            for (String line : block.split("\\R")) {
+                for (String sentence : line.split("(?<=[.!?。])\\s+")) {
+                    String key = GenTextService.norm(sentence);
+                    if (key.isEmpty() || factKeys.stream().anyMatch(k -> key.contains(k) || (key.length() >= 10 && k.contains(key)))) continue;
+                    sentences.add(sentence.strip());
+                }
+            }
+        }
+        List<String> demos = new ArrayList<>();
+        for (String s : sentences) {
+            Set<String> have = numbers(s);
+            for (OutputCaseDto c : cases) {
+                if (c.input() == null || c.expected() == null) continue;
+                Set<String> in = new LinkedHashSet<>(numbers(c.input()));
+                Set<String> out = new LinkedHashSet<>(numbers(c.expected()));
+                in.removeIf(v -> v.length() < 2);
+                out.removeIf(v -> v.length() < 2 || in.contains(v));
+                if (have.stream().anyMatch(in::contains) && have.stream().anyMatch(out::contains)) {
+                    demos.add(clip(s));
+                    break;
+                }
+            }
+        }
+        if (demos.size() <= MAX_DEMOS) return new GenCheckResultDto(ARTIFACT_DEMO_CHECK, true, "설명과 업무 자료의 새 기능 결과 시연이 " + demos.size() + "개입니다.", GenCheckResultDto.WARN);
+        return new GenCheckResultDto(ARTIFACT_DEMO_CHECK, false, "설명과 업무 자료에 사례의 입력과 기대 출력 값을 함께 보여 주는 문장이 " + demos.size() + "개입니다(1개 이하): " + demos
+                + ". 새 기능 결과를 직접 주는 문장은 줄이고 근거 기록으로 바꾸세요", GenCheckResultDto.WARN);
+    }
+
     // ---- ID ----
 
     /** 사례 입력에서 현실적이지 않은 ID: 한 글자 한글(가, 나)과 같은 이름에 가나다·한자음 숫자만 달리 붙은 차례(접수가, 접수나) */
@@ -174,7 +215,7 @@ final class OutputQualityService {
     }
 
     /** 차례를 이루는 글자 줄(가나다 차례 둘, 한자음 숫자). 이름 끝글자가 같은 줄에서 이웃해야 차례 이름으로 본다 */
-    private static final List<String> SEQUENCES = List.of(SINGLE_SEQ.substring(0, 14), SINGLE_SEQ.substring(14), "일삼오육칠팔구십");
+    private static final List<String> SEQUENCES = List.of(SINGLE_SEQ.substring(0, 14), SINGLE_SEQ.substring(14), "일삼오육칠팔구십", "둘셋넷");
     /** 같은 줄에서 이 거리(칸) 안의 두 글자만 차례로 본다(문의가·문의하, 신청자·신청서처럼 줄 안에서 먼 글자는 낱말 어미일 뿐) */
     private static final int SEQUENCE_GAP = 2;
 
@@ -191,6 +232,8 @@ final class OutputQualityService {
         bySuffix.forEach((prefix, suffixes) -> {
             for (char c : suffixes) if (hasNeighbour(c, suffixes)) bad.add(prefix + c);
         });
+        Matcher numeral = NUMERAL_ID.matcher(text == null ? "" : text);
+        while (numeral.find()) if (!bad.contains(numeral.group())) bad.add(numeral.group());
         return bad;
     }
 
