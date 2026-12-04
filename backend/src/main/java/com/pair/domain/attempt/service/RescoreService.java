@@ -32,11 +32,13 @@ public class RescoreService {
     private final ScoringService scoring;
     private final TransactionTemplate transactions;
     private final Clock clock;
+    private final AttemptReportHistoryService history;
     private final int maxPerDay;
 
     public RescoreService(AttemptStateRepository store, AttemptRepository records, ScoringRepository scorings,
-            ScoringService scoring, TransactionTemplate transactions, Clock clock,
+            ScoringService scoring, TransactionTemplate transactions, Clock clock, AttemptReportHistoryService history,
             @Value("${pair.rescore.max-per-day:10}") int maxPerDay) {
+        this.history = history;
         this.store = store;
         this.records = records;
         this.scorings = scorings;
@@ -64,6 +66,8 @@ public class RescoreService {
         if (scorings.countByAttemptIdAndStartedAtAfter(attemptId, clock.instant().minus(WINDOW)) >= maxPerDay) {
             throw new TooManyRescoresException("이 응시는 24시간 동안 채점할 수 있는 횟수(" + maxPerDay + "번)를 넘었습니다. 나중에 다시 시도해 주세요.");
         }
+        // 새 리포트가 덮어쓰기 전에 지금 리포트를 이력으로 남긴다(아래에서 막히면 이 트랜잭션과 함께 되돌아간다)
+        history.archive(attemptId, AttemptReportHistoryService.RESCORE);
         // 동시에 여러 번 눌러도 상태를 바꾼 요청 하나만 채점을 시작한다
         if (records.startRescoring(attemptId, a.status()) == 0) throw new IllegalStateException("이미 채점 중입니다.");
     }
