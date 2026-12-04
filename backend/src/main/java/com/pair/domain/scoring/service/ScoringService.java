@@ -129,6 +129,7 @@ public class ScoringService {
     private final ObjectProvider<com.pair.domain.rating.service.RatingService> ratings;
     /** 코칭·평가 문장(값싼 모델 한 번). 실패해도 채점은 계속된다 */
     private final ReportNarrativeService narratives;
+    private final ScoringMetricsService metrics;
     /** 생존 신호 간격. 채점 중(RUNNING)인 기록의 heartbeat_at 을 이 간격으로 갱신한다 */
     public static final Duration HEARTBEAT = Duration.ofSeconds(30);
     /** 생존 신호가 이만큼 끊기면 채점하던 서버가 죽은 것으로 보고 다른 서버가 다시 맡는다 */
@@ -167,13 +168,14 @@ public class ScoringService {
                           com.pair.domain.question.service.QuestionService questions,
                           ObjectProvider<ScoringQueueService> queues,
                           ObjectProvider<com.pair.domain.rating.service.RatingService> ratings,
-                          ReportNarrativeService narratives,
+                          ReportNarrativeService narratives, ScoringMetricsService metrics,
                           @Value("${pair.scoring.shutdown-wait:90s}") Duration shutdownWait,
                           @Value("${pair.env-name:local}") String env,
                           @Value("${pair.scoring.additive.claude-calls:2}") int additiveClaudeCalls) {
         this.additiveClaudeCalls = Math.max(1, additiveClaudeCalls);
         this.workerId = env + ":" + UUID.randomUUID().toString().substring(0, 8);
         this.narratives = narratives;
+        this.metrics = metrics;
         this.queues = queues;
         this.ratings = ratings;
         this.shutdownWait = shutdownWait;
@@ -518,6 +520,7 @@ public class ScoringService {
             records.fail(scoringId, e.getMessage() == null ? e.toString() : e.getMessage());
             throw e;
         }
+        recordSplitMetrics((String) report.get("scheme"), tasks.get(a.taskId()).isDev(), items);
         applyRating(a.id());
         logSummary(a, tasks.get(a.taskId()), (int) report.get("total"), items);
     }
@@ -796,8 +799,13 @@ public class ScoringService {
             int dropped = dropInventedEvidence(byJudge, judgeCorpus(task, turns, files, a));
             if (dropped > 0) notes.add("판정 이유가 과제 자료에 없는 말을 따옴표로 짚은 판정 " + dropped + "건은 근거 없음으로 처리함");
         }
-        for (Check c : judgeChecks) results.put(c.code(), additive ? combineAdditive(c, byJudge) : combine(c, byJudge));
-        if (additive && dev && !prNote) {
+        List<String> followUpAsked = a.followUpQuestions() != null && !a.followUpQuestions().isEmpty() ? a.followUpQuestions() : nz(task.followUps());
+        int unknownRefs = dropUnknownReferences(byJudge, turns.stream().map(ChatTurnStateDto::turn).collect(java.util.stream.Collectors.toSet()), followUpAsked.size());
+        if (unknownRefs > 0) {
+            notes.add("근거로 든 대화 턴(#T번호)이나 후속 질문(후속 Q번호)이 실제로 없는 판정 " + unknownRefs + "건은 그 근거를 무효로 보고, 근거가 남지 않으면 "
+                    + (additive ? "점수를 주지 않음(근거 없음)" : "감점하지 않음(근거 없음)") + "으로 처리함");
+        }
+        for (Check c : judgeChecks) results.put(c.code(), additive ? combineAdditive(c, byJudge) : combine(c, byJudge));        if (additive && dev && !prNote) {
             // F4 를 적용하지 않는 과제: 같은 항목의 다른 체크에서 받은 비율로 F4 배점을 환산해 항목 배점 합(15)을 지킨다
             Check f4 = check(checks, AdditiveRubricService.PR_NOTE);
             int gained = 0;
@@ -1323,6 +1331,65 @@ public class ScoringService {
             }
         }
         return dropped;
+    }
+
+    /**
+     * 판정이 근거로 든 대화 턴(#T07)이 실제 대화에 없거나 후속 질문(후속 Q3)이 실제 질문 수를 넘으면 그 근거를 뺀다.
+     * 근거가 하나도 안 남은 판정은 근거 없음(NO_EVIDENCE)이 된다. 파일 이름 같은 다른 근거는 건드리지 않는다.
+     * @return 근거가 하나도 안 남게 된 판정 수
+     */
+    static int dropUnknownReferences(Map<Judge, Map<String, CheckVerdict>> byJudge, Set<Integer> turnNumbers, int followUpCount) {
+        int dropped = 0;
+        for (Map<String, CheckVerdict> m : byJudge.values()) {
+            for (var e : m.entrySet()) {
+                CheckVerdict v = e.getValue();
+                if (!v.violated() || v.evidence() == null || v.evidence().isEmpty()) continue;
+                List<String> kept = v.evidence().stream().filter(ev -> referenceExists(ev, turnNumbers, followUpCount)).toList();
+                if (kept.size() == v.evidence().size()) continue;
+                if (kept.isEmpty()) {
+                    e.setValue(new CheckVerdict(v.code(), true, v.count(), List.of(), "근거로 든 대화 턴이나 후속 질문이 실제로 없어 인정하지 않음: " + v.reason()));
+                    dropped++;
+                } else {
+                    e.setValue(v.withEvidence(kept));
+                }
+            }
+        }
+        return dropped;
+    }
+
+    private static final java.util.regex.Pattern REF_TURN = java.util.regex.Pattern.compile("#T(\\d{1,4})");
+    private static final java.util.regex.Pattern REF_FOLLOW_UP = java.util.regex.Pattern.compile("후속 Q(\\d{1,2})");
+
+    /** 근거 한 줄이 가리키는 턴이나 후속 질문이 하나라도 실제로 있으면 true. 가리키는 것이 없는 근거(파일 이름 등)도 true */
+    private static boolean referenceExists(String evidence, Set<Integer> turnNumbers, int followUpCount) {
+        boolean hasRef = false;
+        var turn = REF_TURN.matcher(evidence);
+        while (turn.find()) {
+            hasRef = true;
+            if (turnNumbers.contains(Integer.parseInt(turn.group(1)))) return true;
+        }
+        var followUp = REF_FOLLOW_UP.matcher(evidence);
+        while (followUp.find()) {
+            hasRef = true;
+            int q = Integer.parseInt(followUp.group(1));
+            if (q >= 1 && q <= followUpCount) return true;
+        }
+        return !hasRef;
+    }
+
+    /**
+     * 판정 체크 중 호출들의 판정이 엇갈린 체크(SPLIT)의 비율을 지표로 남긴다. 판정하지 않은 체크(SKIPPED)는 분모에서 뺀다.
+     * 실제 운영 채점에서만 부른다(채점 툴의 실험 채점은 evaluate 만 부르므로 해당 없음).
+     */
+    private void recordSplitMetrics(String scheme, boolean dev, List<ItemResult> items) {
+        List<CheckOutcome> judgedChecks = items.stream().flatMap(i -> i.checks().stream())
+                .filter(o -> "JUDGE".equals(o.method()) && !"SKIPPED".equals(o.status())).toList();
+        long split = judgedChecks.stream().filter(o -> "SPLIT".equals(o.status())).count();
+        try {
+            metrics.record(scheme, dev ? "dev" : "biz", judgedChecks.size(), split);
+        } catch (RuntimeException e) {
+            log.warn("채점 엇갈림 지표를 남기지 못했습니다: {}", e.getMessage());
+        }
     }
 
     /** 숨은 사례 결과 요약(이름과 통과 여부만, 내용은 보이지 않음). 컴파일 실패나 결과 없음도 적는다 */

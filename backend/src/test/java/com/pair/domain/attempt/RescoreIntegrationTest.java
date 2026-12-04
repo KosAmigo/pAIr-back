@@ -60,6 +60,7 @@ class RescoreIntegrationTest extends BearerIntegrationTest {
     @Autowired com.pair.domain.grader.repository.PromptVersionStateRepository prompts;
     @Autowired TaskRepository tasks;
     @Autowired TransactionTemplate transactions;
+    @Autowired com.pair.domain.attempt.service.AttemptReportHistoryService historyService;
 
     ScoringService scoring;
     RescoreService service;
@@ -70,7 +71,7 @@ class RescoreIntegrationTest extends BearerIntegrationTest {
     void setUp() {
         TestTasks.seed(tasks);
         scoring = mock(ScoringService.class);
-        service = new RescoreService(store, records, scorings, scoring, transactions, Clock.systemUTC(), MAX);
+        service = new RescoreService(store, records, scorings, scoring, transactions, Clock.systemUTC(), historyService, MAX);
         owner = AuthTestSupport.signup(auth, mail, "회원", UUID.randomUUID() + "@example.com");
         id = attempts.startSelf(TestTasks.SELF_DEV, owner.user().id()).id();
     }
@@ -124,6 +125,27 @@ class RescoreIntegrationTest extends BearerIntegrationTest {
         store.writeReport(id, Map.of("version", 1, "total", 70));
         assertThat(service.rescore(id).status()).isEqualTo(Status.SCORING);
         verify(scoring).scoreAsync(id);
+    }
+
+    @Test
+    void 다시_채점하면_이전_리포트를_이력으로_남긴다() {
+        set(Status.DONE);
+        store.writeReport(id, Map.of("version", 1, "total", 70, "scheme", "deduct"));
+        service.rescore(id);
+        var list = historyService.list(Long.parseLong(id));
+        assertThat(list).hasSize(1);
+        assertThat(list.getFirst().total()).isEqualTo(70);
+        assertThat(list.getFirst().scheme()).isEqualTo("deduct");
+        assertThat(list.getFirst().reason()).isEqualTo("RESCORE");
+        assertThat(list.getFirst().report().path("version").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void 거절된_다시_채점은_이력을_남기지_않는다() {
+        set(Status.DONE);
+        store.writeReport(id, Map.of("version", 2, "total", 70));
+        rejected();
+        assertThat(historyService.list(Long.parseLong(id))).isEmpty();
     }
 
     @Test
