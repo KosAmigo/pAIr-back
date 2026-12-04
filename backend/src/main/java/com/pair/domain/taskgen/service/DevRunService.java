@@ -26,6 +26,8 @@ final class DevRunService {
     static final int MAX_WRONG_FIXES = 3;
     /** 다른 방식의 올바른 풀이는 1~2개만 돌린다(실행 비용) */
     static final int MAX_ALT_SOLUTIONS = 2;
+    /** 컴파일 실패 설명에 적는 서로 다른 오류의 최대 개수 */
+    static final int MAX_COMPILE_ERRORS = 4;
 
     /** 그럴듯한 오답 1개를 돌린 결과 (number 는 1부터) */
     record WrongRun(int number, DevDraftDto.WrongFix fix, RunResult result) {}
@@ -186,9 +188,10 @@ final class DevRunService {
     /** 컴파일 실패 등 실패 원인을 한두 줄로 */
     static String problem(RunResult r) {
         if (!r.compiled()) {
-            String first = r.diagnostics().stream().filter(x -> "error".equals(x.severity())).findFirst()
-                    .map(x -> x.file() + ":" + x.line() + " " + x.message()).orElse("컴파일 실패");
-            return "컴파일되지 않습니다 (" + first + ")";
+            // 재번역 모델이 고칠 곳을 한 번에 알도록 서로 다른 오류를 몇 개까지 적는다(첫 오류 하나만 주면 고치고 다음 오류에서 또 실패한다)
+            String errors = r.diagnostics().stream().filter(x -> "error".equals(x.severity()))
+                    .map(x -> x.file() + ":" + x.line() + " " + x.message()).distinct().limit(MAX_COMPILE_ERRORS).collect(java.util.stream.Collectors.joining(" ; "));
+            return "컴파일되지 않습니다 (" + (errors.isEmpty() ? "컴파일 실패" : errors) + ")";
         }
         List<String> failed = r.tests().stream().filter(t -> !t.passed()).limit(3).map(CodeRunner.TestCase::name).toList();
         return "테스트 " + r.passed() + "개 통과, " + r.failed() + "개 실패" + (failed.isEmpty() ? "" : " " + failed);
