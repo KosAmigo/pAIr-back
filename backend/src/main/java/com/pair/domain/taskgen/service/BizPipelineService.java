@@ -592,6 +592,11 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             out.add(TaskWritingService.fillerCheck(docText));
             out.add(styleWarning(TaskWritingService.circularCheck(writing.documents().stream().map(doc -> doc.pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList())));
             out.add(BizNumbersService.documentsCheck(bp, writing.documents()));
+            // 5차 검토: 처음엔 경고로만 낸다(믿을 만하면 실패로 올린다)
+            out.add(BizFairnessService.leak(writing.documents()));
+            out.add(BizFairnessService.deadline(writing.documents()));
+            out.add(BizFairnessService.pastValues(bp, writing.documents()));
+            out.add(BizFairnessService.terms(bp, form.trap()));
             return out;
         }
 
@@ -643,6 +648,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             if (e6 && filler != null) han.put("[관련 적은 자료]", StageCallService.json(filler));
             out.add(TaskWritingService.hanCheck(han));
             out.add(BizQuestionService.check(bp, questions));
+            out.add(BizFairnessService.reportBasis(bp, form.trap(), questions));
             out.add(BizExposureService.questionCheck(bp, questions));
             out.add(BizExposureService.frameCheck(bp));
             if (e6 && filler != null) out.add(BizDensityService.check(bp, writing.documents(), FillerService.bizDocs(filler, bp)));
