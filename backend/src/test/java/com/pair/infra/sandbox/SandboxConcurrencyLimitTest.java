@@ -12,6 +12,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import io.micrometer.core.instrument.Metrics;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -66,16 +67,35 @@ class SandboxConcurrencyLimitTest {
         assertTrue(peak.get() >= 1 && peak.get() <= 2, "동시에 떠 있던 컨테이너 최대 " + peak.get());
     }
 
+    /** 6초 걸리는 테스트: 실행 자리를 오래 잡아 두는 용도 */
+    private static final Map<String, String> SLOW = Map.of("src/s/SlowTest.java", """
+            package s;
+            import org.junit.jupiter.api.Test;
+            class SlowTest { @Test void t() throws Exception { Thread.sleep(6000); } }
+            """);
+
+    @Test
+    void checkGivesUpAtOnceWhenNoSlotIsFree_withoutCountingAsRejection() throws Exception {
+        SandboxRunner runner = runner(1, 60);
+        double rejectedBefore = Metrics.counter("pair_sandbox_busy_total").count();
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<CodeRunner.RunResult> first = pool.submit(() -> runner.run(SLOW));
+            Thread.sleep(2000); // 첫 요청이 자리를 잡을 때까지
+            long started = System.nanoTime();
+            assertThrows(SandboxRunner.BusyException.class, () -> runner.check(OK));
+            assertTrue(System.nanoTime() - started < 1_000_000_000L, "입력 중 검사는 줄 서지 않고 바로 포기해야 한다");
+            assertEquals(rejectedBefore, Metrics.counter("pair_sandbox_busy_total").count(), "SandboxRejecting 경보 지표를 올리면 안 된다");
+            assertEquals(1, first.get().passed(), "자리를 잡은 요청은 영향받지 않아야 한다");
+        }
+        // 자리가 비면 build 와 같은 결과를 낸다
+        assertTrue(runner.check(OK).compiled());
+    }
+
     @Test
     void rejectsWhenQueueWaitIsExceeded() throws Exception {
         SandboxRunner runner = runner(1, 1);
-        Map<String, String> slow = Map.of("src/s/SlowTest.java", """
-                package s;
-                import org.junit.jupiter.api.Test;
-                class SlowTest { @Test void t() throws Exception { Thread.sleep(6000); } }
-                """);
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            Future<CodeRunner.RunResult> first = pool.submit(() -> runner.run(slow));
+            Future<CodeRunner.RunResult> first = pool.submit(() -> runner.run(SLOW));
             Thread.sleep(2000); // 첫 요청이 자리를 잡을 때까지
             assertThrows(SandboxRunner.BusyException.class, () -> runner.build(OK));
             assertEquals(1, first.get().passed(), "자리를 잡은 요청은 영향받지 않아야 한다");

@@ -65,6 +65,15 @@ class RemoteDockerRunnerProtocolTest {
     }
 
     @Test
+    void check_usesItsOwnEndpointAndNeedsTheToken() throws Exception {
+        var runner = new RemoteDockerRunner(SandboxServerTestSupport.props(SandboxServerTestSupport.url(server), SandboxServerTestSupport.TOKEN));
+        assertTrue(runner.check(Map.of("src/shop/Hello.java", HELLO)).compiled());
+        String body = "{\"sources\":{\"src/shop/Hello.java\":\"x\"}}";
+        assertEquals(401, post("/internal/check", null, body).statusCode());
+        assertEquals(401, post("/internal/check", "Bearer wrong", body).statusCode());
+    }
+
+    @Test
     void compileError_comesBackWithLocation() {
         var runner = new RemoteDockerRunner(SandboxServerTestSupport.props(SandboxServerTestSupport.url(server), SandboxServerTestSupport.TOKEN));
         var build = runner.build(Map.of("src/shop/Hello.java", "package shop; public class Hello { int x = ; }"));

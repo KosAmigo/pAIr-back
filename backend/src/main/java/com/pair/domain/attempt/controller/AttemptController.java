@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -216,10 +217,14 @@ public class AttemptController {
         return attempts.build(id);
     }
 
-    /** 입력 중인 코드의 오류 밑줄. files 는 화면의 저장 전 내용(경로 → 내용), 서버에 저장된 나머지 파일과 합쳐 분석한다. */
+    /**
+     * 입력 중인 코드의 오류 밑줄. files 는 화면의 저장 전 내용(경로 → 내용), 서버에 저장된 나머지 파일과 합쳐 분석한다.
+     * C++ 검사가 바빠 이번엔 분석하지 못했으면 204(본문 없음): 화면은 이전 밑줄을 그대로 둔다.
+     */
     @PostMapping("/attempts/{id}/diagnostics")
-    public Map<String, List<CodeRunner.CompileDiagnostic>> diagnostics(@PathVariable String id, @RequestBody DiagnosticsRequest req) {
-        return Map.of("diagnostics", attempts.diagnostics(id, req.files()));
+    public ResponseEntity<Map<String, List<CodeRunner.CompileDiagnostic>>> diagnostics(@PathVariable String id, @RequestBody DiagnosticsRequest req) {
+        List<CodeRunner.CompileDiagnostic> found = attempts.diagnostics(id, req.files());
+        return found == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(Map.of("diagnostics", found));
     }
 
     @PostMapping("/attempts/{id}/complete")
