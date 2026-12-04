@@ -138,6 +138,15 @@ class AdditiveRubricServiceTest {
     }
 
     @Test
+    void 빈_답안은_결과를_잴_수_있고_R이_0이며_AI_메시지가_두_번_이하일_때만이다() {
+        assertThat(AdditiveRubricService.isEmptyAnswer(true, 0, 0)).isTrue();
+        assertThat(AdditiveRubricService.isEmptyAnswer(true, 0, 2)).isTrue();
+        assertThat(AdditiveRubricService.isEmptyAnswer(true, 0, 3)).isFalse();
+        assertThat(AdditiveRubricService.isEmptyAnswer(true, 0.1, 1)).isFalse();
+        assertThat(AdditiveRubricService.isEmptyAnswer(false, 0, 1)).isFalse();
+    }
+
+    @Test
     void 채점_방식_이름은_감점식이_기본이고_모르는_값은_막는다() {
         assertThat(AdditiveRubricService.normalize(null)).isEqualTo("deduct");
         assertThat(AdditiveRubricService.normalize("")).isEqualTo("deduct");

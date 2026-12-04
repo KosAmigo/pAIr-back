@@ -181,6 +181,23 @@ class GradeAgentShadowIntegrationTest extends ExamIntegrationTest {
     }
 
     @Test
+    @DisplayName("가산식은 채점 모델을 claude 2번, openai 2번(4표) 부르고, 배치 키가 되는 호출 순번도 1, 2로 들어온다")
+    void additiveCallsFourVotes() {
+        List<String> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
+        ScoringService.Calls recording = (Judge base, int repeat, String system, String prefix, String body) -> {
+            seen.add(base.name() + "-" + repeat);
+            return fakeJudges.judge(base, repeat, system, prefix, body);
+        };
+
+        evaluate(new ScoringService.Options(version, 1, false, null, AdditiveRubricService.ADDITIVE), recording);
+        assertThat(seen).containsExactlyInAnyOrder("claude-1", "claude-2", "openai-1", "openai-2");
+
+        seen.clear();
+        evaluate(new ScoringService.Options(version, 1), recording);
+        assertThat(seen).containsExactlyInAnyOrder("claude-1", "openai-1", "openai-2");
+    }
+
+    @Test
     @DisplayName("최종 리포트가 아닌 호출(배치의 요청 모으는 단계)에서는 에이전트를 돌리지 않는다")
     void notInCollectingPhase() {
         useAgent(true);

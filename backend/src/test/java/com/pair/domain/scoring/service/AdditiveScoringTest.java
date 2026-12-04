@@ -134,6 +134,48 @@ class AdditiveScoringTest {
         assertThat(none.deducted()).isZero();
     }
 
+    /** 4표(claude 2 + openai 2) 중 shown 표가 근거와 함께 보인다고 한 판정 */
+    static Map<Judge, Map<String, CheckVerdict>> fourVotes(String code, int shown) {
+        List<Judge> judges = List.of(A, new ScoringService.Repeated(A, 2), B, new ScoringService.Repeated(B, 2));
+        Map<Judge, Map<String, CheckVerdict>> m = new LinkedHashMap<>();
+        for (int i = 0; i < judges.size(); i++) {
+            m.put(judges.get(i), Map.of(code, i < shown ? v(code, true, "#T01") : v(code, false)));
+        }
+        return m;
+    }
+
+    @Test
+    void 네_표면_보인_표_수에_비례해_점수를_받는다() {
+        assertThat(ScoringService.combineAdditive(check("A1"), fourVotes("A1", 1)).deducted()).isEqualTo(3); // 4점 x 1/4 = 1점을 받음
+        assertThat(ScoringService.combineAdditive(check("A1"), fourVotes("A1", 2)).deducted()).isEqualTo(2);
+        assertThat(ScoringService.combineAdditive(check("A1"), fourVotes("A1", 3)).deducted()).isEqualTo(1);
+        assertThat(ScoringService.combineAdditive(check("A1"), fourVotes("A1", 4)).deducted()).isZero();
+    }
+
+    @Test
+    void 네_표면_큰_감점은_세_표부터_깎고_두_표는_깎지_않는다() {
+        CheckOutcome three = ScoringService.combineAdditive(check("S1"), fourVotes("S1", 3));
+        assertThat(three.status()).isEqualTo("SPLIT");
+        assertThat(three.deducted()).isEqualTo(4); // round(5 x 3/4)
+        assertThat(ScoringService.combineAdditive(check("S1"), fourVotes("S1", 2)).deducted()).isZero();
+        assertThat(ScoringService.combineAdditive(check("S1"), fourVotes("S1", 1)).deducted()).isZero();
+    }
+
+    @Test
+    void 가산식은_claude를_설정한_횟수만큼_부른다() {
+        Judge claude = org.mockito.Mockito.mock(Judge.class);
+        Judge openai = org.mockito.Mockito.mock(Judge.class);
+        org.mockito.Mockito.when(claude.name()).thenReturn("claude");
+        org.mockito.Mockito.when(claude.calls()).thenReturn(1);
+        org.mockito.Mockito.when(openai.name()).thenReturn("openai");
+        org.mockito.Mockito.when(openai.calls()).thenReturn(2);
+        assertThat(ScoringService.callsFor(claude, true, 2)).isEqualTo(2);
+        assertThat(ScoringService.callsFor(openai, true, 2)).isEqualTo(2);
+        assertThat(ScoringService.callsFor(claude, false, 2)).isEqualTo(1);
+        // 가산식은 채점 1건에 4번 부르므로 동시 4건이면 16개
+        assertThat(ScoringService.judgeThreads(4, List.of(claude, openai), 2)).isEqualTo(16);
+    }
+
     private static CheckOutcome got(String code, int deducted) {
         Check c = check(code);
         return new CheckOutcome(code, c.label(), c.method().name(), c.points(), deducted, "X", List.of(), "r");
