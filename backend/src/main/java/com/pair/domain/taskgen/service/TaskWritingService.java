@@ -256,12 +256,25 @@ final class TaskWritingService {
         return t.startsWith("|") && t.indexOf('|', 1) > 0;
     }
 
-    /** 문장 되풀이를 셀 때 뺄 줄: 머리 줄, 표 줄, 서명 줄 */
+    private static final Pattern DATE_IN_LINE = Pattern.compile("\\d{4}[-./]\\s?\\d{1,2}[-./]\\s?\\d{1,2}");
+    private static final int CELL_LINE_MAX_TOKENS = 6;
+
+    /**
+     * 표 칸을 공백으로 이은 줄(PdfMarkdownService.plain 이 표 줄을 이렇게 만든다): 날짜가 있고 낱말이 몇 개 안 되며 마침표로 끝나지 않는 줄.
+     * "2번: 오소연 팀장 2026-10-06" 처럼 담당·기한 칸이 두 표에 나와도 문장 되풀이가 아니다
+     */
+    static boolean isCellLine(String line) {
+        String t = line.strip();
+        if (t.isEmpty() || t.matches(".*[.!?。]$") || !DATE_IN_LINE.matcher(t).find()) return false;
+        return t.split("\\s+").length <= CELL_LINE_MAX_TOKENS;
+    }
+
+    /** 문장 되풀이를 셀 때 뺄 줄: 머리 줄, 표 줄, 표 칸 줄, 서명 줄 */
     static String withoutRepeatableLines(String text) {
         if (text == null) return "";
         StringBuilder sb = new StringBuilder();
         for (String line : text.split(BS_R)) {
-            if (!HEADER_LINE.matcher(line).find() && !isTableRow(line) && !SIGN_LINE.matcher(line).matches()) sb.append(line).append('\n');
+            if (!HEADER_LINE.matcher(line).find() && !isTableRow(line) && !isCellLine(line) && !SIGN_LINE.matcher(line).matches()) sb.append(line).append('\n');
         }
         return sb.toString();
     }

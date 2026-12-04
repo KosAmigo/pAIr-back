@@ -58,7 +58,7 @@ class ScoringReportRepositoryTest extends ExamIntegrationTest {
                 new JudgeView("openai#2", "terra", false, 0, List.of(), "괜찮음"));
         CheckOutcome u1 = new CheckOutcome("U1", "라벨", "JUDGE", 4, 4, "DEDUCTED", List.of("#T01"), "목표 없음", views);
         CheckOutcome d1 = new CheckOutcome("D1", "라벨", "AUTO", 5, 10, "DEDUCTED", List.of(), "테스트 2개 실패");
-        records.finish(sid, true, List.of(
+        records.finish(sid, true, false, List.of(
                 new ItemResult("usage", "AI 활용력", 20, 16, List.of(u1)),
                 new ItemResult("delivery", "AI 결과 도출력", 30, 20, List.of(d1))), List.of(
                 new JudgeUsage("claude", "haiku", 100, 10, 50),
@@ -119,7 +119,7 @@ class ScoringReportRepositoryTest extends ExamIntegrationTest {
 
     private void finish(long attempt, int deducted) {
         CheckOutcome u1 = new CheckOutcome("U1", "라벨", "JUDGE", 4, deducted, "DEDUCTED", List.of(), "이유");
-        records.finish(records.start(attempt, version), true,
+        records.finish(records.start(attempt, version), true, false,
                 List.of(new ItemResult("usage", "AI 활용력", 20, 20 - deducted, List.of(u1))), List.of());
     }
 

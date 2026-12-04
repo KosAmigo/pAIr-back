@@ -56,9 +56,49 @@ final class BizBlueprintService {
                 if (shape != null) bad.add(shape);
             }
         }
+        bad.addAll(oneLetterIdProblems(b));
         bad.addAll(BizQuestionService.sameAnswerProblems(b));
         bad.addAll(BizNumbersService.blueprintProblems(b));
         bad.addAll(optionConflicts(b));
+        return bad;
+    }
+
+    private static final Pattern ONE_HANGUL = Pattern.compile("^\\p{IsHangul}$");
+    private static final Pattern ID_COLUMN = Pattern.compile("(?i)\\bid\\b|ID|아이디|코드|번호|거래처|식별");
+
+    /** CSV 의 식별 칸(거래 ID·코드)이 한 글자 한글("가", "나", "다")이면 응시자가 문항과 답에서 계속 그 글자를 본다(기준 Q8). 표 하나에 칸이 한 글자 한글인 곳이 있으면 문제 */
+    static List<String> oneLetterIdProblems(BlueprintDto b) {
+        List<String> bad = new ArrayList<>();
+        for (var t : nz(b.tables())) {
+            List<String> cols = nz(t.columns());
+            for (int i = 0; i < cols.size(); i++) {
+                final int col = i;
+                if (cols.get(i) == null || !ID_COLUMN.matcher(cols.get(i)).find()) continue;
+                List<String> cells = nz(t.rows()).stream().filter(r -> col < r.size() && r.get(col) != null).map(r -> r.get(col).strip()).toList();
+                if (cells.stream().anyMatch(c -> ONE_HANGUL.matcher(c).matches())) {
+                    bad.add("표 " + t.path() + " 의 '" + cols.get(i) + "' 열에 한 글자 한글 값(가, 나, 다 …)이 있습니다. 거래·항목 번호는 TX-001, 12-03-A 처럼 영문 숫자 묶음이나 이름으로 바꾸세요");
+                    break;
+                }
+            }
+        }
+        return bad;
+    }
+
+    /** 필요한 문서 이름에서 주제어로 보지 않는 흔한 말(과제 제목의 낱말 중) */
+    private static final Set<String> GENERIC_TITLE_WORDS = Set.of("검토", "보고", "보고서", "분석", "현황", "점검", "확인", "정리", "결산", "계획", "평가", "비교", "대조", "요약", "기획", "제안", "의사결정", "회신");
+
+    /** 필요한 PDF 이름이 과제 제목의 주제어(3글자 이상)를 되풀이하면 이름만으로 필요한 문서가 드러난다(기준 6장 "필요한 문서는 과제 주제어를 되풀이하지 않고") */
+    static List<String> topicNameProblems(BlueprintDto b) {
+        if (blank(b.title())) return List.of();
+        List<String> words = java.util.Arrays.stream(b.title().split("[\\s,·/()\\-]+")).map(String::strip)
+                .filter(w -> w.length() >= 3 && w.matches("[\\p{IsHangul}]+") && !GENERIC_TITLE_WORDS.contains(w)).toList();
+        List<String> bad = new ArrayList<>();
+        for (String n : nz(b.neededFiles())) {
+            if (!n.endsWith(".pdf")) continue;
+            String stem = n.substring(n.lastIndexOf('/') + 1);
+            words.stream().filter(stem::contains).findFirst().ifPresent(w -> bad.add("필요한 문서 이름 '" + stem + "' 이 과제 주제어 '" + w
+                    + "' 를 되풀이합니다. 이름만으로 필요한 문서가 드러나니, 주제어 없이 발신 부서와 문서 종류 위주로 지으세요(관련 적은 자료와 같은 짜임으로)"));
+        }
         return bad;
     }
 
@@ -70,6 +110,7 @@ final class BizBlueprintService {
         nz(b.docs()).forEach(d -> planned.add(d.path()));
         nz(b.tables()).forEach(t -> planned.add(t.path()));
         BlueprintService.neededCount(bad, b, r, minutes);
+        bad.addAll(topicNameProblems(b));
         for (String n : nz(b.neededFiles())) if (!planned.contains(n)) bad.add("필요한 묶음 파일이 문서 계획(docs)·표(tables)에 없습니다: " + n);
         BlueprintService.fillerShape(bad, b, planned, p -> p.matches("자료/[\\p{L}\\p{N}_ ()\\-]+\\.(pdf|csv)"), "자료/이름.pdf 또는 자료/이름.csv");
         Set<String> all = new LinkedHashSet<>(nz(b.neededFiles()));
@@ -135,7 +176,7 @@ final class BizBlueprintService {
     }
 
     private static final Pattern VALUE_NUM = Pattern.compile("(?<![\\d.,])\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|(?<![\\d.,])\\d+(?:\\.\\d+)?");
-    private static final Pattern NOT_VALUE = Pattern.compile("^\\s*(월|일|년|분기|쪽|페이지|번째|차|시)");
+    private static final Pattern NOT_VALUE = Pattern.compile("^\\s*(월|일|년|분기|쪽|페이지|번째|차|시(?!간))");
     private static final Pattern TYPE_TAG = Pattern.compile("^\\s*\\[?([RB]\\d+)");
     private static final Pattern Q_NUM = Pattern.compile("Q\\s*(\\d+)");
     /** 근거 문장 하나에 허용하는 값 숫자 수(입력 둘과 결과가 한 문장에 있으면 계산 규칙이 드러난다) */

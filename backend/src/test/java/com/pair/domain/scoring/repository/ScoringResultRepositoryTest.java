@@ -2,6 +2,7 @@ package com.pair.domain.scoring.repository;
 
 import com.pair.global.config.ExamIntegrationTest;
 
+import com.pair.domain.scoring.service.AdditiveRubricService;
 import com.pair.domain.scoring.service.RubricService;
 import com.pair.domain.scoring.service.ScoringCatalogService;
 import com.pair.domain.scoring.service.TestPromptVersions;
@@ -63,7 +64,7 @@ class ScoringResultRepositoryTest extends ExamIntegrationTest {
         catalog.syncRubric();
         catalog.syncRubric();
         assertThat(items.count()).isEqualTo(6);
-        assertThat(checks.count()).isEqualTo(RubricService.CHECKS.size());
+        assertThat(checks.count()).isEqualTo(RubricService.CHECKS.size() + AdditiveRubricService.all().size());
         assertThat(checks.findByCodeAndTrack("D1", "DEV")).isPresent();
         assertThat(checks.findByCodeAndTrack("D1", "BIZ")).isPresent();
         assertThat(checks.findByCodeAndTrack("U1", "ALL").orElseThrow().getMethod()).isEqualTo("JUDGE");
@@ -99,7 +100,7 @@ class ScoringResultRepositoryTest extends ExamIntegrationTest {
                 new JudgeUsage("claude", "haiku", 100, 10, 50),
                 new JudgeUsage("openai#1", "terra", 200, 20, 0));
 
-        records.finish(sid, true, list, judgeCalls);
+        records.finish(sid, true, false, list, judgeCalls);
 
         Scoring s = scorings.findById(sid).orElseThrow();
         assertThat(s.getStatus()).isEqualTo("DONE");

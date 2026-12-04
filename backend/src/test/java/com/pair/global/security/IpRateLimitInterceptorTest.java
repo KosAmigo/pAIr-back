@@ -35,7 +35,7 @@ class IpRateLimitInterceptorTest {
 
     private final MutableClock clock = new MutableClock();
     private final IpRateLimitInterceptor interceptor = new IpRateLimitInterceptor(
-            new IpLimitProperties(Duration.ofHours(1), 3, 4, 2), new ClientIpResolver(new LoginLimitProperties(null, 0, 0, 0, 1)), clock);
+            new IpLimitProperties(Duration.ofHours(1), 3, 4, 2), new ClientIpResolver(new LoginLimitProperties(null, 0, 0, 0, 1)), RateCounter.memory(clock));
 
     private boolean call(String method, String pattern, String ip) {
         var request = new MockHttpServletRequest(method, "/x");

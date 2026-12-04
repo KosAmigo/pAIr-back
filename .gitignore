@@ -18,11 +18,10 @@ bin/
 !**/src/test/**/bin/
 
 ### IntelliJ IDEA ###
-# 검사 설정(inspectionProfiles)만 팀이 공유한다. 나머지 .idea 는 커밋하지 않는다.
-.idea/*
-!.idea/inspectionProfiles/
-**/.idea/*
-!**/.idea/inspectionProfiles/
+# .idea 는 통째로 커밋하지 않는다. IntelliJ 가 열 때마다 다시 써서 변경으로 뜨기 때문.
+# 공용 검사 설정은 backend/qodana-profile.xml (IntelliJ: Settings > Inspections > Import Profile)
+.idea/
+**/.idea/
 *.iws
 *.iml
 *.ipr

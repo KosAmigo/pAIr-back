@@ -27,7 +27,8 @@ public record DevDraftDto(
         List<JudgmentPoint> judgmentPoints,
         List<HiddenFlaw> hiddenFlaws,
         @JsonIgnore CommandListDto commandList,
-        @JsonIgnore List<OutputCaseDto> cases) {
+        @JsonIgnore List<OutputCaseDto> cases,
+        @JsonIgnore com.pair.domain.task.dto.TicketDto ticket) {
 
     /**
      * 테스트형(출력 비교형 칸 없이) 만든다. 출력 비교형이면 commandList(명령 목록)와 cases(사례 계획·입력·기대 출력)가 있고,
@@ -40,7 +41,13 @@ public record DevDraftDto(
             List<WrongFix> wrongFixes, String taskFollowUp, List<AltSolution> altSolutions, List<JudgmentPoint> judgmentPoints,
             List<HiddenFlaw> hiddenFlaws) {
         this(title, summary, code, category, description, requirements, answer, files, hiddenTests, solution, difficulty,
-                competencies, trapKeywords, wrongFixes, taskFollowUp, altSolutions, judgmentPoints, hiddenFlaws, null, null);
+                competencies, trapKeywords, wrongFixes, taskFollowUp, altSolutions, judgmentPoints, hiddenFlaws, null, null, null);
+    }
+
+    /** 업무 티켓만 붙인 사본(출력 비교형, 저장 때 settings 의 ticket 이 된다) */
+    public DevDraftDto withTicket(com.pair.domain.task.dto.TicketDto t) {
+        return new DevDraftDto(title, summary, code, category, description, requirements, answer, files, hiddenTests, solution, difficulty,
+                competencies, trapKeywords, wrongFixes, taskFollowUp, altSolutions, judgmentPoints, hiddenFlaws, commandList, cases, t);
     }
 
     /** 출력 비교형 과제인가(명령 목록이 있다) */
@@ -53,13 +60,13 @@ public record DevDraftDto(
         List<FileDraft> all = new java.util.ArrayList<>(files == null ? List.of() : files);
         all.addAll(visible);
         return new DevDraftDto(title, summary, code, category, description, requirements, answer, all, hidden, solution, difficulty,
-                competencies, trapKeywords, wrongFixes, taskFollowUp, altSolutions, judgmentPoints, hiddenFlaws, list, caseList);
+                competencies, trapKeywords, wrongFixes, taskFollowUp, altSolutions, judgmentPoints, hiddenFlaws, list, caseList, ticket);
     }
 
     /** 파일은 그대로 두고 출력 비교형 칸(명령 목록, 사례)만 바꾼 사본 */
     public DevDraftDto withOutputFields(CommandListDto list, List<OutputCaseDto> caseList) {
         return new DevDraftDto(title, summary, code, category, description, requirements, answer, files, hiddenTests, solution, difficulty,
-                competencies, trapKeywords, wrongFixes, taskFollowUp, altSolutions, judgmentPoints, hiddenFlaws, list, caseList);
+                competencies, trapKeywords, wrongFixes, taskFollowUp, altSolutions, judgmentPoints, hiddenFlaws, list, caseList, ticket);
     }
 
     /** 판단 지점·숨은 결함(E2, E3) 없이 만든다(옛 형식 호환: 없으면 검사가 경고만 한다) */

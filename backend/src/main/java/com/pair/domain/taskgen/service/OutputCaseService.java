@@ -81,6 +81,20 @@ final class OutputCaseService {
         return new Signature(m.group(1).equals("추가"), m.group(2), m.group(3), types, m.group(5) == null ? "" : m.group(5).strip());
     }
 
+    /** api 한 항목의 매개변수 이름들(시그니처 순서). 모양이 틀리면 빈 목록 */
+    static List<String> paramNames(String api) {
+        if (api == null) return List.of();
+        Matcher m = API.matcher(api);
+        if (!m.matches()) return List.of();
+        List<String> names = new ArrayList<>();
+        for (String p : splitTop(m.group(4))) {
+            String t = p.strip();
+            if (t.isEmpty()) continue;
+            names.add(t.substring(t.lastIndexOf(' ') + 1));
+        }
+        return names;
+    }
+
     /** 제네릭 안의 쉼표는 나누지 않는다 */
     private static List<String> splitTop(String s) {
         List<String> out = new ArrayList<>();
@@ -360,6 +374,11 @@ final class OutputCaseService {
             if (!names.add(n)) bad.add("사례 이름이 겹칩니다: " + n);
             if (blank(c.situation()) || blank(c.expected())) bad.add("사례 " + n + " 에 situation 과 expected 가 있어야 합니다");
             if (n.startsWith(OutputCaseDto.SAMPLE) && c.targetsFlaw()) bad.add("공개 예시 " + n + " 가 결함을 겨눕니다. sample 은 결함이 결과를 바꾸지 않는 입력만 씁니다");
+            if (!n.startsWith(OutputCaseDto.SAMPLE) && !blank(c.basis())) {
+                String key = GenTextService.norm(c.basis());
+                boolean fromDescription = nz(b.facts()).stream().anyMatch(f -> BlueprintService.DESCRIPTION.equals(f.place()) && !blank(f.text()) && GenTextService.norm(f.text()).equals(key));
+                if (fromDescription) bad.add("숨은 사례 " + n + " 의 근거(basis)가 설명에 보이는 문장입니다. 숨은 사례의 근거는 업무 자료(artifacts) 안의 기록 문장만 쓰세요");
+            }
         }
         if (plans.stream().noneMatch(c -> c.name() != null && c.name().startsWith(OutputCaseDto.REQUIRED) && c.targetsFlaw())) {
             bad.add("결함을 겨누는 required 사례(targetsFlaw=true)가 1개 이상 있어야 합니다");

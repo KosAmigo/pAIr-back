@@ -5,10 +5,13 @@ import com.pair.global.config.BearerIntegrationTest;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
 import com.pair.domain.attempt.service.AttemptService;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -23,6 +26,7 @@ import com.pair.domain.task.repository.TaskFileRepository;
 import com.pair.domain.task.TestTasks;
 import com.pair.domain.auth.service.AuthService;
 import com.pair.domain.auth.AuthTestSupport;
+import com.pair.infra.sandbox.CodeRunner;
 
 /** 오류 밑줄 API: 저장 전 내용을 덮어 분석하고, 저장·기록은 건드리지 않으며, 남의 응시는 막는다 */
 class DiagnosticsApiTest extends BearerIntegrationTest {
@@ -80,6 +84,30 @@ class DiagnosticsApiTest extends BearerIntegrationTest {
     void 남의_응시는_막는다() throws Exception {
         String other = AuthTestSupport.signup(auth, mail, "남", UUID.randomUUID() + "@pair.test").token();
         diagnose(devId, other, java.util.Map.of()).andExpect(status().is4xxClientError());
+    }
+
+    @Test
+    void C_플러스플러스_파일이면_샌드박스_검사로_가고_못_돌리면_204로_답한다() throws Exception {
+        var error = new CodeRunner.CompileDiagnostic("src/main.cpp", 3, 5, "error", "expected ';'");
+        when(runner.check(any())).thenReturn(new CodeRunner.BuildResult(false, List.of(), List.of(error), 10));
+        diagnose(devId, token, java.util.Map.of("src/main.cpp", "int main() {}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.diagnostics[0].message").value("expected ';'"))
+                .andExpect(jsonPath("$.diagnostics[0].line").value(3));
+
+        // 샌드박스 서버가 바쁘거나 닿지 않으면 5xx 가 아니라 본문 없는 204: 화면은 이전 밑줄을 둔다
+        when(runner.check(any())).thenThrow(new IllegalStateException("샌드박스 서버에 연결하지 못했습니다"));
+        diagnose(devId, token, java.util.Map.of("src/main.cpp", "int main() {}")).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void C_플러스플러스_검사는_분당_횟수를_넘으면_429로_거절한다() throws Exception {
+        when(runner.check(any())).thenReturn(new CodeRunner.BuildResult(true, List.of(), List.of(), 10));
+        for (int i = 0; i < 20; i++) diagnose(devId, token, java.util.Map.of("src/main.cpp", "int main() {}")).andExpect(status().isOk());
+        diagnose(devId, token, java.util.Map.of("src/main.cpp", "int main() {}")).andExpect(status().isTooManyRequests());
+        // 빌드·실행 횟수와는 따로 센다: 검사 한도를 다 써도 빌드는 된다
+        when(runner.build(any())).thenReturn(new CodeRunner.BuildResult(true, List.of(), List.of(), 10));
+        assertThat(attempts.build(devId).compiled()).isTrue();
     }
 
     private org.springframework.test.web.servlet.ResultActions cursor(String endpoint, String id, String bearer, String path, int offset) throws Exception {

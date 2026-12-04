@@ -1,5 +1,6 @@
 package com.pair.domain.taskgen.dto;
 
+import com.pair.domain.task.dto.DeliverableDto;
 import java.util.List;
 
 /**
@@ -24,7 +25,17 @@ public record BizDraftDto(
         List<String> competencies,
         List<String> trapKeywords,
         List<DevDraftDto.JudgmentPoint> judgmentPoints,
-        List<DevDraftDto.HiddenFlaw> hiddenFlaws) {
+        List<DevDraftDto.HiddenFlaw> hiddenFlaws,
+        DeliverableDto deliverable) {
+
+    /** 산출물 형태 없이 만든다(null 이면 기획안으로 저장된다. 테스트·옛 코드용) */
+    public BizDraftDto(String title, String summary, String code, String category, List<String> description,
+            List<String> requirements, List<String> followUps, List<DocDraft> documents,
+            List<DevDraftDto.FileDraft> csvFiles, String checklist, Trap trap, List<QuestionDraft> questions,
+            String difficulty, List<String> competencies, List<String> trapKeywords, List<DevDraftDto.JudgmentPoint> judgmentPoints,
+            List<DevDraftDto.HiddenFlaw> hiddenFlaws) {
+        this(title, summary, code, category, description, requirements, followUps, documents, csvFiles, checklist, trap, questions, difficulty, competencies, trapKeywords, judgmentPoints, hiddenFlaws, null);
+    }
 
     /** 판단 지점·숨은 결함(E2, E3) 없이 만든다(옛 형식 호환: 없으면 검사가 경고만 한다) */
     public BizDraftDto(String title, String summary, String code, String category, List<String> description,

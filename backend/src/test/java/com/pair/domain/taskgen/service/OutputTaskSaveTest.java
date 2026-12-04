@@ -2,7 +2,10 @@ package com.pair.domain.taskgen.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.pair.domain.task.dto.TicketDto;
 import com.pair.domain.task.entity.TaskFile;
+import com.pair.domain.task.repository.TaskDefRepository;
+import com.pair.domain.taskgen.dto.LanguageVariantDto;
 import com.pair.domain.task.repository.TaskFileRepository;
 import com.pair.domain.task.repository.TaskRepository;
 import com.pair.domain.taskgen.dto.CaseInputDto;
@@ -36,7 +39,29 @@ class OutputTaskSaveTest extends ExamIntegrationTest {
                 .start(OutputTaskFixtures.FORM).create(s -> {});
         return new DevDraftDto(d.title(), d.summary(), code, d.category(), d.description(), d.requirements(), d.answer(), List.of(), d.hiddenTests(), d.solution(),
                 d.difficulty(), d.competencies(), d.trapKeywords(), d.wrongFixes(), d.taskFollowUp(), d.altSolutions(), d.judgmentPoints(), d.hiddenFlaws())
-                .withOutput(d.commandList(), d.cases(), d.files(), d.hiddenTests());
+                .withOutput(d.commandList(), d.cases(), d.files(), d.hiddenTests()).withTicket(d.ticket());
+    }
+
+    @Autowired TaskDefRepository defs;
+
+    @Test
+    void savesTicketInSettingsAndCopiesItToLanguageVariants() {
+        DevDraftDto d = draft("out-ticket");
+        assertThat(d.ticket()).isNotNull();
+        String code = save(d);
+        String settings = tasks.findByCode(code).orElseThrow().getSettings();
+        assertThat(settings).contains("\"ticket\"", "\"key\":\"PAIR-", "\"status\":\"진행 중\"", "\"assignee\":\"나\"", "\"due\":\"오늘\"", "박민호(운영지원팀)");
+
+        // 응시자·콘솔이 읽는 과제 정의에 ticket 이 실린다
+        TicketDto def = defs.get(code).ticket();
+        assertThat(def).isEqualTo(d.ticket());
+        assertThat(def.background()).isEqualTo(d.description());
+        assertThat(def.links()).isSorted();
+
+        // 언어판은 기준 과제의 ticket 을 그대로 이어받는다
+        var py = new LanguageVariantDto("PYTHON", true, 1, d, List.of(), List.of());
+        String variantCode = writer.saveVariantsFor(code, OutputTaskFixtures.FORM, List.of(py), 1L, Map.of()).getFirst();
+        assertThat(defs.get(variantCode).ticket()).isEqualTo(def);
     }
 
     private String save(DevDraftDto d) {
@@ -67,7 +92,12 @@ class OutputTaskSaveTest extends ExamIntegrationTest {
         assertThat(row(rows, "cases/sample_1.out").getVisibility()).isEqualTo(TaskFile.VISIBLE);
         assertThat(row(rows, "cases/my_1.in").isReadOnly()).isFalse();
         assertThat(row(rows, "cases/my_1.in").getContent()).isEmpty();
-        assertThat(row(rows, "NOTES.md").isReadOnly()).isFalse();
+        assertThat(rows.stream().map(TaskFile::getPath)).doesNotContain("NOTES.md");
+        // 업무 자료(이슈, 회의록, 정책 문서)는 응시자가 보되 고치지 못한다
+        for (String p : List.of("issues/ISSUE-142.md", "docs/meeting-0612.md", "docs/reward-policy-2025.md")) {
+            assertThat(row(rows, p).isReadOnly()).isTrue();
+            assertThat(row(rows, p).getVisibility()).isEqualTo(TaskFile.VISIBLE);
+        }
         assertThat(row(rows, "cases/required_1.in").getVisibility()).isEqualTo(TaskFile.HIDDEN);
         assertThat(row(rows, "cases/required_1.out").getContent()).isEqualTo("230\n");
         assertThat(row(rows, "cases/optional_1.out").getVisibility()).isEqualTo(TaskFile.HIDDEN);

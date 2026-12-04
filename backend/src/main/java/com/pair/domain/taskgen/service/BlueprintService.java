@@ -27,7 +27,8 @@ final class BlueprintService {
         Set<String> places = new LinkedHashSet<>();
         places.add(DESCRIPTION);
         if (biz) docs.forEach(d -> places.add(d.path()));
-        else places.add(NOTES);
+        else if (docs.isEmpty()) places.add(NOTES);
+        else docs.forEach(d -> places.add(d.path())); // 출력 비교형 DEV: 업무 자료 경로가 사실 자리
         String fallback = biz && !docs.isEmpty() ? docs.getFirst().path() : DESCRIPTION;
 
         List<BlueprintDto.Fact> facts = new ArrayList<>();
@@ -78,7 +79,7 @@ final class BlueprintService {
     static int[] materialRange(boolean biz, int minutes) {
         int band = minutes <= 30 ? 0 : minutes <= 50 ? 1 : 2;
         int[][] dev = {{2, 3, 6, 8}, {3, 4, 9, 12}, {4, 5, 12, 15}};
-        int[][] bizRange = {{2, 2, 4, 6}, {3, 3, 6, 7}, {3, 4, 7, 9}};
+        int[][] bizRange = {{2, 3, 4, 6}, {3, 3, 6, 7}, {3, 4, 7, 9}};
         return (biz ? bizRange : dev)[band];
     }
 

@@ -81,14 +81,14 @@ public class GraderController {
         return grader.estimate(req);
     }
 
-    /** agent: 그림자 채점 에이전트도 함께 실행, agentModel: 비면 설정 값 */
+    /** agent: 그림자 채점 에이전트도 함께 실행, agentModel: 비면 설정 값, scheme: deduct(감점식, 기본) 또는 additive(가산식) */
     public record StartRequest(List<GraderService.AttemptRef> attempts, String versionId, int count, int judgeRepeat, String mode,
-                               int batchWaitMinutes, boolean agent, String agentModel) {}
+                               int batchWaitMinutes, boolean agent, String agentModel, String scheme) {}
 
     @PostMapping("/runs")
     public GraderService.RunMeta start(@RequestBody StartRequest req) {
         return grader.start(new GraderService.RunRequest(req.attempts(), req.versionId(), req.count(), req.judgeRepeat(), req.mode(), req.batchWaitMinutes(),
-                req.agent(), req.agentModel()));
+                req.agent(), req.agentModel(), req.scheme()));
     }
 
     @GetMapping("/runs")

@@ -64,6 +64,11 @@ public class RemoteDockerRunner implements CodeRunner {
         return post("/internal/build", sources, BuildResult.class);
     }
 
+    @Override
+    public BuildResult check(Map<String, String> sources) {
+        return post("/internal/check", sources, BuildResult.class);
+    }
+
     /** 운영 샌드박스 서버의 언어 버전(GET /internal/version). 한 번 읽으면 기억하고, 못 읽으면 빈 맵 */
     @Override
     @SuppressWarnings("unchecked")

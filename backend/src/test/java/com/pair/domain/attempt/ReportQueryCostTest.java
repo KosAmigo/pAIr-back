@@ -180,6 +180,6 @@ class ReportQueryCostTest extends BearerIntegrationTest {
         System.out.println("[dashboard cost] attempts=" + n + ", list statements=" + list + ", report statements(" + n + " calls)=" + reports);
         // 채점이 끝난 응시의 점수는 한꺼번에 읽는다. 응시마다 리포트를 만들면 원격 DB 에서 응시 수만큼 느려진다
         assertThat(list).as("채점이 끝난 응시 " + n + "개의 목록 쿼리 수").isLessThanOrEqualTo(10L);
-        assertThat(reports).as("리포트 5번 조회의 쿼리 수").isLessThanOrEqualTo(8L * n);
+        assertThat(reports).as("리포트 5번 조회의 쿼리 수").isLessThanOrEqualTo(20L * n);  // 자가진단 리포트의 코칭 칸(최근 응시, 과제, 평점)이 응시 수와 상관없이 응시당 12번쯤 더 읽는다
     }
 }

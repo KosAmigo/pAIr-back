@@ -108,8 +108,10 @@ final class BizFixtures {
         List<String> trapKeywords;
         List<DevDraftDto.JudgmentPoint> judgmentPoints;
         List<DevDraftDto.HiddenFlaw> hiddenFlaws;
+        com.pair.domain.task.dto.DeliverableDto deliverable;
 
         Builder(BizDraftDto d) {
+            deliverable = d.deliverable();
             title = d.title();
             summary = d.summary();
             code = d.code();
@@ -136,9 +138,10 @@ final class BizFixtures {
         Builder followUps(List<String> v) { followUps = v; return this; }
         Builder judgmentPoints(List<DevDraftDto.JudgmentPoint> v) { judgmentPoints = v; return this; }
         Builder hiddenFlaws(List<DevDraftDto.HiddenFlaw> v) { hiddenFlaws = v; return this; }
+        Builder deliverable(com.pair.domain.task.dto.DeliverableDto v) { deliverable = v; return this; }
 
         BizDraftDto build() {
-            return new BizDraftDto(title, summary, code, category, description, requirements, followUps, documents, csvFiles, checklist, trap, questions, null, null, trapKeywords, judgmentPoints, hiddenFlaws);
+            return new BizDraftDto(title, summary, code, category, description, requirements, followUps, documents, csvFiles, checklist, trap, questions, null, null, trapKeywords, judgmentPoints, hiddenFlaws, deliverable);
         }
     }
 

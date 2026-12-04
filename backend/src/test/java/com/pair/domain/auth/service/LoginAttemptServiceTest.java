@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 
+import com.pair.global.security.RateCounter;
 import com.pair.domain.auth.exception.TooManyLoginAttemptsException;
 import com.pair.global.config.LoginLimitProperties;
 import com.pair.global.error.UnauthorizedException;
@@ -31,7 +32,7 @@ class LoginAttemptServiceTest {
 
     private final MutableClock clock = new MutableClock();
     private final LoginAttemptService service =
-            new LoginAttemptService(new LoginLimitProperties(Duration.ofMinutes(10), 3, 5, 6, 1), clock);
+            new LoginAttemptService(new LoginLimitProperties(Duration.ofMinutes(10), 3, 5, 6, 1), RateCounter.memory(clock));
 
     private void fail(String email, String ip) {
         assertThatThrownBy(() -> service.guard(email, ip, () -> { throw new UnauthorizedException("틀림"); }))

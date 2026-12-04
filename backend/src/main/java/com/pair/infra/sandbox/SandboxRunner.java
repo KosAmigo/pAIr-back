@@ -95,7 +95,7 @@ public class SandboxRunner implements CodeRunner {
 
     @Override
     public RunResult run(Map<String, String> sources) {
-        Exec e = exec("run", sources);
+        Exec e = exec("run", sources, queueWaitSeconds);
         List<String> lines = new ArrayList<>(e.compileLines.stream().map(SandboxRunner::hidePaths).toList());
         List<CompileDiagnostic> diags = diagnosticsOf(e.compileLines);
         if (!e.compiled) {
@@ -145,7 +145,16 @@ public class SandboxRunner implements CodeRunner {
 
     @Override
     public BuildResult build(Map<String, String> sources) {
-        Exec e = exec("build", sources);
+        return buildResult(exec("build", sources, queueWaitSeconds));
+    }
+
+    /** 입력 중 검사: 자리가 바로 비어 있을 때만 돈다(줄 선 요청이 있으면 양보). 못 얻어도 거절 횟수 지표는 올리지 않는다 */
+    @Override
+    public BuildResult check(Map<String, String> sources) {
+        return buildResult(exec("build", sources, 0));
+    }
+
+    private BuildResult buildResult(Exec e) {
         List<String> lines = new ArrayList<>(e.compileLines.stream().map(SandboxRunner::hidePaths).toList());
         List<CompileDiagnostic> diags = diagnosticsOf(e.compileLines);
         if (e.compiled) lines.add("BUILD SUCCESSFUL" + (diags.isEmpty() ? "" : " (경고 " + diags.size() + "건)"));
@@ -156,8 +165,8 @@ public class SandboxRunner implements CodeRunner {
     private record Exec(boolean compiled, boolean timedOut, int exitCode, Integer junitExit, List<String> compileLines,
                         List<String> runLines, List<String> reports, List<TestCase> cases, long millis) {}
 
-    private Exec exec(String mode, Map<String, String> sources) {
-        acquireSlot();
+    private Exec exec(String mode, Map<String, String> sources, int waitSeconds) {
+        acquireSlot(waitSeconds);
         running.incrementAndGet();
         long started = System.nanoTime();
         try {
@@ -173,11 +182,12 @@ public class SandboxRunner implements CodeRunner {
         }
     }
 
-    private void acquireSlot() {
+    private void acquireSlot(int waitSeconds) {
         try {
-            if (!slots.tryAcquire(queueWaitSeconds, TimeUnit.SECONDS)) {
-                Metrics.counter("pair_sandbox_busy_total").increment();
-                throw new BusyException("실행 요청이 많아 " + queueWaitSeconds + "초 안에 자리를 얻지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
+            if (!slots.tryAcquire(waitSeconds, TimeUnit.SECONDS)) {
+                // waitSeconds 0 은 입력 중 검사: 응시자에게 보이는 거절이 아니므로 SandboxRejecting 경보의 지표를 올리지 않는다
+                if (waitSeconds > 0) Metrics.counter("pair_sandbox_busy_total").increment();
+                throw new BusyException("실행 요청이 많아 " + waitSeconds + "초 안에 자리를 얻지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

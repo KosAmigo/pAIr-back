@@ -272,6 +272,7 @@ public final class DocKindService {
             Matcher y = YEAR.matcher(v);
             if (y.find()) { year = y.group(1); break; }
         }
+        String bodyLatest = latestBodyDate(pages);
         meta.put("문서 종류", kind);
         meta.put("회사명", company);
         meta.put("보안 등급", normSecurity(meta.get("보안 등급"), path + "sec"));
@@ -282,11 +283,11 @@ public final class DocKindService {
             meta.remove("작성자");
             meta.put("받는 사람", personWithDept(CompanyRosterService.other(cast, meta.get("받는 사람"), path + "to", from)));
             meta.put("참조", blank(meta.get("참조")) || "없음".equals(meta.get("참조").strip()) ? "없음" : personWithDept(CompanyRosterService.other(cast, meta.get("참조"), path + "cc", from)));
-            meta.put("보낸 날짜", cast.date(path) != null ? cast.date(path) : normDate(meta.get("보낸 날짜") != null ? meta.get("보낸 날짜") : meta.get("작성일"), year, path));
+            meta.put("보낸 날짜", cast.date(path) != null ? notBeforeBody(cast.date(path), bodyLatest) : normDate(meta.get("보낸 날짜") != null ? meta.get("보낸 날짜") : meta.get("작성일"), year, path));
             meta.remove("작성일");
             if (blank(meta.get("제목"))) meta.put("제목", BizCheckService.titleOf(path));
         } else {
-            String date = cast.date(path) != null ? cast.date(path) : normDate(meta.get("작성일"), year, path);
+            String date = cast.date(path) != null ? notBeforeBody(cast.date(path), bodyLatest) : normDate(meta.get("작성일"), year, path);
             meta.put("작성일", date);
             CompanyRosterService.Person by = CompanyRosterService.pick(cast, meta.get("작성자"), path);
             meta.put("작성자", by.label());
@@ -299,6 +300,36 @@ public final class DocKindService {
             if (meta.containsKey("참조") && blank(meta.get("참조"))) meta.put("참조", "없음");
         }
         return PdfMarkdownService.withMeta(pages, meta, List.of("문서 종류", "회사명", "문서번호"));
+    }
+
+    private static final Pattern ISO_DATE = Pattern.compile("(?<!\\d)((?:19|20)\\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])(?!\\d)");
+
+    /**
+     * 본문 줄글·목록에 적힌 가장 늦은 날짜(yyyy-MM-dd). 표 줄(기한 칸의 앞날짜가 든다)과 머리 정보 줄은 보지 않는다. 없으면 null.
+     * 문서 작성일이 이 날짜보다 앞서면 "작성일 2026-07-03 보고서가 11월 일을 서술"하는 꼴이 된다
+     */
+    static String latestBodyDate(List<String> pages) {
+        String latest = null;
+        boolean first = true;
+        for (String page : pages == null ? List.<String>of() : pages) {
+            String text = page == null ? "" : page;
+            if (first) { // 첫 쪽 맨 앞 머리 정보 블록(첫 빈 줄까지)은 본문이 아니다
+                String[] parts = text.split("\\R\\s*\\R", 2);
+                text = parts.length < 2 ? "" : parts[1];
+                first = false;
+            }
+            for (String line : text.split("\\R")) {
+                if (line.strip().startsWith("|")) continue;
+                Matcher m = ISO_DATE.matcher(line);
+                while (m.find()) if (latest == null || m.group().compareTo(latest) > 0) latest = m.group();
+            }
+        }
+        return latest;
+    }
+
+    /** 코드가 정한 날짜가 본문 사건 날짜보다 앞서면 본문의 가장 늦은 날짜로 올린다 */
+    private static String notBeforeBody(String scheduled, String bodyLatest) {
+        return scheduled != null && bodyLatest != null && scheduled.compareTo(bodyLatest) < 0 ? bodyLatest : scheduled;
     }
 
     private static String personWithDept(CompanyRosterService.Person p) {

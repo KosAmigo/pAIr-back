@@ -47,7 +47,8 @@ class TaskGenDisabledTest {
 
     private TaskGenController controller(Boolean enabled) {
         return new TaskGenController(jobs, mock(GeneratedTaskRepository.class), mock(TaskSuggestionService.class), auto, mock(TaskGenContentService.class),
-                mock(TaskGenCostService.class), backfill, props(enabled));
+                mock(TaskGenCostService.class), backfill, props(enabled),
+                mock(com.pair.domain.taskgen.service.TaskGenCapacityService.class));
     }
 
     @Test

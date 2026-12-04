@@ -5,7 +5,6 @@ import com.pair.global.config.BearerIntegrationTest;
 import com.pair.domain.auth.dto.EmailVerificationRequest;
 import com.pair.domain.auth.dto.LoginRequest;
 import com.pair.domain.auth.dto.PasswordChangeRequest;
-import com.pair.domain.auth.dto.RefreshRequest;
 import com.pair.domain.auth.dto.SignupRequest;
 import com.pair.domain.auth.dto.WithdrawalRequest;
 import com.pair.domain.auth.entity.AuthAccount;
@@ -78,7 +77,7 @@ class AuthIntegrationTest extends BearerIntegrationTest {
                 .andExpect(jsonPath("$.user.email").value("test@example.com"))
                 .andExpect(jsonPath("$.user.role").value("USER"))
                 .andReturn();
-        JsonNode signupBody = json.readTree(signup.getResponse().getContentAsString());
+        JsonNode signupBody = bodyAndRefresh(signup);
         assertThat(signupBody.path("user").has("companyName")).isTrue();
         assertThat(signupBody.path("user").path("companyName").isNull()).isTrue();
         String signupToken = signupBody.path("token").asText();
@@ -100,7 +99,7 @@ class AuthIntegrationTest extends BearerIntegrationTest {
 
         MvcResult refreshed = mvc.perform(tokenRequest("/api/auth/refresh", refreshToken))
                 .andExpect(status().isOk()).andReturn();
-        JsonNode refreshedBody = json.readTree(refreshed.getResponse().getContentAsString());
+        JsonNode refreshedBody = bodyAndRefresh(refreshed);
         String newRefresh = refreshedBody.path("refreshToken").asText();
         assertThat(newRefresh).isNotEqualTo(refreshToken);
         mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + refreshedBody.path("token").asText()))
@@ -131,15 +130,16 @@ class AuthIntegrationTest extends BearerIntegrationTest {
         // 스크립트가 못 읽고(HttpOnly), HTTPS 로만, 다른 사이트 요청에는 안 붙고, 인증 API 에만 붙는다
         assertThat(setCookie).startsWith(RefreshCookieService.NAME + "=").contains("HttpOnly", "Secure", "SameSite=Strict", "Path=/api/auth", "Max-Age=604800");
         String cookie = loggedIn.getResponse().getCookie(RefreshCookieService.NAME).getValue();
-        // 1차: 옛 프런트를 위해 본문에도 같은 값을 준다
-        assertThat(json.readTree(loggedIn.getResponse().getContentAsString()).path("refreshToken").asText()).isEqualTo(cookie);
+        // 갱신 토큰은 본문에 없다(스크립트가 응답을 가로채도 읽을 수 없다)
+        assertThat(json.readTree(loggedIn.getResponse().getContentAsString()).has("refreshToken")).isFalse();
 
         // 본문 없이 쿠키만으로 갱신되고, 새 쿠키로 바뀐다(옛 쿠키는 다시 못 쓴다)
         MvcResult refreshed = mvc.perform(post("/api/auth/refresh").cookie(new jakarta.servlet.http.Cookie(RefreshCookieService.NAME, cookie)))
                 .andExpect(status().isOk()).andReturn();
         String next = refreshed.getResponse().getCookie(RefreshCookieService.NAME).getValue();
         assertThat(next).isNotEqualTo(cookie);
-        String access = json.readTree(refreshed.getResponse().getContentAsString()).path("token").asText();
+        assertThat(json.readTree(refreshed.getResponse().getContentAsString()).has("refreshToken")).isFalse();
+        String access = bodyAndRefresh(refreshed).path("token").asText();
         mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + access)).andExpect(status().isOk());
         mvc.perform(post("/api/auth/refresh").cookie(new jakarta.servlet.http.Cookie(RefreshCookieService.NAME, cookie)))
                 .andExpect(status().isUnauthorized());
@@ -151,6 +151,17 @@ class AuthIntegrationTest extends BearerIntegrationTest {
         mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + access)).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/auth/refresh").cookie(new jakarta.servlet.http.Cookie(RefreshCookieService.NAME, next)))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void refreshTokenInRequestBodyIsNoLongerAccepted() throws Exception {
+        // 옛 방식(요청 본문에 갱신 토큰)으로는 갱신도 로그아웃도 안 된다. 쿠키로만 된다
+        String refresh = login(signupEmail("body-only@example.com"), "secure-pass-123").path("refreshToken").asText();
+        String body = "{\"refreshToken\":\"" + refresh + "\"}";
+        mvc.perform(post("/api/auth/refresh").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/auth/logout").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isNoContent());
+        // 본문으로 보낸 로그아웃은 세션을 폐기하지 않았으므로 쿠키로는 그대로 갱신된다
+        mvc.perform(tokenRequest("/api/auth/refresh", refresh)).andExpect(status().isOk());
     }
 
     @Test
@@ -267,7 +278,7 @@ class AuthIntegrationTest extends BearerIntegrationTest {
         String code = requestVerificationCode("token-user@example.com");
         MvcResult signup = mvc.perform(signup("응시자", "token-user@example.com", "secure-pass-123", code))
                 .andExpect(status().isCreated()).andReturn();
-        String token = json.readTree(signup.getResponse().getContentAsString()).path("token").asText();
+        String token = bodyAndRefresh(signup).path("token").asText();
 
         mvc.perform(get("/api/console/sessions")
                         .header("Authorization", "Bearer " + token)
@@ -361,7 +372,7 @@ class AuthIntegrationTest extends BearerIntegrationTest {
         String code = requestVerificationCode("jwt-check@example.com");
         MvcResult result = mvc.perform(signup("테스트 사용자", "jwt-check@example.com", "secure-pass-123", code))
                 .andExpect(status().isCreated()).andReturn();
-        JsonNode body = json.readTree(result.getResponse().getContentAsString());
+        JsonNode body = bodyAndRefresh(result);
         long userId = body.path("user").path("id").asLong();
         String access = body.path("token").asText();
         String expiredAccess = tokens.access(userId, 0, com.pair.global.security.InviteTokenService.next(),
@@ -384,7 +395,7 @@ class AuthIntegrationTest extends BearerIntegrationTest {
         String code = requestVerificationCode("inactive-jwt@example.com");
         MvcResult result = mvc.perform(signup("테스트 사용자", "inactive-jwt@example.com", "secure-pass-123", code))
                 .andExpect(status().isCreated()).andReturn();
-        JsonNode body = json.readTree(result.getResponse().getContentAsString());
+        JsonNode body = bodyAndRefresh(result);
         jdbc.update("update users set member_status = ? where user_id = ?", "WITHDRAWN", body.path("user").path("id").asLong());
         mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + body.path("token").asText()))
                 .andExpect(status().isUnauthorized());
@@ -397,7 +408,7 @@ class AuthIntegrationTest extends BearerIntegrationTest {
         String code = requestVerificationCode("concurrent-jwt@example.com");
         MvcResult result = mvc.perform(signup("테스트 사용자", "concurrent-jwt@example.com", "secure-pass-123", code))
                 .andExpect(status().isCreated()).andReturn();
-        String refresh = json.readTree(result.getResponse().getContentAsString()).path("refreshToken").asText();
+        String refresh = bodyAndRefresh(result).path("refreshToken").asText();
         CountDownLatch start = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
             var first = executor.submit(() -> tryRefresh(refresh, start));
@@ -509,7 +520,7 @@ class AuthIntegrationTest extends BearerIntegrationTest {
                 .andExpect(jsonPath("$.user.role").value("USER"))
                 .andExpect(jsonPath("$.user.companyId").doesNotExist())
                 .andReturn();
-        JsonNode rejoined = json.readTree(result.getResponse().getContentAsString());
+        JsonNode rejoined = bodyAndRefresh(result);
         row = jdbc.queryForMap("select email, member_status, deleted_at, role, company_id from users where user_id = ?", userId);
         assertThat(row.get("email")).isEqualTo(email);
         assertThat(row.get("member_status")).isEqualTo("ACTIVE");
@@ -634,14 +645,20 @@ class AuthIntegrationTest extends BearerIntegrationTest {
         String code = requestVerificationCode(email);
         MvcResult result = mvc.perform(signup("테스트 사용자", email, "secure-pass-123", code))
                 .andExpect(status().isCreated()).andReturn();
-        return json.readTree(result.getResponse().getContentAsString());
+        return bodyAndRefresh(result);
+    }
+
+    /** 가입만 해 두고 그 이메일을 돌려준다 */
+    private String signupEmail(String email) throws Exception {
+        signupAccount(email);
+        return email;
     }
 
     private JsonNode login(String email, String password) throws Exception {
         MvcResult result = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(new LoginRequest(email, password))))
                 .andExpect(status().isOk()).andReturn();
-        return json.readTree(result.getResponse().getContentAsString());
+        return bodyAndRefresh(result);
     }
 
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder profileUpdate(String token, String name)
@@ -686,10 +703,18 @@ class AuthIntegrationTest extends BearerIntegrationTest {
         }
     }
 
+    /** 갱신 토큰은 쿠키로만 받는다 */
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder tokenRequest(
-            String path, String refreshToken) throws Exception {
-        return post(path).contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(new RefreshRequest(refreshToken)));
+            String path, String refreshToken) {
+        return post(path).cookie(new jakarta.servlet.http.Cookie(RefreshCookieService.NAME, refreshToken));
+    }
+
+    /** 응답 본문(JSON)에, 쿠키로 받은 갱신 토큰을 refreshToken 으로 합쳐 돌려준다(응답 본문에는 갱신 토큰이 없다) */
+    private JsonNode bodyAndRefresh(MvcResult result) throws Exception {
+        JsonNode node = json.readTree(result.getResponse().getContentAsString());
+        var cookie = result.getResponse().getCookie(RefreshCookieService.NAME);
+        if (node instanceof com.fasterxml.jackson.databind.node.ObjectNode object && cookie != null) object.put("refreshToken", cookie.getValue());
+        return node;
     }
 
     private String requestVerificationCode(String email) throws Exception {

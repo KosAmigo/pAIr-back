@@ -38,6 +38,11 @@ public final class OutputCases {
         return path.startsWith(DIR) && !path.startsWith(DIR + "my_");
     }
 
+    /** 업무 자료(이슈, 로그, 데이터, 문서 등): src/·cases/ 밖의 파일. 응시자는 읽기만 하고 고치지 못한다 */
+    public static boolean isMaterial(String path) {
+        return !path.startsWith("src/") && !path.startsWith(DIR) && !path.startsWith("test/") && !path.startsWith("_gen/");
+    }
+
     public static boolean isOutputTask(Collection<String> paths) {
         return paths.stream().anyMatch(OutputCases::isInput);
     }

@@ -8,6 +8,7 @@ import java.time.Duration;
 
 import org.junit.jupiter.api.Test;
 
+import com.pair.global.security.RateCounter;
 import com.pair.domain.attempt.exception.TooManyChatsException;
 
 /** AI 채팅 분당 제한: 1인 한도와 서비스 전체 한도를 함께 보고, 1분이 지나면 다시 보낼 수 있다 */
@@ -17,7 +18,7 @@ class ChatRateLimitServiceTest {
 
     @Test
     void 한_사람은_1분에_정한_횟수까지_넘으면_기다릴_시간과_함께_429() {
-        var limiter = new ChatRateLimitService(clock, 10, 300);
+        var limiter = new ChatRateLimitService(RateCounter.memory(clock), 10, 300);
         for (int i = 0; i < 10; i++) limiter.check("user:1");
         clock.advance(Duration.ofSeconds(20));
         assertThatThrownBy(() -> limiter.check("user:1")).isInstanceOf(TooManyChatsException.class)
@@ -29,7 +30,7 @@ class ChatRateLimitServiceTest {
 
     @Test
     void 서비스_전체_한도를_넘으면_처음_보내는_사람도_429() {
-        var limiter = new ChatRateLimitService(clock, 10, 300);
+        var limiter = new ChatRateLimitService(RateCounter.memory(clock), 10, 300);
         for (int user = 0; user < 30; user++) {
             for (int i = 0; i < 10; i++) limiter.check("user:" + user);
         }
@@ -39,7 +40,7 @@ class ChatRateLimitServiceTest {
 
     @Test
     void 막힌_요청은_세지_않는다() {
-        var limiter = new ChatRateLimitService(clock, 2, 3);
+        var limiter = new ChatRateLimitService(RateCounter.memory(clock), 2, 3);
         limiter.check("user:1");
         limiter.check("user:2");
         limiter.check("user:2");
@@ -53,7 +54,7 @@ class ChatRateLimitServiceTest {
 
     @Test
     void 일분이_지나면_다시_보낼_수_있다() {
-        var limiter = new ChatRateLimitService(clock, 3, 300);
+        var limiter = new ChatRateLimitService(RateCounter.memory(clock), 3, 300);
         for (int i = 0; i < 3; i++) limiter.check("attempt:7");
         assertThatThrownBy(() -> limiter.check("attempt:7")).isInstanceOf(TooManyChatsException.class);
         clock.advance(Duration.ofMinutes(1));
@@ -62,13 +63,13 @@ class ChatRateLimitServiceTest {
 
     @Test
     void 한도는_양수여야_한다() {
-        assertThatThrownBy(() -> new ChatRateLimitService(clock, 0, 300)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ChatRateLimitService(clock, 10, 0)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ChatRateLimitService(RateCounter.memory(clock), 0, 300)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ChatRateLimitService(RateCounter.memory(clock), 10, 0)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void 답을_못_받은_질문은_되돌리면_횟수와_전체_한도에서_빠진다() {
-        var limiter = new ChatRateLimitService(clock, 2, 2);
+        var limiter = new ChatRateLimitService(RateCounter.memory(clock), 2, 2);
         var first = limiter.check("user:1");
         limiter.check("user:1");
         assertThatThrownBy(() -> limiter.check("user:1")).isInstanceOf(TooManyChatsException.class);

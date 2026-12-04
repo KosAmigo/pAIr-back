@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -65,6 +66,8 @@ public class AttemptController {
     private final RescoreService rescores;
     private final com.pair.domain.attempt.service.AttemptRegistryService registry;
     private final com.pair.domain.attempt.service.AttemptActiveTimeService activeTime;
+    private final com.pair.domain.report.service.ReportCoachingService reportCoaching;
+    private final com.pair.domain.report.service.ReportEvaluationService reportEvaluation;
 
     public AttemptController(TaskDefRepository tasks, AttemptService attempts, AttemptStateRepository store, com.pair.global.config.PairProperties props,
             AttemptRepository records, TaskCatalogService catalog, com.pair.domain.attempt.service.CheckpointService checkpoints,
@@ -72,7 +75,11 @@ public class AttemptController {
             com.pair.domain.question.service.QuestionService questions, com.pair.domain.attempt.service.ReplayCompareService replayCompare,
             ChatAttachmentService chatAttachments,
             RescoreService rescores, com.pair.domain.attempt.service.AttemptRegistryService registry,
-            com.pair.domain.attempt.service.AttemptActiveTimeService activeTime) {
+            com.pair.domain.attempt.service.AttemptActiveTimeService activeTime,
+            com.pair.domain.report.service.ReportCoachingService reportCoaching,
+            com.pair.domain.report.service.ReportEvaluationService reportEvaluation) {
+        this.reportCoaching = reportCoaching;
+        this.reportEvaluation = reportEvaluation;
         this.activeTime = activeTime;
         this.rescores = rescores;
         this.registry = registry;
@@ -210,10 +217,14 @@ public class AttemptController {
         return attempts.build(id);
     }
 
-    /** 입력 중인 코드의 오류 밑줄. files 는 화면의 저장 전 내용(경로 → 내용), 서버에 저장된 나머지 파일과 합쳐 분석한다. */
+    /**
+     * 입력 중인 코드의 오류 밑줄. files 는 화면의 저장 전 내용(경로 → 내용), 서버에 저장된 나머지 파일과 합쳐 분석한다.
+     * C++ 검사가 바빠 이번엔 분석하지 못했으면 204(본문 없음): 화면은 이전 밑줄을 그대로 둔다.
+     */
     @PostMapping("/attempts/{id}/diagnostics")
-    public Map<String, List<CodeRunner.CompileDiagnostic>> diagnostics(@PathVariable String id, @RequestBody DiagnosticsRequest req) {
-        return Map.of("diagnostics", attempts.diagnostics(id, req.files()));
+    public ResponseEntity<Map<String, List<CodeRunner.CompileDiagnostic>>> diagnostics(@PathVariable String id, @RequestBody DiagnosticsRequest req) {
+        List<CodeRunner.CompileDiagnostic> found = attempts.diagnostics(id, req.files());
+        return found == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(Map.of("diagnostics", found));
     }
 
     @PostMapping("/attempts/{id}/complete")
@@ -372,6 +383,9 @@ public class AttemptController {
         m.put("report", report);
         // 문항(객관식·단답형) 점수는 6개 역량 점수와 따로 보여 준다. 문항이 없으면 null. 정답은 제출 뒤 리포트에서만 나간다.
         m.put("questions", a.status() == AttemptStateDto.Status.DONE ? questions.report(Long.parseLong(id)) : null);
+        // 자가진단은 응시자 본인용 coaching, 실전은 기업 담당자용 evaluation 만 채운다(다른 쪽은 null)
+        m.put("coaching", report == null ? null : reportCoaching.coaching(Long.parseLong(id), report));
+        m.put("evaluation", report == null ? null : reportEvaluation.evaluation(Long.parseLong(id), report));
         return m;
     }
 

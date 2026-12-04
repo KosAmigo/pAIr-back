@@ -140,6 +140,46 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
         return out;
     }
 
+    /** 흔한 첨부 풀이로 하나씩 붙여 볼 근거 자료의 최대 개수(비용 상한: 호출 최대 2번) */
+    static final int COMMON_ATTACH_MAX = 2;
+
+    @Override
+    protected boolean soloInChecks() {
+        return outputMode && solo != null && solo.enabled();
+    }
+
+    /**
+     * 흔한 첨부 풀이 관문(M3 보강, 출력 비교형만): 코드 검사·AI 관문을 통과한 시도에서, 처음 여는 클래스 + 근거 자료 하나만 붙여 한 번에 풀게 한다.
+     * 숨은 사례가 모두 통과하면 실패(설계도 부분 수정으로 근거를 더 나누거나 한 단계 추론으로). 호출이 실패하면 경고만 남기고 통과한다
+     */
+    @Override
+    protected List<GenCheckResultDto> lastChecks(TaskGenRequest form, DevDraftDto draft, BlueprintDto bp) {
+        if (!draft.outputTask() || solo == null || !solo.enabled() || bp == null) return List.of();
+        List<String> paths = ArtifactService.evidencePathsSorted(bp, COMMON_ATTACH_MAX);
+        if (paths.isEmpty()) return List.of();
+        List<SoloSolveService.CommonAttach> solved = new ArrayList<>();
+        List<String> tried = new ArrayList<>();
+        List<String> errors = new ArrayList<>();
+        for (String path : paths) {
+            SoloSolveService.CommonAttach r = solo.commonAttach(draft, path);
+            if (r.error()) {
+                errors.add(path + ": " + r.note());
+                continue;
+            }
+            tried.add(path);
+            if (r.solved()) {
+                solved.add(r);
+                break; // 하나라도 풀리면 더 부르지 않는다(비용)
+            }
+        }
+        if (!solved.isEmpty()) return List.of(SoloSolveService.commonAttachSolved(solved));
+        if (!errors.isEmpty()) {
+            return List.of(new GenCheckResultDto(SoloSolveService.COMMON_ATTACH_NAME, true, "흔한 첨부 풀이를 끝까지 확인하지 못했어요(" + String.join("; ", errors) + ")", GenCheckResultDto.WARN));
+        }
+        return List.of(new GenCheckResultDto(SoloSolveService.COMMON_ATTACH_NAME, true, "처음 여는 클래스와 근거 자료 하나만 붙인 풀이(" + String.join(", ", tried)
+                + ")로는 숨은 사례를 모두 맞히지 못했습니다.", GenCheckResultDto.INFO));
+    }
+
     @Override
     protected Extra afterChecks(TaskGenRequest form, DevDraftDto draft, List<GenCheckResultDto> results) {
         return soloExtra(draft, results, AiLimitsDto.forMinutes(form.minutes()));
@@ -174,6 +214,9 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
                     shown.add(languageCheck(v));
                 });
                 o.usage().forEach(TaskGeneratorService::recordUsage);
+                // 번역 호출은 StageCallService 를 거치지 않아 작업 비용(task_gen_jobs.cost_usd)에 안 잡혔다: 보고서 합계와 같게 더한다
+                JobCallService job = JobCallService.current();
+                if (job != null) o.usage().forEach(u -> job.addCost(budget.cost().applyAsDouble(u)));
             } catch (RuntimeException e) { // 번역 단계가 통째로 실패하면 세 언어가 되지 않으므로 실패로 두고 저장하지 않는다
                 languages.put("skipped", "번역 단계 오류: " + e.getMessage());
                 shown.add(new GenCheckResultDto(LANGUAGES_CHECK, false, "번역 단계 오류: " + e.getMessage()));

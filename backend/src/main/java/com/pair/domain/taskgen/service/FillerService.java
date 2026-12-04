@@ -20,7 +20,7 @@ final class FillerService {
 
     private FillerService() {}
 
-    /** DEV 필러 크기 균형 검사 이름(경고만) */
+    /** DEV 필러 크기 균형 검사 이름(걸리면 관련 적은 자료 단계를 다시 돈다) */
     static final String SIZE_CHECK = "필러 크기 균형";
 
     /** 단계 입력(파일 하나 약 3000자 기준) */
@@ -67,6 +67,14 @@ final class FillerService {
     static boolean neededHiddenBySize(List<Integer> neededSizes, List<Integer> fillerSizes) {
         if (neededSizes.isEmpty() || fillerSizes.size() < 2) return false;
         return neededSizes.stream().mapToInt(Integer::intValue).max().getAsInt() < fillerSizes.stream().mapToInt(Integer::intValue).min().getAsInt();
+    }
+
+    /** 크기 균형 실패 설명: 다시 쓸 때 필러 몇 개를 얼마 이하로 쓸지 알려 준다(필요한 파일 최대의 1.1배) */
+    static String sizeProblem(List<Integer> neededSizes, List<Integer> fillerSizes) {
+        int maxNeeded = neededSizes.stream().mapToInt(Integer::intValue).max().orElse(0);
+        int target = Math.max(800, (int) Math.ceil(maxNeeded * 1.1 / 100.0) * 100);
+        return "필요한 클래스 파일 최대 " + maxNeeded + "자가 관련 적은 파일 최소 " + fillerSizes.stream().mapToInt(Integer::intValue).min().orElse(0)
+                + "자보다 작아 크기만 보고 필요한 파일이 가려집니다. 관련 적은 파일 중 절반은 " + target + "자 이하로 짧게 써야 합니다";
     }
 
     /** 파일마다 따로 부를 입력들(동시 호출용). 같은 시나리오·필요한 묶음 이름에 파일 하나씩만 만들게 한다. 헷갈리는 자료는 표시한다 */
@@ -273,7 +281,7 @@ final class FillerService {
         List<BizDraftDto.DocDraft> docs = d.documents() == null ? null : d.documents().stream().filter(x -> !skip.contains(x.path())).toList();
         List<DevDraftDto.FileDraft> csvs = d.csvFiles() == null ? null : d.csvFiles().stream().filter(x -> !skip.contains(x.path())).toList();
         return new BizDraftDto(d.title(), d.summary(), d.code(), d.category(), d.description(), d.requirements(), d.followUps(), docs, csvs, d.checklist(), d.trap(),
-                d.questions(), d.difficulty(), d.competencies(), d.trapKeywords(), d.judgmentPoints(), d.hiddenFlaws());
+                d.questions(), d.difficulty(), d.competencies(), d.trapKeywords(), d.judgmentPoints(), d.hiddenFlaws(), d.deliverable());
     }
 
     /** 설계도가 정한 파일 중 .pdf 는 표 줄을 코드로 맞춘다(trimTables). 나머지는 그대로 */

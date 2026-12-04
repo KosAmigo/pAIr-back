@@ -1,6 +1,8 @@
 package com.pair.domain.taskgen.repository;
 
 import com.pair.domain.task.dto.AiLimitsDto;
+import com.pair.domain.task.dto.DeliverableDto;
+import com.pair.domain.taskgen.service.DeliverableService;
 import com.pair.domain.taskgen.dto.BizDraftDto;
 import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.dto.OutputCaseDto;
@@ -161,7 +163,7 @@ public class GeneratedTaskRepository {
         Task t = new Task(id, code, cut(d.title(), 200), "DEV", form.minutes(), form.usageValue(),
                 Task.Status.HIDDEN, null, adminId, now);
         t.setCard(cut(orElse(d.summary(), d.title()), 200), cut(orElse(d.category(), "기능 구현"), 30), TaskGenRequest.difficultyOf(form.minutes()));
-        t.setContent(String.join("\n", d.description()), String.join("\n", d.requirements()), settings(d, form));
+        t.setContent(String.join("\n", d.description()), String.join("\n", d.requirements()), settings(d, form, openFile(d), d.ticket()));
         records.save(t);
 
         List<TaskFile> rows = devRows(id, d);
@@ -172,7 +174,7 @@ public class GeneratedTaskRepository {
         files.saveAll(rows);
         saveDevFollowUps(id, d);
         for (LanguageVariantDto v : variants) {
-            if (v.passed() && v.draft() != null) saveVariant(id, code, openFile(d), form, v, adminId, now, attempt, Task.Status.HIDDEN, Map.of());
+            if (v.passed() && v.draft() != null) saveVariant(id, code, openFile(d), d.ticket(), form, v, adminId, now, attempt, Task.Status.HIDDEN, Map.of());
         }
         return code;
     }
@@ -181,7 +183,7 @@ public class GeneratedTaskRepository {
     private List<TaskFile> devRows(long id, DevDraftDto d) {
         List<TaskFile> rows = new ArrayList<>();
         // 출력 비교형: Main 과 공개 사례는 읽기 전용, 숨은 사례(cases/required_…, optional_…)는 경로 그대로 HIDDEN. 테스트형: 숨은 테스트는 앞의 test/ 를 뗀다
-        for (var f : d.files()) rows.add(file(id, f.path(), f.content(), TaskFile.VISIBLE, d.outputTask() && OutputCases.isFixed(f.path())));
+        for (var f : d.files()) rows.add(file(id, f.path(), f.content(), TaskFile.VISIBLE, d.outputTask() && (OutputCases.isFixed(f.path()) || OutputCases.isMaterial(f.path()))));
         for (var f : d.hiddenTests()) rows.add(file(id, f.path().startsWith("test/") ? f.path().substring("test/".length()) : f.path(), f.content(), TaskFile.HIDDEN, true));
         rows.add(file(id, "answer.md", d.answer(), TaskFile.HIDDEN, true));
         for (var f : d.solution()) rows.add(file(id, SOLUTION_DIR + f.path() + ".txt", f.content(), TaskFile.HIDDEN, true));
@@ -224,14 +226,14 @@ public class GeneratedTaskRepository {
     }
 
     /** 언어판 한 행: 기준 과제와 글·설정이 같고(번역하지 않음), 코드·숨은 테스트·정답은 그 언어 것이다. 기준 과제를 base_task_id 로 가리킨다 */
-    private String saveVariant(long baseId, String baseCode, String baseOpen, TaskGenRequest form, LanguageVariantDto v, long adminId, Instant now, int attempt,
+    private String saveVariant(long baseId, String baseCode, String baseOpen, Object baseTicket, TaskGenRequest form, LanguageVariantDto v, long adminId, Instant now, int attempt,
             Task.Status status, Map<String, Object> reportExtra) {
         DevDraftDto d = v.draft();
         String code = uniqueCode(baseCode + "-" + variantSuffix(v.language()), d.title(), "dev-task", attempt);
         long id = nextTaskId();
         Task t = new Task(id, code, cut(d.title(), 200), "DEV", form.minutes(), form.usageValue(), status, null, adminId, now);
         t.setCard(cut(orElse(d.summary(), d.title()), 200), cut(orElse(d.category(), "기능 구현"), 30), TaskGenRequest.difficultyOf(form.minutes()));
-        t.setContent(String.join("\n", d.description()), String.join("\n", d.requirements()), settings(d, form, variantOpenFile(baseOpen, d)));
+        t.setContent(String.join("\n", d.description()), String.join("\n", d.requirements()), settings(d, form, variantOpenFile(baseOpen, d), baseTicket));
         t.setBaseTaskId(baseId);
         records.save(t);
         List<TaskFile> rows = devRows(id, d);
@@ -255,7 +257,7 @@ public class GeneratedTaskRepository {
             List<String> saved = new ArrayList<>();
             for (LanguageVariantDto v : variants) {
                 if (!v.passed() || v.draft() == null) continue;
-                saved.add(saveVariant(base.getId(), baseCode, baseOpenFile(base), form, v, adminId, now, attempt, base.getStatus(), reportExtra));
+                saved.add(saveVariant(base.getId(), baseCode, baseOpenFile(base), baseTicket(base), form, v, adminId, now, attempt, base.getStatus(), reportExtra));
             }
             return saved;
         }));
@@ -266,6 +268,16 @@ public class GeneratedTaskRepository {
         try {
             var open = json.readTree(base.getSettings()).get("openFile");
             return open == null || open.isNull() ? null : open.asText();
+        } catch (com.fasterxml.jackson.core.JsonProcessingException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** 저장된 기준 과제 settings 의 업무 티켓(언어판이 그대로 이어받는다). 없으면 null */
+    private Object baseTicket(Task base) {
+        try {
+            var ticket = json.readTree(base.getSettings()).get("ticket");
+            return ticket == null || ticket.isNull() ? null : ticket;
         } catch (com.fasterxml.jackson.core.JsonProcessingException | RuntimeException e) {
             return null;
         }
@@ -289,7 +301,6 @@ public class GeneratedTaskRepository {
     /** 비개발 배점: 객관식 5점, 단답형 3점 */
     public static final int POINTS_SINGLE = 5;
     public static final int POINTS_SHORT = 3;
-    public static final List<String> BIZ_HEADINGS = List.of("## 결론", "## 근거", "## 리스크");
 
     /**
      * 비개발 과제를 저장한다 (한 트랜잭션). 파일 경로 규칙은 pricing-plan 시드(V6)와 같다.
@@ -314,11 +325,12 @@ public class GeneratedTaskRepository {
         String code = uniqueCode(d.code(), d.title(), "biz-task", attempt);
         Instant now = clock.instant();
         long id = nextTaskId();
+        DeliverableDto deliverable = d.deliverable() == null ? DeliverableDto.plan() : d.deliverable();
 
         Task t = new Task(id, code, cut(d.title(), 200), "BIZ", form.minutes(), form.usageValue(),
                 Task.Status.HIDDEN, null, adminId, now);
         t.setCard(cut(orElse(d.summary(), d.title()), 200), cut(orElse(d.category(), "기획안 작성"), 30), TaskGenRequest.difficultyOf(form.minutes()));
-        t.setContent(String.join("\n", d.description()), String.join("\n", d.requirements()), bizSettings(form));
+        t.setContent(String.join("\n", d.description()), String.join("\n", d.requirements()), bizSettings(form, deliverable));
         records.save(t);
 
         Map<String, Long> fileIds = new LinkedHashMap<>();
@@ -343,7 +355,7 @@ public class GeneratedTaskRepository {
             // 실제 PDF 쪽마다 나눈 글을 넣는다(AI 가 쓴 쪽은 섹션이라 PDF 에 이어 찍힌다)
             for (int i = 0; i < made.pageTexts().size(); i++) pages.save(new DocumentPage(r.getId(), i + 1, made.pageTexts().get(i)));
         }
-        files.save(file(id, "기획안.md", "# " + d.title() + "\n\n" + String.join("\n\n", BIZ_HEADINGS) + "\n", TaskFile.VISIBLE, false));
+        files.save(file(id, deliverable.file(), DeliverableService.template(deliverable, d.title()), TaskFile.VISIBLE, false));
         files.save(file(id, "checklist.md", d.checklist(), TaskFile.HIDDEN, true));
         files.save(file(id, REPORT_PATH, toJson(report), TaskFile.HIDDEN, true));
 
@@ -376,11 +388,12 @@ public class GeneratedTaskRepository {
         return code;
     }
 
-    private String bizSettings(TaskGenRequest form) {
+    private String bizSettings(TaskGenRequest form, DeliverableDto deliverable) {
         Map<String, Object> s = new LinkedHashMap<>();
-        s.put("openFile", "기획안.md");
-        s.put("editableFile", "기획안.md");
-        s.put("requiredHeadings", BIZ_HEADINGS);
+        s.put("openFile", deliverable.file());
+        s.put("editableFile", deliverable.file());
+        s.put("requiredHeadings", DeliverableService.kindOf(deliverable).headings());
+        s.put("deliverable", deliverable);
         s.put("d4Minutes", d4Minutes(form.minutes()));
         putAiLimits(s, form.minutes());
         s.put("competencies", form.competencies() == null ? List.of() : form.competencies());
@@ -443,13 +456,11 @@ public class GeneratedTaskRepository {
         return v.length() > 40 ? v.substring(0, 40).replaceAll("-+$", "") : v;
     }
 
-    private String settings(DevDraftDto d, TaskGenRequest form) {
-        return settings(d, form, openFile(d));
-    }
-
-    private String settings(DevDraftDto d, TaskGenRequest form, String open) {
+    /** ticket: 출력 비교형 과제의 업무 티켓(TicketDto 또는 기준 과제 settings 에서 읽은 JSON). 없으면 칸을 만들지 않는다 */
+    private String settings(DevDraftDto d, TaskGenRequest form, String open, Object ticket) {
         Map<String, Object> s = new LinkedHashMap<>();
         s.put("openFile", open);
+        if (ticket != null) s.put("ticket", ticket);
         s.put("editableFile", null);
         s.put("requiredHeadings", List.of());
         s.put("d4Minutes", d4Minutes(form.minutes()));
@@ -536,6 +547,7 @@ public class GeneratedTaskRepository {
         if (path.endsWith(".py")) return "text/x-python";
         if (path.endsWith(".cpp") || path.endsWith(".h") || path.endsWith(".hpp")) return "text/x-c++src";
         if (path.endsWith(".md")) return "text/markdown";
+        if (path.endsWith(".csv")) return "text/csv";
         if (path.endsWith(".json")) return "application/json";
         return "text/plain";
     }

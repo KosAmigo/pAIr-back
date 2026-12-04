@@ -354,11 +354,11 @@ final class DevCheckService {
         if (!output && DevRunService.formatProblem(d) != null) return ok("형식이 맞지 않아 확인하지 않았습니다.");
         int changed = 0;
         Map<String, String> start = DevRunService.toMap(d.files());
-        for (var f : d.solution()) changed += changedLines(start.get(f.path()), f.content());
-        if (output) { // 좋은_과제_기준.md 6장: 출력 비교형은 결함 고침과 새 기능에 필요한 줄 수로 재고, 모자라면 경고만 한다
+        for (var f : d.solution()) changed += output ? AnswerScopeService.changedStatements(start.get(f.path()), f.content()) : changedLines(start.get(f.path()), f.content());
+        if (output) { // 좋은_과제_기준.md 6장: 출력 비교형은 결함 고침과 새 기능에 필요한 변경으로 재고(줄바꿈·서식이 아니라 문장 수), 모자라면 경고만 한다
             int want = OUTPUT_MIN_CHANGED_LINES.getOrDefault(minutes, OUTPUT_MIN_CHANGED_LINES.get(60));
-            if (changed < want) return warnResult("정답 변경 " + changed + "줄, " + minutes + "분 과제의 기준 " + want + "줄보다 적음(맡길 거리가 작음)");
-            return ok("정답 변경 " + changed + "줄 (" + minutes + "분 기준 " + want + "줄 이상)");
+            if (changed < want) return warnResult("정답 변경 " + changed + "문장, " + minutes + "분 과제의 기준 " + want + "줄보다 적음(맡길 거리가 작음)");
+            return ok("정답 변경 " + changed + "문장 (" + minutes + "분 기준 " + want + "줄 이상)");
         }
         int min = MIN_CHANGED_LINES.getOrDefault(minutes, MIN_CHANGED_LINES.get(60));
         int target = TARGET_CHANGED_LINES.getOrDefault(minutes, TARGET_CHANGED_LINES.get(60));
