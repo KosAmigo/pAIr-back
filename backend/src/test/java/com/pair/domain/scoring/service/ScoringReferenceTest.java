@@ -272,6 +272,13 @@ class ScoringReferenceTest {
     void 가산식은_과정_점수에_g를_곱하고_결과_항목과_큰_감점을_따로_센다() {
         String id = newAttempt(BIG, 60L, Map.of("기획안.md", "# 기획안\n가격은 5,900원이다."));
         addChat(id, "표를 보고 요약해 줘\n<attachment name=\"자료/큰보고서.pdf\" pages=\"6\">\n글\n</attachment>");
+        // R=0 이어도 AI에게 3번 이상 보냈으면 빈 답안이 아니라 F1, F3 도 판정한다
+        for (int seq = 3; seq <= 6; seq += 2) {
+            store.appendTurn(id, new com.pair.domain.attempt.dto.ChatTurnStateDto(seq, "user", now.plusSeconds(10L * seq), "더 좁혀 줘", null, null, null, null, null, null));
+            var request = new com.pair.domain.attempt.dto.ChatTurnStateDto.AssistantRequest("gpt-test", 1000, null, "sys",
+                    List.of(new com.pair.domain.attempt.dto.ChatTurnStateDto.Message("user", "더 좁혀 줘")));
+            store.appendTurn(id, new com.pair.domain.attempt.dto.ChatTurnStateDto(seq + 1, "ai", now.plusSeconds(10L * seq + 5), "좁혔습니다", "openai", "gpt-test", request, 10L, 10L, 100L));
+        }
         List<Prompt> seen = Collections.synchronizedList(new ArrayList<>());
         ScoringService.Calls shownEverywhere = (Judge base, int repeat, String system, String prefix, String body) -> {
             synchronized (seen) {
@@ -321,8 +328,9 @@ class ScoringReferenceTest {
         Map<String, Integer> score = new LinkedHashMap<>();
         items.forEach(i -> score.put(i.key(), i.score()));
         assertThat(score).containsEntry("usage", 0).containsEntry("control", 0).containsEntry("decomposition", 0).containsEntry("delegation", 0);
-        assertThat(score.get("potential")).isEqualTo(4); // F1 8점(F2 보류로 +2) x g 0.5
-        assertThat(seen.getFirst().prefix()).contains("F1:").doesNotContain("A1:").doesNotContain("S1:");
+        // AI를 안 쓰고 결과도 0인 빈 답안이라 F1, F3 도 판정하지 않고 0점
+        assertThat(score.get("potential")).isZero();
+        assertThat(seen).allSatisfy(p -> assertThat(p.prefix()).doesNotContain("F1:").doesNotContain("A1:").doesNotContain("S1:"));
     }
 
     @Test
