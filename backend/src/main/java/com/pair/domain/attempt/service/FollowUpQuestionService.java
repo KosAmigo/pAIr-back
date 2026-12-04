@@ -57,8 +57,8 @@ public class FollowUpQuestionService {
     private static final long WAIT_GRACE_MS = 1500;
     private static final long POLL_MS = 200;
     private static final Pattern TOKEN_SPLIT = Pattern.compile("[^\\p{L}\\p{N}_]+");
-    private static final Pattern QUOTE_MARKS = Pattern.compile("[\"'`“”‘’]");
-    private static final Pattern SPACES = Pattern.compile("\\s+");
+    /** 인용 비교에서 무시하는 글자: 글자와 숫자가 아닌 것(따옴표, 마크다운 기호, 공백) */
+    private static final Pattern NOT_LETTERS = Pattern.compile("[^\\p{L}\\p{N}]+");
 
     /** 모델 출력 */
     public record Draft(List<Item> questions) {}
@@ -186,7 +186,7 @@ public class FollowUpQuestionService {
         if (fixed.size() < 3 || requests <= MAX_EMPTY_REQUESTS) return fixedOnly(task);
 
         String user = userMessage(src, a, task, turns);
-        Secrets secrets = secrets(task);
+        Secrets secrets = secrets(task, turns);
         Item decision = null;
         Item check = null;
         long in = 0;
@@ -251,22 +251,32 @@ public class FollowUpQuestionService {
 
     /** 가리킨 턴이 있는지, 인용이 그 턴 내용과 맞는지, 질문과 인용에 숨은 사례 이름이나 정답 값이 없는지 */
     boolean valid(Item item, List<ChatTurnStateDto> turns, Secrets secrets) {
-        if (item.question() == null || item.question().isBlank() || item.question().length() > MAX_QUESTION_CHARS) return false;
+        String reason = rejectReason(item, turns, secrets);
+        if (reason != null) log.debug("후속 질문 거절({} 턴 {}): {}", item.kind(), item.turn(), reason);
+        return reason == null;
+    }
+
+    /** 통과하면 null, 아니면 거절 이유 */
+    private static String rejectReason(Item item, List<ChatTurnStateDto> turns, Secrets secrets) {
+        if (item.question() == null || item.question().isBlank() || item.question().length() > MAX_QUESTION_CHARS) return "질문이 비었거나 너무 김";
         boolean decision = FollowUpMetaDto.DECISION.equals(item.kind());
         if (item.turn() == null) {
-            if (decision || item.quote() != null && !item.quote().isBlank()) return false;
+            if (decision) return "결정 질문에 턴이 없음";
+            if (item.quote() != null && !item.quote().isBlank()) return "턴 없이 인용만 있음";
         } else {
             ChatTurnStateDto t = turns.stream().filter(x -> x.turn() == item.turn()).findFirst().orElse(null);
-            if (t == null || item.quote() == null || item.quote().isBlank() || item.quote().length() > MAX_QUOTE_CHARS) return false;
+            if (t == null) return "없는 턴 번호";
+            if (item.quote() == null || item.quote().isBlank() || item.quote().length() > MAX_QUOTE_CHARS) return "인용이 없거나 너무 김";
             String quote = normalize(item.quote());
-            if (quote.isEmpty() || !normalize(t.text()).contains(quote)) return false;
+            if (quote.isEmpty() || !normalize(t.text()).contains(quote)) return "인용이 그 턴 본문과 글자 그대로 같지 않음";
         }
-        return !secrets.leaks(item.question()) && !secrets.leaks(item.quote());
+        if (secrets.leaks(item.question()) || secrets.leaks(item.quote())) return "숨은 사례 이름이나 정답 값이 새어 나감";
+        return null;
     }
 
     private static String normalize(String s) {
         if (s == null) return "";
-        return SPACES.matcher(QUOTE_MARKS.matcher(s).replaceAll("")).replaceAll(" ").strip();
+        return NOT_LETTERS.matcher(s).replaceAll("");
     }
 
     private String userMessage(AttemptStateRepository src, AttemptStateDto a, TaskDefDto task, List<ChatTurnStateDto> turns) {
@@ -330,15 +340,16 @@ public class FollowUpQuestionService {
 
     /**
      * 숨은 파일에서 뽑은 새면 안 되는 말: 숨은 사례 이름(파일 이름)과 정답 값(입력 파일이 아닌 숨은 파일의 4글자 이상 낱말).
-     * 공개 파일이나 과제 설명에 이미 나오는 말은 뺀다(응시자가 이미 아는 말이라 새는 것이 아니다).
+     * 공개 파일, 과제 설명, 이 응시의 대화에 이미 나오는 말은 뺀다(응시자가 이미 아는 말이라 새는 것이 아니다).
      */
-    Secrets secrets(TaskDefDto task) {
+    Secrets secrets(TaskDefDto task, List<ChatTurnStateDto> turns) {
         Map<String, String> hidden = tasks.hiddenFiles(task.id());
         StringBuilder open = new StringBuilder(task.title()).append('\n');
         for (List<String> part : java.util.Arrays.asList(task.description(), task.requirements(), task.notes(), task.followUps())) {
             if (part != null) part.forEach(s -> open.append(s).append('\n'));
         }
         tasks.visibleFiles(task.id()).forEach((p, c) -> open.append(p).append('\n').append(c).append('\n'));
+        turns.forEach(t -> open.append(t.text()).append('\n'));
         String openText = open.toString().toLowerCase(Locale.ROOT);
         Set<String> openTokens = tokens(openText);
         Set<String> values = new HashSet<>();

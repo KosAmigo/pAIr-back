@@ -151,9 +151,14 @@ class FollowUpQuestionServiceTest {
         // 확인 질문은 못 뽑아 고정 질문
         assertThat(built.questions().get(1)).isEqualTo("고정 확인 질문");
 
-        var secrets = service(8000).secrets(task);
+        var secrets = service(8000).secrets(task, List.of());
         assertThat(secrets.leaks(leakValue.questions().getFirst().question())).isTrue();
         assertThat(secrets.leaks("공개 예시 말고 다른 입력도 돌려 봤나요?")).isFalse();
+        // 이 응시의 대화에 이미 나온 말은 새는 것이 아니다
+        var talked = List.of(new ChatTurnStateDto(1, "ai", Instant.parse("2026-12-04T00:02:00Z"), "결과 987654321 과 hidden_dup_sku", null, null, null, null, null, null));
+        var knownToApplicant = service(8000).secrets(task, talked);
+        assertThat(knownToApplicant.leaks(leakValue.questions().getFirst().question())).isFalse();
+        assertThat(knownToApplicant.leaks("#T06에서 hidden_dup_sku 사례를 어떻게 처리했나요?")).isFalse();
     }
 
     @Test
