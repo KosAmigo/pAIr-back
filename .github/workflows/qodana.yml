@@ -1,6 +1,6 @@
 name: Qodana
 
-# IntelliJ 검사(공용 설정 backend/.idea/inspectionProfiles)를 CI 에서 돌려 새 경고를 보여준다.
+# IntelliJ 검사(공용 설정 backend/qodana-profile.xml)를 CI 에서 돌려 새 경고를 보여준다.
 # 처음에는 보고만 한다(continue-on-error). 기준선(backend/qodana-baseline.sarif.json)에 있는 옛 경고는 숨는다.
 # 나중에 막으려면: continue-on-error 를 지우고 backend/qodana.yaml 에 failureConditions.severityThresholds.high: 0 (ERROR 만) 을 넣는다.
 # entry point 목록(Spring·JPA 어노테이션)은 backend/qodana/entry-points.xml 에 두고 CI 안에서만 .idea/misc.xml 로 복사한다. misc.xml 은 PC마다 다른 JDK 설정이라 저장소에 올리면 팀원 IntelliJ 의 JDK 를 덮어쓴다.
@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: entry point 목록을 misc.xml 로 복사 (이 러너 안에서만, 커밋 안 됨)
-        run: cp backend/qodana/entry-points.xml backend/.idea/misc.xml
+        run: mkdir -p backend/.idea && cp backend/qodana/entry-points.xml backend/.idea/misc.xml
 
       - name: Qodana
         uses: JetBrains/qodana-action@v2026.3.1
