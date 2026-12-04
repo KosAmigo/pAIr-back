@@ -199,16 +199,27 @@ abstract class StagedRunService<D> implements Run<D> {
         raw = fix.apply(raw != null ? raw : calls.call(Stage.BLUEPRINT, system, user, type));
         BlueprintDto b = BlueprintService.normalized(toBlueprint.apply(raw), biz);
         List<String> problems = blueprintProblems(b);
-        if (problems.isEmpty()) problems = earlyReview(b);
+        boolean reviewed = false;
+        if (problems.isEmpty()) {
+            problems = earlyReview(b);
+            reviewed = true;
+        }
         if (problems.isEmpty()) problems = blueprintOnlyProblems(b);
-        // 설계도 형식 문제는 2번, 설계도만 보는 검사(경고 포함)에 걸린 것뿐이면 1번만 고쳐 본다
-        for (int retry = 0; !problems.isEmpty() && retry < (blueprintProblems(b).isEmpty() ? 1 : 2); retry++) {
+        // 설계도 형식 문제는 2번, 설계도만 보는 검사(경고 포함)에 걸린 것뿐이면 1번만 고쳐 본다.
+        // 형식 문제를 고친 뒤 처음 도는 조기 점검(AI)이 걸리면 그 문제를 고칠 기회를 1번 더 준다(extra)
+        int extra = 0;
+        for (int retry = 0; !problems.isEmpty() && retry < (blueprintProblems(b).isEmpty() ? 1 : 2) + extra; retry++) {
             blueprintRetries.add(List.copyOf(problems));
             T next = patch(system, user, type, raw, problems);
             if (next == null) next = calls.call(Stage.BLUEPRINT, system, user + "\n\n설계도가 아래 문제로 걸렸습니다. 고쳐서 다시 내세요:\n- " + String.join("\n- ", problems), type);
             raw = fix.apply(next);
             b = BlueprintService.normalized(toBlueprint.apply(raw), biz);
             problems = blueprintProblems(b);
+            if (problems.isEmpty() && !reviewed) { // 형식 문제만 고치다 조기 점검(M2 근거 판별 포함)을 한 번도 못 돌렸다: 형식이 고쳐지면 돌린다
+                problems = earlyReview(b);
+                reviewed = true;
+                if (!problems.isEmpty()) extra = 1;
+            }
             if (problems.isEmpty()) problems = blueprintOnlyProblems(b);
         }
         if (!blueprintProblems(b).isEmpty()) {

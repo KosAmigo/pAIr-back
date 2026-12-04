@@ -298,7 +298,7 @@ final class OutputQualityService {
         while (m.find()) {
             String w = m.group();
             addSequenced(bySuffix, w);
-            if (w.length() >= 4 && PARTICLES.indexOf(w.charAt(w.length() - 1)) >= 0) addSequenced(bySuffix, w.substring(0, w.length() - 1)); // 접수일과 → 접수일
+            if (w.length() >= 3 && PARTICLES.indexOf(w.charAt(w.length() - 1)) >= 0) addSequenced(bySuffix, w.substring(0, w.length() - 1)); // 접수일과 → 접수일, 마칠과 → 마칠
         }
         List<String> bad = new ArrayList<>();
         bySuffix.forEach((prefix, suffixes) -> {
@@ -307,6 +307,37 @@ final class OutputQualityService {
         Matcher numeral = NUMERAL_ID.matcher(text == null ? "" : text);
         while (numeral.find()) if (!bad.contains(numeral.group())) bad.add(numeral.group());
         for (String cell : labelCells(text)) if (!bad.contains(cell)) bad.add(cell);
+        for (String id : nativeNumeralIds(text)) if (!bad.contains(id)) bad.add(id);
+        return bad;
+    }
+
+    /** 고유어 수사(열, 아홉, 마흔둘)이거나 '열하나'꼴: 낱말 전체가 이것이고 뒤에 조사 하나만 붙을 수 있다. 하나~넷은 일반 낱말("하나를 골라")이라 단독으로는 뺀다 */
+    private static final Pattern NATIVE_NUM = Pattern.compile("((?:열|스물|서른|마흔|쉰|예순|일흔|여든|아흔)(?:하나|둘|셋|넷|다섯|여섯|일곱|여덟|아홉)?|다섯|여섯|일곱|여덟|아홉)[은는이가을를의도과와]?");
+    /** 수사 앞에 오면 번호 대신 쓴 이름으로 보는 낱말(영수증 열, 묶음 아홉). 이 낱말로 끝나야 한다("작업자 다섯이 모였다"의 사람 수는 세지 않는다) */
+    private static final List<String> ID_NOUN_ENDS = List.of("영수증", "묶음", "전표", "명세서", "청구서", "고지서", "주문서", "계약서", "송장", "티켓", "주문", "접수", "판매", "발급", "결제", "납부", "승인",
+            "발행", "거래", "배송", "정산", "청구", "예약", "신청", "번호", "배치", "회차", "항목");
+    /** 수사 뒤에 이 말이 오면 번호가 아니라 개수다("열 건", "아홉 개") */
+    private static final Pattern COUNTER_AFTER = Pattern.compile("^\\s*(건|개|명|장|번|원|일|시간|분|곳|회|가지|차례|달|층|대|주|년|월|세|권|부|쪽|줄|칸|행|항|군데|매|벌|통|상자|박스)");
+
+    /** 번호 자리에 쓴 고유어 수사 꼴 ID(영수증 열, 묶음 아홉, 영수증 마흔둘). 일반 문장의 개수 표현은 뒤에 세는 말이 와서 걸리지 않는다 */
+    static List<String> nativeNumeralIds(String text) {
+        List<String> bad = new ArrayList<>();
+        String t = text == null ? "" : text;
+        Matcher m = HANGUL.matcher(t);
+        String prev = null;
+        int prevEnd = -1;
+        while (m.find()) {
+            String w = m.group();
+            if (prev != null && m.start() == prevEnd + 1 && t.charAt(prevEnd) == ' ' && ID_NOUN_ENDS.stream().anyMatch(prev::endsWith)) {
+                Matcher n = NATIVE_NUM.matcher(w);
+                if (n.matches() && !COUNTER_AFTER.matcher(t.substring(m.end())).find()) {
+                    String id = prev + " " + n.group(1);
+                    if (!bad.contains(id)) bad.add(id);
+                }
+            }
+            prev = w;
+            prevEnd = m.end();
+        }
         return bad;
     }
 
@@ -325,7 +356,9 @@ final class OutputQualityService {
     private static final String PARTICLES = "과와은는을를의도에만로";
 
     private static void addSequenced(Map<String, Set<Character>> bySuffix, String w) {
-        if (w.length() < 3 || SUFFIX_SEQ.indexOf(w.charAt(w.length() - 1)) < 0) return;
+        char last = w.charAt(w.length() - 1);
+        if (w.length() < 2 || SUFFIX_SEQ.indexOf(last) < 0) return;
+        if (w.length() == 2 && SINGLE_SEQ.indexOf(last) >= 0) return; // 두 글자는 한자음 숫자 끝글자만(마칠, 마팔): 가나다 끝글자는 낱말 어미와 구별이 안 된다
         bySuffix.computeIfAbsent(w.substring(0, w.length() - 1), k -> new LinkedHashSet<>()).add(w.charAt(w.length() - 1));
     }
 
@@ -373,7 +406,8 @@ final class OutputQualityService {
         for (var a : artifacts == null ? List.<DevWritingDto.Artifact>of() : artifacts) {
             if (a.content() == null) continue;
             String kind = ArtifactService.kindOf(a.path());
-            if (!ArtifactService.ISSUE.equals(kind) && !ArtifactService.MEETING.equals(kind)) continue;
+            boolean rows = ArtifactService.ISSUE.equals(kind) || ArtifactService.MEETING.equals(kind);
+            if (!rows && !ArtifactService.POLICY_DOC.equals(kind)) continue; // 정책 문서는 문장 속 날짜만 본다
             List<String> lines = a.content().lines().toList();
             String baseLine = null;
             LocalDate base = null;
@@ -399,14 +433,44 @@ final class OutputQualityService {
             for (String line : lines) {
                 if (line.equals(baseLine)) continue;
                 Matcher r = ROW_DATE.matcher(line);
-                while (r.find()) {
+                while (rows && r.find()) {
                     LocalDate row = parse(r.group(1));
                     if (row != null && row.isAfter(limit)) bad.add(a.path() + ": 데이터 행 날짜 " + row + " 이 자료 날짜 " + base + (limit.equals(base) ? "" : "(댓글은 " + limit + " 까지)") + " 보다 늦습니다");
                 }
+                for (LocalDate d : proseDatesAfter(line, limit)) bad.add(a.path() + ": 문장 속 날짜 " + d.getMonthValue() + "월 " + d.getDayOfMonth() + "일 이 자료 날짜 " + base + (limit.equals(base) ? "" : "(댓글은 " + limit + " 까지)") + " 보다 늦습니다");
             }
         }
-        if (bad.isEmpty()) return new GenCheckResultDto(DATE_CHECK, true, "이슈와 회의록의 데이터 행 날짜가 자료 날짜보다 늦지 않습니다.");
-        return new GenCheckResultDto(DATE_CHECK, false, String.join(" / ", bad) + ". 자료에 인용한 데이터 행은 그 자료를 만든 날보다 앞선 날짜로 쓰세요(같은 달 안의 가까운 날짜)").withStages("WRITING");
+        if (bad.isEmpty()) return new GenCheckResultDto(DATE_CHECK, true, "이슈와 회의록의 데이터 행과 문장 속 날짜가 자료 날짜보다 늦지 않습니다.");
+        return new GenCheckResultDto(DATE_CHECK, false, String.join(" / ", bad) + ". 자료에 인용한 데이터 행과 지난 일을 말하는 날짜는 그 자료를 만든 날보다 앞선 날짜로 쓰세요(같은 달 안의 가까운 날짜)").withStages("WRITING");
+    }
+
+    /** 'N월 N일'(뒤에 쉼표, 과, 와, 부터, ~ 로 이어진 'N일'도 같은 달)이 limit 뒤 62일 안에 있는 날짜들 */
+    private static final Pattern PROSE_DATE = Pattern.compile("(\\d{1,2})월\\s*(\\d{1,2})일((?:(?:\\s*[\\d,]+[원건개명장회]?)?\\s*(?:,|과|와|및|부터|~|에서)\\s*\\d{1,2}일)*)");
+    private static final Pattern PROSE_TAIL_DAY = Pattern.compile("(\\d{1,2})일");
+    /** 이 말이 든 문장은 앞날을 말할 수 있어 날짜가 늦어도 모순으로 보지 않는다 */
+    private static final List<String> FUTURE_WORDS = List.of("예정", "까지", "이후", "마감", "기한", "앞으로", "시행", "다음", "하겠", "할 것");
+
+    static List<LocalDate> proseDatesAfter(String line, LocalDate limit) {
+        List<LocalDate> out = new ArrayList<>();
+        for (String sentence : line.split("(?<=[.!?])\\s+|\\n")) {
+            if (FUTURE_WORDS.stream().anyMatch(sentence::contains)) continue;
+            Matcher m = PROSE_DATE.matcher(sentence);
+            while (m.find()) {
+                int month = Integer.parseInt(m.group(1));
+                List<Integer> days = new ArrayList<>(List.of(Integer.parseInt(m.group(2))));
+                Matcher tail = PROSE_TAIL_DAY.matcher(m.group(3));
+                while (tail.find()) days.add(Integer.parseInt(tail.group(1)));
+                for (int day : days) {
+                    try {
+                        LocalDate d = LocalDate.of(limit.getYear(), month, day);
+                        if (d.isAfter(limit) && !d.isAfter(limit.plusDays(62)) && !out.contains(d)) out.add(d);
+                    } catch (DateTimeException ignore) {
+                        // 달력에 없는 날짜는 건너뛴다
+                    }
+                }
+            }
+        }
+        return out;
     }
 
     /**
