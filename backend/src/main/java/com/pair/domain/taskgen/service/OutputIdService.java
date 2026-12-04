@@ -48,9 +48,35 @@ final class OutputIdService {
         return out;
     }
 
+    /**
+     * 매개변수 이름이 ID 같지 않아도(department, memoKey) 값이 가나다 차례 이름(부서가, 부서나, 메모다)이면 그 인자도 ID 로 본다.
+     * 사례 입력의 문자열 인자 위치 가운데 값이 차례 이름으로 걸린 위치를 더한다. 값이 한 글자 한글인 경우도 같다
+     */
+    private static Map<String, Set<Integer>> withSequenced(Map<String, Set<Integer>> idArgs, CommandListDto list, List<OutputCaseDto> cases) {
+        Set<String> suspect = new HashSet<>();
+        for (OutputCaseDto c : cases) if (c.input() != null) suspect.addAll(OutputQualityService.badIdsInInput(c.input()));
+        if (suspect.isEmpty()) return idArgs;
+        Map<String, Set<Integer>> out = new LinkedHashMap<>();
+        idArgs.forEach((k, v) -> out.put(k, new HashSet<>(v)));
+        Map<String, Command> byName = new HashMap<>();
+        for (Command c : nz(list.commands())) byName.put(c.name(), c);
+        for (OutputCaseDto c : cases) {
+            if (c.input() == null) continue;
+            for (String raw : c.input().split("\n")) {
+                List<String> t = OutputCaseService.tokens(raw.strip());
+                Command cmd = t == null || t.isEmpty() ? null : byName.get(t.getFirst());
+                if (cmd == null) continue;
+                for (int i = 0; i < cmd.args().size() && i + 1 < t.size(); i++) {
+                    if (cmd.args().get(i) == ArgType.STRING && suspect.contains(t.get(i + 1))) out.computeIfAbsent(cmd.name(), k -> new HashSet<>()).add(i);
+                }
+            }
+        }
+        return out;
+    }
+
     /** ID 인자의 값을 번호 꼴로 바꾼 사례들(모든 사례에서 같은 값은 같은 번호). ID 인자가 없으면 그대로 */
     static List<OutputCaseDto> filled(CommandListDto list, List<String> api, List<OutputCaseDto> cases) {
-        Map<String, Set<Integer>> idArgs = idArgs(list, api);
+        Map<String, Set<Integer>> idArgs = withSequenced(idArgs(list, api), list, cases);
         if (idArgs.isEmpty()) return cases;
         String prefix = PREFIXES.get(Math.floorMod(String.valueOf(list.className()).hashCode(), PREFIXES.size()));
         Map<String, String> mapping = new LinkedHashMap<>();
