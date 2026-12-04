@@ -191,8 +191,18 @@ final class RegenBudgetService {
         return sameFailDetail;
     }
 
+    private static final java.util.regex.Pattern CASE_NAME = java.util.regex.Pattern.compile("(?<![A-Za-z0-9])Q\\d+");
+
+    /**
+     * 검사 이름과 실패한 사례 이름(Q1 …)이 같으면 같은 실패로 본다(설명 속 숫자만 달라지는 반복을 일찍 멈춘다, 10차 380: 기준 180일과 270일로 6번).
+     * 설명에 사례 이름이 없으면 설명 전체를 비교한다(이유가 바뀐 정상 재시도를 막지 않게)
+     */
     private static String signature(GenCheckResultDto c) {
-        return c.name() + "|" + (c.detail() == null ? "" : c.detail().strip().replaceAll("\\s+", " "));
+        String detail = c.detail() == null ? "" : c.detail().strip().replaceAll("\\s+", " ");
+        java.util.Set<String> cases = new java.util.TreeSet<>();
+        java.util.regex.Matcher m = CASE_NAME.matcher(detail);
+        while (m.find()) cases.add(m.group());
+        return c.name() + "|" + (cases.isEmpty() ? detail : String.join(",", cases));
     }
 
     /** report gates.budget: 종류별로 쓴 다시 만들기(글 문제 text, 테스트·정답 문제 test, 설계도부터 restarts) */

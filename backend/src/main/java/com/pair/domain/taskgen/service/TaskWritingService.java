@@ -558,10 +558,13 @@ final class TaskWritingService {
         // "…에는 …로 등록되어 있다/기재되어 있다" 한 틀의 반복, 사실 뒤에 덧붙이는 부정문("…참고 금액은 아니었다", "…요청은 남아 있지 않다")
         List<String> frames = repeatedFrame(documentText);
         List<String> negations = appendedNegations(documentText);
+        List<String> dates = repeatedDates(documentText);
         frames.stream().filter(r -> !hits.contains(r)).forEach(hits::add);
         negations.stream().filter(r -> !hits.contains(r)).forEach(hits::add);
+        dates.stream().filter(r -> !hits.contains(r)).forEach(hits::add);
         if (hits.isEmpty()) return new GenCheckResultDto(TaskPipelineService.FILLER_CHECK, true, "동작만 서술하는 문장이 없습니다.");
         String kind = (frames.isEmpty() ? "" : " 같은 틀('…에는 …로 등록·기재되어 있다')이 " + frames.size() + "개 되풀이되고")
+                + (dates.isEmpty() ? "" : " 같은 날짜가 " + REPEAT_DATE_LIMIT + "번 넘게 되풀이되고")
                 + (negations.isEmpty() ? "" : " 덧붙이는 부정문이 " + negations.size() + "개 있고");
         return new GenCheckResultDto(TaskPipelineService.FILLER_CHECK, false, "문서에 사람의 동작만 서술하거나 같은 꼴로 되풀이되는 문장이 있습니다(" + hits.size() + "개):" + kind + " "
                 + String.join(" / ", hits.subList(0, Math.min(CIRCULAR_MIN, hits.size()))), GenCheckResultDto.WARN);
@@ -574,6 +577,23 @@ final class TaskWritingService {
     /** 한 문서에서 이 수 이상이면 반복으로 본다(경고) */
     static final int FRAME_LIMIT = 4;
     static final int NEGATION_LIMIT = 3;
+
+    /** 한 문서에서 같은 날짜가 이 수를 넘게 나오면 경고(10차: 같은 날짜를 20번 넘게 앞에 붙인 나열) */
+    static final int REPEAT_DATE_LIMIT = 8;
+    private static final Pattern ISO_DATE = Pattern.compile("(?<!\\d)(?:19|20)\\d{2}-\\d{2}-\\d{2}(?!\\d)");
+
+    /** 같은 날짜가 든 문장이 REPEAT_DATE_LIMIT 개를 넘는 날짜가 있으면 그 문장들. 아니면 빈 목록 */
+    static List<String> repeatedDates(String documentText) {
+        java.util.Map<String, List<String>> byDate = new java.util.LinkedHashMap<>();
+        for (String s : sentences(documentText)) {
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            var m = ISO_DATE.matcher(s);
+            while (m.find()) if (seen.add(m.group())) byDate.computeIfAbsent(m.group(), k -> new ArrayList<>()).add(s);
+        }
+        List<String> out = new ArrayList<>();
+        for (List<String> v : byDate.values()) if (v.size() > REPEAT_DATE_LIMIT) out.addAll(v);
+        return out;
+    }
 
     /** 같은 "등록되어 있다" 틀 문장이 FRAME_LIMIT 개 이상이면 그 문장들. 아니면 빈 목록 */
     static List<String> repeatedFrame(String documentText) {
@@ -605,7 +625,10 @@ final class TaskWritingService {
             + "|예정(함|임|이다|입니다)[.]?$"
             // 9차 비개발 검토: 6개 과제 필요한 문서 대부분이 "…를 …항목으로 올림", "…로 배정함", "…를 정리함", "…로 구분함", "…를 통지합니다" 업무 경로 나열
             + "|항목[으로]*\\s*(반영|구분|연결|통지|안내|보고)(함|했|하였|합니다)"
-            + "|[을를]\\s*[가-힣 ]{1,30}(올림|올렸습니다|배정함|배정했습니다|정리함|정리했습니다|구분함|구분했습니다|구분하였|연결함|연결했습니다|통지함|통지합니다|보고함|보고합니다)[.]?$");
+            // 10차: 쉼표로 이은 긴 목적어와 "연결함, 편성함, 반영함, 계획임, 제안함" 끝말도 잡는다(글자 제한 완화)
+            + "|[을를]\\s*[가-힣 ,\\u00B7\\u318D]{1,60}(올림|올렸습니다|배정함|배정했습니다|정리함|정리했습니다|구분함|구분했습니다|구분하였|연결함|연결했습니다|통지함|통지합니다|보고함|보고합니다"
+            + "|편성함|편성했습니다|반영함|반영했습니다|제안함|제안합니다)[.]?$"
+            + "|(항목|일정|계획)(으로|에)\\s*(편성|반영|제안|연결)(함|했습니다|합니다)[.]?$|할\\s*계획(임|입니다)[.]?$");
     /**
      * 사람이 무엇을 누구에게 넘기거나 확인했다는 것만 적은 문장("정다은 주임이 현장 의견 항목을 확인함", "…를 오수진 팀장에게 전달함").
      * 값·결과 없이 업무 경로만 말해 사실 몇 개를 쪽수로 부풀린다(2026-12-02 백업 library-route-schedule 보고서)
@@ -652,7 +675,8 @@ final class TaskWritingService {
     /** 문서 하나가 순환 검사에 걸리면(3개 이상이고 20% 이상) 사건 없이 항목만 나열한 문장들, 아니면 빈 목록. 걸린 문장만 고쳐 쓰는 단계도 이 목록을 쓴다 */
     static List<String> circularHits(String documentText) {
         List<String> all = circularSentences(documentText);
-        List<String> hits = all.stream().filter(s -> !s.matches(".*\\d.*") && (CIRCULAR.matcher(s).find() || ROUTING.matcher(s).find() || distinctNouns(s) >= 2)).toList();
+        // 날짜와 문서번호를 지운 뒤에도 숫자(금액, 건수, 비율)가 있어야 사건이다. 날짜만 앞에 붙인 나열은 센다(10차)
+        List<String> hits = all.stream().filter(s -> !BizNumbersService.maskDates(s).matches("(?s).*\\d.*") && (CIRCULAR.matcher(s).find() || ROUTING.matcher(s).find() || distinctNouns(s) >= 2)).toList();
         return hits.size() >= CIRCULAR_MIN && hits.size() * 100 >= all.size() * CIRCULAR_RATIO_PERCENT ? hits : List.of();
     }
 

@@ -526,9 +526,14 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         /**
          * 필요한 문서에 사건 없이 항목만 나열하는 문장(사실 문장 제외)이 문서 검사 기준(3개 이상, 20% 이상)을 넘어 남으면 그 문서만 한 번 다시 쓴다
          * (9차: 6개 과제 필요한 문서 12개 대부분이 "…를 …항목으로 올림" 나열, 문장 고치기만으로는 모자랐다). 다시 쓴 글이 자기 자리 사실을 잃으면 이전 글을 둔다.
-         * 한 번만 하고 남으면 문서 검사가 경고로 남긴다
+         * 최대 두 번 하고 그래도 남으면 문서 검사가 경고로 남긴다
          */
         private BizWritingDto emptyNeededGate(BizWritingDto w) {
+            // 10차: 한 번 다시 쓴 뒤에도 남으면(경고로 남기지 않고) 그 문서만 한 번 더 다시 쓴다
+            return emptyNeededOnce(emptyNeededOnce(w));
+        }
+
+        private BizWritingDto emptyNeededOnce(BizWritingDto w) {
             List<Integer> idx = new ArrayList<>();
             List<String> samples = new ArrayList<>();
             for (int i = 0; i < bp.docs().size(); i++) {

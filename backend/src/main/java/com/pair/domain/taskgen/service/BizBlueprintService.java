@@ -176,7 +176,8 @@ final class BizBlueprintService {
     }
 
     private static final Pattern VALUE_NUM = Pattern.compile("(?<![\\d.,])\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|(?<![\\d.,])\\d+(?:\\.\\d+)?");
-    private static final Pattern NOT_VALUE = Pattern.compile("^\\s*(월|일|년|분기|쪽|페이지|번째|차|시(?!간))");
+    /** 값이 아닌 단위. "일"은 뺀다: "N월 N일"은 앞의 maskDates 가 지우므로, 남은 "270일"은 일수 기준 같은 문서 값이다(10차 380) */
+    private static final Pattern NOT_VALUE = Pattern.compile("^\\s*(월|년|분기|쪽|페이지|번째|차|시(?!간))");
     private static final Pattern TYPE_TAG = Pattern.compile("^\\s*\\[?([RB]\\d+)");
     private static final Pattern Q_NUM = Pattern.compile("Q\\s*(\\d+)");
     /** 근거 문장 하나에 허용하는 값 숫자 수(입력 둘과 결과가 한 문장에 있으면 계산 규칙이 드러난다) */
@@ -253,6 +254,15 @@ final class BizBlueprintService {
             String code = tag(f.what());
             if ("B5".equals(code) && !"B5".equals(assigned)) bad.add("누계 대 월별 값(B5)은 배정된 유형이 아닙니다. 배정된 유형(" + (assigned.isEmpty() ? "없음" : assigned) + ")만 쓰세요");
         }
+        // 5-2. 같은 유형 함정 둘 이상이면 한 가지 눈치만으로 모두 풀린다(10차 379: 함정 3개가 모두 B5)
+        java.util.Map<String, Integer> kinds = new java.util.TreeMap<>();
+        for (var f : nz(b.flaws())) {
+            String code = tag(f.what());
+            if (!code.isEmpty()) kinds.merge(code, 1, Integer::sum);
+        }
+        kinds.forEach((code, n) -> {
+            if (n > 1) bad.add("같은 유형 함정(" + code + ")이 " + n + "개입니다. 함정마다 다른 유형을 쓰세요");
+        });
         // 6. 모든 문항이 함정 하나에 걸리면 기계적이다
         Set<Integer> caught = new LinkedHashSet<>();
         for (var f : nz(b.flaws())) {
