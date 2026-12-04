@@ -11,5 +11,5 @@ docker-compose*.yml text eol=lf
 /backend/qodana-baseline.sarif.json linguist-generated=true -diff eol=lf
 # 블루그린 라우터 설정·리허설 파일도 리눅스 컨테이너에서 읽는다
 deploy/** text eol=lf
-# IntelliJ 공유 설정: PC마다 줄 끝이 바뀌어 변경으로 보이지 않게 LF 로 고정한다
-**/.idea/**/*.xml text eol=lf
+# 공용 검사 설정: PC마다 줄 끝이 바뀌어 변경으로 보이지 않게 LF 로 고정한다
+/backend/qodana-profile.xml text eol=lf
