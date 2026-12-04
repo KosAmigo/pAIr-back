@@ -2,7 +2,7 @@
  "uid": "pair-overview",
  "title": "pAIr 한눈에",
  "schemaVersion": 39,
- "version": 2,
+ "version": 4,
  "refresh": "15s",
  "time": {
   "from": "now-1h",
@@ -283,6 +283,279 @@
      "refId": "A",
      "expr": "max(pair_grading_pending)",
      "legendFormat": "대기"
+    }
+   ]
+  },
+  {
+   "id": 10,
+   "type": "stat",
+   "title": "AI 비용 (최근 24시간, 달러)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 24,
+    "w": 6,
+    "h": 6
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyUSD",
+     "decimals": 3
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "((sum(sum by (model) (increase(pair_ai_tokens_total{direction=\"in\"}[24h])) * on(model) max by (model) (pair_ai_price_usd_per_million_tokens{direction=\"in\"})) or vector(0)) + (sum(sum by (model) (increase(pair_ai_tokens_total{direction=\"out\"}[24h])) * on(model) max by (model) (pair_ai_price_usd_per_million_tokens{direction=\"out\"})) or vector(0))) / 1000000",
+     "instant": true
+    }
+   ],
+   "description": "토큰 x 모델 단가(application.yml 의 pair.pricing). 단가가 없는 모델은 빠진다(오른쪽 \"단가 없는 모델\" 참고)."
+  },
+  {
+   "id": 11,
+   "type": "stat",
+   "title": "AI 비용 (최근 7일, 달러)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 6,
+    "y": 24,
+    "w": 6,
+    "h": 6
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyUSD",
+     "decimals": 3
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "((sum(sum by (model) (increase(pair_ai_tokens_total{direction=\"in\"}[7d])) * on(model) max by (model) (pair_ai_price_usd_per_million_tokens{direction=\"in\"})) or vector(0)) + (sum(sum by (model) (increase(pair_ai_tokens_total{direction=\"out\"}[7d])) * on(model) max by (model) (pair_ai_price_usd_per_million_tokens{direction=\"out\"})) or vector(0))) / 1000000",
+     "instant": true
+    }
+   ]
+  },
+  {
+   "id": 12,
+   "type": "stat",
+   "title": "단가 없는 모델 토큰 (최근 1시간, 없어야 정상)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 24,
+    "w": 6,
+    "h": 6
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "noValue": "없음"
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(sum by (model) (increase(pair_ai_tokens_total[1h])) unless on(model) max by (model) (pair_ai_price_usd_per_million_tokens))",
+     "instant": true
+    }
+   ],
+   "description": "토큰은 쓰였는데 pair.pricing 에 단가가 없는 모델. 있으면 위 비용이 실제보다 적게 나온다. application.yml 에 단가를 더한다."
+  },
+  {
+   "id": 13,
+   "type": "text",
+   "title": "비용 보는 법",
+   "gridPos": {
+    "x": 18,
+    "y": 24,
+    "w": 6,
+    "h": 6
+   },
+   "options": {
+    "mode": "markdown",
+    "content": "달러 = 토큰 x `pair.pricing` 단가(application.yml, $/1M 토큰).\n\n회사·회차별 비용은 Prometheus 라벨로 내면 종류가 끝없이 늘어서 DB로 계산한다. 콘솔의 관리자 통계, 회차 AI 비용에서 본다."
+   }
+  },
+  {
+   "id": 14,
+   "type": "bargauge",
+   "title": "용도별 AI 비용 (최근 24시간, 달러)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 30,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyUSD",
+     "decimals": 3,
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (provider) (increase(pair_ai_tokens_total{direction=\"in\"}[24h]) * on(model) group_left() max by (model) (pair_ai_price_usd_per_million_tokens{direction=\"in\"})) / 1000000",
+     "legendFormat": "{{provider}} 입력",
+     "instant": true
+    },
+    {
+     "refId": "B",
+     "expr": "sum by (provider) (increase(pair_ai_tokens_total{direction=\"out\"}[24h]) * on(model) group_left() max by (model) (pair_ai_price_usd_per_million_tokens{direction=\"out\"})) / 1000000",
+     "legendFormat": "{{provider}} 출력",
+     "instant": true
+    }
+   ]
+  },
+  {
+   "id": 15,
+   "type": "timeseries",
+   "title": "AI 비용 (시간당 달러, 모델별 입력·출력)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 30,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyUSD",
+     "decimals": 3,
+     "custom": {
+      "stacking": {
+       "mode": "normal",
+       "group": "A"
+      },
+      "fillOpacity": 30
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "(sum by (model) (increase(pair_ai_tokens_total{direction=\"in\"}[1h])) * on(model) max by (model) (pair_ai_price_usd_per_million_tokens{direction=\"in\"})) / 1000000",
+     "legendFormat": "{{model}} 입력"
+    },
+    {
+     "refId": "B",
+     "expr": "(sum by (model) (increase(pair_ai_tokens_total{direction=\"out\"}[1h])) * on(model) max by (model) (pair_ai_price_usd_per_million_tokens{direction=\"out\"})) / 1000000",
+     "legendFormat": "{{model}} 출력"
+    }
+   ]
+  },
+  {
+   "id": 16,
+   "type": "timeseries",
+   "title": "프런트 오류 (10분당 건수, 종류별)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 38,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "description": "브라우저에서 보고된 오류(POST /api/client-errors). 내용은 백엔드 로그에서 grep \"프런트 오류\".",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (kind) (increase(pair_client_errors_total[10m]))",
+     "legendFormat": "{{kind}}"
     }
    ]
   }

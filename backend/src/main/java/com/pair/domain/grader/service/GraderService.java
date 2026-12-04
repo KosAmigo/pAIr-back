@@ -213,7 +213,7 @@ public class GraderService {
         List<AttemptEstimate> per = new ArrayList<>();
         double usd = 0;
         for (AttemptRef ref : req.attempts()) {
-            AttemptEstimate e = estimateOne(ref, req.judgeRepeat());
+            AttemptEstimate e = estimateOne(ref, req.judgeRepeat(), AdditiveRubricService.isAdditive(req.scheme()));
             per.add(e);
             usd += e.usdPerScoring() * req.count();
         }
@@ -228,7 +228,7 @@ public class GraderService {
         return new Estimate(scorings, round4(usd), Math.round(minutes * 10) / 10.0, per);
     }
 
-    private AttemptEstimate estimateOne(AttemptRef ref, int judgeRepeat) {
+    private AttemptEstimate estimateOne(AttemptRef ref, int judgeRepeat, boolean additive) {
         AttemptStateRepository src = store(ref.source());
         JsonNode rep = src.readReport(ref.id());
         String basis = "report";
@@ -238,16 +238,16 @@ public class GraderService {
         }
         double usd;
         if (rep == null) {
-            usd = judgeRepeat * (props.judge().claude().callsOrOne() * cost(props.judge().claude().model(), 12000, 3000)
-                    + props.judge().openai().callsOrOne() * cost(props.judge().openai().model(), 12000, 3000));
+            usd = judgeRepeat * (scoring.callsFor("claude", additive) * cost(props.judge().claude().model(), 12000, 3000)
+                    + scoring.callsFor("openai", additive) * cost(props.judge().openai().model(), 12000, 3000));
         } else {
             // 예전 리포트의 다시 실행(R1) 토큰은 빼고 채점 모델 토큰만 본다
-            usd = scaledCost(rep.path("tokens"), judgeRepeat, rep.path("settings"));
+            usd = scaledCost(rep.path("tokens"), judgeRepeat, rep.path("settings"), additive);
         }
         return new AttemptEstimate(ref.source(), ref.id(), round4(usd), basis);
     }
 
-    private double scaledCost(JsonNode tokens, int judgeRepeat, JsonNode oldSettings) {
+    private double scaledCost(JsonNode tokens, int judgeRepeat, JsonNode oldSettings, boolean additive) {
         int oldRepeat = Math.max(1, oldSettings.path("judgeRepeat").asInt(1));
         double usd = 0;
         for (String k : List.of("judge_claude", "judge_openai")) {
@@ -255,7 +255,7 @@ public class GraderService {
             String model = t.path("model").asText();
             // 지난 채점의 호출 수(예전 리포트는 모델마다 judgeRepeat 번)와 지금 설정의 호출 수 비율로 늘리거나 줄인다
             int oldCalls = oldSettings.path("judgeCalls").path(model).asInt(oldRepeat);
-            int nowCalls = judgeRepeat * (k.equals("judge_claude") ? props.judge().claude().callsOrOne() : props.judge().openai().callsOrOne());
+            int nowCalls = judgeRepeat * scoring.callsFor(k.equals("judge_claude") ? "claude" : "openai", additive);
             usd += (double) nowCalls / Math.max(1, oldCalls) * cost(model, t.path("input").asLong(), t.path("output").asLong());
         }
         return usd;

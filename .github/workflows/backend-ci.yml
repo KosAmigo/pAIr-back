@@ -9,10 +9,11 @@ on:
   workflow_dispatch:
   workflow_call:
 
-# 같은 브랜치에서 실행이 쌓이면 이전 실행은 취소한다.
+# 기능 브랜치에서 실행이 쌓이면 이전 실행은 취소한다.
+# develop·main 은 취소하지 않고 끝까지 돈다(그룹당 진행 1개 + 대기 1개, 대기 중인 것은 새 실행이 오면 건너뜀).
 concurrency:
   group: backend-ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -34,8 +35,25 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v5
 
-      - name: Build (전체 테스트 + 패키지 구조 검사)
-        run: ./gradlew build -PfullTest --console=plain
+      # -Pcoverage: jacoco 로 테스트 커버리지를 잰다(리포트만 만들고, 기준 미달로 실패시키지는 않는다)
+      - name: Build (전체 테스트 + 패키지 구조 검사 + 커버리지)
+        run: ./gradlew build -PfullTest -Pcoverage --console=plain
+
+      # 실행 요약 화면에 전체·폴더별 커버리지 표를 띄운다. 테스트가 실패해도 지금까지 잰 값이 있으면 보여 준다
+      - name: Coverage summary
+        if: always()
+        run: |
+          xml=build/reports/jacoco/test/jacocoTestReport.xml
+          if [ -f "$xml" ]; then python3 ../.github/scripts/coverage-summary.py "$xml" >> "$GITHUB_STEP_SUMMARY"; else echo "커버리지 리포트가 없습니다(테스트 단계가 일찍 실패했을 수 있습니다)" >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage-report
+          path: backend/build/reports/jacoco/test/html
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Upload test report
         if: failure()
