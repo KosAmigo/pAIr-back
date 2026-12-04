@@ -30,7 +30,7 @@ final class BizLengthService {
     /** 자료 전체 계획이 이 비율보다 작으면 다시 만든다(관문 1.5배에 모델이 짧게 쓰는 여유 5%) */
     static final double TOTAL_PLAN_MIN_RATIO = 1.575;
     /** 생성 뒤 자료 전체가 관문보다 이 비율 이내로 모자라면 관련 적은 문서 하나만 늘린다 */
-    static final double SHORT_FIX_RATIO = 0.10;
+    static final double SHORT_FIX_RATIO = 0.15;
     /** 종류를 모르는 문서의 상한(보고서·회의록과 같게) */
     private static final int UNKNOWN_KIND_CAP = 6000;
 
