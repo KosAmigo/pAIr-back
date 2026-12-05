@@ -282,9 +282,25 @@ public class TranslationService {
                     + dateHeaderNote(list, target), OutputTranslationDto.class);
             List<DevDraftDto.FileDraft> files = new ArrayList<>(nz(result.files()));
             files.addAll(nz(f.value().files()));
-            result = new OutputTranslationDto(files, result.solution());
             inTokens += f.inputTokens();
             outTokens += f.outputTokens();
+            // 13차 souvenir C++: 필러 호출이 경로와 내용이 빈 파일 하나만 줬는데 통과했다. Java 필러마다 번역이 있어야 하고, 모자라면 모자란 필러만 한 번 더 옮긴다
+            List<DevDraftDto.FileDraft> missing = missingFillers(fillers, files);
+            if (!missing.isEmpty()) {
+                Map<String, Object> again = new LinkedHashMap<>();
+                again.put("language", label);
+                again.put("files", missing);
+                TaskGenAiService.Output<OutputTranslationDto> r = call(target, fillerSystem, "아래 Java 클래스들을 " + label + " 로 옮겨 주세요(독립된 파일). 앞서 이 파일들의 번역이 빠졌거나 비어 있었습니다. 파일마다 path 와 content 를 채워 모두 옮기세요.\n"
+                        + StageCallService.json(again) + dateHeaderNote(list, target), OutputTranslationDto.class);
+                files.addAll(nz(r.value().files()));
+                inTokens += r.inputTokens();
+                outTokens += r.outputTokens();
+                missing = missingFillers(fillers, files);
+                if (!missing.isEmpty()) {
+                    throw new IllegalStateException("번역한 필러 파일이 Java 필러와 맞지 않습니다(다시 옮겨도 빠짐): " + missing.stream().map(DevDraftDto.FileDraft::path).toList());
+                }
+            }
+            result = new OutputTranslationDto(files, result.solution());
         }
         long seconds = Math.round((System.nanoTime() - started) / 1e9);
         StageUsageDto usage = new StageUsageDto("TRANSLATE_" + target.name(), cfg.model(), cfg.effort(), inTokens, outTokens, seconds);
@@ -292,6 +308,15 @@ public class TranslationService {
         retry.narrowed = Set.of();
         retry.simplified = false;
         return new Translated(assembleOutput(java, result, target, list, mains), usage);
+    }
+
+    /** Java 필러 중 번역 파일(경로와 내용이 비지 않은 것, fileKey 로 짝 맞춤)이 없는 것 */
+    static List<DevDraftDto.FileDraft> missingFillers(List<DevDraftDto.FileDraft> fillers, List<DevDraftDto.FileDraft> translated) {
+        Set<String> have = new HashSet<>();
+        for (DevDraftDto.FileDraft t : nz(translated)) {
+            if (t != null && t.path() != null && !t.path().isBlank() && t.content() != null && !t.content().isBlank()) have.add(fileKey(t.path()));
+        }
+        return fillers.stream().filter(f -> !have.contains(fileKey(f.path()))).toList();
     }
 
     /** 컴파일 오류가 가리킨 필러만 다시 옮기고, 나머지(핵심 클래스·정답·다른 필러)는 앞 번역을 그대로 쓴다. 같은 필러를 또 고치는 거면 더 단순하게 옮기게 한다 */
@@ -431,7 +456,7 @@ public class TranslationService {
      * 숨은 사례·글·숨은 결함은 Java 것. 요구사항 끝의 입출력 형식 줄은 그 언어 메서드 이름으로 바꾼다
      */
     static DevDraftDto assembleOutput(DevDraftDto java, OutputTranslationDto t, SourceLanguage target, CommandListDto list, OutputMainService mains) {
-        List<DevDraftDto.FileDraft> files = distinctByPath(nz(t.files()).stream().filter(f -> f != null && f.path() != null && f.content() != null
+        List<DevDraftDto.FileDraft> files = distinctByPath(nz(t.files()).stream().filter(f -> f != null && f.path() != null && !f.path().isBlank() && f.content() != null
                 && !com.pair.infra.sandbox.OutputCases.isFixed(f.path())).toList());
         List<DevDraftDto.FileDraft> solution = distinctByPath(nz(t.solution()).stream().filter(f -> f != null).toList());
         if (target == SourceLanguage.CPP) { // 날짜 헤더는 서버가 만들고(모델이 낸 같은 경로 파일은 버림), 파일 이름 규칙을 하나로(필요한 파일만 다른 이름꼴이면 이름으로 드러난다)와 날짜 헤더 include 를 코드가 맞춘다

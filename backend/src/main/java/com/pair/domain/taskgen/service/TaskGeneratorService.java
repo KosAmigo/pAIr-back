@@ -348,10 +348,10 @@ public abstract class TaskGeneratorService<D> {
         long[] attemptStarted = {System.nanoTime()}; // 이번 시도를 시작한 때
         double[] attemptSpent = {0}; // 이번 시도를 시작할 때까지 쓴 비용($)
         boolean sentenceFixTried = false; // 이번 시도에서 걸린 문장만 고치기를 이미 했는가
-        // 설계도 형식 실패가 부분 수정 뒤에도 남으면 글, 코드, 문항을 만들지 않고 바로 설계도를 처음부터 다시 받는다(재시작 예산 1번을 쓴다)
+        // 설계도 형식 실패가 부분 수정 뒤에도 남으면 글, 코드, 문항을 만들지 않고 바로 설계도를 처음부터 다시 받는다(조기 재시작 예산 1번을 쓰고, 일반 재시작 예산은 건드리지 않는다)
         run.earlyRestart(problems -> {
-            if (!budget.canResume(Stage.BLUEPRINT)) return false;
-            budget.useResume(Stage.BLUEPRINT);
+            if (!budget.canEarlyRestart()) return false;
+            budget.useEarlyRestart();
             regenerations.add(discarded(regenerations.size() + 1, "blueprint", List.of(Stage.BLUEPRINT.name()),
                     List.of(Map.<String, Object>of("name", TaskPipelineService.BLUEPRINT_CHECK, "detail", clip(String.join(" / ", problems)))),
                     attemptStarted[0], spent(run, reviewCalls) - attemptSpent[0]));

@@ -259,8 +259,12 @@ final class OutputCaseService {
 
     private static final Pattern THRESHOLD_FLAW = Pattern.compile("정각|이상 대 초과|초과 대 이상|이하 대 미만|미만 대 이하|이상과 초과|초과와 이상");
     /** 12차 검토: 결함 문장이 "정각"이라는 말을 안 쓰는 임계값(72시간 이상, 17시 20분부터)도 잡는다. 반올림 결함의 "십원 미만 버림"은 따로 뺀다 */
-    private static final Pattern THRESHOLD_WORDS = Pattern.compile("이상|초과|이하|미만|부터|까지");
+    /**
+     * 13차 검토 welfare: "배송료까지 더한", "0 이상으로 제한" 같은 문장 속 용법을 임계값으로 보지 않는다. 0이 아닌 숫자가 붙은 이상·초과·이하·미만(뒤에 "으로"가 안 옴)이나 정각·정확히만 본다
+     */
+    private static final Pattern THRESHOLD_WORDS = Pattern.compile("(?<![\\d,.])[1-9][\\d,.]*\\s*[가-힣]{0,3}\\s*(이상|초과|이하|미만)(?!으로)|정각|정확히");
     private static final Pattern THRESHOLD_TAG = Pattern.compile("\\[R[12][\\s\\]]");
+    private static final Pattern ANY_TAG = Pattern.compile("\\[R\\d+[\\s\\]]");
     private static final Pattern ON_THE_DOT = Pattern.compile("정각|정확히");
     private static final Pattern JUST_BEFORE = Pattern.compile("직전|바로 앞|바로 전|전까지|미만");
 
@@ -275,7 +279,8 @@ final class OutputCaseService {
 
     /** trap: 생성 요청의 함정 태그("[R1 경계 포함 여부] ..." 꼴). R1, R2 면 임계값 결함이다 */
     static List<String> thresholdFactProblems(BlueprintDto b, String trap) {
-        boolean threshold = THRESHOLD_TAG.matcher(nzs(trap).stripLeading()).find() || nz(b.flaws()).stream().anyMatch(f -> {
+        String tagged = nzs(trap).stripLeading();
+        boolean threshold = ANY_TAG.matcher(tagged).find() ? THRESHOLD_TAG.matcher(tagged).find() : nz(b.flaws()).stream().anyMatch(f -> {
             String text = nzs(f.what()) + " " + nzs(f.wrongAnswer());
             return THRESHOLD_FLAW.matcher(text).find() || (!ROUNDING_FLAW.matcher(text).find() && THRESHOLD_WORDS.matcher(text).find());
         });
@@ -323,7 +328,32 @@ final class OutputCaseService {
         return bad;
     }
 
-    private static final Pattern ROUNDING_FLAW = Pattern.compile("반올림|버림|올림");
+    /**
+     * M3(13차 검토 souvenir): 자료가 임계 시각의 바로 앞 분(17:00 의 16:59)을 말하는데 필수 사례가 그 값을 쓰지 않으면, 앞 값부터 새 규칙으로 바꾼 오답을 required 가 못 가른다.
+     * 필수 사례 입력 어디에도 그 시각이 없으면 결함을 겨누는 필수 사례 하나(없으면 첫 필수 사례)에 다시 쓰게 한다. 사례 이름 → 이유
+     */
+    static Map<String, String> priorValueProblems(List<OutputCaseDto> cases, Set<String> thresholdTimes, String text) {
+        Map<String, String> bad = new LinkedHashMap<>();
+        Set<String> inText = clockTimes(text);
+        List<OutputCaseDto> required = nz(cases).stream().filter(c -> c.name() != null && c.name().startsWith("required_") && c.input() != null).toList();
+        if (required.isEmpty()) return bad;
+        for (String t : thresholdTimes) {
+            Matcher m = Pattern.compile("^(\\d{1,2}):(\\d{2})$").matcher(t);
+            if (!m.find()) continue;
+            int minutes = Integer.parseInt(m.group(1)) * 60 + Integer.parseInt(m.group(2)) - 1;
+            if (minutes < 0) continue;
+            String prior = minutes / 60 + ":" + String.format("%02d", minutes % 60);
+            if (!inText.contains(prior)) continue;
+            boolean used = required.stream().anyMatch(c -> clockTimes(c.input()).contains(prior));
+            if (used) continue;
+            OutputCaseDto target = required.stream().filter(OutputCaseDto::targetsFlaw).findFirst().orElse(required.getFirst());
+            bad.putIfAbsent(target.name(), "자료가 임계 시각 " + t + " 의 바로 앞 값 " + prior + " 의 결과를 말하는데 필수 사례 입력에 " + prior + " 가 없습니다. 이 사례 입력에 " + prior
+                    + " 를 쓰세요(" + t + " 정각 사례와 함께 있어야 앞 값부터 바뀐 오답을 가릅니다). 근거 문장도 그 값을 말해야 합니다");
+        }
+        return bad;
+    }
+
+    private static final Pattern ROUNDING_FLAW =Pattern.compile("반올림|버림|올림");
     private static final Pattern AMOUNT = Pattern.compile("(?<![\\d,.])(\\d{1,3}(?:,\\d{3})+|\\d+)(?![\\d,]|\\.\\d)");
 
     /**
@@ -709,6 +739,13 @@ final class OutputCaseService {
     /** 가운데점(·)을 쉼표로(12차 검토: 설명과 자료에 남음). 앞뒤 공백은 정리한다 */
     static String withoutMiddleDot(String text) {
         return text == null ? null : text.replaceAll("\\s*·\\s*", ", ");
+    }
+
+    private static final Pattern FOREVER_ZERO = Pattern.compile("((?:지급액|금액|결제액|요금|청구액|합계)(?:이|가|은|는|도)\\s*)영원(?!히|한|하|토록)");
+
+    /** 금액이 0인 것을 "영원"이라 쓴 말을 "0원"으로(13차 recycling: "지급액이 영원인 품목") */
+    static String withoutForeverZero(String text) {
+        return text == null ? null : FOREVER_ZERO.matcher(text).replaceAll("$10원");
     }
 
     /** text 속 계획 줄(키)을 실제 줄(값)로 바꾼다 */

@@ -21,6 +21,8 @@ final class RegenBudgetService {
     static final int MAX_TEXT_REGENS = 2;
     static final int MAX_TEST_REGENS = 2;
     static final int MAX_RESTARTS = 1;
+    /** 설계도 형식 조기 재시작(코드 검사 전)은 일반 재시작과 따로 센다(13차 welfare: 조기 재시작이 예산을 먼저 써 사례 단계 실패에서 멈춤) */
+    static final int MAX_EARLY_RESTARTS = 1;
 
     /** 다음 다시 만들기 방법 */
     enum Redo {
@@ -36,7 +38,7 @@ final class RegenBudgetService {
     private final double cap;
     private final double baseCap;
     private final String capMode;
-    private int textRegens, testRegens, restarts, stageRegens;
+    private int textRegens, testRegens, restarts, stageRegens, earlyRestarts;
     private final List<Map<String, Object>> costEstimates = new ArrayList<>();
     private boolean capStopped;
     private String capDetail = "";
@@ -119,6 +121,14 @@ final class RegenBudgetService {
             case 1 -> testRegens++;
             default -> restarts++;
         }
+    }
+
+    boolean canEarlyRestart() {
+        return earlyRestarts < MAX_EARLY_RESTARTS;
+    }
+
+    void useEarlyRestart() {
+        earlyRestarts++;
     }
 
     private static int kindOf(Stage stage) {

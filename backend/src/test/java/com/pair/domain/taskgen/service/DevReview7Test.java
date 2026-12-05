@@ -157,7 +157,7 @@ class DevReview7Test {
     }
 
     @Test
-    @DisplayName("명령이 ID 값을 받는데 업무 자료에 같은 꼴 ID 가 없으면 경고(재생성은 하지 않음), 작성 입력에는 같은 꼴로 쓰라는 줄이 붙는다")
+    @DisplayName("명령이 ID 값을 받는데 업무 자료에 같은 꼴 ID 가 없으면 실패(13차부터, 글 단계에서 고침), 작성 입력에는 같은 꼴로 쓰라는 줄이 붙는다")
     void idShapeWarning() {
         CommandListDto list = new CommandListDto("RefundDesk", "refund.RefundDesk", null, null, null, null, null, List.of(),
                 List.of(new Command("REFUND", Kind.QUERY, List.of(ArgType.STRING, ArgType.INT), "refund", Output.INT)));
@@ -166,7 +166,8 @@ class DevReview7Test {
 
         GenCheckResultDto missing = OutputQualityService.idShape(list, api, cases, "달빛 주문은 환불했고 새봄 주문은 거절했다.");
         assertThat(missing.ok()).isFalse();
-        assertThat(missing.needsRegeneration()).isFalse();
+        assertThat(missing.needsRegeneration()).isTrue();
+        assertThat(missing.stages()).containsExactly("WRITING");
         assertThat(OutputQualityService.idShape(list, api, cases, "달빛(ORD-7781) 주문은 환불했다.").ok()).isTrue();
         assertThat(OutputQualityService.idShape(list, List.of("기존: RefundDesk.refund(String customer, long amount): long"), cases, "달빛").ok()).isTrue();
 
