@@ -312,7 +312,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
 
     /** 기계적 수정(사례 이름 번호, 핵심어, 명령 이름, javaImport). 모델이 지은 사례 이름은 planNames 에 기억해 숨김 _gen/ 에만 남긴다 */
     private DevOutputBlueprintDto fixed(DevOutputBlueprintDto o) {
-        OutputBlueprintFixService.Fixed f = OutputBlueprintFixService.fix(o, form.minutes(), planNames, blueprintFixes);
+        OutputBlueprintFixService.Fixed f = OutputBlueprintFixService.fix(OutputBlueprintFixService.renamedSequencedIds(o, blueprintFixes), form.minutes(), planNames, blueprintFixes);
         planNames = f.planNames();
         return f.blueprint();
     }
