@@ -223,6 +223,7 @@ final class TaskWritingService {
         if (check.equals(CIRCULAR_CHECK)) return "'안건으로 다뤘다·범위에 포함됐다·항목으로 구성됐다' 꼴로 항목 이름만 되풀이하지 않는다. 모든 사실을 구체적 사건(날짜, 사람, 숫자, 무엇을 했는지) 안에 넣어 쓴다.";
         if (check.equals(NEEDED_LIST_CHECK)) return "필요한 문서의 문장은 '~작성함·~계획·~일정으로 둠·~제안함·~올렸습니다·~대조 항목' 같은 업무 나열로 끝내지 말고, 실제로 일어난 일(날짜, 사람, 숫자, 결과)을 사건 줄로 쓴다. 표의 상태 칸에는 '대조', '확인' 같은 동작 이름이 아니라 결과를 적는다.";
         if (check.equals(TaskPipelineService.DUPLICATE_CHECK)) return "같은 문장은 한 번만 쓴다. 각 사실은 가장 자연스러운 한 곳에 둔다.";
+        if (check.equals(OutputQualityService.ID_SHAPE_CHECK)) return "업무 자료가 기록의 대상(주문, 접수, 요청)을 가리킬 때 이름만 쓰지 말고 사례 입력과 같은 접두어의 ID(상세에 적힌 X-NNNN 꼴)를 사람 이름 옆에 쓴다. ID 를 빼지 않는다.";
         if (check.equals(TaskPipelineService.HAN_CHECK)) return "한자(漢字)와 중국어 글자 없이 한글로만 쓴다.";
         if (check.equals(TaskPipelineService.FACTS_CHECK)) return "사실 목록의 문장을 하나도 빼지 말고 그대로 넣는다.";
         if (check.equals(BizNumbersService.NAME)) return "문서에는 사실 문장과 CSV 의 숫자만 쓴다.";

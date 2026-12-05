@@ -271,8 +271,20 @@ public class TranslationService {
         fillers.forEach(f -> fillerPaths.add(f.path()));
         long started = System.nanoTime();
         TaskGenAiService.Output<OutputTranslationDto> out = call(target, system, outputInput(java, list, target, fillerPaths, feedback), OutputTranslationDto.class);
-        OutputTranslationDto result = out.value();
         long inTokens = out.inputTokens(), outTokens = out.outputTokens();
+        // 14차 freight C++: 핵심 클래스 호출이 {"files":[{"path":"x","content":""}],"solution":[]} 만 두 번 줬는데 필러만 확인해서 컴파일 실패까지 몰랐다.
+        // Java 핵심 클래스와 정답 파일마다 번역이 있어야 하고, 모자라면 핵심 호출만 한 번 더 한다
+        List<DevDraftDto.FileDraft> coreFiles = coreFiles(java, fillerPaths), solutionFiles = solutionFiles(java);
+        if (!missingCore(coreFiles, solutionFiles, out.value()).isEmpty()) {
+            TaskGenAiService.Output<OutputTranslationDto> again = call(target, system, outputInput(java, list, target, fillerPaths, feedback)
+                    + "\n\n앞서 옮긴 결과에서 아래 파일의 번역이 빠졌거나 내용이 비어 있었습니다. files 와 solution 의 모든 파일에 path 와 content 를 채워 전부 옮기세요: " + missingCore(coreFiles, solutionFiles, out.value()), OutputTranslationDto.class);
+            inTokens += again.inputTokens();
+            outTokens += again.outputTokens();
+            out = again;
+            List<String> left = missingCore(coreFiles, solutionFiles, out.value());
+            if (!left.isEmpty()) throw new IllegalStateException("번역한 핵심 클래스나 정답 파일이 Java 와 맞지 않습니다(다시 옮겨도 빠짐): " + left);
+        }
+        OutputTranslationDto result = out.value();
         if (!fillers.isEmpty()) {
             String fillerSystem = system + "\n이번 입력은 다른 파일이 쓰지 않는 독립된 클래스들입니다. files 에 이 파일들만 옮기고, solution 은 빈 목록으로 둡니다.";
             Map<String, Object> m = new LinkedHashMap<>();
@@ -308,6 +320,31 @@ public class TranslationService {
         retry.narrowed = Set.of();
         retry.simplified = false;
         return new Translated(assembleOutput(java, result, target, list, mains), usage);
+    }
+
+    /** 필러가 아닌 Java 핵심 클래스 파일(Main 과 날짜 헤더처럼 서버가 만드는 파일 제외) */
+    static List<DevDraftDto.FileDraft> coreFiles(DevDraftDto java, Set<String> fillerPaths) {
+        return nz(java.files()).stream().filter(f -> f != null && f.path() != null && f.path().startsWith("src/") && SourceLanguage.isAnySource(f.path())
+                && !com.pair.infra.sandbox.OutputCases.isFixed(f.path()) && !fillerPaths.contains(f.path())).toList();
+    }
+
+    static List<DevDraftDto.FileDraft> solutionFiles(DevDraftDto java) {
+        return nz(java.solution()).stream().filter(f -> f != null && f.path() != null && SourceLanguage.isAnySource(f.path())).toList();
+    }
+
+    /**
+     * 번역 결과에 핵심 클래스나 정답 번역이 하나도 없을 때(경로 한 글자에 내용이 빈 껍데기만 온 경우) 그 Java 경로들(있으면 빈 목록).
+     * 클래스를 합치거나 나누는 정상 번역은 막지 않으려고 하나라도 내용이 있으면 통과시킨다
+     */
+    static List<String> missingCore(List<DevDraftDto.FileDraft> core, List<DevDraftDto.FileDraft> solution, OutputTranslationDto t) {
+        List<String> out = new ArrayList<>();
+        if (!core.isEmpty() && !hasContent(t.files())) core.forEach(f -> out.add(f.path()));
+        if (!solution.isEmpty() && !hasContent(t.solution())) solution.forEach(f -> out.add("정답 " + f.path()));
+        return out;
+    }
+
+    private static boolean hasContent(List<DevDraftDto.FileDraft> files) {
+        return nz(files).stream().anyMatch(f -> f != null && f.path() != null && !f.path().isBlank() && f.content() != null && !f.content().isBlank());
     }
 
     /** Java 필러 중 번역 파일(경로와 내용이 비지 않은 것, fileKey 로 짝 맞춤)이 없는 것 */
@@ -457,6 +494,7 @@ public class TranslationService {
      */
     static DevDraftDto assembleOutput(DevDraftDto java, OutputTranslationDto t, SourceLanguage target, CommandListDto list, OutputMainService mains) {
         List<DevDraftDto.FileDraft> files = distinctByPath(nz(t.files()).stream().filter(f -> f != null && f.path() != null && !f.path().isBlank() && f.content() != null
+                && (!f.content().isBlank() || f.path().endsWith("__init__.py")) // 14차 library C++: 빈 응답이 남긴 내용 없는 껍데기 파일(unused)을 저장하지 않는다
                 && !com.pair.infra.sandbox.OutputCases.isFixed(f.path())).toList());
         List<DevDraftDto.FileDraft> solution = distinctByPath(nz(t.solution()).stream().filter(f -> f != null).toList());
         if (target == SourceLanguage.CPP) { // 날짜 헤더는 서버가 만들고(모델이 낸 같은 경로 파일은 버림), 파일 이름 규칙을 하나로(필요한 파일만 다른 이름꼴이면 이름으로 드러난다)와 날짜 헤더 include 를 코드가 맞춘다
