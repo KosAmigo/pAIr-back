@@ -30,6 +30,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -146,6 +147,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             cases(rewrite, restart || why.isEmpty() ? "" : StageRouteService.feedback(why));
         }
         // 근거와 사례 판별 점검(테스트 근거 관문)을 관련 적은 자료를 쓰기 전에 돌린다: 걸리면 그 비싼 단계와 뒤의 관문 검사를 하지 않고 바로 다시 만든다
+        tidyText();
         if (casesRan || st.contains(Stage.WRITING) || st.contains(Stage.BLUEPRINT)) earlyBackingReview();
         // 사례 검사가 이미 실패했으면 이 시도는 어차피 다시 만들어지므로 비싼 필러 단계를 건너뛴다(11차 검토 workshop: 필러 5호출 약 1시간)
         boolean backingFailed = earlyBacking.stream().anyMatch(GenCheckResultDto::needsRegeneration) || caseChecks.stream().anyMatch(GenCheckResultDto::needsRegeneration);
@@ -284,7 +286,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
 
     @Override
     List<String> blueprintProblems(BlueprintDto b) {
-        List<String> problems = new ArrayList<>(OutputCaseService.blueprintProblems(plan, b, form.minutes()));
+        List<String> problems = new ArrayList<>(OutputCaseService.blueprintProblems(plan, b, form.minutes(), form.trap()));
         problems.addAll(ArtifactService.problems(plan, b, artifactKinds, artifactNames, e6));
         problems.addAll(sequencedIdProblems(plan));
         problems.addAll(hesitationProblems(plan));
@@ -419,6 +421,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         List<OutputCaseDto> current = rewrite ? planned() : cases.stream().map(c -> c.withInput(c.input())).toList();
         if (rewrite) current = withIds(merge(current, writeInputs(current, current, feedback)));
         String main = mains.javaMain(commands());
+        Set<String> thresholdTimes = BoundaryMutantService.thresholds(code.files(), answer.solution(), boundaryText()).stream().filter(t -> t.contains(":")).collect(java.util.stream.Collectors.toSet());
         List<GenCheckResultDto> found = new ArrayList<>();
         OutputCaseService.Outputs run = null;
         Map<String, String> bad = Map.of();
@@ -434,6 +437,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             bad = new LinkedHashMap<>(problems);
             // 설명·업무 자료의 시연과 값이 겹치는 사례도 이 단계 안에서(작업 전체 시도를 늘리지 않고) 그 사례만 다시 쓴다. 끝까지 남으면 마지막 검사(숨은 사례가 시연과 다름)가 잡는다
             overlapProblems(current).forEach(problems::putIfAbsent);
+            OutputCaseService.basisBoundaryProblems(current, thresholdTimes).forEach(problems::putIfAbsent);
             // M3: 다른 문제가 없을 때 경계 변형 오답이 required 를 모두 통과하는지 본다. 통과하면 필수 사례 하나를 경계 정각 값으로 다시 쓴다(끝까지 남으면 마지막 검사가 잡는다)
             boundaryLeft = null;
             if (problems.isEmpty()) {
@@ -465,6 +469,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             found.add(bad.isEmpty() ? new GenCheckResultDto(OutputCaseService.CASE_INPUT_CHECK, true, "모든 사례 입력이 Main 에서 정상으로 읽혔습니다.")
                     : new GenCheckResultDto(OutputCaseService.CASE_INPUT_CHECK, false, describe(bad)));
             found.add(reproducible(current, main, first));
+            current = alignSeparators(current);
             found.add(planMatch(current));
             found.add(listOrder(current, first));
             if (boundaryLeft != null) found.add(new GenCheckResultDto(BoundaryMutantService.CHECK, false, boundaryLeft));
@@ -472,6 +477,41 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         found.add(startCompiles(main, current));
         cases = current;
         caseChecks = found;
+    }
+
+    /**
+     * 계획과 실제 출력이 이은 기호(";" 와 ",")만 다르면 글, 설계도, 계획, 사례 근거 속 계획 줄의 인용을 실제 줄로 맞춘다(12차 검토 rental).
+     * 바꾼 뒤에는 계획도 실제와 같아져 계획 점검이 통과한다
+     */
+    private List<OutputCaseDto> alignSeparators(List<OutputCaseDto> list) {
+        Map<String, String> planned = new LinkedHashMap<>();
+        plan.plans().forEach(p -> planned.put(p.name(), p.expected()));
+        Map<String, String> fixes = OutputCaseService.separatorFixes(planned, list);
+        if (fixes.isEmpty()) return list;
+        UnaryOperator<String> fix = t -> OutputCaseService.applyFixes(t, fixes);
+        blueprintFixes.add("계획과 실제 출력이 이은 기호만 달라 글과 근거의 인용을 실제 기호로 맞춤: " + String.join(", ", fixes.keySet()));
+        return mapAllText(list, fix);
+    }
+
+    /** 글, 설계도, 계획, 사례 근거에 같은 글자 바꾸기를 적용한다(서로 인용한 문장이 어긋나지 않게) */
+    private List<OutputCaseDto> mapAllText(List<OutputCaseDto> list, UnaryOperator<String> fix) {
+        writing = writing.mapText(fix);
+        bp = bp.mapText(fix);
+        plan = new DevOutputBlueprintDto(plan.title(), plan.summary(), plan.code(), plan.category(), plan.competencies(), plan.scenario(), plan.api(),
+                plan.facts() == null ? null : plan.facts().stream().map(f -> f == null ? null : new BlueprintDto.Fact(fix.apply(f.text()), f.place())).toList(),
+                plan.flaws(), plan.judgments(), plan.trapKeywords(), plan.commandList(),
+                plan.cases() == null ? null : plan.cases().stream().map(c -> c == null ? null : new DevOutputBlueprintDto.CasePlan(c.name(), c.situation(), fix.apply(c.expected()), fix.apply(c.basis()), c.targetsFlaw())).toList(),
+                plan.neededFiles(), plan.fillers(), plan.artifacts());
+        return list.stream().map(c -> new OutputCaseDto(c.name(), c.target(), c.targetsFlaw(), fix.apply(c.basis()), c.input(), c.expected(), c.plan())).toList();
+    }
+
+    /**
+     * 말끔히 하기(12차 검토): 설명과 자료의 가운데점(·)을 쉼표로, answer.md 에서 사례 계획을 말하는 절을 지운다.
+     * 글과 설계도 근거를 같이 바꿔 근거 문장이 글에 그대로 있는지 보는 검사가 어긋나지 않게 한다
+     */
+    private void tidyText() {
+        cases = mapAllText(cases, OutputCaseService::withoutMiddleDot);
+        answer = new DevOutputAnswerDto(OutputCaseService.withoutMiddleDot(OutputCaseService.withoutPlanSections(answer.answer())), answer.solution(), answer.altSolutions(), answer.wrongFixes());
     }
 
     /** 정답 출력의 목록 줄이 명령 목록의 order(이름순, 값 순)를 지키는지(순서는 요구사항에 코드가 적으므로 정답이 어기면 정답 쪽 문제) */

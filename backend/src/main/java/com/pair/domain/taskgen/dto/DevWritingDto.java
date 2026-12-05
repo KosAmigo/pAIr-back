@@ -1,6 +1,7 @@
 package com.pair.domain.taskgen.dto;
 
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 /**
  * 2단계(DEV) 작성 결과: 응시자에게 보이는 글. notes 는 NOTES.md 내용(없으면 빈 문자열, 테스트형 과제만 쓴다),
@@ -33,6 +34,12 @@ public record DevWritingDto(List<String> description, List<String> requirements,
     /** 티켓 초안만 바꾼 사본 */
     public DevWritingDto withTicket(TicketDraft t) {
         return new DevWritingDto(description, requirements, notes, taskFollowUp, artifacts, t);
+    }
+
+    /** 설명, 요구사항, NOTES, 업무 자료 내용에 f 를 적용한 사본(티켓과 CSV 자료는 그대로: 칸 구분을 건드리지 않는다) */
+    public DevWritingDto mapText(UnaryOperator<String> f) {
+        return new DevWritingDto(description == null ? null : description.stream().map(f).toList(), requirements == null ? null : requirements.stream().map(f).toList(),
+                f.apply(notes), taskFollowUp, artifacts == null ? null : artifacts.stream().map(a -> a == null ? null : new Artifact(a.path(), a.path() != null && a.path().endsWith(".csv") ? a.content() : f.apply(a.content()))).toList(), ticket);
     }
 
     /** null 원소를 뺀 업무 자료 목록 */

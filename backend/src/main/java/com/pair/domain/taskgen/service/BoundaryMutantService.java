@@ -223,8 +223,15 @@ final class BoundaryMutantService {
         for (FileDraft f : nz(solution)) {
             if (f == null || f.path() == null || f.content() == null || !f.path().endsWith(".java")) continue;
             Set<String> before = startLines(start, f.path());
-            for (String line : f.content().split("\n", -1)) {
+            String[] all = f.content().split("\n", -1);
+            for (int i = 0; i < all.length; i++) {
+                String line = all[i];
                 if (!candidate(line) || before.contains(line.strip()) || !hasComparison(line)) continue;
+                for (NamedConstant c : namedConstants(all, i)) { // 이름 붙은 상수와 비교하면 그 상수 값과 이웃 값이 경계 값이다
+                    if (!mentioned.contains(String.valueOf(c.value()))) continue;
+                    out.add(String.valueOf(c.value()));
+                    for (long d : new long[] {-1, 1}) if (mentioned.contains(String.valueOf(c.value() + d))) out.add(String.valueOf(c.value() + d));
+                }
                 Matcher t = TIME_CALL.matcher(line);
                 while (t.find()) {
                     String key = Integer.parseInt(t.group(1)) + ":" + String.format("%02d", Integer.parseInt(t.group(2)));
@@ -280,6 +287,7 @@ final class BoundaryMutantService {
 
     private static void constants(FileDraft f, String[] lines, int i, Set<String> mentioned, Set<String> mentionedTimes, List<Mutant> out) {
         String line = lines[i];
+        namedConstantMutants(f, lines, i, mentioned, out);
         Matcher t = TIME_CALL.matcher(line);
         while (t.find()) {
             int h = Integer.parseInt(t.group(1)), min = Integer.parseInt(t.group(2));
@@ -298,6 +306,45 @@ final class BoundaryMutantService {
             long v = Long.parseLong(digits);
             for (long d : new long[] {-1, 1}) {
                 out.add(replaced(f, lines, i, line.substring(0, n.start(1)) + (v + d) + line.substring(n.end(1))));
+            }
+        }
+    }
+
+    private static final Pattern IDENT = Pattern.compile("(?<![\\w.\"])([A-Za-z_]\\w*)(?![\\w(\"])");
+
+    /** 이름 붙은 상수 선언의 숫자: 줄 번호와 숫자 위치(12차 검토 booth: `usageHours > LONG_USE_HOURS`) */
+    private record NamedConstant(int line, int start, int end, long value) {}
+
+    /**
+     * 비교 줄 i 가 쓰는 식별자 중 같은 파일에 `static final 타입 이름 = 숫자;` 선언이 있는 것의 선언 줄 정보.
+     * 반복문, 크기 비교 줄은 부르는 쪽(candidate)이 이미 뺐다
+     */
+    private static List<NamedConstant> namedConstants(String[] lines, int i) {
+        List<NamedConstant> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        Matcher id = IDENT.matcher(lines[i]);
+        while (id.find()) {
+            String name = id.group(1);
+            if (!seen.add(name)) continue;
+            Pattern decl = Pattern.compile("\\bstatic\\s+final\\s+[\\w<>]+\\s+" + Pattern.quote(name) + "\\s*=\\s*(\\d[\\d_]*)[lL]?\\s*;");
+            for (int k = 0; k < lines.length; k++) {
+                Matcher d = decl.matcher(lines[k]);
+                if (!d.find()) continue;
+                String digits = d.group(1).replace("_", "");
+                if (digits.length() <= 15) out.add(new NamedConstant(k, d.start(1), d.end(1), Long.parseLong(digits)));
+                break;
+            }
+        }
+        return out;
+    }
+
+    private static void namedConstantMutants(FileDraft f, String[] lines, int i, Set<String> mentioned, List<Mutant> out) {
+        for (NamedConstant c : namedConstants(lines, i)) {
+            if (!mentioned.contains(String.valueOf(c.value()))) continue;
+            for (long d : new long[] {-1, 1}) {
+                String decl = lines[c.line()];
+                Mutant m = replaced(f, lines, c.line(), decl.substring(0, c.start()) + (c.value() + d) + decl.substring(c.end()));
+                if (out.stream().noneMatch(x -> x.path().equals(m.path()) && x.after().equals(m.after()))) out.add(m);
             }
         }
     }
