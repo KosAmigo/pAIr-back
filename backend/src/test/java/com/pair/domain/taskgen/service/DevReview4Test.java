@@ -118,7 +118,8 @@ class DevReview4Test {
         assertThat(lines[0].split(" ")[1]).isEqualTo(lines[2].split(" ")[1]).isNotEqualTo(lines[1].split(" ")[1]);
         assertThat(lines[3]).isEqualTo("COUNT 영업");
         String second = out.get(1).input();
-        assertThat(second).contains("REGISTER M-4829 10").doesNotContain("우선하나");
+        String prefix = lines[0].split(" ")[1].split("-")[0]; // 14차: 번호 꼴이어도 접두어가 다르면 같은 접두어로 맞추고 숫자는 살린다
+        assertThat(second).contains("REGISTER " + prefix + "-4829 10").doesNotContain("우선하나");
         assertThat(second.split("\n")[1].split(" ")[1]).isEqualTo(lines[0].split(" ")[1]);
         // ID 인자가 없으면 그대로
         List<OutputCaseDto> same = OutputIdService.filled(list, List.of("기존: SupportDesk.countFor(String team): long"), cases);

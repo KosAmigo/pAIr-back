@@ -836,7 +836,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
     private static String qualityDetails(List<GenCheckResultDto> failed) {
         StringBuilder sb = new StringBuilder();
         for (GenCheckResultDto c : failed) {
-            if (c.name().equals(OutputQualityService.ID_TEXT_CHECK) || c.name().equals(OutputQualityService.DATE_CHECK)
+            if (c.name().equals(OutputQualityService.ID_TEXT_CHECK) || c.name().equals(OutputQualityService.ID_SHAPE_CHECK) || c.name().equals(OutputQualityService.DATE_CHECK)
                     || c.name().equals(OutputQualityService.HESITATION_CHECK)) sb.append("\n- ").append(c.name()).append(" 상세: ").append(c.detail());
         }
         return sb.toString();

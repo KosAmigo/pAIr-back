@@ -132,8 +132,8 @@ final class OutputIdService {
         for (int i : idArgs.get(t.getFirst())) {
             if (i + 1 >= t.size()) continue;
             String v = t.get(i + 1);
-            if (REAL.matcher(v).matches()) continue;
-            t.set(i + 1, mapping.computeIfAbsent(v, k -> next(k, prefix, taken)));
+            if (REAL.matcher(v).matches() && v.startsWith(prefix + "-")) continue;
+            t.set(i + 1, mapping.computeIfAbsent(v, k -> REAL.matcher(k).matches() ? samePrefix(k, prefix, taken) : next(k, prefix, taken)));
             changed = true;
         }
         if (!changed) return raw;
@@ -143,6 +143,15 @@ final class OutputIdService {
             sb.append(token.isEmpty() || token.contains(" ") || token.contains("\t") ? "\"" + token + "\"" : token);
         }
         return sb.toString();
+    }
+
+    /**
+     * 14차 검토 shared, print, complaint: 사례 모델이 쓴 번호 꼴 ID 의 접두어(D-1042, CIV-2185)가 작성 단계가 받은 접두어(AP, ORD)와 달라 업무 자료의 ID 와 이어지지 않았다.
+     * 숫자는 살리고 접두어만 바꾼다(D-1042 는 AP-1042). 이미 그 번호를 쓰면 다음 번호로
+     */
+    private static String samePrefix(String value, String prefix, Set<String> taken) {
+        String id = prefix + value.substring(value.indexOf('-'));
+        return taken.add(id) ? id : next(value, prefix, taken);
     }
 
     /** 값에서 정한 4자리 번호(1000~9999). 이미 쓴 번호면 다음 번호로 */
