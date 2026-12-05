@@ -266,6 +266,7 @@ public final class DocKindService {
     public static List<String> withHead(String kind, String path, List<String> pages, CompanyRosterService.Cast cast) {
         String company = cast.company();
         if (kind == null || pages == null || pages.isEmpty()) return pages;
+        pages = DocDateFixService.withYear(pages, cast.date(path) != null && cast.date(path).length() >= 4 ? cast.date(path).substring(0, 4) : DEFAULT_YEAR);
         Map<String, String> meta = new LinkedHashMap<>(PdfMarkdownService.parse(pages).meta());
         String year = DEFAULT_YEAR;
         for (String v : meta.values()) {
@@ -273,6 +274,7 @@ public final class DocKindService {
             if (y.find()) { year = y.group(1); break; }
         }
         String bodyLatest = latestBodyDate(pages);
+        String docDate;
         meta.put("문서 종류", kind);
         meta.put("회사명", company);
         meta.put("보안 등급", normSecurity(meta.get("보안 등급"), path + "sec"));
@@ -284,11 +286,13 @@ public final class DocKindService {
             meta.put("받는 사람", personWithDept(CompanyRosterService.other(cast, meta.get("받는 사람"), path + "to", from)));
             meta.put("참조", blank(meta.get("참조")) || "없음".equals(meta.get("참조").strip()) ? "없음" : personWithDept(CompanyRosterService.other(cast, meta.get("참조"), path + "cc", from)));
             String sent = notBeforeBody(cast.date(path) != null ? cast.date(path) : normDate(meta.get("보낸 날짜") != null ? meta.get("보낸 날짜") : meta.get("작성일"), year, path), bodyLatest);
-            meta.put("보낸 날짜", DocDateFixService.reconcile(sent, pages));
+            docDate = DocDateFixService.reconcile(sent, pages);
+            meta.put("보낸 날짜", docDate);
             meta.remove("작성일");
             if (blank(meta.get("제목"))) meta.put("제목", BizCheckService.titleOf(path));
         } else {
             String date = DocDateFixService.reconcile(notBeforeBody(cast.date(path) != null ? cast.date(path) : normDate(meta.get("작성일"), year, path), bodyLatest), pages);
+            docDate = date;
             meta.put("작성일", date);
             CompanyRosterService.Person by = CompanyRosterService.pick(cast, meta.get("작성자"), path);
             meta.put("작성자", by.label());
@@ -300,7 +304,26 @@ public final class DocKindService {
             if (meta.containsKey("제목") && blank(meta.get("제목"))) meta.put("제목", BizCheckService.titleOf(path));
             if (meta.containsKey("참조") && blank(meta.get("참조"))) meta.put("참조", "없음");
         }
-        return PdfMarkdownService.withMeta(PdfMarkdownService.mergedHeadings(pages), meta, List.of("문서 종류", "회사명", "문서번호"));
+        // 사건 날짜가 작성일을 위로 밀어 기한이 작성일 앞에 남으면 기한을 뒤로 민다
+        return DocDateFixService.shiftDeadlines(PdfMarkdownService.withMeta(PdfMarkdownService.mergedHeadings(pages), meta, List.of("문서 종류", "회사명", "문서번호")), docDate);
+    }
+
+    /**
+     * 문장을 고친 뒤(문장 다듬기, 나열 다시 쓰기) 머리 정보의 작성일(메일은 보낸 날짜)을 본문에 다시 맞춘다. 바뀐 날짜가 없으면 같은 목록을 돌려준다.
+     * 회의록 일시가 작성일과 같은 날이면 같이 옮긴다
+     */
+    static List<String> redate(String kind, List<String> pages) {
+        if (kind == null || pages == null || pages.isEmpty()) return pages;
+        Map<String, String> meta = new LinkedHashMap<>(PdfMarkdownService.parse(pages).meta());
+        String key = kind.equals("메일") ? "보낸 날짜" : "작성일";
+        String old = meta.get(key);
+        if (old == null) return pages;
+        String fixed = DocDateFixService.reconcile(old, pages);
+        if (fixed.equals(old)) return DocDateFixService.shiftDeadlines(pages, old);
+        meta.put(key, fixed);
+        String when = meta.get("일시");
+        if (when != null && when.startsWith(old)) meta.put("일시", fixed + when.substring(old.length()));
+        return DocDateFixService.shiftDeadlines(PdfMarkdownService.withMeta(PdfMarkdownService.mergedHeadings(pages), meta, List.of("문서 종류", "회사명", "문서번호")), fixed);
     }
 
     private static final Pattern MONTH_DAY = Pattern.compile("(?<![\\d-])(1[0-2]|[1-9])월\\s*(3[01]|[12]\\d|[1-9])일");

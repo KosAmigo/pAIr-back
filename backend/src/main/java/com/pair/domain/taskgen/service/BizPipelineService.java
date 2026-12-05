@@ -446,7 +446,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             }
             if (!missing.isEmpty()) callDocs(missing, i -> join(feedback, missingFeedback(lost.get(i))), byPath);
             BizWritingDto brief = calls.call(Stage.WRITING, TaskPromptService.WRITING_BIZ_BRIEF, TaskWritingService.bizBriefInput(bp, form.minutes(), feedback) + DeliverableService.promptBlock(deliverable()), BizWritingDto.class);
-            return new BizWritingDto(nz(brief.description()), nz(brief.requirements()), new ArrayList<>(byPath.values()), brief.taskFollowUp() == null ? "" : brief.taskFollowUp());
+            return new BizWritingDto(nz(brief.description()), TaskWritingService.plainRequirements(brief.requirements()), new ArrayList<>(byPath.values()), brief.taskFollowUp() == null ? "" : brief.taskFollowUp());
         }
 
         /** idx 문서들을 문서별 호출로 쓰고 byPath 에 넣는다(머리 정보는 코드가 채운다). 문서 순서는 설계도 순서 */
@@ -530,7 +530,10 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
          */
         private BizWritingDto emptyNeededGate(BizWritingDto w) {
             // 10차: 한 번 다시 쓴 뒤에도 남으면(경고로 남기지 않고) 그 문서만 한 번 더 다시 쓴다
-            return emptyNeededOnce(emptyNeededOnce(w));
+            // 11차: 두 번 뒤에도 20%를 넘으면 한 번 더. 끝내 남은 빈 목록 줄('-' 만 있는 줄)은 지운다
+            BizWritingDto done = emptyNeededOnce(emptyNeededOnce(emptyNeededOnce(w)));
+            List<BizDraftDto.DocDraft> docs = done.documents().stream().map(d -> new BizDraftDto.DocDraft(d.path(), TaskWritingService.withoutEmptyListLines(d.pages()))).toList();
+            return new BizWritingDto(done.description(), done.requirements(), docs, done.taskFollowUp());
         }
 
         private BizWritingDto emptyNeededOnce(BizWritingDto w) {
@@ -543,9 +546,11 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 if (doc.isEmpty()) continue;
                 String text = doc.get().pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"));
                 List<String> free = TaskWritingService.circularHits(text).stream().filter(s -> !BizSentenceFixService.isFact(s, factsAt(path))).toList();
-                if (free.isEmpty()) continue;
+                boolean emptyList = TaskWritingService.hasEmptyListLine(String.join("\n", doc.get().pages()));
+                if (free.isEmpty() && !emptyList) continue;
                 idx.add(i);
                 samples.addAll(free.subList(0, Math.min(3, free.size())));
+                if (emptyList) samples.add("(빈 목록 줄: '-' 만 있고 글이 없는 줄이 있습니다. 모든 목록 줄에 사건 문장을 채웁니다)");
             }
             if (idx.isEmpty()) return w;
             blueprintFixes.add("필요한 문서에 사건 없이 항목만 나열하는 문장이 남아 그 문서만 다시 씀: " + idx.stream().map(i -> bp.docs().get(i).path()).toList());
@@ -587,7 +592,8 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             List<String> opened = BizSentenceFixService.fix(calls, stage, kindGuide(kind), out, facts);
             if (opened != null) out = opened;
             List<String> filled = BizSentenceFixService.fixEmpty(calls, stage, kindGuide(kind), out, facts);
-            return DocShapeFixService.fixed(kind, filled != null ? filled : out); // 항목 수, 긴 문단은 코드가 먼저 고친다
+            // 항목 수, 긴 문단은 코드가 먼저 고친다. 문장이 바뀌어 사건 날짜가 달라졌을 수 있어 작성일을 본문에 다시 맞춘다
+            return DocKindService.redate(kind, DocShapeFixService.fixed(kind, filled != null ? filled : out));
         }
 
         private List<String> fillerNarration() {
