@@ -38,10 +38,60 @@ final class BoundaryMutantService {
             if (!sb.isEmpty()) sb.append("; ");
             sb.append("정답의 ").append(m.path()).append(" 에서 ").append(m.describe());
         }
-        return sb + " 바꾼 오답이 숨은 필수 사례를 모두 통과합니다(경계 정각 값을 확인하는 필수 사례가 없음). "
+        StringBuilder hints = new StringBuilder();
+        for (Mutant m : survivors.stream().limit(MAX_FEEDBACK).toList()) {
+            String hint = rangeHint(m);
+            if (hint != null) hints.append(' ').append(hint);
+        }
+        return sb + " 바꾼 오답이 숨은 필수 사례를 모두 통과합니다(경계 정각 값을 확인하는 필수 사례가 없음)." + hints + " "
                 + "이 사례를 같은 규칙을 시험하되, 그 줄이 비교하는 값과 정확히 같은 입력(마감 시각 정각, 기준 금액과 같은 금액)을 쓰도록 다시 쓰세요. "
-                + "그 값은 required 입력에 정확히 그 값으로 넣습니다(한 칸 위나 아래 값으로 바꾸지 마세요). "
+                + "그 값은 required 입력에 정확히 그 값으로 넣습니다. 경계 정각 값과, 변형이 갈리는 쪽의 값(바로 앞 값) 둘 다 그 값 그대로 쓰세요. "
                 + "그 값의 어느 쪽인지 자료가 정하는 값만 쓰고, 설명이나 자료의 시연과 같은 입력 전체를 되풀이하지는 마세요";
+    }
+
+    /** 두 번째 재작성부터: 앞서 다시 쓴 입력도 변형을 못 죽였다고 알린다(같은 피드백으로 같은 답이 되풀이되지 않게) */
+    static String retryNote(List<Mutant> survivors, String triedInput) {
+        String tried = triedInput == null ? "" : triedInput.strip().replace("\n", " / ");
+        return "[이미 한 번 다시 썼지만 같은 변형이 남았습니다] 앞서 쓴 입력 `" + tried + "` 도 변형을 죽이지 못했습니다. 남은 변형 전부: "
+                + String.join("; ", survivors.stream().map(m -> m.path() + " 의 " + m.describe()).toList())
+                + ". 앞서 쓴 입력과 다른 값을 쓰세요. 특히 변형이 바꾼 상수가 있으면 그 상수와 원래 상수 사이 구간의 값을 입력에 쓰세요";
+    }
+
+    /**
+     * 상수를 바꾼 변형이면 변형을 죽이는 입력의 구간 안내(예: `getHour() >= 17` 을 `>= 16` 으로 바꾼 변형은 16 이상 17 미만 입력이 있어야 죽는다). 상수 변형이 아니면 null.
+     * 시각 호출(LocalTime.of)은 분 단위로 본다
+     */
+    static String rangeHint(Mutant m) {
+        Matcher bt = TIME_CALL.matcher(m.before()), at = TIME_CALL.matcher(m.after());
+        if (bt.find() && at.find()) {
+            String b = bt.group(1) + ":" + String.format("%02d", Integer.parseInt(bt.group(2))), a = at.group(1) + ":" + String.format("%02d", Integer.parseInt(at.group(2)));
+            if (b.equals(a)) return null;
+            boolean up = Integer.parseInt(at.group(1)) * 60 + Integer.parseInt(at.group(2)) > Integer.parseInt(bt.group(1)) * 60 + Integer.parseInt(bt.group(2));
+            return rangeSentence(up ? b : a, up ? a : b);
+        }
+        List<Long> before = longs(m.before()), after = longs(m.after());
+        if (before.size() != after.size()) return null;
+        for (int i = 0; i < before.size(); i++) {
+            if (!before.get(i).equals(after.get(i))) {
+                long lo = Math.min(before.get(i), after.get(i)), hi = Math.max(before.get(i), after.get(i));
+                return rangeSentence(String.valueOf(lo), String.valueOf(hi));
+            }
+        }
+        return null;
+    }
+
+    private static String rangeSentence(String lo, String hi) {
+        return "이 변형은 " + lo + " 이상 " + hi + " 미만인 값(" + lo + " 정각 값 포함)을 입력에 정확히 쓰는 사례가 있어야 죽습니다. " + hi + " 정각 값만 쓰면 원래 코드와 변형이 같은 결과를 냅니다.";
+    }
+
+    private static List<Long> longs(String line) {
+        List<Long> out = new ArrayList<>();
+        Matcher n = NUMBER.matcher(line);
+        while (n.find()) {
+            String digits = n.group(1).replace("_", "");
+            if (digits.length() <= 15) out.add(Long.parseLong(digits));
+        }
+        return out;
     }
 
     /** 한 번에 돌리는 변형 수(실행기 부담) */
@@ -49,7 +99,7 @@ final class BoundaryMutantService {
 
     private static final Pattern BOUNDARY_WORDS = Pattern.compile("이상|초과|이하|미만|이후|이전|이내|정각|부터|까지|넘는|넘으면|못 미치");
     private static final Pattern OPERATOR = Pattern.compile("(?<=[\\w)\\]])\\s(>=|<=|>|<)\\s(?=[\\w(\\-+!])");
-    private static final Pattern ZERO_RHS = Pattern.compile("^0(?![\\w.])");
+    private static final Pattern ZERO_RHS = Pattern.compile("^0(?:\\.0+)?[lLfFdD]?(?![\\w.])");
     private static final Pattern TIME_CALL = Pattern.compile("LocalTime\\.of\\((\\d{1,2}),\\s*(\\d{1,2})\\)");
     private static final Pattern NUMBER = Pattern.compile("(?<![\\w.])(\\d[\\d_]{1,})(?![\\w.])");
     private static final Pattern COMPARE_CALL = Pattern.compile("([A-Za-z_]\\w*(?:\\([^()]*\\))?(?:\\.[A-Za-z_]\\w*(?:\\([^()]*\\))?)*)\\.(isAfter|isBefore)\\(");
@@ -179,12 +229,22 @@ final class BoundaryMutantService {
                 while (t.find()) {
                     String key = Integer.parseInt(t.group(1)) + ":" + String.format("%02d", Integer.parseInt(t.group(2)));
                     if (mentionedTimes.contains(key)) out.add(key);
+                    int h = Integer.parseInt(t.group(1)), min = Integer.parseInt(t.group(2));
+                    for (int d : new int[] {-1, 1}) { // 변형이 쓰는 이웃 분
+                        String near = h + ":" + String.format("%02d", min + d);
+                        if (min + d >= 0 && min + d <= 59 && mentionedTimes.contains(near)) out.add(near);
+                    }
                 }
                 if (TIME_CALL.matcher(line).find()) continue;
                 Matcher n = NUMBER.matcher(line);
                 while (n.find()) {
                     String digits = n.group(1).replace("_", "").replaceFirst("^0+(?=\\d)", "");
-                    if (mentioned.contains(digits)) out.add(digits);
+                    if (!mentioned.contains(digits) || digits.length() > 15) continue;
+                    out.add(digits);
+                    long v = Long.parseLong(digits);
+                    for (long d : new long[] {-1, 1}) { // 변형이 쓰는 이웃 상수(자료가 그 값을 말할 때만)
+                        if (mentioned.contains(String.valueOf(v + d))) out.add(String.valueOf(v + d));
+                    }
                 }
             }
         }

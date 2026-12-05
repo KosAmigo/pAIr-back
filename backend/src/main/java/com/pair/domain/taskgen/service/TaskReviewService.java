@@ -64,7 +64,7 @@ final class TaskReviewService {
 
     private static final String OUTPUT = """
 
-            출력: violations 목록(item, quote, location, fix, stage). quote 는 과제에서 그대로 복사한 글, fix 는 고칠 방향 한두 문장. 위반이 없으면 빈 목록.
+            출력: violations 목록(item, quote, location, fix, stage). quote 는 과제에서 그대로 복사한 글, fix 는 고칠 방향 한두 문장. 위반이 없으면 빈 목록. fix 와 설명은 반드시 한국어로만 쓴다(중국어, 영어 문장 금지).
             stage 는 정답 키·테스트 근거 점검에서만 채운다(다른 점검은 빈 값): 고치려면 어느 단계가 필요한지. WRITING(응시자 자료에 사실·예를 더하면 됨), BLUEPRINT(사례 자체가 자료와 안 맞아 사례를 바꾸거나 빼야 함), ANSWER(테스트나 정답 키가 잘못 쓰임), QUESTIONS(문항 글·보기 문제). 모르면 빈 값.
             """;
 
