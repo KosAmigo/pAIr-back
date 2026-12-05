@@ -350,7 +350,7 @@ class MaterialLimitTest {
         assertThat(bp).isBetween(1, 3);
         assertThat(ai.order.subList(bp, ai.order.size())).containsExactly(com.pair.domain.taskgen.dto.DevWritingDto.class, com.pair.domain.taskgen.dto.DevCodeDto.class,
                 com.pair.domain.taskgen.dto.DevAnswerDto.class, FillerDto.class, FillerDto.class, FillerDto.class, FillerDto.class);
-        assertThat(ai.models.get(bp + 3)).isEqualTo("gpt-6.1-terra");
+        assertThat(ai.models.get(bp + 3)).isEqualTo("claude-haiku-5-5");
         assertThat(run.usage()).extracting("stage").contains("FILLER");
         assertThat(ai.users.get(bp + 3)).doesNotContain("double", "부동소수점", "totalsExactly");
         assertThat(d.files()).extracting(DevDraftDto.FileDraft::path).contains("src/shop/Filler1.java", "src/shop/Filler4.java");
@@ -432,9 +432,9 @@ class MaterialLimitTest {
         var fail = new GenCheckResultDto(TaskPipelineService.FILLER_GATE, false, "M6 [src/shop/Filler1.java] 인용 → 이 문장 없이 다시 쓴다");
         assertThat(DevPipelineService.owners(fail, List.of())).containsExactly(Stage.FILLER);
         assertThat(BizPipelineService.owners(fail)).containsExactly(Stage.FILLER);
-        assertThat(E6.stage(true, "FILLER").model()).isEqualTo("gpt-6.1-terra");
-        assertThat(E6.stage(true, "FILLER_REVIEW").model()).isEqualTo("claude-sonnet-5-5");
-        assertThat(E6.stage(false, "FILLER_REVIEW").model()).isEqualTo("claude-sonnet-5-5");
+        assertThat(E6.stage(true, "FILLER").model()).isEqualTo("claude-haiku-5-5");
+        assertThat(E6.stage(true, "FILLER_REVIEW").model()).isEqualTo("gpt-6.1-terra");
+        assertThat(E6.stage(false, "FILLER_REVIEW").model()).isEqualTo("gpt-6.1-terra");
         assertThat(TaskPromptService.check("filler-leak")).contains("M6");
     }
 }
