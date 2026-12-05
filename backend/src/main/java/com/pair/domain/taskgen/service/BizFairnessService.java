@@ -108,7 +108,8 @@ final class BizFairnessService {
     static List<String> reportBasisMissing(BlueprintDto bp, String formTrap, BizQuestionsDto questions) {
         if (!REPORT_TRAPS.contains(trapCode(formTrap))) return List.of();
         List<String> out = new ArrayList<>();
-        for (String id : trapQuestionIds(bp)) {
+        // 12차: 비함정 문항(일반 계산)까지 보고 기준 말을 요구하면 오탐이므로 hiddenFlaws 의 caughtBy 문항에만 건다
+        for (String id : caughtIds(bp)) {
             var text = nz(questions == null ? null : questions.questions()).stream().filter(x -> x != null && id.equalsIgnoreCase(normId(x.id()))).findFirst().orElse(null);
             if (text != null && text.content() != null && !pointsAtBasis(text.content())) out.add(id);
         }
@@ -120,6 +121,11 @@ final class BizFairnessService {
      * 함정 설명 낱말을 쓰거나 흔한 오답만 같은 문항은 뺀다(8차 308: 출장월 기준 문항에 "월보에 기재할"을 끼워 지급월로도 읽혔다)
      */
     static List<String> reportBasisMissingCaught(BlueprintDto bp, String formTrap, BizQuestionsDto questions) {
+        return reportBasisMissing(bp, formTrap, questions);
+    }
+
+    /** 함정의 caughtBy 문항 중 그 답이 함정의 기본 해석 값과 다른 문항 번호 */
+    private static Set<String> caughtIds(BlueprintDto bp) {
         Set<String> caught = new LinkedHashSet<>();
         for (var f : nz(bp.flaws())) {
             if (f.wrongAnswer() == null || f.wrongAnswer().isBlank()) continue;
@@ -130,7 +136,7 @@ final class BizFairnessService {
                 if (c != null && !GenTextService.norm(c.expected()).equals(GenTextService.norm(f.wrongAnswer()))) caught.add(id);
             }
         }
-        return reportBasisMissing(bp, formTrap, questions).stream().filter(id -> caught.stream().anyMatch(c -> c.equalsIgnoreCase(id))).toList();
+        return caught;
     }
 
     private static final Pattern KEY_METHOD_WORD = Pattern.compile("산출|계산\\s*방식|계산법|산식|규칙|평균|가중|정해지지|하나로");

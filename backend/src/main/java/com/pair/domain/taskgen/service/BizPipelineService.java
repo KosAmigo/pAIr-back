@@ -65,7 +65,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         if (n.equals(BizCheckService.CALC) || n.equals(BizCheckService.CALC_NUMBERS) || n.equals(BizCheckService.WRONG_ANSWERS)
                 || n.equals(BizCheckService.HIDDEN_FLAW) || n.equals(BizCheckService.TRAP_QUESTION)) return EnumSet.of(Stage.ANSWER);
         if (n.equals(TaskPipelineService.MENTION_CHECK) || n.equals(TaskPipelineService.FILLER_CHECK) || n.equals(TaskPipelineService.GEN_META_CHECK)) return EnumSet.of(Stage.WRITING);
-        if (n.equals(TaskWritingService.CIRCULAR_CHECK)) return EnumSet.of(Stage.WRITING);
+        if (n.equals(TaskWritingService.CIRCULAR_CHECK) || n.equals(TaskWritingService.NEEDED_LIST_CHECK)) return EnumSet.of(Stage.WRITING);
         if (n.equals(DocKindService.CHECK) || n.equals(DocKindService.VOICE_CHECK) || n.equals(BizCheckService.SHAPE)) return EnumSet.of(Stage.WRITING);
         if (n.equals(TaskPipelineService.FLAW_POINTER_CHECK)) return EnumSet.of(Stage.WRITING);
         if (n.equals(BizCheckService.FOLLOW_UP) || n.equals(TaskPipelineService.DUPLICATE_CHECK) || n.equals(TaskPipelineService.META_CHECK)) return EnumSet.of(Stage.WRITING);
@@ -536,6 +536,26 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             return new BizWritingDto(done.description(), done.requirements(), docs, done.taskFollowUp());
         }
 
+        /**
+         * 12차: 필요한 문서 나열 비율이 재작성 뒤에도 25%를 넘으면 실패한다(경고로 두면 "그대로 공개"가 3회 연속 0개).
+         * 작성 직후 검사(earlyWritingGate)가 한 번 더 쓰게 하고, 그래도 남으면 이 시도가 실패한다
+         */
+        private GenCheckResultDto neededListCheck() {
+            List<String> bad = new ArrayList<>(), samples = new ArrayList<>();
+            for (var d : writing.documents()) {
+                if (!bp.neededFiles().contains(d.path())) continue;
+                String text = d.pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"));
+                List<String> facts = factsAt(d.path());
+                List<String> hits = TaskWritingService.neededListHits(text, s -> BizSentenceFixService.isFact(s, facts));
+                if (hits.isEmpty()) continue;
+                bad.add(d.path());
+                samples.addAll(hits.subList(0, Math.min(3, hits.size())));
+            }
+            if (bad.isEmpty()) return new GenCheckResultDto(TaskWritingService.NEEDED_LIST_CHECK, true, "필요한 문서가 사건 줄로 쓰여 있습니다.");
+            return new GenCheckResultDto(TaskWritingService.NEEDED_LIST_CHECK, false, bad + " 문장의 " + TaskWritingService.NEEDED_LIST_FAIL_PERCENT
+                    + "% 넘게가 값 없이 계획, 확인 업무만 나열합니다: " + String.join(" / ", samples.subList(0, Math.min(5, samples.size()))));
+        }
+
         private BizWritingDto emptyNeededOnce(BizWritingDto w) {
             List<Integer> idx = new ArrayList<>();
             List<String> samples = new ArrayList<>();
@@ -668,6 +688,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             out.add(TaskWritingService.metaCheck(docText));
             out.add(TaskWritingService.fillerCheck(docText));
             out.add(styleWarning(TaskWritingService.circularCheck(writing.documents().stream().map(doc -> doc.pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList())));
+            out.add(neededListCheck());
             out.add(BizNumbersService.documentsCheck(bp, writing.documents()));
             // 5차 검토: 처음엔 경고로만 낸다(믿을 만하면 실패로 올린다)
             out.add(BizFairnessService.leak(writing.documents()));

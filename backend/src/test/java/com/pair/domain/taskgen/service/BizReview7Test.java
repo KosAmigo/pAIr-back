@@ -33,14 +33,14 @@ class BizReview7Test {
     }
 
     @Test
-    @DisplayName("295: caughtBy(Q2)만이 아니라 같은 정의를 타는 Q1도 보고 기준을 가리켜야 한다. 상관없는 Q5는 보지 않는다")
-    void reportBasisCoversAllTrapQuestions() {
+    @DisplayName("295, 12차: 보고 기준 말은 hiddenFlaws caughtBy(Q2) 문항에만 요구한다. 같은 정의를 타는 Q1과 상관없는 Q5는 보지 않는다")
+    void reportBasisOnlyForCaughtQuestions() {
         BlueprintDto bp = farm(List.of(), List.of());
-        var bad = questions("이번 분기 판매실적이 기준을 충족하는 권역은 몇 개입니까?", "공동 성과표에 기재되는 전체 판매실적은 목표보다 몇 원 부족합니까?", "배송상자 예산은 몇 원 부족합니까?");
+        var bad = questions("이번 분기 판매실적이 기준을 충족하는 권역은 몇 개입니까?", "이번 분기 전체 판매실적은 목표보다 몇 원 부족합니까?", "배송상자 예산은 몇 원 부족합니까?");
         assertThat(BizFairnessService.trapQuestionIds(bp)).containsExactly("Q1", "Q2");
-        assertThat(BizFairnessService.reportBasisMissing(bp, TRAP, bad)).containsExactly("Q1");
+        assertThat(BizFairnessService.reportBasisMissing(bp, TRAP, bad)).containsExactly("Q2");
         assertThat(BizFairnessService.reportBasis(bp, TRAP, bad).ok()).isFalse();
-        var good = questions("공동 성과표에 기재되는 판매실적이 기준을 충족하는 권역은 몇 개입니까?", "공동 성과표에 기재되는 전체 판매실적은 목표보다 몇 원 부족합니까?", "배송상자 예산은 몇 원 부족합니까?");
+        var good = questions("이번 분기 판매실적이 기준을 충족하는 권역은 몇 개입니까?", "공동 성과표에 기재되는 전체 판매실적은 목표보다 몇 원 부족합니까?", "배송상자 예산은 몇 원 부족합니까?");
         assertThat(BizFairnessService.reportBasisMissing(bp, TRAP, good)).isEmpty();
         assertThat(BizFairnessService.reportBasisMissing(bp, "[B8 적용 순서] 한도 먼저", bad)).isEmpty();
     }

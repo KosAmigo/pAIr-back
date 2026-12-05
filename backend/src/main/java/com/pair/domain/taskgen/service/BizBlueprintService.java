@@ -271,6 +271,9 @@ final class BizBlueprintService {
         }
         long questions = nz(b.cases()).stream().filter(c -> !c.judgment()).count();
         if (questions >= 4 && caught.size() >= questions) bad.add("모든 문항이 함정에 걸립니다. 함정과 상관없이 자료 두 곳을 읽어야 하는 문항을 하나 이상 두세요");
+        // 7. 60분 과제는 함정 둘 이상(12차 426: 설계도 재시도 중 하나가 빠져 비함정 4문항을 AI가 모두 맞힘)
+        if (minutes >= MIN_MINUTES_TWO_TRAPS && nz(b.flaws()).size() < 2) bad.add(minutes + "분 과제는 함정이 2개 이상이어야 합니다(지금 " + nz(b.flaws()).size() + "개). 다른 유형의 함정을 하나 더 넣으세요");
+        bad.addAll(b9ValueProblems(b));
         bad.addAll(csvOnlyProblems(b));
         bad.addAll(trapFactProblems(b));
         bad.addAll(repeatedTrapProblems(b));
@@ -279,6 +282,35 @@ final class BizBlueprintService {
         bad.addAll(BizExposureService.confirmedValueProblems(b));
         bad.addAll(BizExposureService.alternativeProblems(b));
         bad.addAll(BizExposureService.askProblems(b));
+        return bad;
+    }
+
+    static final int MIN_MINUTES_TWO_TRAPS = 60;
+    private static final Pattern EXCLUDE_VALUE = Pattern.compile("취소|중복|재처리|환불|반품|무효|재주문|체험");
+
+    /**
+     * B9 실적 정의 함정인데 CSV 한 열의 값이 첫 완료, 취소, 중복, 재처리처럼 포함과 제외를 행 값으로 나눠 놓으면 열을 훑는 것만으로 규칙이 드러난다
+     * (12차 424: AI가 "첫 완료만"으로 읽어 함정을 맞혔다). 열 이름이 아니라 열 값을 본다
+     */
+    static List<String> b9ValueProblems(BlueprintDto b) {
+        if (nz(b.flaws()).stream().noneMatch(f -> "B9".equals(tag(f.what())))) return List.of();
+        List<String> bad = new ArrayList<>();
+        for (var t : nz(b.tables())) {
+            int cols = nz(t.columns()).size();
+            for (int c = 0; c < cols; c++) {
+                Set<String> kinds = new LinkedHashSet<>();
+                for (var row : nz(t.rows())) {
+                    if (c >= row.size() || row.get(c) == null) continue;
+                    Matcher m = EXCLUDE_VALUE.matcher(row.get(c));
+                    if (m.find()) kinds.add(m.group());
+                }
+                if (kinds.size() >= 2) {
+                    bad.add("B9 실적 정의 함정인데 " + t.path() + " 의 '" + t.columns().get(c) + "' 열 값이 포함과 제외(" + String.join(", ", kinds) + ")를 행마다 나눠 적어 규칙이 드러납니다. "
+                            + "취소, 중복, 재처리를 행으로 나누지 말고 한 열의 합계로 두세요");
+                    break;
+                }
+            }
+        }
         return bad;
     }
 

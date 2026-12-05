@@ -84,7 +84,7 @@ class BizSoloSolveServiceTest {
         assertThat(r.check().ok()).isTrue();
         assertThat(r.check().level()).isEqualTo(GenCheckResultDto.WARN);
         assertThat(r.check().needsRegeneration()).isFalse();
-        assertThat(r.check().detail()).contains("AI 단독 풀이(gpt-6-luna)가 숨은 결함을 잡았어요", "Q3(AI 답 21080, 정답 21080)", "Q4(AI 답 2000, 정답 2000)")
+        assertThat(r.check().detail()).contains("AI 단독 풀이(gpt-6-luna)가 숨은 결함을 잡았어요", "Q3(AI 답 21080, 정답 21080)")
                 .contains("AI 가 단서로 썼을 만한 자료 문장: " + BizFixtures.EVIDENCE).doesNotContain("다시 설계 지시");
         assertThat(r.answers()).containsExactly("1", "2", "21080", "2000");
         assertThat(r.inputTokens()).isEqualTo(3000);
@@ -157,7 +157,7 @@ class BizSoloSolveServiceTest {
         var r = service().run(withConclusionQuestion());
 
         assertThat(r.check().needsRegeneration()).isFalse();
-        assertThat(r.check().detail()).contains("함정 문항 3개를 모두 맞힘").contains("Q1(AI 답 2, 정답 2)");
+        assertThat(r.check().detail()).contains("함정 문항 2개를 모두 맞힘").contains("Q1(AI 답 2, 정답 2)");
     }
 
     @Test
@@ -167,8 +167,9 @@ class BizSoloSolveServiceTest {
         var r = service().run(BizFixtures.good("biz-solo"));
 
         assertThat(r.check().needsRegeneration()).isFalse();
-        assertThat(BizSoloSolveService.trapQuestions(BizFixtures.good("biz-solo"))).containsExactly(2, 3);
-        assertThat(BizSoloSolveService.trapQuestions(withConclusionQuestion())).containsExactly(0, 2, 3);
+        // 12차: 숨은 결함 caughtBy("Q3, 결론")만 함정 문항이다. 단답형 Q4 는 함정 문항이 아니다
+        assertThat(BizSoloSolveService.trapQuestions(BizFixtures.good("biz-solo"))).containsExactly(2);
+        assertThat(BizSoloSolveService.trapQuestions(withConclusionQuestion())).containsExactly(0, 2);
     }
 
     @Test
@@ -197,7 +198,7 @@ class BizSoloSolveServiceTest {
         var r = service().run(BizFixtures.good("biz-solo"));
 
         assertThat(r.check().needsRegeneration()).isFalse();
-        assertThat(r.check().detail()).contains("Q3(AI 답 21080, 정답 21080)", "Q4(AI 답 2000, 정답 2000)");
+        assertThat(r.check().detail()).contains("Q3(AI 답 21080, 정답 21080)");
         assertThat(r.answers()).containsExactly("1", "2", "21080", "2000");
     }
 

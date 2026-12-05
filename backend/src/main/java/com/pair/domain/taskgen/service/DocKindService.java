@@ -267,6 +267,10 @@ public final class DocKindService {
         String company = cast.company();
         if (kind == null || pages == null || pages.isEmpty()) return pages;
         pages = DocDateFixService.withYear(pages, cast.date(path) != null && cast.date(path).length() >= 4 ? cast.date(path).substring(0, 4) : DEFAULT_YEAR);
+        Map<String, String> headMeta = PdfMarkdownService.parse(pages).meta();
+        String headDate = headMeta.get("작성일") != null ? headMeta.get("작성일") : headMeta.get("보낸 날짜");
+        // 12차: 작성일보다 90일 넘게 뒤인 본문 날짜(연도 넘김 2027-03 등)는 작성일 가까이로 당긴다
+        pages = DocDateFixService.pullFarDates(pages, cast.date(path) != null ? cast.date(path) : headDate);
         Map<String, String> meta = new LinkedHashMap<>(PdfMarkdownService.parse(pages).meta());
         String year = DEFAULT_YEAR;
         for (String v : meta.values()) {
@@ -318,6 +322,7 @@ public final class DocKindService {
         String key = kind.equals("메일") ? "보낸 날짜" : "작성일";
         String old = meta.get(key);
         if (old == null) return pages;
+        pages = DocDateFixService.pullFarDates(pages, old);
         String fixed = DocDateFixService.reconcile(old, pages);
         if (fixed.equals(old)) return DocDateFixService.shiftDeadlines(pages, old);
         meta.put(key, fixed);

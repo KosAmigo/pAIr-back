@@ -221,6 +221,7 @@ final class TaskWritingService {
         if (check.equals(DocKindService.CHECK)) return "문서마다 첫 쪽 맨 앞에 머리 정보 줄(문서 종류, 문서번호, 작성일, 작성 부서 …)을 쓰고, 문서 종류 틀의 ## 소제목(번호 붙임)을 그대로 따른다. 소제목 아래는 그 소제목의 실제 내용만 쓴다.";
         if (check.equals(BizCheckService.SHAPE)) return "문서 종류별 분량 상한(공문 4000자·번호 줄 12개, 메일 3500자, 정산·대조서 5500자, 보고서·회의록 6000자)을 넘기지 않고 넘치는 줄은 줄인다. 회의록 발언은 한 줄 2~3문장 200자 이내로 주제가 바뀌면 줄을 나눈다. 한 문단은 300자 이내 한 주제로 나눈다. 문장을 \"이름 직급이 …\"로 시작하지 말고 사실·수치를 주어로 쓰며 표의 기한을 행마다 다르게 쓴다. 같은 문장 시작(날짜·이름으로 시작하는 줄)을 되풀이하지 말고 날짜·담당·내용 표로 쓴다. 공문은 소제목 없이 1. 2. 번호 문단과 가. 나. 하위 항목으로, 회의록 논의 내용은 줄마다 **굵은 발언자**로만 시작하고 날짜는 쓰지 않는다.";
         if (check.equals(CIRCULAR_CHECK)) return "'안건으로 다뤘다·범위에 포함됐다·항목으로 구성됐다' 꼴로 항목 이름만 되풀이하지 않는다. 모든 사실을 구체적 사건(날짜, 사람, 숫자, 무엇을 했는지) 안에 넣어 쓴다.";
+        if (check.equals(NEEDED_LIST_CHECK)) return "필요한 문서의 문장은 '~작성함·~계획·~일정으로 둠·~제안함·~올렸습니다·~대조 항목' 같은 업무 나열로 끝내지 말고, 실제로 일어난 일(날짜, 사람, 숫자, 결과)을 사건 줄로 쓴다. 표의 상태 칸에는 '대조', '확인' 같은 동작 이름이 아니라 결과를 적는다.";
         if (check.equals(TaskPipelineService.DUPLICATE_CHECK)) return "같은 문장은 한 번만 쓴다. 각 사실은 가장 자연스러운 한 곳에 둔다.";
         if (check.equals(TaskPipelineService.HAN_CHECK)) return "한자(漢字)와 중국어 글자 없이 한글로만 쓴다.";
         if (check.equals(TaskPipelineService.FACTS_CHECK)) return "사실 목록의 문장을 하나도 빼지 말고 그대로 넣는다.";
@@ -633,7 +634,11 @@ final class TaskWritingService {
             + "|(것으로|기로|로)\\s*(협의|합의|정)(함|했|하였|했습니다)[.]?$|의견을\\s*모음[.]?$"
             + "|(업무|전달|연락|검토)\\s*(연락|내용)?(입니다|임)[.]?$"
             + "|[을를]\\s*[가-힣 ,]{0,40}?(적었|담았|두었|남겼|넘겼)(습니다|음)[.]?$"
-            + "|(담당|일정)(으로|에)\\s*(놓|올|정)(함|았|기로)");
+            + "|(담당|일정)(으로|에)\\s*(놓|올|정)(함|았|기로)"
+            // 12차: "~작성함, ~계획, ~일정으로 둠, ~제안함, ~배치함, ~올렸습니다, ~대조 항목, ~확인 업무" 끝말과, 표 상태 칸이 동작 이름뿐인 행("… 대조", "… 확인")
+            + "|(작성|제출|검토|확인|배치)함[.]?$|(계획|예정)[.]?$|(일정|담당)으로\\s*(둠|두고|배치함)|제안함[.]?$"
+            + "|(올렸|나눴|두었|담았|적었)습니다[.]?$|(대조|확인)\\s*(항목|업무)(이다|입니다|임)?[.]?$"
+            + "|[가-힣]\\s(대조|확인|검토|편입|반영|작성|접수|정리)(\\s*중)?[.]?$");
     /**
      * 사람이 무엇을 누구에게 넘기거나 확인했다는 것만 적은 문장("정다은 주임이 현장 의견 항목을 확인함", "…를 오수진 팀장에게 전달함").
      * 값·결과 없이 업무 경로만 말해 사실 몇 개를 쪽수로 부풀린다(2026-12-02 백업 library-route-schedule 보고서)
@@ -681,8 +686,42 @@ final class TaskWritingService {
     static List<String> circularHits(String documentText) {
         List<String> all = circularSentences(documentText);
         // 날짜와 문서번호를 지운 뒤에도 숫자(금액, 건수, 비율)가 있어야 사건이다. 날짜만 앞에 붙인 나열은 센다(10차)
-        List<String> hits = all.stream().filter(s -> !BizNumbersService.maskDates(s).matches("(?s).*\\d.*") && (CIRCULAR.matcher(s).find() || ROUTING.matcher(s).find() || distinctNouns(s) >= 2)).toList();
+        // 12차: 같은 날짜가 8번 넘게 나오는 문서에서는 그 날짜만 앞에 붙고 숫자가 없는 문장도 나열로 센다
+        java.util.Set<String> repeatedDate = overusedDates(all);
+        List<String> hits = all.stream().filter(s -> !BizNumbersService.maskDates(s).matches("(?s).*\\d.*")
+                && (CIRCULAR.matcher(s).find() || ROUTING.matcher(s).find() || distinctNouns(s) >= 2 || hasAny(s, repeatedDate))).toList();
         return hits.size() >= CIRCULAR_MIN && hits.size() * 100 >= all.size() * CIRCULAR_RATIO_PERCENT ? hits : List.of();
+    }
+
+    /** 문장들 중 REPEAT_DATE_LIMIT 개를 넘는 문장에 나온 날짜 */
+    private static java.util.Set<String> overusedDates(List<String> sentences) {
+        java.util.Map<String, Integer> count = new java.util.HashMap<>();
+        for (String s : sentences) {
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            var m = ISO_DATE.matcher(s);
+            while (m.find()) if (seen.add(m.group())) count.merge(m.group(), 1, Integer::sum);
+        }
+        java.util.Set<String> out = new java.util.HashSet<>();
+        count.forEach((d, n) -> { if (n > REPEAT_DATE_LIMIT) out.add(d); });
+        return out;
+    }
+
+    private static boolean hasAny(String s, java.util.Set<String> dates) {
+        return dates.stream().anyMatch(s::contains);
+    }
+
+    /** 필요한 문서에서 나열 문장이 이 비율(%)을 넘으면 다시 쓴 뒤에도 실패(12차 보고서: 직접 읽어 70% 넘는 문서가 12개 중 7개) */
+    static final int NEEDED_LIST_FAIL_PERCENT = 25;
+    static final String NEEDED_LIST_CHECK = "필요한 문서가 계획·확인 업무 나열이 아님";
+
+    /** 필요한 문서 하나의 나열 문장 비율(%)이 25%를 넘으면 그 문장들(사실 문장 free 제외 뒤). 아니면 빈 목록 */
+    static List<String> neededListHits(String documentText, java.util.function.Predicate<String> isFact) {
+        List<String> all = circularSentences(documentText);
+        if (all.isEmpty()) return List.of();
+        java.util.Set<String> repeatedDate = overusedDates(all);
+        List<String> hits = all.stream().filter(s -> !isFact.test(s) && !BizNumbersService.maskDates(s).matches("(?s).*\\d.*")
+                && (CIRCULAR.matcher(s).find() || ROUTING.matcher(s).find() || distinctNouns(s) >= 2 || hasAny(s, repeatedDate))).toList();
+        return hits.size() >= CIRCULAR_MIN && hits.size() * 100 > all.size() * NEEDED_LIST_FAIL_PERCENT ? hits : List.of();
     }
 
     private static final Pattern EMPTY_LIST_LINE = Pattern.compile("(?m)^[ \\t]*(?:[-*]|\\d+\\.)[ \\t]*$");
@@ -700,19 +739,27 @@ final class TaskWritingService {
     }
 
     /** 요구사항 문장에 쓰면 함정이 있다고 알리는 말 */
-    private static final Pattern REQUIREMENT_META = Pattern.compile("함정|주의할 부분|주의해야 할 부분|주의할 점");
+    private static final Pattern REQUIREMENT_META = Pattern.compile("함정|주의할 부분|주의해야 할 부분|주의할 점|혼동하기 쉬운|주의할");
     static final String PLAIN_REQUIREMENT = "자료에 적힌 기준에 따라 값을 계산하고 정리하세요.";
+    private static final Pattern REQUIREMENT_NUMBER = Pattern.compile("^\\s*\\d+\\s*[.)]\\s*");
 
     /** 요구사항에 "함정", "주의할 부분" 같은 말이 든 줄은 일반 지시로 바꾼다(답 노출 관문이 같은 문구를 과제마다 다르게 판정했다: 11차 391 통과, 400 실패) */
     static List<String> plainRequirements(List<String> requirements) {
         if (requirements == null) return List.of();
         List<String> out = new ArrayList<>();
+        boolean numbered = false, changed = false;
         for (String r : requirements) {
+            if (r != null && REQUIREMENT_NUMBER.matcher(r).find()) numbered = true;
             if (r == null || !REQUIREMENT_META.matcher(r).find()) { out.add(r); continue; }
+            changed = true;
             String plain = PLAIN_REQUIREMENT;
-            if (!out.contains(plain)) out.add(plain);
+            if (out.stream().noneMatch(o -> o != null && o.endsWith(plain))) out.add(plain);
         }
-        return out;
+        // 12차: 목록에 번호가 있는데 일반 문구가 번호 없이 끼거나 줄이 빠지면 1부터 다시 매긴다
+        if (!numbered || !changed) return out;
+        List<String> renumbered = new ArrayList<>();
+        for (String r : out) renumbered.add((renumbered.size() + 1) + ". " + (r == null ? "" : REQUIREMENT_NUMBER.matcher(r).replaceFirst("")));
+        return renumbered;
     }
 
     private static int distinctNouns(String s) {
