@@ -33,6 +33,12 @@ final class DocDateFixService {
     private static final Pattern STATUS_HEADER = Pattern.compile("상태|진행|현황|결과");
     /** 과거형으로 끝나는 문장("…진행함", "…접수했다", "…살펴봄", "…마쳤습니다"). 앞날 말이 든 문장은 뺀다 */
     private static final Pattern PAST_END = Pattern.compile("(했다|했습니다|하였다|였다|었다|았다|됐다|되었다|함|됨|마침|받음|살펴봄|해 봄|둠|겼음|냄|져옴|쳤습니다|었습니다|았습니다|였습니다|겼습니다)[.]?$");
+    /** 12차: "08-31까지 접수된 20건", "09-11까지 반영한 이수율"처럼 이미 끝난 일을 꾸미는 말. 이런 줄의 "까지" 날짜는 기한이 아니라 지난 사건일이다 */
+    private static final Pattern PAST_MOD = Pattern.compile("(접수된|접수한|반영한|반영된|집계한|집계된|들어온|마친|받은|제출된|완료된)\\s");
+    /** 12차: 보고서 건의, 계획 표의 앞날 행 끝말("~일정으로 둠", "~계획", "~제안함", "~예정") */
+    private static final Pattern PLAN_ROW_END = Pattern.compile("(일정|계획|예정|제안함|건의함|제안|둠|배치함)[.]?$");
+    /** 12차: 작성일에서 이만큼(일) 넘게 벗어난 날짜는 오류로 보고 작성일 가까이로 당긴다 */
+    static final int FAR_DAYS = 90;
     /** 기한이 아닌 쓰임의 "마감": 마감본, 마감값, 마감 자료 같은 명사 */
     private static final Pattern CLOSED_NOUN = Pattern.compile("마감\\s?(본|값|분|자료|대장|표|내역|실적|수치|결과|월|액)");
     /** "N부터 M까지" 기간 범위(앞날 말이 아니라 대상 기간) */
@@ -118,15 +124,16 @@ final class DocDateFixService {
                     continue;
                 }
                 header = List.of();
-                boolean isDeadline = isDeadlineText(line);
+                boolean pastMod = PAST_MOD.matcher(line).find();
+                boolean isDeadline = isDeadlineText(line) && !pastMod;
                 for (String iso : dates(line)) {
                     latestAny = max(latestAny, iso);
                     if (isDeadline) deadline = min(deadline, iso);
                     else event = min(event, iso);
                 }
-                if (!isDeadline && !PLAN_WORD.matcher(line).find()) {
+                if (pastMod || (!isDeadline && !PLAN_WORD.matcher(line).find())) {
                     for (String sentence : line.split("(?<=[.!?])\\s+")) {
-                        if (!PAST_END.matcher(sentence.strip()).find()) continue;
+                        if (!PAST_END.matcher(sentence.strip()).find() && !(pastMod && PAST_MOD.matcher(sentence).find())) continue;
                         for (String iso : dates(sentence)) latestPast = max(latestPast, iso);
                     }
                 }
@@ -206,7 +213,8 @@ final class DocDateFixService {
      * 작성일 이후여야 하는 기한이 작성일과 같거나 앞서면(사건 날짜가 작성일을 위로 밀어 올려 기한이 졌을 때) 기한 날짜들을 같은 간격으로 뒤로 민다.
      * 기한 칸의 표 날짜와 "까지", "기한" 말이 붙은 날짜만 옮기고 다른 날짜는 그대로 둔다. 11차: 회의록 결정, 후속 조치 기한이 회의 일시보다 앞
      */
-    static List<String> shiftDeadlines(List<String> pages, String date) {
+    static List<String> shiftDeadlines(List<String> pagesIn, String date) {
+        List<String> pages = shiftPlanRows(pagesIn, date);
         if (pages == null || date == null || !ISO.matcher(date).matches()) return pages;
         String earliest = bounds(pages).earliestDeadline();
         if (earliest == null || earliest.compareTo(date) > 0) return pages;
@@ -285,6 +293,138 @@ final class DocDateFixService {
             out.add(head + ISO.matcher(text).replaceAll(r -> r.group(1).equals(old) ? year + "-" + r.group(2) + "-" + r.group(3) : r.group()));
         }
         return out;
+    }
+
+    /**
+     * 12차 421: 작성일 11-20인데 조치 기한이 2027-03-02~05. 작성일(anchor)보다 FAR_DAYS(90일) 넘게 뒤인 본문 날짜는 오류로 보고
+     * 작성일 다음 평일부터 같은 간격으로 당긴다. 앞선 날짜(지난 기록)는 건드리지 않는다. 바뀐 것이 없으면 같은 목록
+     */
+    static List<String> pullFarDates(List<String> pages, String anchor) {
+        if (pages == null || anchor == null || !ISO.matcher(anchor).matches()) return pages;
+        LocalDate base = LocalDate.parse(anchor);
+        LocalDate limit = base.plusDays(FAR_DAYS);
+        LocalDate[] first = new LocalDate[1];
+        mapDeadlineText(pages, text -> {
+            Matcher m = ISO.matcher(text);
+            while (m.find()) {
+                LocalDate d = LocalDate.parse(m.group());
+                if (d.isAfter(limit) && (first[0] == null || d.isBefore(first[0]))) first[0] = d;
+            }
+            return text;
+        });
+        if (first[0] == null) return pages;
+        long gap = java.time.temporal.ChronoUnit.DAYS.between(first[0], weekdayAfter(base.plusDays(1)));
+        return mapDeadlineText(pages, text -> ISO.matcher(text).replaceAll(r -> {
+            LocalDate d = LocalDate.parse(r.group());
+            return d.isAfter(limit) ? d.plusDays(gap).toString() : r.group();
+        }));
+    }
+
+    /**
+     * 기한 칸(머리글이 기한 말인 표 칸)과 기한 줄의 글에만 fn 을 적용한다. 머리 정보 블록, 사건 날짜(기한이 아닌 칸·줄)는 건드리지 않는다.
+     * 지난 사건이 작성일보다 뒤인 문서(작성일을 본문에 맞추는 경우)와 헷갈리지 않게 기한만 본다
+     */
+    private static List<String> mapDeadlineText(List<String> pages, java.util.function.UnaryOperator<String> fn) {
+        List<String> out = new ArrayList<>();
+        boolean first = true;
+        List<String> header = List.of();
+        for (String page : pages) {
+            StringBuilder sb = new StringBuilder();
+            String[] lines = (page == null ? "" : page).split("\n", -1);
+            boolean inHead = first;
+            for (int i = 0; i < lines.length; i++) {
+                String line = lines[i];
+                if (i > 0) sb.append('\n');
+                if (inHead) {
+                    if (line.isBlank()) inHead = false;
+                    sb.append(line);
+                    continue;
+                }
+                String t = line.strip();
+                if (t.startsWith("|")) {
+                    if (t.matches("\\|[\\s:|-]+\\|?")) { sb.append(line); continue; }
+                    List<String> cells = cells(t);
+                    if (header.isEmpty()) { header = cells; sb.append(line); continue; }
+                    List<String> fixed = new ArrayList<>();
+                    for (int c = 0; c < cells.size(); c++) fixed.add(c < header.size() && isDeadlineText(header.get(c)) ? fn.apply(cells.get(c)) : cells.get(c));
+                    sb.append("| ").append(String.join(" | ", fixed)).append(" |");
+                    continue;
+                }
+                header = List.of();
+                sb.append(isDeadlineText(line) && !PAST_MOD.matcher(line).find() ? fn.apply(line) : line);
+            }
+            first = false;
+            out.add(sb.toString());
+        }
+        return out;
+    }
+
+    /**
+     * 12차 423, 422, 426: 보고서 "건의", 계획 표의 행("…일정으로 둠", "…계획", "…제안함", "…예정")은 앞날 일인데 날짜가 작성일(date)과 같거나 앞서면
+     * 그 행들의 날짜를 같은 간격으로 작성일 다음 평일 뒤로 민다. 상태 칸이 "완료, 확인" 같은 끝난 행과 다른 표의 날짜는 그대로 둔다. 바뀐 것이 없으면 같은 목록
+     */
+    static List<String> shiftPlanRows(List<String> pages, String date) {
+        if (pages == null || date == null || !ISO.matcher(date).matches()) return pages;
+        String earliest = null;
+        boolean first = true;
+        List<String> header = List.of();
+        for (String page : pages) {
+            String text = page == null ? "" : page;
+            if (first) {
+                String[] parts = text.split("\\R\\s*\\R", 2);
+                text = parts.length < 2 ? "" : parts[1];
+                first = false;
+            }
+            for (String line : text.split("\\R")) {
+                String t = line.strip();
+                if (!t.startsWith("|")) { header = List.of(); continue; }
+                if (t.matches("\\|[\\s:|-]+\\|?")) continue;
+                List<String> cells = cells(t);
+                if (header.isEmpty()) { header = cells; continue; }
+                if (!isPlanRow(header, cells)) continue;
+                for (String iso : dates(String.join(" ", cells))) earliest = min(earliest, iso);
+            }
+        }
+        if (earliest == null || earliest.compareTo(date) > 0) return pages;
+        long days = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(earliest), weekdayAfter(LocalDate.parse(date).plusDays(1)));
+        List<String> out = new ArrayList<>();
+        first = true;
+        header = List.of();
+        for (String page : pages) {
+            StringBuilder sb = new StringBuilder();
+            String[] lines = (page == null ? "" : page).split("\n", -1);
+            boolean inHead = first;
+            for (int i = 0; i < lines.length; i++) {
+                String line = lines[i];
+                if (i > 0) sb.append('\n');
+                if (inHead) {
+                    if (line.isBlank()) inHead = false;
+                    sb.append(line);
+                    continue;
+                }
+                String t = line.strip();
+                if (!t.startsWith("|")) { header = List.of(); sb.append(line); continue; }
+                if (t.matches("\\|[\\s:|-]+\\|?")) { sb.append(line); continue; }
+                List<String> cells = cells(t);
+                if (header.isEmpty()) { header = cells; sb.append(line); continue; }
+                if (!isPlanRow(header, cells)) { sb.append(line); continue; }
+                List<String> fixed = new ArrayList<>();
+                for (String c : cells) fixed.add(shiftDates(c, days, false));
+                sb.append("| ").append(String.join(" | ", fixed)).append(" |");
+            }
+            first = false;
+            out.add(sb.toString());
+        }
+        return out;
+    }
+
+    /** 끝난 일 행이 아니고, 한 칸이라도 앞날 끝말(일정, 계획, 제안함, 예정 …)로 끝나는 행 */
+    private static boolean isPlanRow(List<String> header, List<String> cells) {
+        for (int c = 0; c < cells.size() && c < header.size(); c++) {
+            if (STATUS_HEADER.matcher(header.get(c)).find() && FINISHED_ROW.matcher(cells.get(c)).find()) return false;
+        }
+        for (String cell : cells) if (PLAN_ROW_END.matcher(cell.strip()).find()) return true;
+        return false;
     }
 
     /** d 이전(d 포함) 가장 가까운 평일. floor 보다 앞서게 되면 d 그대로 */

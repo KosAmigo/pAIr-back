@@ -82,20 +82,29 @@ final class BizPairService {
     /** 객관식 오답 보기 값이 설명되는 값: 함정 값, 다른 문항의 정답, 자료 속 수, 자료 수 둘의 합·차·곱·몫, CSV 열 합계 */
     private static List<Double> explained(BizDraftDto d, BizTableService tables) {
         List<Double> base = new ArrayList<>(docNumbers(d));
+        // 열 합계에서 한 행 값을 뺀 수(12차 425: 예정인원 합 70에서 한 모임 14명을 뺀 56명 x 단가 1500 = 84000)
+        List<Double> sumMinusCell = new ArrayList<>();
         for (var rows : tables.all().values()) {
             if (rows.isEmpty()) continue;
             int cols = rows.getFirst().size();
             double[] sum = new double[cols];
+            List<List<Double>> cells = new ArrayList<>();
+            for (int c = 0; c < cols; c++) cells.add(new ArrayList<>());
             for (var row : rows.subList(1, rows.size())) {
                 for (int c = 0; c < cols && c < row.size(); c++) {
                     Double v = BizTableService.num(row.get(c));
                     if (v != null) {
                         base.add(v);
                         sum[c] += v;
+                        cells.get(c).add(v);
                     }
                 }
             }
-            for (double s : sum) if (s != 0) base.add(s);
+            for (int c = 0; c < cols; c++) {
+                if (sum[c] == 0) continue;
+                base.add(sum[c]);
+                for (double v : cells.get(c)) if (sum[c] - v > 0) sumMinusCell.add(sum[c] - v);
+            }
         }
         for (var q : d.questions()) {
             Double v = correctValue(q);
@@ -111,6 +120,7 @@ final class BizPairService {
                 all.add(x * y);
                 if (y != 0) all.add(x / y);
             }
+            for (double diff : sumMinusCell) all.add(x * diff);
         }
         return all;
     }
