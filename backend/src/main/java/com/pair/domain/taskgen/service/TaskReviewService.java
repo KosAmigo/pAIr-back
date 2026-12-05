@@ -196,7 +196,7 @@ final class TaskReviewService {
         for (var v : vs) {
             if (!sb.isEmpty()) sb.append(" / ");
             sb.append(v.item()).append(" [").append(v.location()).append("] ").append(v.quote()).append(" → ").append(v.fix());
-            if (v.stage() != null && v.stage().strip().toUpperCase().matches("WRITING|BLUEPRINT|ANSWER|QUESTIONS|CODE")) sb.append(" [단계:").append(v.stage().strip().toUpperCase()).append(']');
+            if (v.stage() != null && v.stage().strip().toUpperCase().matches("WRITING|BLUEPRINT|ANSWER|QUESTIONS|CODE|CASES")) sb.append(" [단계:").append(v.stage().strip().toUpperCase()).append(']');
         }
         return sb.toString();
     }

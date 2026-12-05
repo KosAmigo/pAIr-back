@@ -369,8 +369,17 @@ final class OutputQualityService {
         while (numeral.find()) if (!bad.contains(numeral.group())) bad.add(numeral.group());
         for (String cell : labelCells(text)) if (!bad.contains(cell)) bad.add(cell);
         for (String id : nativeNumeralIds(text)) if (!bad.contains(id)) bad.add(id);
+        Matcher one = ONE_LETTER_NAME.matcher(text == null ? "" : text);
+        while (one.find()) {
+            String found = one.group().strip();
+            if (!bad.contains(found)) bad.add(found);
+        }
         return bad;
     }
+
+    /** 13차 welfare: "가 제안, 나 제안", "선택 결과 나"처럼 한 글자 가나다를 이름 대신 쓴 꼴. 뒤에 한글이 붙으면(나는, 다음) 낱말이라 걸리지 않는다 */
+    private static final Pattern ONE_LETTER_NAME = Pattern.compile(
+            "(?<![가-힣])[가나다]\\s+(?:제안|안건|방안|옵션|후보|플랜|팀)[은는이가을를의도과와]?(?![가-힣])|(?<![가-힣])(?:제안|결과|선택|후보|플랜)\\s+[가나다](?![가-힣])");
 
     /** 고유어 수사(열, 아홉, 마흔둘)이거나 '열하나'꼴: 낱말 전체가 이것이고 뒤에 조사 하나만 붙을 수 있다. 하나~넷은 일반 낱말("하나를 골라")이라 단독으로는 뺀다 */
     private static final Pattern NATIVE_NUM = Pattern.compile("((?:열|스물|서른|마흔|쉰|예순|일흔|여든|아흔)(?:하나|둘|셋|넷|다섯|여섯|일곱|여덟|아홉)?|다섯|여섯|일곱|여덟|아홉)[은는이가을를의도과와]?");
@@ -535,7 +544,7 @@ final class OutputQualityService {
     }
 
     /**
-     * 경고만: 명령이 ID 값(OutputIdService 가 R-2031 꼴 번호로 채우는 인자)을 받는데 업무 자료에 같은 꼴(접두어-숫자)의 ID 가 하나도 없으면, 응시자가 자료의 기록과 명령의 대상을 이을 수 없다
+     * 13차 검토부터 실패(글 단계에서 고침, 자료 ID 꼴이 명령과 달라 경고가 되풀이됨): 명령이 ID 값(OutputIdService 가 R-2031 꼴 번호로 채우는 인자)을 받는데 업무 자료에 같은 꼴(접두어-숫자)의 ID 가 하나도 없으면, 응시자가 자료의 기록과 명령의 대상을 이을 수 없다
      * (6차 검토 purchase-refund-desk: 자료는 이름으로, 명령은 ORD-꼴로 어긋남). 명령에 ID 값이 없으면 통과
      */
     static GenCheckResultDto idShape(CommandListDto list, List<String> api, List<OutputCaseDto> cases, String artifactText) {
@@ -552,7 +561,7 @@ final class OutputQualityService {
             if (prefixes.contains(a.group(1))) return new GenCheckResultDto(ID_SHAPE_CHECK, true, "업무 자료에 명령과 같은 꼴의 ID 가 있습니다.", GenCheckResultDto.WARN);
         }
         return new GenCheckResultDto(ID_SHAPE_CHECK, false, "명령은 " + prefixes.stream().map(p -> p + "-NNNN").toList() + " 꼴 ID 를 받는데 업무 자료에는 그 꼴의 ID 가 없습니다(이름이나 다른 꼴로 적혀 응시자가 기록과 명령의 대상을 잇지 못함). "
-                + "자료의 기록이 가리키는 대상을 같은 꼴의 ID 로 적게 하세요", GenCheckResultDto.WARN);
+                + "자료의 기록이 가리키는 대상을 같은 꼴의 ID 로 적게 하세요").withStages("WRITING");
     }
 
     // ---- 정답이 시작 코드를 갈아엎는 정도 ----

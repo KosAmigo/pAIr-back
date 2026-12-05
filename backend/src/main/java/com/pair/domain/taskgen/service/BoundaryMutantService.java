@@ -62,6 +62,10 @@ final class BoundaryMutantService {
      * 시각 호출(LocalTime.of)은 분 단위로 본다
      */
     static String rangeHint(Mutant m) {
+        if (isWeekendSkip(m)) {
+            return "이 변형은 날짜를 하루 옮기는 줄을 주말은 건너뛰는(다음 영업일) 규칙으로 바꿨습니다. 금요일이나 토요일에 걸리는 입력(예: 금요일 저녁 접수)을 쓰는 필수 사례가 있어야 죽습니다. "
+                    + "월요일부터 목요일 입력만 있으면 원래 코드와 변형이 같은 결과를 냅니다. 자료가 그 요일의 결과를 말하는 값을 쓰세요.";
+        }
         Matcher bt = TIME_CALL.matcher(m.before()), at = TIME_CALL.matcher(m.after());
         if (bt.find() && at.find()) {
             String b = bt.group(1) + ":" + String.format("%02d", Integer.parseInt(bt.group(2))), a = at.group(1) + ":" + String.format("%02d", Integer.parseInt(at.group(2)));
@@ -78,6 +82,30 @@ final class BoundaryMutantService {
             }
         }
         return null;
+    }
+
+    private static final String WEEKEND_MARK = "getDayOfWeek().getValue()";
+    private static final Pattern WEEKDAY_WORDS = Pattern.compile("금요일|토요일|일요일|주말|영업일");
+    private static final Pattern PLUS_ONE_DAY = Pattern.compile("([A-Za-z_]\\w*(?:\\([^()]*\\))?(?:\\.[A-Za-z_]\\w*(?:\\([^()]*\\))?)*)\\.plusDays\\(1\\)");
+
+    static boolean isWeekendSkip(Mutant m) {
+        return m.after().contains(WEEKEND_MARK) && !m.before().contains(WEEKEND_MARK);
+    }
+
+    /**
+     * 13차 검토 souvenir: 날짜를 하루 옮기는 새 줄(`x.plusDays(1)`)을 금요일에는 3일, 토요일에는 2일 옮기는 줄(다음 영업일)로 바꾼 변형.
+     * 자료에 요일 말(금요일, 주말, 영업일)이 있을 때만 만든다(자료가 말하지 않은 요일은 사례에 쓸 수 없다)
+     */
+    private static void weekendSkips(FileDraft f, String[] lines, int i, String text, List<Mutant> out) {
+        if (!WEEKDAY_WORDS.matcher(text == null ? "" : text).find()) return;
+        String line = lines[i];
+        Matcher p = PLUS_ONE_DAY.matcher(line);
+        while (p.find()) {
+            String x = p.group(1);
+            String dow = x + "." + WEEKEND_MARK;
+            String replaced = x + ".plusDays(" + dow + " == 5 ? 3 : " + dow + " == 6 ? 2 : 1)";
+            out.add(replaced(f, lines, i, line.substring(0, p.start()) + replaced + line.substring(p.end())));
+        }
     }
 
     private static String rangeSentence(String lo, String hi) {
@@ -113,7 +141,7 @@ final class BoundaryMutantService {
         boolean boundaryWords = BOUNDARY_WORDS.matcher(text == null ? "" : text).find();
         Set<String> mentioned = OutputQualityService.numbers(text);
         Set<String> mentionedTimes = times(text);
-        List<Mutant> operators = new ArrayList<>(), constants = new ArrayList<>();
+        List<Mutant> operators = new ArrayList<>(), constants = new ArrayList<>(), weekends = new ArrayList<>();
         for (FileDraft f : nz(solution)) {
             if (f == null || f.path() == null || f.content() == null || !f.path().endsWith(".java")) continue;
             Set<String> before = startLines(start, f.path());
@@ -124,10 +152,12 @@ final class BoundaryMutantService {
                 boolean hasCompare = hasComparison(line);
                 if (boundaryWords) operators(f, lines, i, operators);
                 if (hasCompare) constants(f, lines, i, mentioned, mentionedTimes, constants);
+                weekendSkips(f, lines, i, text, weekends);
             }
         }
         List<Mutant> out = new ArrayList<>(operators);
         out.addAll(constants);
+        out.addAll(weekends);
         return out.size() > MAX_MUTANTS ? out.subList(0, MAX_MUTANTS) : out;
     }
 
