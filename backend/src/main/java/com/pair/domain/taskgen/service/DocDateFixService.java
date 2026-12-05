@@ -31,12 +31,19 @@ final class DocDateFixService {
      * 기한이 사건일이 되어 작성일이 기한 뒤에 남는다(11차 391, 399, 400, 401)
      */
     private static final Pattern STATUS_HEADER = Pattern.compile("상태|진행|현황|결과");
+    /** 14차: 상태 칸에 끝난 일과 앞날이 함께 있는 값("협의 완료, 인쇄물 전달 예정")은 아직 끝나지 않은 행이다 */
+    private static final Pattern STILL_OPEN = Pattern.compile("예정|계획|준비|\\s중(?:[.,\\s]|$)");
+
+    private static boolean finishedStatus(String cell) {
+        return FINISHED_ROW.matcher(cell).find() && !STILL_OPEN.matcher(cell).find();
+    }
     /** 과거형으로 끝나는 문장("…진행함", "…접수했다", "…살펴봄", "…마쳤습니다"). 앞날 말이 든 문장은 뺀다 */
     private static final Pattern PAST_END = Pattern.compile("(했다|했습니다|하였다|였다|었다|았다|됐다|되었다|함|됨|마침|받음|살펴봄|해 봄|둠|겼음|냄|져옴|쳤습니다|었습니다|았습니다|였습니다|겼습니다)[.]?$");
     /** 12차: "08-31까지 접수된 20건", "09-11까지 반영한 이수율"처럼 이미 끝난 일을 꾸미는 말. 이런 줄의 "까지" 날짜는 기한이 아니라 지난 사건일이다 */
     private static final Pattern PAST_MOD = Pattern.compile("(접수된|접수한|반영한|반영된|집계한|집계된|들어온|마친|받은|제출된|완료된)\\s");
     /** 12차: 보고서 건의, 계획 표의 앞날 행 끝말("~일정으로 둠", "~계획", "~제안함", "~예정") */
-    private static final Pattern PLAN_ROW_END = Pattern.compile("(일정|계획|예정|제안함|건의함|제안|둠|배치함)[.]?$");
+    // 14차: "…검토하는 안", "…살펴보는 안" 끝말도 앞날 행이다(459 건의 표 머리글이 "날짜"라 날짜 머리글 규칙에도 안 걸려 4행이 작성일 10-16 앞에 남았다)
+    private static final Pattern PLAN_ROW_END = Pattern.compile("(일정|계획|예정|제안함|건의함|제안|둠|배치함)[.]?$|[는할]\\s*안[.]?$");
     /** 12차: 작성일에서 이만큼(일) 넘게 벗어난 날짜는 오류로 보고 작성일 가까이로 당긴다 */
     static final int FAR_DAYS = 90;
     /** 기한이 아닌 쓰임의 "마감": 마감본, 마감값, 마감 자료 같은 명사 */
@@ -108,7 +115,7 @@ final class DocDateFixService {
                     // 기한 칸의 날짜는 기한이다. 단 줄이 이미 끝난 일("…완료")이면 그 날짜는 사건일이다. 기한 칸이 아닌 날짜 칸도 사건일이다(10차)
                     boolean finished = false;
                     for (int c = 0; c < cells.size() && c < header.size(); c++) {
-                        if (STATUS_HEADER.matcher(header.get(c)).find() && FINISHED_ROW.matcher(cells.get(c)).find()) finished = true;
+                        if (STATUS_HEADER.matcher(header.get(c)).find() && finishedStatus(cells.get(c))) finished = true;
                     }
                     for (int c = 0; c < cells.size(); c++) {
                         boolean deadlineCell = c < header.size() && isDeadlineText(header.get(c));
@@ -241,7 +248,7 @@ final class DocDateFixService {
                     if (header.isEmpty()) { header = cells; sb.append(line); continue; }
                     boolean finished = false;
                     for (int c = 0; c < cells.size() && c < header.size(); c++) {
-                        if (STATUS_HEADER.matcher(header.get(c)).find() && FINISHED_ROW.matcher(cells.get(c)).find()) finished = true;
+                        if (STATUS_HEADER.matcher(header.get(c)).find() && finishedStatus(cells.get(c))) finished = true;
                     }
                     List<String> fixed = new ArrayList<>();
                     for (int c = 0; c < cells.size(); c++) {
@@ -427,7 +434,7 @@ final class DocDateFixService {
     /** 0 계획 행 아님, 1 앞날 끝말 행(행의 모든 날짜를 민다), 2 날짜 머리글 칸 행(그 칸의 날짜만 민다. 다른 칸 날짜는 지난 사건일 수 있다) */
     private static int planKind(List<String> header, List<String> cells) {
         for (int c = 0; c < cells.size() && c < header.size(); c++) {
-            if (STATUS_HEADER.matcher(header.get(c)).find() && FINISHED_ROW.matcher(cells.get(c)).find()) return 0;
+            if (STATUS_HEADER.matcher(header.get(c)).find() && finishedStatus(cells.get(c))) return 0;
         }
         for (String cell : cells) if (PLAN_ROW_END.matcher(cell.strip()).find()) return 1;
         // 13차: 끝말이 "~의견 작성", "~초안 제출", "~검토에 반영함" 이어도 날짜 머리글(기한, 예정, 일정) 칸에 날짜가 있고
@@ -466,20 +473,27 @@ final class DocDateFixService {
         LocalDate base = LocalDate.parse(anchor);
         java.util.function.Predicate<LocalDate> stray = d -> d.getYear() != base.getYear()
                 || Math.abs(java.time.temporal.ChronoUnit.DAYS.between(base, d)) > STRAY_DAYS;
-        LocalDate[] first = new LocalDate[1];
+        // 14차: 작성일 앞쪽(지난 쪽)과 뒤쪽(먼 앞날 쪽)의 벗어난 날짜를 따로 옮긴다. 한꺼번에 같은 간격으로 옮기면 앞쪽 날짜를 당길 때
+        // 뒤쪽 날짜가 더 멀어진다(14차 필러: 기한 08-10~12와 2027-04-25~05-05가 함께 있었다)
+        LocalDate[] firstBefore = new LocalDate[1], firstAfter = new LocalDate[1];
         mapDeadlineText(pages, text -> {
             Matcher m = ISO.matcher(text);
             while (m.find()) {
                 LocalDate d = LocalDate.parse(m.group());
-                if (stray.test(d) && (first[0] == null || d.isBefore(first[0]))) first[0] = d;
+                if (!stray.test(d)) continue;
+                LocalDate[] side = d.isBefore(base) ? firstBefore : firstAfter;
+                if (side[0] == null || d.isBefore(side[0])) side[0] = d;
             }
             return text;
         });
-        if (first[0] == null) return pages;
-        long gap = java.time.temporal.ChronoUnit.DAYS.between(first[0], weekdayAfter(base.plusDays(1)));
+        if (firstBefore[0] == null && firstAfter[0] == null) return pages;
+        LocalDate target = weekdayAfter(base.plusDays(1));
+        long gapBefore = firstBefore[0] == null ? 0 : java.time.temporal.ChronoUnit.DAYS.between(firstBefore[0], target);
+        long gapAfter = firstAfter[0] == null ? 0 : java.time.temporal.ChronoUnit.DAYS.between(firstAfter[0], target);
         return mapDeadlineText(pages, text -> ISO.matcher(text).replaceAll(r -> {
             LocalDate d = LocalDate.parse(r.group());
-            return stray.test(d) ? d.plusDays(gap).toString() : r.group();
+            if (!stray.test(d)) return r.group();
+            return d.plusDays(d.isBefore(base) ? gapBefore : gapAfter).toString();
         }));
     }
 

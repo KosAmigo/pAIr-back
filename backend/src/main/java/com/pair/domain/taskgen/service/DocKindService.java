@@ -309,7 +309,8 @@ public final class DocKindService {
             if (meta.containsKey("참조") && blank(meta.get("참조"))) meta.put("참조", "없음");
         }
         // 사건 날짜가 작성일을 위로 밀어 기한이 작성일 앞에 남으면 기한을 뒤로 민다
-        return DocDateFixService.shiftDeadlines(PdfMarkdownService.withMeta(PdfMarkdownService.mergedHeadings(pages), meta, List.of("문서 종류", "회사명", "문서번호")), docDate);
+        // 14차: 작성일이 본문 사건에 맞춰 옮겨진 뒤의 최종 작성일 기준으로 벗어난 기한을 한 번 더 당긴다(필러 기한 08-10 대 작성일 12-12)
+        return DocDateFixService.shiftDeadlines(DocDateFixService.pullStrayDates(PdfMarkdownService.withMeta(PdfMarkdownService.mergedHeadings(pages), meta, List.of("문서 종류", "회사명", "문서번호")), docDate), docDate);
     }
 
     /**
@@ -328,7 +329,7 @@ public final class DocKindService {
         meta.put(key, fixed);
         String when = meta.get("일시");
         if (when != null && when.startsWith(old)) meta.put("일시", fixed + when.substring(old.length()));
-        return DocDateFixService.shiftDeadlines(PdfMarkdownService.withMeta(PdfMarkdownService.mergedHeadings(pages), meta, List.of("문서 종류", "회사명", "문서번호")), fixed);
+        return DocDateFixService.shiftDeadlines(DocDateFixService.pullStrayDates(PdfMarkdownService.withMeta(PdfMarkdownService.mergedHeadings(pages), meta, List.of("문서 종류", "회사명", "문서번호")), fixed), fixed);
     }
 
     private static final Pattern MONTH_DAY = Pattern.compile("(?<![\\d-])(1[0-2]|[1-9])월\\s*(3[01]|[12]\\d|[1-9])일");

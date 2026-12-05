@@ -23,6 +23,8 @@ final class DocShapeFixService {
         if (limit != null) out = mergedItems(out, limit.items());
         out = out.stream().map(DocShapeFixService::splitLong).toList();
         out = tidyBlanks(out);
+        // 14차: 필러 회의록 안건에 글 없는 "-" 줄이 남았다(필요한 문서만 지우던 것을 모든 문서로)
+        out = TaskWritingService.withoutEmptyListLines(out);
         return out.equals(pages) ? pages : out;
     }
 

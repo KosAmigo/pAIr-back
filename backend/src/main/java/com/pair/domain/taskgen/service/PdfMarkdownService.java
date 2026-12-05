@@ -93,6 +93,15 @@ public final class PdfMarkdownService {
 
     /** 기호를 걷어 낸 일반 글 */
     public static String plain(String page) {
+        return plain(page, false);
+    }
+
+    /** plain 과 같되 표 행을 "| 칸 | 칸 |" 로 둔다(구분선은 뺌). 나열 검사가 표의 내용 칸 끝말을 보려면 칸이 나뉘어 있어야 한다 */
+    public static String plainKeepTables(String page) {
+        return plain(page, true);
+    }
+
+    private static String plain(String page, boolean keepTables) {
         if (page == null) return "";
         List<String> out = new ArrayList<>();
         List<String> all = lines(page);
@@ -101,7 +110,7 @@ public final class PdfMarkdownService {
             String t = l.strip();
             if (t.startsWith("|") && SEPARATOR.matcher(t).matches() && t.contains("-")) continue;
             if (t.startsWith("|")) {
-                out.add(String.join(" ", cells(t)).replace("**", "").strip());
+                out.add(keepTables ? "| " + String.join(" | ", cells(t)).replace("**", "").strip() + " |" : String.join(" ", cells(t)).replace("**", "").strip());
                 continue;
             }
             Matcher h = HEADING.matcher(t);

@@ -243,6 +243,19 @@ public abstract class TaskGeneratorService<D> {
     static final String STEP_REVIEW = "관문 검사 중";
     public static final String STEP_SOLO = "AI 단독 풀이 중";
     static final String GATE_SKIPPED = "관문 검사 호출 실패";
+    private static final String CREDIT_SHORT = "크레딧이 부족합니다";
+
+    /**
+     * 크레딧이 바닥나 검사(답 노출 관문, 정답 키 점검, AI 단독 풀이)를 못 한 과제는 통과로 저장하지 않고 실패로 끝낸다.
+     * 14차 regional-donor-review 가 검사 호출 실패를 경고로 남긴 채 "통과"로 저장돼 첫 시도 통과 수와 검수 대상이 부풀었다
+     */
+    static void failIfCreditShort(List<GenCheckResultDto> checks) {
+        for (GenCheckResultDto c : checks) {
+            if (c.detail() != null && c.detail().contains(CREDIT_SHORT)) {
+                throw new com.pair.infra.ai.AiUnavailableException("AI 크레딧이 부족해 검사를 끝내지 못했습니다. 크레딧을 충전한 뒤 다시 시도하세요. (" + c.name() + ": " + clip(c.detail()) + ")");
+            }
+        }
+    }
     static final String RESTART_CHECK = "설계도부터 다시 만듦";
     static final String WARN_CHECK = "일관성·품질 경고";
 
@@ -466,6 +479,7 @@ public abstract class TaskGeneratorService<D> {
         LATER_BUDGET.set(new LanguageVariantService.Budget(translationBudget, u -> StageCallService.cost(props, u)));
         Extra extra = afterChecks(form, draft, finalChecks, onStep);
         finalChecks.addAll(extra.checks());
+        failIfCreditShort(finalChecks);
         results = finalChecks;
 
         List<StageUsageDto> usage = new ArrayList<>(run.usage());

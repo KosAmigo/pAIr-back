@@ -268,9 +268,13 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                     FillerDto fixed = fixFillerShape(feedback, chars);
                     if (fixed != null) return fixed;
                 }
+                boolean hasTotal = failed.stream().anyMatch(c -> c.name().equals(TaskPipelineService.M6_TOTAL_CHECK));
                 if (written != null && failed.stream().allMatch(c -> c.name().equals(TaskPipelineService.M6_TOTAL_CHECK))) {
                     FillerDto longer = lengthenOne(written);
                     if (longer != null) return longer;
+                } else if (hasTotal) {
+                    // 14차 regional-donor-review: 1.5%(444자) 모자라 덧붙이기로 풀릴 일이 필러 통째 재생성(2697초)이 됐는데 이유가 기록에 없었다
+                    blueprintFixes.add("자료 전체 부족을 덧붙이지 않고 필러를 다시 씀: " + (written == null ? "이미 쓴 필요한 문서 글이 없음" : "다른 실패와 함께 걸림 " + failed.stream().map(GenCheckResultDto::name).toList()));
                 }
             }
             // 다시 쓸 때는 걸린 문서만 쓰고 나머지는 이전 것을 그대로 둔다(걸린 문서를 못 찾으면 전부)
@@ -342,12 +346,15 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         private FillerDto lengthenOne(BizWritingDto written) {
             // 모델이 늘린 글이 목표보다 짧게 나와 또 조금 모자라는 일이 있어(2026-12-04 store 4회차 0.9% 부족) 닿을 때까지 최대 3번 늘린다
             FillerDto result = null;
+            int notes = blueprintFixes.size();
             for (int round = 0; round < LENGTHEN_ROUNDS; round++) {
                 FillerDto next = lengthenOnce(written);
                 if (next == null) break;
                 filler = next;
                 result = next;
             }
+            // 14차: 아무 이유도 기록하지 못하고 null 이 되는 길(지금 글로 계산한 합계가 이미 관문 이상)이 있어 필러 통째 재생성의 원인을 알 수 없었다
+            if (result == null && blueprintFixes.size() == notes) blueprintFixes.add("자료 전체 부족을 덧붙이려 했으나 지금 글로 계산한 합계가 이미 관문 이상이라 덧붙일 것이 없어 필러를 다시 씀");
             return result;
         }
 
@@ -551,7 +558,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             List<String> bad = new ArrayList<>(), samples = new ArrayList<>();
             for (var d : writing.documents()) {
                 if (!bp.neededFiles().contains(d.path())) continue;
-                String text = d.pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"));
+                String text = d.pages().stream().map(PdfMarkdownService::plainKeepTables).collect(java.util.stream.Collectors.joining("\n"));
                 List<String> facts = factsAt(d.path());
                 List<String> hits = TaskWritingService.neededListHits(text, s -> BizSentenceFixService.isFact(s, facts));
                 if (hits.isEmpty()) continue;
@@ -572,7 +579,11 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 var doc = w.documents().stream().filter(d -> path.equals(d.path())).findFirst();
                 if (doc.isEmpty()) continue;
                 String text = doc.get().pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"));
-                List<String> free = TaskWritingService.circularHits(text).stream().filter(s -> !BizSentenceFixService.isFact(s, factsAt(path))).toList();
+                String tableText = doc.get().pages().stream().map(PdfMarkdownService::plainKeepTables).collect(java.util.stream.Collectors.joining("\n"));
+                // 14차: 표 행은 칸이 합쳐진 글로는 끝말이 기한 칸 날짜라 못 잡는다. 칸을 나눈 글의 나열 문장도 함께 다시 쓴다
+                List<String> free = java.util.stream.Stream.concat(TaskWritingService.circularHits(text).stream(),
+                        TaskWritingService.neededListHits(tableText, s -> BizSentenceFixService.isFact(s, factsAt(path))).stream())
+                        .distinct().filter(s -> !BizSentenceFixService.isFact(s, factsAt(path))).toList();
                 boolean emptyList = TaskWritingService.hasEmptyListLine(String.join("\n", doc.get().pages()));
                 if (free.isEmpty() && !emptyList) continue;
                 idx.add(i);
