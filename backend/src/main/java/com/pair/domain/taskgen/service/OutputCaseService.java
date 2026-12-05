@@ -174,6 +174,8 @@ final class OutputCaseService {
         bad.addAll(commandProblems(o.commandList(), b.api()));
         bad.addAll(stringOrderProblems(o));
         bad.addAll(otherRuleProblems(b));
+        bad.addAll(thresholdFactProblems(b));
+        bad.addAll(roundingFactProblems(b));
         bad.addAll(casePlanProblems(o, b, minutes));
         return bad.stream().distinct().toList();
     }
@@ -249,6 +251,70 @@ final class OutputCaseService {
             }
         }
         return bad;
+    }
+
+    private static final Pattern THRESHOLD_FLAW = Pattern.compile("정각|이상 대 초과|초과 대 이상|이하 대 미만|미만 대 이하|이상과 초과|초과와 이상");
+    private static final Pattern ON_THE_DOT = Pattern.compile("정각");
+    private static final Pattern JUST_BEFORE = Pattern.compile("직전|바로 앞|바로 전|전까지|미만");
+
+    /**
+     * M2(11차 검토 workshop 1차): 임계값(정각, 이상 대 초과) 결함은 사실(facts)이 "정각 값의 결과"와 "바로 앞 값의 결과"를 둘 다 말해야 한다.
+     * 한쪽만 있으면 `>=` 와 `>`(또는 정각 경계 한 칸)를 근거 문서가 못 가르고, 사례가 정각을 써도 근거 점검에 걸린다.
+     * 정각을 말하는 사실이 둘 이상이거나, 정각을 말하는 사실 하나와 직전·미만을 말하는 사실 하나가 있으면 통과
+     */
+    static List<String> thresholdFactProblems(BlueprintDto b) {
+        boolean threshold = nz(b.flaws()).stream().anyMatch(f -> THRESHOLD_FLAW.matcher(nzs(f.what()) + " " + nzs(f.wrongAnswer())).find());
+        if (!threshold) return List.of();
+        List<String> texts = nz(b.facts()).stream().map(f -> nzs(f.text())).distinct().toList();
+        long dot = texts.stream().filter(t -> ON_THE_DOT.matcher(t).find()).count();
+        boolean before = texts.stream().anyMatch(t -> JUST_BEFORE.matcher(t).find());
+        if (dot >= 2 || (dot >= 1 && before)) return List.of();
+        return List.of("임계값(정각) 결함의 근거 사실이 부족합니다: facts 에 \"정각 값의 결과\"(예: 17시 정각은 다음 영업일)와 \"바로 앞 값의 결과\"(예: 16시 정각은 당일 또는 17시 직전은 당일)를 각각 한 문장씩 넣으세요. 한쪽만 있으면 이상과 초과를 근거로 가를 수 없습니다");
+    }
+
+    private static final Pattern ROUNDING_FLAW = Pattern.compile("반올림|버림|올림");
+    private static final Pattern AMOUNT = Pattern.compile("(?<![\\d,.])(\\d{1,3}(?:,\\d{3})+|\\d+)(?![\\d,]|\\.\\d)");
+
+    /**
+     * M2(11차 검토 night 1차): 반올림, 버림 결함의 근거 문장(evidence 와 가르는 사례의 근거)의 숫자가 딱 떨어지면 두 규칙이 같은 값이 된다.
+     * 금액(1,000 이상 수)과 비율(2 이상 1000 이하 수, 퍼밀 기준)의 곱 / 1000 에서 십원 미만 버림과 원 단위 반올림이 다른 값이 되는 쌍이 하나도 없으면 막는다
+     */
+    static List<String> roundingFactProblems(BlueprintDto b) {
+        List<String> bad = new ArrayList<>();
+        for (var f : nz(b.flaws())) {
+            if (!ROUNDING_FLAW.matcher(nzs(f.what()) + " " + nzs(f.wrongAnswer())).find()) continue;
+            String text = nzs(f.evidence()) + " " + nz(b.cases()).stream().filter(c -> c.name() != null && c.name().strip().equals(nzs(f.separatedBy()).strip())).map(c -> nzs(c.basis())).findFirst().orElse("");
+            if (!remainderExists(text)) {
+                bad.add("반올림, 버림 결함 '" + f.what() + "' 의 근거 숫자가 딱 떨어져 두 규칙이 같은 값이 됩니다. 근거 문장의 금액과 비율을 곱해 나눈 값에 나머지가 생기게(예: 20,001 x 803/1000 = 16,060.8) 숫자를 바꾸세요");
+            }
+        }
+        return bad;
+    }
+
+    /** 글에 (금액, 비율) 쌍이 하나도 없으면 확인할 수 없어 true. 있으면 십원 버림과 원 단위 반올림이 다른 쌍이 있는가 */
+    static boolean remainderExists(String text) {
+        List<Long> amounts = new ArrayList<>(), rates = new ArrayList<>();
+        Matcher m = AMOUNT.matcher(text == null ? "" : text);
+        while (m.find()) {
+            String digits = m.group(1).replace(",", "");
+            if (digits.length() > 12) continue;
+            long v = Long.parseLong(digits);
+            if (v >= 1000) amounts.add(v);
+            else if (v >= 2) rates.add(v);
+        }
+        if (amounts.isEmpty() || rates.isEmpty()) return true;
+        for (long a : amounts) {
+            for (long r : rates) {
+                long exact = a * r;
+                long roundedWon = (exact + 500) / 1000, flooredTen = exact / 1000 / 10 * 10;
+                if (roundedWon != flooredTen) return true;
+            }
+        }
+        return false;
+    }
+
+    private static String nzs(String s) {
+        return s == null ? "" : s;
     }
 
     /**
@@ -629,7 +695,7 @@ final class OutputCaseService {
         }
         List<String> joinedStrings = list.commands().stream().filter(c -> c.kind() == Kind.QUERY && c.output() == Output.STRING && c.order() != null).map(c -> "`" + c.name() + "`").toList();
         out.add("출력 형식: 조회 명령마다 한 줄을 출력합니다. 정수는 그대로, 참거짓은 true 또는 false, 여러 값은 쉼표로 잇고(A,B,C), 값이 없으면 - 입니다. "
-                + (joinedStrings.isEmpty() ? "" : String.join(", ", joinedStrings) + " 는 항목을 이은 문자열 한 줄을 그대로 출력하며, 항목을 잇는 기호(쉼표나 세미콜론 등)는 공개 예시의 출력을 따릅니다.")
+                + (joinedStrings.isEmpty() ? "" : String.join(", ", joinedStrings) + " 는 항목을 이은 문자열 한 줄을 그대로 출력하며, 항목을 잇는 기호(쉼표나 세미콜론 등)는 공개 예시의 출력을 따릅니다. ")
                 + "날짜는 YYYY-MM-DD, 날짜와 시각은 YYYY-MM-DDTHH:MM 입니다. 명령이 오류로 끝나거나 모르는 명령이면 그 줄에 ERROR 를 출력하고 다음 명령을 계속합니다.");
         list.commands().stream().filter(c -> ordered(c) && c.order() != null && c.order().by() != null)
                 .forEach(c -> out.add(orderSentence(c)));

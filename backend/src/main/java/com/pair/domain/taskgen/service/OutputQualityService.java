@@ -119,7 +119,7 @@ final class OutputQualityService {
         String text = forbiddenList(description, artifactText, samples, boundary);
         if (boundary.isEmpty()) return text;
         String keep = "[경계 값: 금지 값이 아니라 꼭 써야 하는 값] " + String.join(", ", boundary.stream().sorted().toList())
-                + ". 이 값은 정답이 비교하는 경계입니다. 경계를 겨누는 required_ 사례의 입력에는 이 값을 정확히 그 값으로 넣으세요(한 칸 위나 아래로 바꾸지 마세요). 다른 값(수량 말고 이름, 다른 수치)만 바꿉니다.";
+                + ". 이 값은 정답이 비교하는 경계와 그 바로 이웃 값입니다. 경계를 겨누는 required_ 사례의 입력에는 경계 정각 값과 정각 바로 앞(또는 변형이 갈리는 쪽) 값을 둘 다 정확히 그 값으로 넣으세요. 다른 값(수량 말고 이름, 다른 수치)만 바꿉니다.";
         return text.isEmpty() ? keep : text + "\n" + keep;
     }
 
@@ -312,7 +312,7 @@ final class OutputQualityService {
     // ---- 판단 지점 서술 틀(Q2): 화자가 맞았는지 자신이 없다고 말하는 문장 ----
 
     static final String HESITATION_CHECK = "글에 화자 망설임 문장이 없음";
-    static final String HESITATION_FIX = "\"한 차례 수작업으로 안내했지만 맞았는지 확신이 없다\" 같은 화자의 망설임 문장으로 판단 지점을 열지 말고, 서로 다른 두 요청이나 기록의 차이로 다른 방식으로 쓰세요. \"정수빈: 정수빈의 전표는\" 처럼 말한 사람이 줄 머리의 자기 이름을 곧바로 3인칭으로 되풀이하지 말고 \"정수빈: 제 전표는\", \"정수빈: 혼합 매입 전표는\" 처럼 쓰세요";
+    static final String HESITATION_FIX = "\"한 차례 수작업으로 안내했지만 맞았는지 확신이 없다\" 같은 화자의 망설임 문장으로 판단 지점을 열지 말고, 서로 다른 두 요청이나 기록의 차이로 다른 방식으로 쓰세요. \"정수빈: 정수빈의 전표는\" 처럼 말한 사람이 줄 머리의 자기 이름을 곧바로(같은 줄 둘째 문장 머리에서도) 3인칭으로 되풀이하지 말고 \"정수빈: 제 전표는\", \"정수빈: 혼합 매입 전표는\" 처럼 쓰세요";
     /** 회의록, 이슈 댓글에서 말한 사람이 줄 머리에 이름을 달고 곧바로 자기 이름을 3인칭으로 되풀이하는 말투("정수빈: 정수빈의 ...", "**배유진** (04-03 10:18): 배유진은 ...", 10차 검토 Q2) */
     private static final Pattern SELF_NAME = Pattern.compile("^\\s*(?:[-*]\\s+)?(?:\\*\\*)?([가-힣]{2,4})(?:\\*\\*)?(?:\\s*\\([^)]*\\))?\\s*:\\s*(?:\\*\\*)?\\1(?:은|는|이|가|의|도|에게|를|을|과|와)?(?=[\\s,.]|$)");
     private static final Pattern HESITATION =Pattern.compile("(?:자신|확신)(?:이|은)?\\s*(?:없|서지 않)|확신하(?:지 못|기 어렵)|자신하(?:지 못|기 어렵)|맞았는지\\s*(?:모르|확신|자신)");
@@ -322,11 +322,28 @@ final class OutputQualityService {
         List<String> out = new ArrayList<>();
         for (String line : (text == null ? "" : text).split("\\R")) {
             if (SELF_NAME.matcher(line).find()) out.add(clip(line.strip()));
+            else addRepeatedSelfName(line, out);
             for (String sentence : line.split("(?<=[.!?。])\\s+")) {
                 if (HESITATION.matcher(sentence).find()) out.add(clip(sentence.strip()));
             }
         }
         return out;
+    }
+
+    private static final Pattern LINE_SPEAKER = Pattern.compile("^\\s*(?:[-*]\\s+)?(?:\\*\\*)?([가-힣]{2,4})(?:\\*\\*)?(?:\\s*\\([^)]*\\))?\\s*:\\s*(.*)$");
+
+    /** "이름: 문장. 이름은 ..." 꼴: 줄 머리 말한 사람의 이름이 같은 줄 둘째 이후 문장 머리에서 3인칭으로 되풀이됨(11차 검토 night 회의록 9줄) */
+    private static void addRepeatedSelfName(String line, List<String> out) {
+        Matcher m = LINE_SPEAKER.matcher(line);
+        if (!m.find()) return;
+        Pattern again = Pattern.compile("^(?:\\*\\*)?" + Pattern.quote(m.group(1)) + "(?:은|는|이|가|의|도|에게|를|을|과|와)(?=[\\s,.]|$)");
+        String[] sentences = m.group(2).split("(?<=[.!?。])\\s+");
+        for (int i = 1; i < sentences.length; i++) {
+            if (again.matcher(sentences[i].strip()).find()) {
+                out.add(clip(line.strip()));
+                return;
+            }
+        }
     }
 
     static GenCheckResultDto hesitation(String text) {

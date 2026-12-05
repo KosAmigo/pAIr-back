@@ -147,7 +147,8 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         }
         // 근거와 사례 판별 점검(테스트 근거 관문)을 관련 적은 자료를 쓰기 전에 돌린다: 걸리면 그 비싼 단계와 뒤의 관문 검사를 하지 않고 바로 다시 만든다
         if (casesRan || st.contains(Stage.WRITING) || st.contains(Stage.BLUEPRINT)) earlyBackingReview();
-        boolean backingFailed = earlyBacking.stream().anyMatch(GenCheckResultDto::needsRegeneration);
+        // 사례 검사가 이미 실패했으면 이 시도는 어차피 다시 만들어지므로 비싼 필러 단계를 건너뛴다(11차 검토 workshop: 필러 5호출 약 1시간)
+        boolean backingFailed = earlyBacking.stream().anyMatch(GenCheckResultDto::needsRegeneration) || caseChecks.stream().anyMatch(GenCheckResultDto::needsRegeneration);
         if (e6 && !backingFailed && (st.contains(Stage.FILLER) || filler == null)) { // filler == null: 앞에서 근거 점검에 걸려 건너뛴 경우
             onStep.accept(GenStepDto.of(GenStep.FILLER, TaskPipelineService.STEP_FILLER));
             filler = fill(restart ? "" : fillerFeedback(p));
@@ -422,6 +423,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         OutputCaseService.Outputs run = null;
         Map<String, String> bad = Map.of();
         String boundaryLeft = null;
+        Map<String, String> boundaryTried = new LinkedHashMap<>(); // 경계 변형 때문에 이미 다시 쓴 사례 이름 -> 그때의 입력
         for (int round = 0; round <= CASE_REWRITES; round++) {
             Map<String, String> problems = new LinkedHashMap<>(formatProblems(current));
             List<OutputCaseDto> readable = current.stream().filter(c -> !problems.containsKey(c.name())).toList();
@@ -438,8 +440,13 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
                 List<BoundaryMutantService.Mutant> surviving = survivingMutants(current, run, main);
                 if (!surviving.isEmpty() && round < CASE_REWRITES) {
                     // 살아남은 변형마다 (겹치지 않게) 필수 사례 하나씩 경계 값으로 다시 쓴다
-                    for (var m : surviving.stream().limit(BoundaryMutantService.MAX_FEEDBACK).toList()) {
-                        problems.put(boundaryRedoName(current, m, problems.keySet()), BoundaryMutantService.feedback(List.of(m)));
+                    List<BoundaryMutantService.Mutant> shown = surviving.stream().limit(BoundaryMutantService.MAX_FEEDBACK).toList();
+                    for (var m : shown) {
+                        String name = boundaryRedoName(current, m, problems.keySet());
+                        String prior = boundaryTried.get(name);
+                        // 같은 사례를 같은 피드백으로 두 번 다시 쓰면 같은 답이 나온다: 두 번째부터는 앞서 쓴 입력과 남은 변형 전부를 함께 알린다
+                        problems.put(name, BoundaryMutantService.feedback(List.of(m)) + (prior == null ? "" : "\n" + BoundaryMutantService.retryNote(surviving, prior)));
+                        boundaryTried.put(name, current.stream().filter(c -> c.name().equals(name)).map(OutputCaseDto::input).findFirst().orElse(""));
                     }
                 } else if (!surviving.isEmpty()) boundaryLeft = BoundaryMutantService.feedback(surviving);
             }
