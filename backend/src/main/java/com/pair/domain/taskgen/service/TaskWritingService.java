@@ -749,6 +749,13 @@ final class TaskWritingService {
         return dates.stream().anyMatch(s::contains);
     }
 
+    /**
+     * 필요한 문서 전용 끝말: 누가 무엇을 맡고 다루고 취급한다는 업무 경로 문장("…참여함", "…를 다룸", "…구분 항목으로 접수 검토에 사용", "…검토 항목").
+     * 사실 문장은 isFact 와 숫자 검사가 먼저 빼므로 여기서는 끝말만 본다(14차: 심사실 보고서 약 85%가 이런 끝말이라 나열 검사가 0건이었다)
+     */
+    private static final Pattern LIST_END = Pattern.compile("(취급|참여|건의|제시|주관|담당)(함|한다|합니다)[.]?$|(맡음|다룸)[.]?$"
+            + "|(검토|확인|점검|협의|준비|작성)\\s*(항목|대상|구분|사항|업무)(으로)?[.]?$|(항목|대상|업무)(으로)?\\s.*(사용|취급|활용)[.]?$");
+
     /** 필요한 문서에서 나열 문장이 이 비율(%)을 넘으면 다시 쓴 뒤에도 실패(12차 보고서: 직접 읽어 70% 넘는 문서가 12개 중 7개) */
     static final int NEEDED_LIST_FAIL_PERCENT = 25;
     static final String NEEDED_LIST_CHECK = "필요한 문서가 계획·확인 업무 나열이 아님";
@@ -759,7 +766,7 @@ final class TaskWritingService {
         if (all.isEmpty()) return List.of();
         java.util.Set<String> repeatedDate = overusedDates(all);
         List<String> hits = all.stream().filter(s -> !isFact.test(s) && !BizNumbersService.maskDates(s).matches("(?s).*\\d.*")
-                && (CIRCULAR.matcher(s).find() || ROUTING.matcher(s).find() || distinctNouns(s) >= 2 || hasAny(s, repeatedDate))).toList();
+                && (CIRCULAR.matcher(s).find() || LIST_END.matcher(s).find() || ROUTING.matcher(s).find() || distinctNouns(s) >= 2 || hasAny(s, repeatedDate))).toList();
         return hits.size() >= CIRCULAR_MIN && hits.size() * 100 >= all.size() * NEEDED_LIST_FAIL_PERCENT ? hits : List.of();
     }
 
@@ -782,6 +789,18 @@ final class TaskWritingService {
     static final String PLAIN_REQUIREMENT = "자료에 적힌 기준에 따라 값을 계산하고 정리하세요.";
     private static final Pattern REQUIREMENT_NUMBER = Pattern.compile("^\\s*\\d+\\s*[.)]\\s*");
 
+    private static final Pattern REQUIREMENT_NO = Pattern.compile("^\\s*(\\d+)\\s*[.)]");
+
+    private static boolean numbersSequential(List<String> lines) {
+        for (int i = 0; i < lines.size(); i++) {
+            String r = lines.get(i);
+            if (r == null) return false;
+            var m = REQUIREMENT_NO.matcher(r);
+            if (!m.find() || Integer.parseInt(m.group(1)) != i + 1) return false;
+        }
+        return true;
+    }
+
     /** 요구사항에 "함정", "주의할 부분" 같은 말이 든 줄은 일반 지시로 바꾼다(답 노출 관문이 같은 문구를 과제마다 다르게 판정했다: 11차 391 통과, 400 실패) */
     static List<String> plainRequirements(List<String> requirements) {
         if (requirements == null) return List.of();
@@ -795,7 +814,8 @@ final class TaskWritingService {
             if (out.stream().noneMatch(o -> o != null && o.endsWith(plain))) out.add(plain);
         }
         // 12차: 목록에 번호가 있는데 일반 문구가 번호 없이 끼거나 줄이 빠지면 1부터 다시 매긴다
-        if (!numbered || !changed) return out;
+        // 14차 459: 번호가 1, 2, 2, 3, 4 로 겹쳐 저장됐다. 줄을 바꾸지 않았어도 번호가 1부터 이어지지 않으면 다시 매긴다
+        if (!numbered || (!changed && numbersSequential(out))) return out;
         List<String> renumbered = new ArrayList<>();
         for (String r : out) renumbered.add((renumbered.size() + 1) + ". " + (r == null ? "" : REQUIREMENT_NUMBER.matcher(r).replaceFirst("")));
         return renumbered;
