@@ -13,6 +13,7 @@ import com.pair.domain.taskgen.dto.CommandListDto.Order;
 import com.pair.domain.taskgen.dto.CommandListDto.OrderBy;
 import com.pair.domain.taskgen.dto.CommandListDto.Output;
 import com.pair.domain.taskgen.dto.DevDraftDto.FileDraft;
+import com.pair.domain.taskgen.dto.OutputCaseDto;
 import com.pair.domain.taskgen.service.BoundaryMutantService.Mutant;
 import java.util.List;
 import java.util.Set;
@@ -119,9 +120,10 @@ class DevReview11Test {
     void outputFormatHasSpaceBeforeDate() {
         var commands = new CommandListDto("Roster", "club.Roster", "", "", "", "", "", List.of(), List.of(
                 new Command("ROSTER", Kind.QUERY, List.of(ArgType.INT), "roster", Output.STRING, new Order(OrderBy.INPUT, ""))));
-        List<String> lines = OutputCaseService.ioLines(commands, List.of("기존: Roster.roster(long target): String"), List.of());
+        List<String> lines = OutputCaseService.ioLines(commands, List.of("기존: Roster.roster(long target): String"),
+                List.of(new OutputCaseDto("required_1", "", true, "", "ROSTER 3", "A,B", null)));
         String format = lines.stream().filter(s -> s.startsWith("출력 형식")).findFirst().orElseThrow();
-        assertThat(format).contains("따릅니다. 날짜는 YYYY-MM-DD").doesNotContain("따릅니다.날짜는");
+        assertThat(format).contains("쉼표(,)로 잇습니다. 날짜는 YYYY-MM-DD").doesNotContain("잇습니다.날짜는");
         var plain = new CommandListDto("Roster", "club.Roster", "", "", "", "", "", List.of(), List.of(
                 new Command("COUNT", Kind.QUERY, List.of(), "count", Output.INT)));
         String plainFormat = OutputCaseService.ioLines(plain, List.of("기존: Roster.count(): long"), List.of()).stream().filter(s -> s.startsWith("출력 형식")).findFirst().orElseThrow();

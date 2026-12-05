@@ -150,8 +150,9 @@ class DevReview10Test {
         var commands = new CommandListDto("Benefits", "shop.Benefits", "", "", "", "", "", List.of(), List.of(
                 new Command("PAYABLE", Kind.QUERY, List.of(), "payable", Output.INT),
                 new Command("AFFORDABLE", Kind.QUERY, List.of(ArgType.INT), "affordable", Output.STRING, new Order(OrderBy.INPUT, ""))));
-        List<String> lines = OutputCaseService.ioLines(commands, List.of("기존: Benefits.payable(): long", "기존: Benefits.affordable(long limit): String"), List.of());
+        List<String> lines = OutputCaseService.ioLines(commands, List.of("기존: Benefits.payable(): long", "기존: Benefits.affordable(long limit): String"),
+                List.of(new com.pair.domain.taskgen.dto.OutputCaseDto("required_1", "", true, "", "PAYABLE\nAFFORDABLE 100", "10\nA;B", null)));
         String format = lines.stream().filter(s -> s.startsWith("출력 형식")).findFirst().orElseThrow();
-        assertThat(format).contains("`AFFORDABLE` 는 항목을 이은 문자열").doesNotContain("`PAYABLE`");
+        assertThat(format).contains("`AFFORDABLE` 는 항목을 이은 문자열").contains("세미콜론(;)").doesNotContain("`PAYABLE`");
     }
 }

@@ -160,6 +160,10 @@ final class OutputCaseService {
      * required 에 결함 겨냥 1개 이상 + 결함 사례는 추가 명령을 부르지 않음 + 추가 명령마다 sample·required 사례. 테스트형의 예(examples) 검사는 하지 않는다
      */
     static List<String> blueprintProblems(DevOutputBlueprintDto o, BlueprintDto b, int minutes) {
+        return blueprintProblems(o, b, minutes, "");
+    }
+
+    static List<String> blueprintProblems(DevOutputBlueprintDto o, BlueprintDto b, int minutes, String trap) {
         List<String> bad = new ArrayList<>(BlueprintService.commonProblems(b));
         bad.addAll(LanguageRuleService.languageNameProblems(b));
         bad.addAll(DevBlueprintService.pinnedJudgments(b));
@@ -174,7 +178,7 @@ final class OutputCaseService {
         bad.addAll(commandProblems(o.commandList(), b.api()));
         bad.addAll(stringOrderProblems(o));
         bad.addAll(otherRuleProblems(b));
-        bad.addAll(thresholdFactProblems(b));
+        bad.addAll(thresholdFactProblems(b, trap));
         bad.addAll(roundingFactProblems(b));
         bad.addAll(casePlanProblems(o, b, minutes));
         return bad.stream().distinct().toList();
@@ -254,7 +258,10 @@ final class OutputCaseService {
     }
 
     private static final Pattern THRESHOLD_FLAW = Pattern.compile("정각|이상 대 초과|초과 대 이상|이하 대 미만|미만 대 이하|이상과 초과|초과와 이상");
-    private static final Pattern ON_THE_DOT = Pattern.compile("정각");
+    /** 12차 검토: 결함 문장이 "정각"이라는 말을 안 쓰는 임계값(72시간 이상, 17시 20분부터)도 잡는다. 반올림 결함의 "십원 미만 버림"은 따로 뺀다 */
+    private static final Pattern THRESHOLD_WORDS = Pattern.compile("이상|초과|이하|미만|부터|까지");
+    private static final Pattern THRESHOLD_TAG = Pattern.compile("\\[R[12][\\s\\]]");
+    private static final Pattern ON_THE_DOT = Pattern.compile("정각|정확히");
     private static final Pattern JUST_BEFORE = Pattern.compile("직전|바로 앞|바로 전|전까지|미만");
 
     /**
@@ -263,13 +270,57 @@ final class OutputCaseService {
      * 정각을 말하는 사실이 둘 이상이거나, 정각을 말하는 사실 하나와 직전·미만을 말하는 사실 하나가 있으면 통과
      */
     static List<String> thresholdFactProblems(BlueprintDto b) {
-        boolean threshold = nz(b.flaws()).stream().anyMatch(f -> THRESHOLD_FLAW.matcher(nzs(f.what()) + " " + nzs(f.wrongAnswer())).find());
+        return thresholdFactProblems(b, "");
+    }
+
+    /** trap: 생성 요청의 함정 태그("[R1 경계 포함 여부] ..." 꼴). R1, R2 면 임계값 결함이다 */
+    static List<String> thresholdFactProblems(BlueprintDto b, String trap) {
+        boolean threshold = THRESHOLD_TAG.matcher(nzs(trap).stripLeading()).find() || nz(b.flaws()).stream().anyMatch(f -> {
+            String text = nzs(f.what()) + " " + nzs(f.wrongAnswer());
+            return THRESHOLD_FLAW.matcher(text).find() || (!ROUNDING_FLAW.matcher(text).find() && THRESHOLD_WORDS.matcher(text).find());
+        });
         if (!threshold) return List.of();
         List<String> texts = nz(b.facts()).stream().map(f -> nzs(f.text())).distinct().toList();
         long dot = texts.stream().filter(t -> ON_THE_DOT.matcher(t).find()).count();
         boolean before = texts.stream().anyMatch(t -> JUST_BEFORE.matcher(t).find());
         if (dot >= 2 || (dot >= 1 && before)) return List.of();
         return List.of("임계값(정각) 결함의 근거 사실이 부족합니다: facts 에 \"정각 값의 결과\"(예: 17시 정각은 다음 영업일)와 \"바로 앞 값의 결과\"(예: 16시 정각은 당일 또는 17시 직전은 당일)를 각각 한 문장씩 넣으세요. 한쪽만 있으면 이상과 초과를 근거로 가를 수 없습니다");
+    }
+
+    private static final Pattern CLOCK = Pattern.compile("(?<!\\d)(\\d{1,2}):(\\d{2})(?!\\d)");
+    private static final Pattern HOUR_MIN = Pattern.compile("(\\d{1,2})시(?:\\s*(\\d{1,2})분)?");
+
+    /** 글 속 시각을 "17:20" 꼴로(콜론 꼴과 "17시 20분", "17시"(= 17:00) 꼴) */
+    static Set<String> clockTimes(String text) {
+        Set<String> out = new HashSet<>();
+        Matcher c = CLOCK.matcher(nzs(text));
+        while (c.find()) out.add(Integer.parseInt(c.group(1)) + ":" + c.group(2));
+        Matcher h = HOUR_MIN.matcher(nzs(text));
+        while (h.find()) out.add(Integer.parseInt(h.group(1)) + ":" + String.format("%02d", h.group(2) == null ? 0 : Integer.parseInt(h.group(2))));
+        return out;
+    }
+
+    /**
+     * M2(12차 검토 repair 1차): 임계값(시각) 결함을 겨누는 숨은 사례의 입력에 임계 시각과 바로 앞뒤 분이 쓰였으면, 그 값이 그 사례의 근거 문장에도 모두 있어야 한다.
+     * 없으면 근거 문장이 입력의 경계 값 한쪽을 못 다뤄 근거 점검이 사례 직후에 걸리고 설계도부터 다시 하게 된다. 사례 이름 → 이유(그 사례만 다시 쓰게)
+     */
+    static Map<String, String> basisBoundaryProblems(List<OutputCaseDto> cases, Set<String> thresholdTimes) {
+        Map<String, String> bad = new LinkedHashMap<>();
+        if (thresholdTimes.isEmpty()) return bad;
+        for (var c : nz(cases)) {
+            if (c.sample() || !c.targetsFlaw() || c.input() == null) continue;
+            Set<String> inBasis = clockTimes(c.basis());
+            List<String> missing = new ArrayList<>();
+            Matcher m = CLOCK.matcher(c.input());
+            while (m.find()) {
+                String key = Integer.parseInt(m.group(1)) + ":" + m.group(2);
+                if (thresholdTimes.contains(key) && !inBasis.contains(key) && !missing.contains(key)) missing.add(key);
+            }
+            if (!missing.isEmpty()) {
+                bad.put(c.name(), "입력에 쓴 경계 시각 " + missing + " 이 이 사례의 근거 문장에 없습니다(근거: " + clip(nzs(c.basis())) + "). 근거 문장이 말한 경계 값만 입력에 쓰세요. 근거 문장에 있는 임계 시각(정각)과 바로 앞 시각을 그대로 쓰고, 근거에 없는 경계 시각은 넣지 마세요");
+            }
+        }
+        return bad;
     }
 
     private static final Pattern ROUNDING_FLAW = Pattern.compile("반올림|버림|올림");
@@ -612,6 +663,62 @@ final class OutputCaseService {
         }).toList());
     }
 
+    /**
+     * M1(12차 검토 rental): 계획한 기대 출력과 정답 실행 결과가 이은 기호(";" 와 ",")만 다른 사례의 줄 바꾸기: 계획 줄 → 실제 줄.
+     * 업무 자료 문장과 사례 근거가 계획의 기호를 인용하면 응시자에게 모순으로 보여서, 코드가 그 인용을 실제 기호로 맞춘다.
+     * 줄 수가 다르거나 기호 말고도 다르면 바꾸지 않는다(계획이 틀린 것이라 경고로 남는다)
+     */
+    static Map<String, String> separatorFixes(Map<String, String> planned, List<OutputCaseDto> list) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (var c : nz(list)) {
+            String want = planned.get(c.name());
+            if (c.expected() == null || want == null || want.isBlank()) continue;
+            List<String> w = normalize(plannedLines(want)).lines().toList(), a = normalize(c.expected()).lines().toList();
+            if (w.size() != a.size()) continue;
+            Map<String, String> found = new LinkedHashMap<>();
+            boolean onlySeparators = true;
+            for (int i = 0; i < w.size() && onlySeparators; i++) {
+                if (w.get(i).equals(a.get(i))) continue;
+                if (w.get(i).replace(';', ',').equals(a.get(i).replace(';', ','))) found.put(w.get(i), a.get(i));
+                else onlySeparators = false;
+            }
+            if (onlySeparators) out.putAll(found);
+        }
+        return out;
+    }
+
+    private static final Pattern PLAN_HEADING = Pattern.compile("^#{1,6}\\s.*계획.*$");
+    private static final Pattern ANY_HEADING = Pattern.compile("^#{1,6}\\s.*$");
+
+    /**
+     * answer.md 에서 사례 계획을 말하는 절(제목에 "계획"이 든 절)을 지운다(12차 검토 cleaning: 생성기 내부의 계획 불일치 설명이 채점자 글에 샜다).
+     * 절은 그 제목부터 다음 제목 앞까지다
+     */
+    static String withoutPlanSections(String md) {
+        if (md == null || !md.contains("계획")) return md;
+        StringBuilder sb = new StringBuilder();
+        boolean skipping = false;
+        for (String line : md.split("\n", -1)) {
+            if (PLAN_HEADING.matcher(line).matches()) skipping = true;
+            else if (ANY_HEADING.matcher(line).matches()) skipping = false;
+            if (!skipping) sb.append(line).append('\n');
+        }
+        return sb.toString().stripTrailing();
+    }
+
+    /** 가운데점(·)을 쉼표로(12차 검토: 설명과 자료에 남음). 앞뒤 공백은 정리한다 */
+    static String withoutMiddleDot(String text) {
+        return text == null ? null : text.replaceAll("\\s*·\\s*", ", ");
+    }
+
+    /** text 속 계획 줄(키)을 실제 줄(값)로 바꾼다 */
+    static String applyFixes(String text, Map<String, String> fixes) {
+        if (text == null) return null;
+        String t = text;
+        for (var e : fixes.entrySet()) t = t.replace(e.getKey(), e.getValue());
+        return t;
+    }
+
     /** OutputCases 비교 규칙과 같게: 줄 끝 공백, 마지막 빈 줄, CRLF 는 무시. 저장하는 .out 은 끝에 줄바꿈 하나 */
     static String normalize(String s) {
         return String.join("\n", s.replace("\r\n", "\n").lines().map(String::stripTrailing).toList()).stripTrailing();
@@ -693,11 +800,14 @@ final class OutputCaseService {
                     : c.output() == Output.NONE ? "부른 뒤 `-` 한 줄" : "결과를 " + outputWord(c.output()) + " 한 줄로 출력";
             out.add("- `" + usage + "`: `" + call + "` 을 부릅니다. " + effect + (argWords(c).isEmpty() ? "" : " (값: " + argWords(c) + ")"));
         }
-        List<String> joinedStrings = list.commands().stream().filter(c -> c.kind() == Kind.QUERY && c.output() == Output.STRING && c.order() != null).map(c -> "`" + c.name() + "`").toList();
+        Map<String, Character> joinSeparators = joinSeparators(list, cases);
+        StringBuilder joinedWords = new StringBuilder();
+        joinSeparators.forEach((name, sep) -> joinedWords.append("`").append(name).append("` 는 항목을 이은 문자열 한 줄을 그대로 출력하며, 항목은 ")
+                .append(sep == ';' ? "세미콜론(;)으로" : "쉼표(,)로").append(" 잇습니다. "));
         out.add("출력 형식: 조회 명령마다 한 줄을 출력합니다. 정수는 그대로, 참거짓은 true 또는 false, 여러 값은 쉼표로 잇고(A,B,C), 값이 없으면 - 입니다. "
-                + (joinedStrings.isEmpty() ? "" : String.join(", ", joinedStrings) + " 는 항목을 이은 문자열 한 줄을 그대로 출력하며, 항목을 잇는 기호(쉼표나 세미콜론 등)는 공개 예시의 출력을 따릅니다. ")
+                + joinedWords
                 + "날짜는 YYYY-MM-DD, 날짜와 시각은 YYYY-MM-DDTHH:MM 입니다. 명령이 오류로 끝나거나 모르는 명령이면 그 줄에 ERROR 를 출력하고 다음 명령을 계속합니다.");
-        list.commands().stream().filter(c -> ordered(c) && c.order() != null && c.order().by() != null)
+        list.commands().stream().filter(c -> ordered(c) && c.order() != null && c.order().by() != null && (c.output() != Output.STRING || joinSeparators.containsKey(c.name())))
                 .forEach(c -> out.add(orderSentence(c)));
         int n = 0;
         for (var c : cases) {
@@ -706,6 +816,33 @@ final class OutputCaseService {
             out.add("공개 예시 " + n + " (cases/" + c.name() + ".in, cases/" + c.name() + ".out)");
             out.add("- 입력: " + joined(c.input()));
             out.add("- 출력: " + joined(c.expected()));
+        }
+        return out;
+    }
+
+    /**
+     * M1(12차 검토 repair, event): 여러 항목을 이은 문자열(STRING + order)을 실제로 출력하는 명령과 그 기호.
+     * 사례 입력의 명령 줄을 기대 출력의 줄과 차례로 맞춰(ACTION 은 출력 줄이 없다) 항목이 둘 이상 이어진 줄을 찾는다.
+     * 어느 사례에도 이은 줄이 없는 명령은 빠진다(요구사항에 이은 문자열 문장과 순서 문장을 쓰지 않는다)
+     */
+    static Map<String, Character> joinSeparators(CommandListDto list, List<OutputCaseDto> cases) {
+        Map<String, Command> byName = new LinkedHashMap<>();
+        for (Command c : nz(list.commands())) byName.put(c.name(), c);
+        Map<String, Character> out = new LinkedHashMap<>();
+        for (var oc : nz(cases)) {
+            List<String> expected = text(oc.expected()).lines().map(String::strip).filter(l -> !l.isEmpty()).toList();
+            int k = 0;
+            for (String raw : text(oc.input()).lines().toList()) {
+                String line = raw.strip();
+                if (line.isEmpty() || line.startsWith("#")) continue;
+                Command c = byName.get(line.split("\\s+", 2)[0]);
+                if (c == null || c.kind() != Kind.QUERY) continue;
+                if (k >= expected.size()) break;
+                String result = expected.get(k++);
+                if (c.output() != Output.STRING || c.order() == null || out.containsKey(c.name())) continue;
+                if (result.contains(";")) out.put(c.name(), ';');
+                else if (result.contains(",")) out.put(c.name(), ',');
+            }
         }
         return out;
     }
