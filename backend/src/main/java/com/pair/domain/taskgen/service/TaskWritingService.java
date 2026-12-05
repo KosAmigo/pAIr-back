@@ -628,7 +628,12 @@ final class TaskWritingService {
             // 10차: 쉼표로 이은 긴 목적어와 "연결함, 편성함, 반영함, 계획임, 제안함" 끝말도 잡는다(글자 제한 완화)
             + "|[을를]\\s*[가-힣 ,\\u00B7\\u318D]{1,60}(올림|올렸습니다|배정함|배정했습니다|정리함|정리했습니다|구분함|구분했습니다|구분하였|연결함|연결했습니다|통지함|통지합니다|보고함|보고합니다"
             + "|편성함|편성했습니다|반영함|반영했습니다|제안함|제안합니다)[.]?$"
-            + "|(항목|일정|계획)(으로|에)\\s*(편성|반영|제안|연결)(함|했습니다|합니다)[.]?$|할\\s*계획(임|입니다)[.]?$");
+            + "|(항목|일정|계획)(으로|에)\\s*(편성|반영|제안|연결)(함|했습니다|합니다)[.]?$|할\\s*계획(임|입니다)[.]?$"
+            // 11차: "…하는 것으로 협의함", "…로 정함", "…업무 연락입니다", "…를 적었습니다·담았습니다", "…담당으로 놓음"
+            + "|(것으로|기로|로)\\s*(협의|합의|정)(함|했|하였|했습니다)[.]?$|의견을\\s*모음[.]?$"
+            + "|(업무|전달|연락|검토)\\s*(연락|내용)?(입니다|임)[.]?$"
+            + "|[을를]\\s*[가-힣 ,]{0,40}?(적었|담았|두었|남겼|넘겼)(습니다|음)[.]?$"
+            + "|(담당|일정)(으로|에)\\s*(놓|올|정)(함|았|기로)");
     /**
      * 사람이 무엇을 누구에게 넘기거나 확인했다는 것만 적은 문장("정다은 주임이 현장 의견 항목을 확인함", "…를 오수진 팀장에게 전달함").
      * 값·결과 없이 업무 경로만 말해 사실 몇 개를 쪽수로 부풀린다(2026-12-02 백업 library-route-schedule 보고서)
@@ -678,6 +683,36 @@ final class TaskWritingService {
         // 날짜와 문서번호를 지운 뒤에도 숫자(금액, 건수, 비율)가 있어야 사건이다. 날짜만 앞에 붙인 나열은 센다(10차)
         List<String> hits = all.stream().filter(s -> !BizNumbersService.maskDates(s).matches("(?s).*\\d.*") && (CIRCULAR.matcher(s).find() || ROUTING.matcher(s).find() || distinctNouns(s) >= 2)).toList();
         return hits.size() >= CIRCULAR_MIN && hits.size() * 100 >= all.size() * CIRCULAR_RATIO_PERCENT ? hits : List.of();
+    }
+
+    private static final Pattern EMPTY_LIST_LINE = Pattern.compile("(?m)^[ \\t]*(?:[-*]|\\d+\\.)[ \\t]*$");
+
+    /** 글이 없고 '-' 나 '1.' 만 남은 목록 줄이 있는가(11차 401: 회의록 "1. 안건"이 빈 줄 3개) */
+    static boolean hasEmptyListLine(String text) {
+        return text != null && EMPTY_LIST_LINE.matcher(text).find();
+    }
+
+    /** 빈 목록 줄을 지운다. 바뀐 것이 없으면 같은 목록 */
+    static List<String> withoutEmptyListLines(List<String> pages) {
+        List<String> out = new ArrayList<>();
+        for (String p : pages) out.add(p == null ? null : EMPTY_LIST_LINE.matcher(p).replaceAll("").replaceAll("\\n{3,}", "\n\n"));
+        return out.equals(pages) ? pages : out;
+    }
+
+    /** 요구사항 문장에 쓰면 함정이 있다고 알리는 말 */
+    private static final Pattern REQUIREMENT_META = Pattern.compile("함정|주의할 부분|주의해야 할 부분|주의할 점");
+    static final String PLAIN_REQUIREMENT = "자료에 적힌 기준에 따라 값을 계산하고 정리하세요.";
+
+    /** 요구사항에 "함정", "주의할 부분" 같은 말이 든 줄은 일반 지시로 바꾼다(답 노출 관문이 같은 문구를 과제마다 다르게 판정했다: 11차 391 통과, 400 실패) */
+    static List<String> plainRequirements(List<String> requirements) {
+        if (requirements == null) return List.of();
+        List<String> out = new ArrayList<>();
+        for (String r : requirements) {
+            if (r == null || !REQUIREMENT_META.matcher(r).find()) { out.add(r); continue; }
+            String plain = PLAIN_REQUIREMENT;
+            if (!out.contains(plain)) out.add(plain);
+        }
+        return out;
     }
 
     private static int distinctNouns(String s) {
