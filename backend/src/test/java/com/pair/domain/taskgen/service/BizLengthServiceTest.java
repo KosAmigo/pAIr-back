@@ -55,8 +55,8 @@ class BizLengthServiceTest {
     void 다시_쓸_때는_실제_필요한_묶음_크기로_필러_목표를_다시_계산한다() {
         var b = bp(List.of(new BlueprintDto.Doc(REPORT, "보고서"), new BlueprintDto.Doc(MAIL, "메일")), List.of(REPORT, MAIL, CSV),
                 List.of(new BlueprintDto.Filler("자료/구매팀 안전대규격 회의록.pdf", "규격 회의"), new BlueprintDto.Filler("자료/현장팀 폐보호구 정산 내역.pdf", "폐기 정산")));
-        var small = BizLengthService.fillerTargets(b, 12000, 7000, 3300);
-        var large = BizLengthService.fillerTargets(b, 12000, 14000, 3300);
+        var small = BizLengthService.fillerTargets(b, 12000, 17000, 3300);
+        var large = BizLengthService.fillerTargets(b, 12000, 24000, 3300);
         int sumSmall = small.values().stream().mapToInt(Integer::intValue).sum();
         int sumLarge = large.values().stream().mapToInt(Integer::intValue).sum();
         assertThat(sumSmall).isGreaterThan(sumLarge); // 필요한 묶음이 짧게 나오면 필러가 더 길어진다

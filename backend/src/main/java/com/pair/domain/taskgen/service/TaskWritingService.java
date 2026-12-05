@@ -638,7 +638,10 @@ final class TaskWritingService {
             // 12차: "~작성함, ~계획, ~일정으로 둠, ~제안함, ~배치함, ~올렸습니다, ~대조 항목, ~확인 업무" 끝말과, 표 상태 칸이 동작 이름뿐인 행("… 대조", "… 확인")
             + "|(작성|제출|검토|확인|배치)함[.]?$|(계획|예정)[.]?$|(일정|담당)으로\\s*(둠|두고|배치함)|제안함[.]?$"
             + "|(올렸|나눴|두었|담았|적었)습니다[.]?$|(대조|확인)\\s*(항목|업무)(이다|입니다|임)?[.]?$"
-            + "|[가-힣]\\s(대조|확인|검토|편입|반영|작성|접수|정리)(\\s*중)?[.]?$");
+            + "|[가-힣]\\s(대조|확인|검토|편입|반영|작성|접수|정리)(\\s*중)?[.]?$"
+            // 13차: "검토에 반영함, 살피는 절차로 진행함, 논의함, 사용함, 의견 작성, 초안 작성, 제안했습니다, 검토했습니다" 끝말
+            + "|(반영|진행|사용|논의|정리|전달|구분)함[.]?$|살피는\\s*절차로\\s*(진행|정리)(함|했습니다)|(의견|초안|보고)\\s*(작성|제출)[.]?$"
+            + "|(검토|제안|작성|살폈|살펴봤|진행|논의)(했|하였)?습니다[.]?$|(에|로)\\s*반영(함|했습니다)[.]?$");
     /**
      * 사람이 무엇을 누구에게 넘기거나 확인했다는 것만 적은 문장("정다은 주임이 현장 의견 항목을 확인함", "…를 오수진 팀장에게 전달함").
      * 값·결과 없이 업무 경로만 말해 사실 몇 개를 쪽수로 부풀린다(2026-12-02 백업 library-route-schedule 보고서)
@@ -669,13 +672,48 @@ final class TaskWritingService {
 
     /** 순환 검사가 세는 문장(소제목·표 줄·머리 줄·8자 미만 뺌) */
     private static List<String> circularSentences(String documentText) {
+        return circularSentences(documentText, false);
+    }
+
+    private static final Pattern TABLE_SEPARATOR = Pattern.compile("^\\|?[\\s:|-]*-[\\s:|-]*\\|?$");
+
+    /**
+     * withTables 가 참이면 표 한 행을 한 문장으로 센다: 가장 긴 칸(조치, 결정, 상태, 내용 칸)이 끝말 검사를 받고,
+     * 나머지 칸은 앞에 붙어 숫자 검사에 쓰인다. 머리글 행과 구분 행은 세지 않는다
+     */
+    private static List<String> circularSentences(String documentText, boolean withTables) {
         List<String> all = new ArrayList<>();
-        for (String line : withoutHeaderLines(documentText).split(BS_R)) {
-            String t = line.strip();
-            if (t.isEmpty() || t.startsWith("#") || t.startsWith("|")) continue;
+        String[] lines = withoutHeaderLines(documentText).split(BS_R);
+        for (int i = 0; i < lines.length; i++) {
+            String t = lines[i].strip();
+            if (t.isEmpty() || t.startsWith("#")) continue;
+            if (t.startsWith("|")) {
+                if (!withTables || TABLE_SEPARATOR.matcher(t).matches()) continue;
+                if (i + 1 < lines.length && TABLE_SEPARATOR.matcher(lines[i + 1].strip()).matches()) continue; // 머리글 행
+                String row = tableRowSentence(t);
+                if (row != null) all.add(row);
+                continue;
+            }
             for (String s : sentences(t.replaceFirst("^[-*]\\s+", ""))) if (s.length() >= 8) all.add(s);
         }
         return all;
+    }
+
+    /** 표 한 행을 "나머지 칸 + 가장 긴 칸" 한 문장으로. 가장 긴 칸이 8자 미만이면 null */
+    private static String tableRowSentence(String row) {
+        String[] cells = row.replaceAll("^\\|", "").replaceAll("\\|$", "").split("\\|");
+        String longest = "";
+        List<String> rest = new ArrayList<>();
+        for (String c : cells) {
+            String v = c.strip();
+            if (v.isEmpty()) continue;
+            if (v.length() > longest.length()) {
+                if (!longest.isEmpty()) rest.add(longest);
+                longest = v;
+            } else rest.add(v);
+        }
+        if (longest.length() < 8) return null;
+        return (rest.isEmpty() ? "" : String.join(" ", rest) + " ") + longest;
     }
 
     static int circularSentenceCount(String documentText) {
@@ -716,12 +754,12 @@ final class TaskWritingService {
 
     /** 필요한 문서 하나의 나열 문장 비율(%)이 25%를 넘으면 그 문장들(사실 문장 free 제외 뒤). 아니면 빈 목록 */
     static List<String> neededListHits(String documentText, java.util.function.Predicate<String> isFact) {
-        List<String> all = circularSentences(documentText);
+        List<String> all = circularSentences(documentText, true);
         if (all.isEmpty()) return List.of();
         java.util.Set<String> repeatedDate = overusedDates(all);
         List<String> hits = all.stream().filter(s -> !isFact.test(s) && !BizNumbersService.maskDates(s).matches("(?s).*\\d.*")
                 && (CIRCULAR.matcher(s).find() || ROUTING.matcher(s).find() || distinctNouns(s) >= 2 || hasAny(s, repeatedDate))).toList();
-        return hits.size() >= CIRCULAR_MIN && hits.size() * 100 > all.size() * NEEDED_LIST_FAIL_PERCENT ? hits : List.of();
+        return hits.size() >= CIRCULAR_MIN && hits.size() * 100 >= all.size() * NEEDED_LIST_FAIL_PERCENT ? hits : List.of();
     }
 
     private static final Pattern EMPTY_LIST_LINE = Pattern.compile("(?m)^[ \\t]*(?:[-*]|\\d+\\.)[ \\t]*$");

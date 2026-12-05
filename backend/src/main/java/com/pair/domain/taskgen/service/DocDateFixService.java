@@ -312,12 +312,12 @@ final class DocDateFixService {
             }
             return text;
         });
-        if (first[0] == null) return pages;
+        if (first[0] == null) return pullStrayDates(pages, anchor);
         long gap = java.time.temporal.ChronoUnit.DAYS.between(first[0], weekdayAfter(base.plusDays(1)));
-        return mapDeadlineText(pages, text -> ISO.matcher(text).replaceAll(r -> {
+        return pullStrayDates(mapDeadlineText(pages, text -> ISO.matcher(text).replaceAll(r -> {
             LocalDate d = LocalDate.parse(r.group());
             return d.isAfter(limit) ? d.plusDays(gap).toString() : r.group();
-        }));
+        })), anchor);
     }
 
     /**
@@ -381,8 +381,9 @@ final class DocDateFixService {
                 if (t.matches("\\|[\\s:|-]+\\|?")) continue;
                 List<String> cells = cells(t);
                 if (header.isEmpty()) { header = cells; continue; }
-                if (!isPlanRow(header, cells)) continue;
-                for (String iso : dates(String.join(" ", cells))) earliest = min(earliest, iso);
+                int kind = planKind(header, cells);
+                if (kind == 0) continue;
+                for (String iso : planDates(header, cells, kind)) earliest = min(earliest, iso);
             }
         }
         if (earliest == null || earliest.compareTo(date) > 0) return pages;
@@ -407,9 +408,13 @@ final class DocDateFixService {
                 if (t.matches("\\|[\\s:|-]+\\|?")) { sb.append(line); continue; }
                 List<String> cells = cells(t);
                 if (header.isEmpty()) { header = cells; sb.append(line); continue; }
-                if (!isPlanRow(header, cells)) { sb.append(line); continue; }
+                int kind = planKind(header, cells);
+                if (kind == 0) { sb.append(line); continue; }
                 List<String> fixed = new ArrayList<>();
-                for (String c : cells) fixed.add(shiftDates(c, days, false));
+                for (int c = 0; c < cells.size(); c++) {
+                    boolean dateCell = kind == 1 || (c < header.size() && PLAN_DATE_HEADER.matcher(header.get(c)).find());
+                    fixed.add(dateCell ? shiftDates(cells.get(c), days, false) : cells.get(c));
+                }
                 sb.append("| ").append(String.join(" | ", fixed)).append(" |");
             }
             first = false;
@@ -419,12 +424,63 @@ final class DocDateFixService {
     }
 
     /** 끝난 일 행이 아니고, 한 칸이라도 앞날 끝말(일정, 계획, 제안함, 예정 …)로 끝나는 행 */
-    private static boolean isPlanRow(List<String> header, List<String> cells) {
+    /** 0 계획 행 아님, 1 앞날 끝말 행(행의 모든 날짜를 민다), 2 날짜 머리글 칸 행(그 칸의 날짜만 민다. 다른 칸 날짜는 지난 사건일 수 있다) */
+    private static int planKind(List<String> header, List<String> cells) {
         for (int c = 0; c < cells.size() && c < header.size(); c++) {
-            if (STATUS_HEADER.matcher(header.get(c)).find() && FINISHED_ROW.matcher(cells.get(c)).find()) return false;
+            if (STATUS_HEADER.matcher(header.get(c)).find() && FINISHED_ROW.matcher(cells.get(c)).find()) return 0;
         }
-        for (String cell : cells) if (PLAN_ROW_END.matcher(cell.strip()).find()) return true;
-        return false;
+        for (String cell : cells) if (PLAN_ROW_END.matcher(cell.strip()).find()) return 1;
+        // 13차: 끝말이 "~의견 작성", "~초안 제출", "~검토에 반영함" 이어도 날짜 머리글(기한, 예정, 일정) 칸에 날짜가 있고
+        // 그 행에 과거형 완료 표시(마쳤, 완료함, 입금함)가 없으면 계획 행으로 본다(작성일 이하인지는 shiftPlanRows 가 가른다)
+        boolean dateColumn = false;
+        for (int c = 0; c < cells.size() && c < header.size(); c++) {
+            if (PLAN_DATE_HEADER.matcher(header.get(c)).find() && !dates(cells.get(c)).isEmpty()) dateColumn = true;
+        }
+        return dateColumn && !PAST_DONE.matcher(String.join(" ", cells)).find() ? 2 : 0;
+    }
+
+    /** 이 행에서 계획 날짜로 보는 칸의 날짜들(끝말 행은 모든 칸, 날짜 머리글 행은 그 칸만) */
+    private static List<String> planDates(List<String> header, List<String> cells, int kind) {
+        List<String> out = new ArrayList<>();
+        for (int c = 0; c < cells.size(); c++) {
+            if (kind == 2 && !(c < header.size() && PLAN_DATE_HEADER.matcher(header.get(c)).find())) continue;
+            out.addAll(dates(cells.get(c)));
+        }
+        return out;
+    }
+
+    /** 13차: 계획 행의 날짜 머리글(상태 머리글은 아님) */
+    private static final Pattern PLAN_DATE_HEADER = Pattern.compile("기한|예정|일정|마감|목표일|제출일|시한|건의");
+    /** 13차: 그 행이 이미 끝난 일임을 말하는 과거형 완료 표시 */
+    private static final Pattern PAST_DONE = Pattern.compile("마쳤|완료함|완료했|입금함|입금했|처리함|처리했|끝냈|발송함|발송했|집행함|집행했");
+
+    /** 13차: 기한 칸 날짜가 작성일에서 이만큼(일) 넘게 벗어나거나 작성일과 다른 연도이면 작성일 다음 평일부터 같은 간격으로 옮긴다 */
+    static final int STRAY_DAYS = 120;
+
+    /**
+     * 13차 448, 443: 작성일 10-08인데 기한 2026-01-14(9개월 앞), 작성일 12-06인데 기한 2027-01-03. 기한 칸·기한 줄에서 작성일과 다른 연도이거나
+     * 120일 넘게 벗어난 날짜는 오류로 보고, 그중 가장 이른 날짜가 작성일 다음 평일이 되게 같은 간격으로 옮긴다. 바뀐 것이 없으면 같은 목록
+     */
+    static List<String> pullStrayDates(List<String> pages, String anchor) {
+        if (pages == null || anchor == null || !ISO.matcher(anchor).matches()) return pages;
+        LocalDate base = LocalDate.parse(anchor);
+        java.util.function.Predicate<LocalDate> stray = d -> d.getYear() != base.getYear()
+                || Math.abs(java.time.temporal.ChronoUnit.DAYS.between(base, d)) > STRAY_DAYS;
+        LocalDate[] first = new LocalDate[1];
+        mapDeadlineText(pages, text -> {
+            Matcher m = ISO.matcher(text);
+            while (m.find()) {
+                LocalDate d = LocalDate.parse(m.group());
+                if (stray.test(d) && (first[0] == null || d.isBefore(first[0]))) first[0] = d;
+            }
+            return text;
+        });
+        if (first[0] == null) return pages;
+        long gap = java.time.temporal.ChronoUnit.DAYS.between(first[0], weekdayAfter(base.plusDays(1)));
+        return mapDeadlineText(pages, text -> ISO.matcher(text).replaceAll(r -> {
+            LocalDate d = LocalDate.parse(r.group());
+            return stray.test(d) ? d.plusDays(gap).toString() : r.group();
+        }));
     }
 
     /** d 이전(d 포함) 가장 가까운 평일. floor 보다 앞서게 되면 d 그대로 */

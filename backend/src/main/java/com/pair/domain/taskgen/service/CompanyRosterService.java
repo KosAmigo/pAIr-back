@@ -108,7 +108,7 @@ public final class CompanyRosterService {
             for (String x : inRole) if (!depts.contains(x) && depts.size() < MAX_DEPTS) depts.add(x);
             if (!want.containsKey(d[0]) && !inRole.isEmpty()) want.put(d[0], inRole.getFirst());
         }
-        if (depts.size() > MAX_DEPTS) depts = new ArrayList<>(depts.subList(0, MAX_DEPTS));
+        // 13차: 파일 이름에 부서가 있는 문서(필러 포함)의 부서는 5개를 넘어도 버리지 않는다(버리면 작성 부서와 문서번호 접두가 파일 이름과 어긋난다)
         List<String> kept = depts;
         want.values().removeIf(w -> !kept.contains(w));
         return new Cast(company, depts, want);
@@ -140,12 +140,20 @@ public final class CompanyRosterService {
         return out;
     }
 
+    /** 기본 이름이 모두 쓰인 뒤(부서가 많은 과제)에만 쓰는 이름. 앞의 14개로 정해지던 기존 결과는 바뀌지 않는다 */
+    private static final List<String> EXTRA_GIVEN = List.of("나연", "승민", "채원", "보라", "시우", "아린", "재윤", "가은", "동현", "세영", "윤서", "다인", "건우", "서윤", "하린", "주원");
+
     private static String newName(Random rnd, Set<String> used) {
-        while (true) {
+        for (int tries = 0; tries < 200; tries++) {
             String surname = SURNAMES.get(rnd.nextInt(SURNAMES.size()));
             String given = GIVEN.get(rnd.nextInt(GIVEN.size()));
             if (used.stream().noneMatch(u -> u.substring(1).equals(given)) && used.add(surname + given)) return surname + given;
         }
+        for (String given : EXTRA_GIVEN) {
+            String name = SURNAMES.get(rnd.nextInt(SURNAMES.size())) + given;
+            if (used.stream().noneMatch(u -> u.substring(1).equals(given)) && used.add(name)) return name;
+        }
+        throw new IllegalStateException("회사 인물 이름이 모자랍니다");
     }
 
     private static List<Person> members(Cast cast) {

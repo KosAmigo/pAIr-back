@@ -43,6 +43,20 @@ final class TaskReviewService {
 
     }
 
+    /**
+     * 13차: 일관성 점검(C2)이 함정 근거 문장(flaws.evidence)을 CSV 와 맞추라고 지적하면 버린다(고치면 함정이 사라진다).
+     * 지적한 글(quote)과 근거 문장이 서로 포함하면 같은 문장으로 본다
+     */
+    static List<Violation> withoutFlawEvidence(List<Violation> violations, BlueprintDto bp) {
+        if (violations == null || bp == null || nz(bp.flaws()).isEmpty()) return violations;
+        List<String> evidences = nz(bp.flaws()).stream().map(f -> GenTextService.norm(f.evidence())).filter(e -> e.length() >= 8).toList();
+        if (evidences.isEmpty()) return violations;
+        return violations.stream().filter(v -> {
+            String q = GenTextService.norm(v.quote());
+            return !"C2".equals(v.item()) || q.length() < 8 || evidences.stream().noneMatch(e -> e.contains(q) || q.contains(e));
+        }).toList();
+    }
+
     /** 관문 하나: 결과에 붙는 이름, 점검, 부르는 단계(모델). 답 노출은 두 모델이 따로 본다 */
     record Gate(String name, Check check, Stage stage) {}
 
