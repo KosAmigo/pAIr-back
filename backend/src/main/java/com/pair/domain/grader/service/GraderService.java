@@ -191,14 +191,9 @@ public class GraderService {
 
     /* mode: api(바로 호출) 또는 batch(배치 API, 비용 절반, 결과는 몇 분~최대 24시간 뒤) */
     /** batchWaitMinutes: 배치 단계마다 기다릴 최대 시간(분). 넘으면 남은 요청을 일반 API 로 보낸다. */
-    /** scheme: deduct(감점식, 비면 기본) 또는 additive(가산식). followUpJudged: 가산식에서 후속 질문 F2 를 판정할지(비면 설정 pair.scoring.follow-up-judged) */
+    /** scheme: deduct(감점식, 비면 기본) 또는 additive(가산식) */
     public record RunRequest(List<AttemptRef> attempts, String versionId, int count, int judgeRepeat, String mode,
-                             int batchWaitMinutes, boolean agent, String agentModel, String scheme, Boolean followUpJudged) {
-        public RunRequest(List<AttemptRef> attempts, String versionId, int count, int judgeRepeat, String mode,
-                          int batchWaitMinutes, boolean agent, String agentModel, String scheme) {
-            this(attempts, versionId, count, judgeRepeat, mode, batchWaitMinutes, agent, agentModel, scheme, null);
-        }
-
+                             int batchWaitMinutes, boolean agent, String agentModel, String scheme) {
         public RunRequest(List<AttemptRef> attempts, String versionId, int count, int judgeRepeat, String mode,
                           int batchWaitMinutes, boolean agent, String agentModel) {
             this(attempts, versionId, count, judgeRepeat, mode, batchWaitMinutes, agent, agentModel, null);
@@ -228,7 +223,7 @@ public class GraderService {
         return new RunRequest(req.attempts(), req.versionId(), req.count(), 1,
                 isBatch(req.mode()) ? "batch" : "api", req.batchWaitMinutes() <= 0 ? DEFAULT_BATCH_WAIT : req.batchWaitMinutes(),
                 req.agent(), req.agentModel() == null || req.agentModel().isBlank() ? null : req.agentModel(),
-                AdditiveRubricService.normalize(req.scheme()), scoring.followUpJudgedOr(req.followUpJudged()));
+                AdditiveRubricService.normalize(req.scheme()));
     }
 
     public Estimate estimate(RunRequest req) {
@@ -323,20 +318,20 @@ public class GraderService {
     }
 
     /** 실험 채점 한 번의 기록. status: RUNNING, DONE, CANCELLED, INTERRUPTED(서버가 꺼져 중단) */
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)  // 옛 기록의 followUpJudged
     public record RunMeta(String id, Instant createdAt, Instant finishedAt, String versionId, String versionName,
                           List<AttemptRow> attempts, int count, int judgeRepeat, String status,
                           int done, int failed, int total, double estimateUsd, double actualUsd, List<String> errors,
-                          String mode, String phase, boolean agent, String agentModel, String scheme, Boolean followUpJudged) {
+                          String mode, String phase, boolean agent, String agentModel, String scheme) {
 
         RunMeta with(String status, int done, int failed, double actualUsd, List<String> errors, Instant finishedAt, String phase) {
             return new RunMeta(id, createdAt, finishedAt, versionId, versionName, attempts, count, judgeRepeat,
-                    status, done, failed, total, estimateUsd, actualUsd, errors, mode, phase, agent, agentModel, scheme, followUpJudged);
+                    status, done, failed, total, estimateUsd, actualUsd, errors, mode, phase, agent, agentModel, scheme);
         }
 
         /** 이 실험의 채점 방식. 방식이 생기기 전에 만든 기록(scheme 없음)은 감점식 */
         ScoringService.Options options(PromptVersionStateDto version) {
-            return new ScoringService.Options(version, judgeRepeat, agent, agentModel, AdditiveRubricService.normalize(scheme),
-                    Boolean.TRUE.equals(followUpJudged));
+            return new ScoringService.Options(version, judgeRepeat, agent, agentModel, AdditiveRubricService.normalize(scheme));
         }
     }
 
@@ -368,7 +363,7 @@ public class GraderService {
         boolean useBatch = isBatch(req.mode());
         RunMeta meta = new RunMeta(id, Instant.now(), null, version.id(), version.name(), rows,
                 req.count(), req.judgeRepeat(), "RUNNING", 0, 0, est.scorings(), est.usd(), 0, List.of(),
-                useBatch ? "batch" : "api", useBatch ? "배치 요청을 만드는 중" : null, req.agent(), req.agentModel(), req.scheme(), req.followUpJudged());
+                useBatch ? "batch" : "api", useBatch ? "배치 요청을 만드는 중" : null, req.agent(), req.agentModel(), req.scheme());
         RunState state = new RunState(meta);
         running.put(id, state);
         writeMeta(meta);
