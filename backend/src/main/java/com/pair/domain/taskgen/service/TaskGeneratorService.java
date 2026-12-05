@@ -499,7 +499,7 @@ public abstract class TaskGeneratorService<D> {
         gates.forEach(g -> warnings.addAll(g.warnings()));
         try {
             String input = checkInput(TaskReviewService.Check.CONSISTENCY, form, run.blueprint(), draft);
-            if (input != null) warnings.addAll(reviewer.run(TaskReviewService.Check.CONSISTENCY, Stage.REVIEW, input).violations());
+            if (input != null) warnings.addAll(TaskReviewService.withoutFlawEvidence(reviewer.run(TaskReviewService.Check.CONSISTENCY, Stage.REVIEW, input).violations(), run.blueprint()));
         } catch (RuntimeException e) {
             warnLog.put("consistencyError", String.valueOf(e.getMessage()));
         }

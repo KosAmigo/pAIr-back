@@ -125,7 +125,7 @@ final class BizFairnessService {
     }
 
     /** 함정의 caughtBy 문항 중 그 답이 함정의 기본 해석 값과 다른 문항 번호 */
-    private static Set<String> caughtIds(BlueprintDto bp) {
+    static Set<String> caughtIds(BlueprintDto bp) {
         Set<String> caught = new LinkedHashSet<>();
         for (var f : nz(bp.flaws())) {
             if (f.wrongAnswer() == null || f.wrongAnswer().isBlank()) continue;
@@ -134,6 +134,13 @@ final class BizFairnessService {
                 String id = "Q" + q.group(1);
                 var c = caseOf(bp, id);
                 if (c != null && !GenTextService.norm(c.expected()).equals(GenTextService.norm(f.wrongAnswer()))) caught.add(id);
+            }
+            // 13차: 객관식 보기에 함정에 빠진 답(defaultAnswer)이 있는 문항도 같은 함정에 걸린다(445 Q1, 447 Q1: 단서가 없어 정직한 계산이 오답 보기가 됨)
+            String wrong = GenTextService.norm(f.wrongAnswer());
+            for (var c : BizQuestionService.ordered(bp)) {
+                if (c.name() == null || c.judgment() || nz(c.choices()).isEmpty()) continue;
+                if (GenTextService.norm(c.expected()).equals(wrong)) continue;
+                if (nz(c.choices()).stream().anyMatch(ch -> GenTextService.norm(ch).equals(wrong))) caught.add(normId(c.name()));
             }
         }
         return caught;

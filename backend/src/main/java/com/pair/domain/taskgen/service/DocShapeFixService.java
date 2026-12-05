@@ -22,7 +22,93 @@ final class DocShapeFixService {
         DocKindService.Limit limit = DocKindService.limitOf(kind);
         if (limit != null) out = mergedItems(out, limit.items());
         out = out.stream().map(DocShapeFixService::splitLong).toList();
+        out = tidyBlanks(out);
         return out.equals(pages) ? pages : out;
+    }
+
+    private static final Pattern TABLE_SEP = Pattern.compile("^\\|[\\s:|-]+\\|?$");
+
+    private static boolean isTableLine(String line) {
+        return line.strip().startsWith("|");
+    }
+
+    private static boolean isHeading(String line) {
+        return line.strip().startsWith("#");
+    }
+
+    /**
+     * 13차: 본문이 빈 소제목(바로 다음이 다른 소제목이거나 문서 끝), 첫 칸이 빈 표 행("|  | 관리실 …|"), 이어지는 표에 되풀이된 머리줄(머리글+구분줄)을 지운다.
+     * 내용을 지어내지 않고 빈 껍데기만 걷는다. 첫 쪽 머리 정보 블록(첫 빈 줄까지)은 건드리지 않는다. 바뀐 것이 없으면 같은 목록
+     */
+    static List<String> tidyBlanks(List<String> pages) {
+        if (pages == null || pages.isEmpty()) return pages;
+        // 한 줄씩 펴서 쪽 번호와 함께 두고, 지울 줄 번호를 모은다
+        List<String> lines = new ArrayList<>();
+        List<Integer> pageOf = new ArrayList<>();
+        for (int p = 0; p < pages.size(); p++) {
+            for (String l : (pages.get(p) == null ? "" : pages.get(p)).split("\n", -1)) {
+                lines.add(l);
+                pageOf.add(p);
+            }
+        }
+        java.util.Set<Integer> drop = new java.util.HashSet<>();
+        int start = 0;
+        while (start < lines.size() && !lines.get(start).isBlank()) start++; // 머리 정보 블록
+        String lastHeader = null;
+        boolean prevWasTableRow = false;
+        for (int i = start; i < lines.size(); i++) {
+            String t = lines.get(i).strip();
+            if (t.isEmpty()) continue;
+            if (isHeading(t)) {
+                int j = i + 1;
+                while (j < lines.size() && lines.get(j).isBlank()) j++;
+                if (j >= lines.size() || isHeading(lines.get(j))) drop.add(i);
+                prevWasTableRow = false;
+                continue;
+            }
+            if (!isTableLine(t)) {
+                prevWasTableRow = false;
+                lastHeader = null;
+                continue;
+            }
+            int next = i + 1;
+            while (next < lines.size() && lines.get(next).isBlank()) next++;
+            boolean headerRow = next < lines.size() && TABLE_SEP.matcher(lines.get(next).strip()).matches();
+            if (headerRow) {
+                if (prevWasTableRow && t.equals(lastHeader)) { // 이어지는 표에 같은 머리줄이 또 나옴
+                    drop.add(i);
+                    drop.add(next);
+                    i = next;
+                    continue;
+                }
+                lastHeader = t;
+                prevWasTableRow = true;
+                i = next;
+                continue;
+            }
+            if (TABLE_SEP.matcher(t).matches()) continue;
+            String[] cells = t.replaceAll("^\\|", "").replaceAll("\\|$", "").split("\\|", -1);
+            boolean firstEmpty = cells.length > 1 && cells[0].isBlank() && java.util.Arrays.stream(cells).anyMatch(c -> !c.isBlank());
+            if (firstEmpty) {
+                drop.add(i);
+                continue;
+            }
+            prevWasTableRow = true;
+        }
+        if (drop.isEmpty()) return pages;
+        List<StringBuilder> built = new ArrayList<>();
+        for (int p = 0; p < pages.size(); p++) built.add(new StringBuilder());
+        List<Boolean> started = new ArrayList<>(java.util.Collections.nCopies(pages.size(), false));
+        for (int i = 0; i < lines.size(); i++) {
+            if (drop.contains(i)) continue;
+            int p = pageOf.get(i);
+            if (started.get(p)) built.get(p).append('\n');
+            built.get(p).append(lines.get(i));
+            started.set(p, true);
+        }
+        List<String> out = new ArrayList<>();
+        for (StringBuilder b : built) out.add(b.toString().replaceAll("\\n{3,}", "\n\n"));
+        return out;
     }
 
     private static boolean isItem(String line) {

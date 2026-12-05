@@ -359,7 +359,11 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             for (var f : FillerService.bizCsvs(filler)) total += f.content().length();
             int min = (int) Math.ceil(limits.contextChars() * MaterialGateService.TOTAL_MIN_RATIO);
             int deficit = min - total;
-            if (deficit <= 0 || deficit > min * BizLengthService.SHORT_FIX_RATIO) return null;
+            if (deficit <= 0) return null;
+            if (deficit > min * BizLengthService.SHORT_FIX_RATIO) {
+                blueprintFixes.add("자료 전체 부족 " + deficit + "자가 한도의 " + Math.round(BizLengthService.SHORT_FIX_RATIO * 100) + "%를 넘어 덧붙이지 않고 필러를 다시 씀");
+                return null;
+            }
             int want = deficit + Math.max(500, deficit / 2); // 모델이 목표보다 짧게 써도 넘게
             // 여유가 큰 문서부터 나눠 한 번의 동시 호출로 늘린다(한 문서씩 차례로 부르면 호출마다 대기가 겹쳐 시간이 길어졌다: 9차 362 덧붙이기 5번)
             List<DevDraftDto.FileDraft> byRoom = filler.files().stream().filter(f -> f.path().endsWith(".pdf"))
@@ -377,7 +381,10 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 inputs.addAll(FillerService.inputs(bp, chars, extend, Set.of(f.path())));
                 left -= add;
             }
-            if (left > 0) return null;
+            if (left > 0) {
+                blueprintFixes.add("자료 전체 부족 " + deficit + "자를 덧붙이려 했으나 종류 상한까지 남은 여유가 " + (want - left) + "자뿐이라(필요 " + want + "자) 필러를 다시 씀");
+                return null;
+            }
             return FillerService.replaced(filler, freshFiller(inputs, chars), bp);
         }
 

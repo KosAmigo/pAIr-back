@@ -26,13 +26,13 @@ final class BizLengthService {
     /** 문서 하나의 최소 목표 */
     static final int MIN_DOC = 1200;
     /** 설계도가 계획한 필요한 묶음이 이 비율(한도 대비)보다 작으면 다시 만든다: 모델이 목표보다 10% 짧게 써도 40% 를 넘게 */
-    static final double NEEDED_PLAN_MIN_RATIO = 0.45;
+    static final double NEEDED_PLAN_MIN_RATIO = 0.50;
     /** 자료 전체 계획이 이 비율보다 작으면 다시 만든다(관문 1.5배에 모델이 짧게 쓰는 여유 5%) */
     static final double TOTAL_PLAN_MIN_RATIO = 1.575;
     /** 60분 과제의 자료 전체 계획 하한(모델이 목표보다 짧게 쓰는 만큼의 여유를 더 둔다) */
     static final double LONG_PLAN_MIN_RATIO = 1.72;
     /** 생성 뒤 자료 전체가 관문보다 이 비율 이내로 모자라면 관련 적은 문서 하나만 늘린다 */
-    static final double SHORT_FIX_RATIO = 0.15;
+    static final double SHORT_FIX_RATIO = 0.20;
     /** 종류를 모르는 문서의 상한(보고서·회의록과 같게) */
     private static final int UNKNOWN_KIND_CAP = 6000;
 

@@ -133,10 +133,13 @@ public class BizSoloSolveService {
         String right = normalize(d.trap() == null ? null : d.trap().correctConclusion());
         String wrong = normalize(d.trap() == null ? null : d.trap().wrongConclusion());
         List<Integer> out = new ArrayList<>();
+        List<Double> trapValues = BizCheckService.trapValues(d);
         for (int i = 0; i < d.questions().size(); i++) {
             var q = d.questions().get(i);
             boolean sameAsConclusion = q.type() != BizDraftDto.Type.SHORT && q.choices().stream().anyMatch(c -> sameText(normalize(c.content()), right) || sameText(normalize(c.content()), wrong));
-            if (named ? caught.contains(i) || (conclusion && sameAsConclusion) : q.type() == BizDraftDto.Type.SHORT || sameAsConclusion) out.add(i);
+            // 13차: 객관식 보기에 함정 값(흔한 오답, 함정에 빠진 결론의 숫자)이 있으면 그 문항도 같은 함정 문항이다(445 Q1, 447 Q1)
+            boolean hasTrapChoice = q.type() != BizDraftDto.Type.SHORT && q.choices().stream().anyMatch(c -> BizCheckService.numbersIn(c.content()).stream().anyMatch(n -> n >= 10 && trapValues.stream().anyMatch(t -> BizCheckService.close(n, t))));
+            if (named ? caught.contains(i) || (conclusion && sameAsConclusion) || hasTrapChoice : q.type() == BizDraftDto.Type.SHORT || sameAsConclusion) out.add(i);
         }
         return out;
     }
