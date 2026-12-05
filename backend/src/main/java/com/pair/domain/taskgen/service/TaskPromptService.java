@@ -299,7 +299,7 @@ final class TaskPromptService {
             """;
     /** BIZ 체크리스트(BizExposureService 와 1:1) */
     private static final String CHECK_BIZ_EXPOSURE = """
-            18. No fact, flaw evidence or case basis states a procedure or aggregation axis ("차감 후", "조정을 마친", "집계 축은", "기준으로 집계"), and none gives a confirmed result value of the same period and target that a question asks.
+            18. No fact, flaw evidence or case basis states a procedure or aggregation axis ("차감 후", "조정을 마친", "집계 축은", "기준으로 집계"), and none gives a confirmed result value of the same period and target that a question asks. Every fact is worded as a record or observation of what a document says ("…에 적혀 있다", "…로 처리됐다"), never as a plain statement of meaning or a rule ("X 항목은 Y입니다", "…를 뺀 값이다") and never says which item is excluded, short or wrong. A public example row (Q… | … → value) uses an input where the flawed and the corrected reading give the same value.
             19. Every B7, B8 or B11 flaw has altRule, pastResult and altPastResult; the past-record value differs between the two readings and appears in a fact, table or figures.
             20. No question or ask lists some items of a CSV column by name while the left-out item is another question's answer (exclusion, 보류, 부적격 …). Trap sentences do not repeat one noun-ending frame (warning).
             """;

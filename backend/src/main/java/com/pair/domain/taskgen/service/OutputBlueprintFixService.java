@@ -76,6 +76,35 @@ final class OutputBlueprintFixService {
                 planNames);
     }
 
+    private static final com.fasterxml.jackson.databind.ObjectMapper READER = new com.fasterxml.jackson.databind.ObjectMapper()
+            .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+
+    /**
+     * 설계도에 차례 이름 ID(주문가, 주문나)가 있으면 R-1001 꼴 번호 ID 로 바꾼다(모델에게 PATCH 를 물어 고치게 하던 것).
+     * 설계도 글 전체에서 한글 낱말 단위(앞뒤가 한글이 아닐 때)로만 바꾸고, 바꾼 뒤에도 차례 이름이 더 줄지 않거나 읽히지 않으면 원본을 그대로 돌려준다
+     */
+    static DevOutputBlueprintDto renamedSequencedIds(DevOutputBlueprintDto raw, List<String> notes) {
+        if (raw == null) return null;
+        String json = StageCallService.json(raw);
+        List<String> bad = OutputQualityService.badIdsInText(json).stream().filter(w -> w.length() >= 3 && w.chars().allMatch(c -> c >= '가' && c <= '힣')).toList();
+        if (bad.isEmpty()) return raw;
+        Map<String, String> names = new LinkedHashMap<>();
+        int n = 1000;
+        for (String w : bad) names.put(w, "R-" + (++n));
+        String out = json;
+        for (var e : names.entrySet().stream().sorted((a, b) -> b.getKey().length() - a.getKey().length()).toList()) {
+            out = out.replaceAll("(?<![가-힣])" + Pattern.quote(e.getKey()) + "(?![가-힣])", e.getValue());
+        }
+        try {
+            DevOutputBlueprintDto fixed = READER.readValue(out, DevOutputBlueprintDto.class);
+            if (OutputQualityService.badIdsInText(StageCallService.json(fixed)).size() >= OutputQualityService.badIdsInText(json).size()) return raw;
+            notes.add("차례 이름 ID " + names.size() + "개를 번호 꼴 ID(R-1001…)로 바꿈");
+            return fixed;
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            return raw;
+        }
+    }
+
     /** 제한시간의 optional 개수(want)보다 많으면 결함이 가리키지 않는 뒤쪽 optional 을 뺀다(이름을 바꾸기 전에) */
     private static List<CasePlan> trimOptional(List<CasePlan> plans, List<BlueprintDto.Flaw> flaws, int want, List<String> notes) {
         long optional = plans.stream().filter(c -> c != null && "optional".equals(kindOf(nameOf(c)))).count();
