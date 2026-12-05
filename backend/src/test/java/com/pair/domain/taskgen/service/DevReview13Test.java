@@ -60,7 +60,7 @@ class DevReview13Test {
         assertThat(budget.canEarlyRestart()).isFalse();
         assertThat(budget.canResume(TaskPipelineService.Stage.BLUEPRINT)).isTrue();
         assertThat(budget.decide(false, true, Set.of("test"))).isEqualTo(RegenBudgetService.Redo.RESTART);
-        assertThat(budget.budgetRecord()).containsEntry("earlyRestarts", 1).containsEntry("restarts", 0);
+        assertThat(budget.budgetRecord()).containsEntry("restarts", 0);
     }
 
     @Test

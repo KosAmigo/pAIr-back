@@ -225,8 +225,6 @@ final class RegenBudgetService {
         budget.put("stageRegens", stageRegens);
         budget.put("restarts", restarts);
         budget.put("maxRestarts", MAX_RESTARTS);
-        budget.put("earlyRestarts", earlyRestarts);
-        budget.put("maxEarlyRestarts", MAX_EARLY_RESTARTS);
         if (sameFailDetail != null) budget.put("sameFailStopped", sameFailDetail);
         return budget;
     }
