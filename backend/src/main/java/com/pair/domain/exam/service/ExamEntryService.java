@@ -40,6 +40,10 @@ import com.pair.domain.task.entity.Task;
 public class ExamEntryService {
 
     private static final int MAX_ENV_CHECK_CHARS = 20_000;
+    /** 서버 추론을 끈 감독 회차(브라우저 이벤트만 기록)의 동의 문구 버전. 프론트 consentText.ts 의 CONSENT_VERSION_BROWSER 와 같다 */
+    public static final String BROWSER_CONSENT_VERSION = "b1";
+    /** 감독을 끈 회차: 보여 줄 동의 문구가 없다 */
+    public static final String NO_PROCTORING_CONSENT_VERSION = "none";
 
     private final ExamParticipantRepository participants;
     private final ProctorConsentRepository consents;
@@ -234,6 +238,12 @@ public class ExamEntryService {
         String companyName = over ? null : companies.findById(s.getCompanyId()).map(Company::getName).orElse(null);
         return new EntryInfoResponse(s.getTitle(), companyName, over ? null : p.getName(), over ? null : p.getEmail(), s.getStartsAt(), s.getEndsAt(), now, s.phase(now), s.isProctoring(),
                 consents.existsById(p.getId()), pr.startedAt(), pr.submittedAt(), codes, pr.attempts(), tasks, linkExpired,
-                serverVision, serverVisionReady, serverVision ? VisionSessionService.CONSENT_VERSION : "v2");
+                serverVision, serverVisionReady, requiredConsentVersion(s, serverVision));
+    }
+
+    /** 이 회차가 요구하는 동의 문구 버전: 서버 추론 v3, 브라우저 이벤트만 b1, 감독 없음 none */
+    private static String requiredConsentVersion(ExamSession s, boolean serverVision) {
+        if (serverVision) return VisionSessionService.CONSENT_VERSION;
+        return s.isProctoring() ? BROWSER_CONSENT_VERSION : NO_PROCTORING_CONSENT_VERSION;
     }
 }
