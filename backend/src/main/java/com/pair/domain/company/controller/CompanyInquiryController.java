@@ -2,6 +2,8 @@ package com.pair.domain.company.controller;
 
 import com.pair.domain.company.dto.InquiryResponse;
 import com.pair.domain.company.service.CompanyInquiryService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import java.nio.charset.StandardCharsets;
 
 import lombok.RequiredArgsConstructor;
@@ -19,12 +21,14 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 @RequestMapping("/api/company-inquiries")
 @RequiredArgsConstructor
+@Tag(name = "기업 문의", description = "기업 도입 문의 접수와 회원 명단 양식 내려받기")
 public class CompanyInquiryController {
 
     static final String CSV_TEMPLATE = "\uFEFF회원명,회원이메일,역할\r\n홍길동,manager@example.com,MANAGER\r\n";
 
     private final CompanyInquiryService inquiries;
 
+    @Operation(summary = "회원 명단 CSV 양식 다운로드")
     @GetMapping("/members-template.csv")
     public ResponseEntity<byte[]> memberTemplate() {
         ContentDisposition disposition = ContentDisposition.attachment()
@@ -35,6 +39,7 @@ public class CompanyInquiryController {
     }
 
     /** 회원 명단 엑셀 양식(회차 대상자 양식과 같은 모양: 예시 행, 역할 목록, 작성 안내 시트) */
+    @Operation(summary = "회원 명단 엑셀 양식 다운로드")
     @GetMapping("/members-template.xlsx")
     public ResponseEntity<byte[]> memberTemplateXlsx() {
         ContentDisposition disposition = ContentDisposition.attachment()
@@ -44,6 +49,7 @@ public class CompanyInquiryController {
                 .body(com.pair.domain.company.service.CompanyMemberWorkbookService.template());
     }
 
+    @Operation(summary = "기업 문의 접수(회원 명단 파일 포함)")
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<InquiryResponse> submit(
             @RequestParam String companyName,
