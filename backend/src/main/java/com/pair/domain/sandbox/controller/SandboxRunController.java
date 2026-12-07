@@ -3,6 +3,8 @@ package com.pair.domain.sandbox.controller;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -21,6 +23,7 @@ import com.pair.infra.sandbox.CodeRunner;
  * 프로필 {@code sandbox-server} 로 켠 샌드박스 서버에서만 만들어지고, 일반 앱 서버에는 이 주소가 없다.
  * 토큰이 비어 있으면 인증 없는 코드 실행 서버가 되므로 서버가 시작되지 않는다.
  */
+@Tag(name = "내부: 샌드박스 서버", description = "샌드박스 서버의 코드 실행, 빌드, 검사 API (공유 토큰 인증)")
 @RestController
 @Profile("sandbox-server")
 @RequestMapping("/internal")
@@ -38,6 +41,7 @@ public class SandboxRunController {
         this.expected = ("Bearer " + token).getBytes(StandardCharsets.UTF_8);
     }
 
+    @Operation(summary = "코드 실행")
     @PostMapping("/run")
     public CodeRunner.RunResult run(@RequestHeader(value = "Authorization", required = false) String auth,
             @RequestBody SandboxSourcesRequest req) {
@@ -45,6 +49,7 @@ public class SandboxRunController {
         return runner.run(sources(req));
     }
 
+    @Operation(summary = "코드 빌드")
     @PostMapping("/build")
     public CodeRunner.BuildResult build(@RequestHeader(value = "Authorization", required = false) String auth,
             @RequestBody SandboxSourcesRequest req) {
@@ -53,6 +58,7 @@ public class SandboxRunController {
     }
 
     /** 입력 중 컴파일 검사. 자리가 바로 비어 있지 않으면 기다리지 않고 503 */
+    @Operation(summary = "입력 중 컴파일 검사")
     @PostMapping("/check")
     public CodeRunner.BuildResult check(@RequestHeader(value = "Authorization", required = false) String auth,
             @RequestBody SandboxSourcesRequest req) {
@@ -61,6 +67,7 @@ public class SandboxRunController {
     }
 
     /** 이 샌드박스 서버 이미지의 언어 버전(java, python, gpp, junit). 앱 서버와 과제 생성기가 기대 버전과 맞는지 볼 때 쓴다 */
+    @Operation(summary = "샌드박스 이미지 언어 버전 조회")
     @GetMapping("/version")
     public java.util.Map<String, String> version(@RequestHeader(value = "Authorization", required = false) String auth) {
         authorize(auth);

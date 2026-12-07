@@ -1,5 +1,7 @@
 package com.pair.domain.stats.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import java.time.LocalDate;
 
 import lombok.RequiredArgsConstructor;
@@ -18,10 +20,12 @@ import com.pair.global.security.CurrentUser;
 @RestController
 @RequestMapping("/api/admin")
 @RequiredArgsConstructor
+@Tag(name = "관리자 통계", description = "기간별 서비스 통계(관리자 전용)")
 public class AdminStatsController {
 
     private final AdminStatsService stats;
 
+    @Operation(summary = "기간별 서비스 통계 조회")
     @GetMapping("/stats")
     public AdminStatsResponse stats(CurrentUser user,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,

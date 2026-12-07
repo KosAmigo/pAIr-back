@@ -6,6 +6,8 @@ import com.pair.domain.rating.service.RatingService;
 import com.pair.domain.rating.service.SeasonResultService;
 import com.pair.global.error.ForbiddenException;
 import com.pair.global.security.CurrentUser;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -15,12 +17,14 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/admin/ratings")
 @RequiredArgsConstructor
+@Tag(name = "관리자 MMR", description = "MMR 전체 재계산(관리자 전용)")
 public class AdminRatingController {
 
     private final RatingService ratings;
     private final RankingService rankings;
     private final SeasonResultService seasons;
 
+    @Operation(summary = "응시 기록으로 MMR 전체 재계산")
     @PostMapping("/rebuild")
     public RatingRebuildResponse rebuild(CurrentUser user) {
         if (!user.isAdmin()) throw new ForbiddenException("관리자 권한이 필요합니다.");
