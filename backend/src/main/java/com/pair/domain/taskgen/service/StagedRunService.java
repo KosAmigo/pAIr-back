@@ -107,7 +107,7 @@ abstract class StagedRunService<D> implements Run<D> {
         List<String> factLeaks = factLeaks(failed);
         patchProblems = !factLeaks.isEmpty() ? factLeaks
                 : plan.fromBlueprint() && !failed.isEmpty() && failed.stream().allMatch(c -> c.name().equals(TaskPipelineService.BLUEPRINT_CHECK) || c.name().equals(BizSoloSolveService.TRAP_DODGED_NAME)
-                        || c.name().equals(SoloSolveService.COMMON_ATTACH_NAME))
+                        || c.name().equals(SoloSolveService.COMMON_ATTACH_NAME) || c.name().equals(TaskPipelineService.BACKING_GATE))
                 ? failed.stream().flatMap(c -> java.util.Arrays.stream(String.valueOf(c.detail()).split(" / "))).toList() : null;
         return execute(plan, onStep);
     }
@@ -140,11 +140,16 @@ abstract class StagedRunService<D> implements Run<D> {
         Map<String, String> targets = GateSentenceFixService.targets(failed, StageRouteService.blueprintSentences(bp));
         if (targets.isEmpty()) return null;
         var result = calls.call(Stage.WRITING, "LEAKFIX", GateSentenceFixService.SYSTEM, GateSentenceFixService.input(targets), BizSentenceFixDto.class);
-        Map<String, String> fixes = GateSentenceFixService.accepted(targets, result);
+        Map<String, String> fixes = GateSentenceFixService.accepted(targets, result, keepBasisWords());
         if (fixes.isEmpty()) return null;
         D fixed = replaceSentences(fixes);
         if (fixed != null) blueprintFixes.add("답 노출 문장 " + fixes.size() + "개만 고침(단계는 다시 만들지 않음)");
         return fixed;
+    }
+
+    /** 답 노출 문장 고침이 보고 기준 말을 지우지 못하게 하는가(비개발) */
+    boolean keepBasisWords() {
+        return false;
     }
 
     /** 글 단계 결과에서 문장(before → after)을 바꾸고 Draft 와 검사를 새로 만든다. 바뀐 곳이 없으면 null. 기본은 지원 안 함 */
@@ -199,16 +204,27 @@ abstract class StagedRunService<D> implements Run<D> {
         raw = fix.apply(raw != null ? raw : calls.call(Stage.BLUEPRINT, system, user, type));
         BlueprintDto b = BlueprintService.normalized(toBlueprint.apply(raw), biz);
         List<String> problems = blueprintProblems(b);
-        if (problems.isEmpty()) problems = earlyReview(b);
+        boolean reviewed = false;
+        if (problems.isEmpty()) {
+            problems = earlyReview(b);
+            reviewed = true;
+        }
         if (problems.isEmpty()) problems = blueprintOnlyProblems(b);
-        // 설계도 형식 문제는 2번, 설계도만 보는 검사(경고 포함)에 걸린 것뿐이면 1번만 고쳐 본다
-        for (int retry = 0; !problems.isEmpty() && retry < (blueprintProblems(b).isEmpty() ? 1 : 2); retry++) {
+        // 설계도 형식 문제는 2번, 설계도만 보는 검사(경고 포함)에 걸린 것뿐이면 1번만 고쳐 본다.
+        // 형식 문제를 고친 뒤 처음 도는 조기 점검(AI)이 걸리면 그 문제를 고칠 기회를 1번 더 준다(extra)
+        int extra = 0;
+        for (int retry = 0; !problems.isEmpty() && retry < (blueprintProblems(b).isEmpty() ? 1 : 2) + extra; retry++) {
             blueprintRetries.add(List.copyOf(problems));
             T next = patch(system, user, type, raw, problems);
             if (next == null) next = calls.call(Stage.BLUEPRINT, system, user + "\n\n설계도가 아래 문제로 걸렸습니다. 고쳐서 다시 내세요:\n- " + String.join("\n- ", problems), type);
             raw = fix.apply(next);
             b = BlueprintService.normalized(toBlueprint.apply(raw), biz);
             problems = blueprintProblems(b);
+            if (problems.isEmpty() && !reviewed) { // 형식 문제만 고치다 조기 점검(M2 근거 판별 포함)을 한 번도 못 돌렸다: 형식이 고쳐지면 돌린다
+                problems = earlyReview(b);
+                reviewed = true;
+                if (!problems.isEmpty()) extra = 1;
+            }
             if (problems.isEmpty()) problems = blueprintOnlyProblems(b);
         }
         if (!blueprintProblems(b).isEmpty()) {

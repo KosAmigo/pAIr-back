@@ -15,6 +15,7 @@ P=pairrehearsal
 export COMPOSE_PROJECT_NAME=$P COMPOSE_PATH_SEPARATOR=: COMPOSE_FILE=docker-compose.yml:docker-compose.rehearsal.yml
 export PAIR_DIR="$WORK" BASE_SERVICES=frontend SKIP_PULL=1 HEALTH_TRIES=8 ROUTER_SETTLE_SECONDS=2 STOP_TIMEOUT_SECONDS=60
 export LEGACY_FRONT_FIX=0 SMOKE_URL=http://127.0.0.1:18080/api/tasks SMOKE_CURL_ARGS=""
+export BACKEND_IMAGE_REPO=pair-fake-back  # 이미지 정리가 이 PC 의 진짜 pair-back 이미지를 건드리지 않게
 
 winpath() { cygpath -m "$1" 2> /dev/null || echo "$1"; }  # Windows 의 Docker 는 /d/... 형식을 못 읽는다
 PASS=0; FAILN=0
@@ -127,6 +128,19 @@ docker exec "$P-backend-$ACTIVE_NOW-1" touch /tmp/live
 GATE_MODE=warn BACKEND_TAG=v4 bg deploy > "$WORK/out10.log" 2>&1; expect "$?" "0" "회차가 진행 중이어도 배포가 성공한다"
 expect "$(who)" "v4" "새 버전(v4)이 받는다"
 grep -q '::warning::진행 중이거나 곧 시작하는 실전 회차가 있지만' "$WORK/out10.log" && ok "회차가 있었다는 경고가 로그에 남는다" || bad "경고가 없다"
+
+echo "== 11 오래된 백엔드 이미지 정리"
+for i in 0 1 2 3 4; do docker tag "pair-fake-back:v$i" "pair-fake-back:sha-t$i"; done
+docker tag pair-fake-back:v1 pair-fake-back:rollback
+has() { if docker image inspect "$1" > /dev/null 2>&1; then echo yes; else echo no; fi; }
+KEEP_BACKEND_IMAGES=0 bg prune > "$WORK/out11.log" 2>&1; expect "$?" "0" "prune 이 성공한다"
+expect "$(has pair-fake-back:sha-t0)" "no" "쓰지 않는 오래된 이미지(t0)는 지워졌다"
+expect "$(has pair-fake-back:sha-t2)" "no" "쓰지 않는 오래된 이미지(t2)는 지워졌다"
+expect "$(has pair-fake-back:sha-t1)" "yes" "rollback 태그가 가리키는 이미지(t1)는 남는다"
+expect "$(has pair-fake-back:sha-t3)" "yes" "꺼 둔 옛 색이 쓰는 이미지(t3)는 남는다"
+expect "$(has pair-fake-back:sha-t4)" "yes" "실행 중인 이미지(t4)는 남는다"
+expect "$(who)" "v4" "정리 뒤에도 v4 가 받는다"
+KEEP_BACKEND_IMAGES=0 bg prune > "$WORK/out11b.log" 2>&1; expect "$?" "0" "지울 것이 없어도 성공한다"
 
 echo
 echo "결과: 통과 $PASS, 실패 $FAILN"

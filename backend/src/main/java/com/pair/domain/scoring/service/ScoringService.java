@@ -37,7 +37,6 @@ import com.pair.infra.ai.Judge;
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
 import com.pair.domain.attempt.dto.ChatTurnStateDto;
-import com.pair.domain.attempt.dto.FollowUpMetaDto;
 import com.pair.domain.question.service.QuestionService;
 import com.pair.global.config.PairProperties;
 import com.pair.domain.scoring.dto.AgentShadowDto;
@@ -290,13 +289,8 @@ public class ScoringService {
      * @param agent 채점 툴 실험용: 설정(pair.agent.grade-shadow.enabled)과 상관없이 채점 에이전트를 그림자로 돌린다
      * @param agentModel 채점 툴 실험용: 에이전트 모델(비면 설정, 정의 파일 값 순)
      * @param scheme 채점 방식: deduct(감점식, 기본) 또는 additive(가산식, AdditiveRubricService). 가산식은 프롬프트 버전의 체크 기준을 쓰지 않고 채점 에이전트와 함께 쓸 수 없다
-     * @param followUpJudged 가산식에서 후속 질문 F2 를 판정하는지(false 면 F2 배점 0, F1, F3 에 나눔)
      */
-    public record Options(PromptVersionStateDto version, int judgeRepeat, boolean agent, String agentModel, String scheme, boolean followUpJudged) {
-        public Options(PromptVersionStateDto version, int judgeRepeat, boolean agent, String agentModel, String scheme) {
-            this(version, judgeRepeat, agent, agentModel, scheme, false);
-        }
-
+    public record Options(PromptVersionStateDto version, int judgeRepeat, boolean agent, String agentModel, String scheme) {
         public Options(PromptVersionStateDto version, int judgeRepeat, boolean agent, String agentModel) {
             this(version, judgeRepeat, agent, agentModel, AdditiveRubricService.DEDUCT);
         }
@@ -314,18 +308,9 @@ public class ScoringService {
     @Value("${pair.scoring.scheme:additive}")
     private String scheme = AdditiveRubricService.DEDUCT;
 
-    /** 가산식에서 후속 질문 F2 를 판정할지(설정 pair.scoring.follow-up-judged). 기본 false */
-    @Value("${pair.scoring.follow-up-judged:false}")
-    private boolean followUpJudged;
-
     /** 활성 프롬프트 버전, 채점 모델 1번씩, 설정한 채점 방식. */
     public Options defaultOptions() {
-        return new Options(prompts.active(), 1, false, null, AdditiveRubricService.normalize(scheme), followUpJudged);
-    }
-
-    /** 채점 툴 요청이 값을 정하지 않았으면(null) 설정값을 쓴다 */
-    public boolean followUpJudgedOr(Boolean requested) {
-        return requested != null ? requested : followUpJudged;
+        return new Options(prompts.active(), 1, false, null, AdditiveRubricService.normalize(scheme));
     }
 
     public void submit(Runnable task) {
@@ -592,7 +577,7 @@ public class ScoringService {
         TaskDefDto task = tasks.get(a.taskId());
         boolean dev = task.isDev();
         boolean additive = opt.additive();
-        List<Check> checks = additive ? AdditiveRubricService.checksFor(dev, opt.followUpJudged()) : opt.version().apply(RubricService.checksFor(dev));
+        List<Check> checks = additive ? AdditiveRubricService.checksFor(dev) : opt.version().apply(RubricService.checksFor(dev));
         List<ChatTurnStateDto> turns = src.turns(attemptId);
         Map<String, String> files = src.readFiles(attemptId);
         List<JsonNode> events = src.events(attemptId);
@@ -714,16 +699,11 @@ public class ScoringService {
                 .filter(c -> !additive || !c.code().equals(AdditiveRubricService.PR_NOTE) || prNote)
                 .filter(c -> additive || !dev || !c.code().equals("D4") || notesTask)
                 .filter(c -> usedAi || !NEEDS_AI.contains(c.item()))
-                .filter(c -> !additive || !AdditiveRubricService.notJudged(c.code(), opt.followUpJudged()))
                 .filter(c -> !emptyAnswer || !AdditiveRubricService.EMPTY_ANSWER_SKIPPED.contains(c.code()))
                 .toList();
         if (emptyAnswer) {
             checks.stream().filter(c -> AdditiveRubricService.EMPTY_ANSWER_SKIPPED.contains(c.code()))
                     .forEach(c -> results.put(c.code(), skippedAdditive(c, "결과 없음, 작업 흔적 거의 없음")));
-        }
-        if (additive) {
-            checks.stream().filter(c -> AdditiveRubricService.notJudged(c.code(), opt.followUpJudged()))
-                    .forEach(c -> results.put(c.code(), notJudgedAdditive(c)));
         }
         if (!additive && dev && !notesTask) {
             results.put("D4", new CheckOutcome("D4", check(checks, "D4").label(), "JUDGE", check(checks, "D4").points(), 0, "SKIPPED", List.of(),
@@ -770,7 +750,7 @@ public class ScoringService {
         String prefix = judgePrefix(task, judgeChecks, prefixReference);
         String body = judgeBody(task, judgeChecks, transcript(turns, a.startedAt()), files, reference,
                 a.followUpQuestions() != null && !a.followUpQuestions().isEmpty() ? a.followUpQuestions() : task.followUps(),
-                a.followUpAnswers(), a.followUpMeta(), turns, eventSummary(events, a.startedAt()), additive, hiddenSummary);
+                a.followUpAnswers(), eventSummary(events, a.startedAt()), additive, hiddenSummary);
         // 그림자 에이전트: 기존 판정과 나란히 돌리고 점수에는 쓰지 않는다. 가산식은 에이전트의 판정 방향이 달라 돌리지 않는다.
         ShadowRun shadowRun = additive ? null : startShadow(src, attemptId, opt, calls, a, task, judgeChecks, turns, events, files);
         // 두 채점 모델을 동시에 부른다. 한쪽이 실패하면 남은 한쪽으로만 판정한다.
@@ -1013,7 +993,7 @@ public class ScoringService {
 
     /** 응시마다 다른 뒷부분(대화, 이벤트, 파일, 후속 답변). */
     private String judgeBody(TaskDefDto task, List<Check> checks, String transcript, Map<String, String> files, String reference,
-                             List<String> questions, List<String> answers, List<FollowUpMetaDto> meta, List<ChatTurnStateDto> turns,
+                             List<String> questions, List<String> answers,
                              String events, boolean additive, String hiddenSummary) {
         StringBuilder sb = new StringBuilder();
         sb.append("\n# 대화 기록 (응시자는 AI가 대화창에 붙여 넣은 내용만 볼 수 있다는 것을 안내받았음)\n").append(transcript).append("\n");
@@ -1031,32 +1011,11 @@ public class ScoringService {
         for (int i = 0; i < questions.size(); i++) {
             String ans = answers != null && i < answers.size() ? answers.get(i) : "";
             sb.append("후속 Q").append(i + 1).append(". ").append(questions.get(i)).append("\n");
-            sb.append(followUpContext(meta, i, turns));
             sb.append("A. ").append(ans.isBlank() ? "(무응답)" : ans).append("\n\n");
         }
         sb.append("\n체크 항목마다(").append(String.join(", ", checks.stream().map(Check::code).toList()))
           .append(") code, violated, count, evidence, reason 을 채워 verdicts 배열로 답하세요.");
         if (additive) sb.append(" violated 는 그 행동이 보이면 true 입니다(S 로 시작하는 체크는 해당하면 true). 근거를 대지 못하면 false 입니다.");
-        return sb.toString();
-    }
-
-    /** 이 응시의 대화에서 뽑은 후속 질문이면 질문 종류와 가리킨 턴 원문을 판정 입력에 붙인다(F2 판정용). 고정 질문이면 빈 글 */
-    static String followUpContext(List<FollowUpMetaDto> meta, int index, List<ChatTurnStateDto> turns) {
-        if (meta == null || index >= meta.size() || !meta.get(index).generated()) return "";
-        FollowUpMetaDto m = meta.get(index);
-        StringBuilder sb = new StringBuilder("(질문 종류: ").append(switch (String.valueOf(m.kind())) {
-            case FollowUpMetaDto.DECISION -> "결정";
-            case FollowUpMetaDto.CHECK -> "확인";
-            default -> "한계";
-        }).append(")\n");
-        if (m.turn() != null && turns != null) {
-            for (ChatTurnStateDto t : turns) {
-                if (t.turn() != m.turn()) continue;
-                String text = t.text() == null ? "" : t.text();
-                sb.append("가리킨 턴 #T").append(pad(t.turn())).append(" 원문: ").append(text.length() > 1500 ? text.substring(0, 1500) + " (이하 생략)" : text).append("\n");
-                break;
-            }
-        }
         return sb.toString();
     }
 
@@ -1440,12 +1399,6 @@ public class ScoringService {
             sb.append("- ").append(t.name().replaceFirst("^shop\\.HiddenOrderTest\\.", "")).append(": ").append(t.passed() ? "통과" : "실패").append("\n");
         }
         return sb.toString();
-    }
-
-    /** 설정(pair.scoring.follow-up-judged)이 꺼져 판정하지 않는 체크: 판정 호출에 넣지 않고 점수 0 */
-    private static CheckOutcome notJudgedAdditive(Check c) {
-        return new CheckOutcome(c.code(), c.label(), c.method().name(), c.points(), c.points(),
-                "SKIPPED", List.of(), "후속 질문이 아직 응시별 질문이 아니라 판정하지 않음 (배점은 F1, F3에 나눔)");
     }
 
     /** 가산식에서 AI를 안 써서 판정하지 않은 체크: 가점 체크는 점수 없음(못 받은 점수 = 배점), 큰 감점은 없음 */

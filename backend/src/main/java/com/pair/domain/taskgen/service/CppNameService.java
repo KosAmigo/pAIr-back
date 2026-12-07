@@ -39,7 +39,8 @@ final class CppNameService {
 
     /**
      * 날짜 헤더(Date, DateTime 정의)는 서버가 만든다. 모델이 같은 경로로 낸 파일은 버리고(두 호출이 각각 만들어 겹치거나 DateTime 이 빠지는 일을 막는다),
-     * 날짜 인자가 없는 과제에는 넣지 않는다. 돌려주는 목록은 [files, solution]
+     * 날짜 헤더 경로(cppDateHeader)가 없는 과제에는 넣지 않는다. 경로가 있으면 날짜 인자 유무와 상관없이 만든다(인자에는 날짜가 없어도 클래스 안에서 날짜를 쓰는 과제가 있다).
+     * 모델이 헤더 이름만 보고 다른 경로로 include 한 것("date.h", "다른폴더/date.h")은 진짜 경로로 고친다. 돌려주는 목록은 [files, solution]
      */
     static List<List<FileDraft>> withServerDateHeader(List<FileDraft> files, List<FileDraft> solution, CommandListDto list) {
         String header = list.cppDateHeader();
@@ -47,8 +48,34 @@ final class CppNameService {
         String path = "src/" + header;
         List<FileDraft> f = new ArrayList<>(nz(files).stream().filter(d -> d == null || !path.equals(d.path())).toList());
         List<FileDraft> s = nz(solution).stream().filter(d -> d == null || !path.equals(d.path())).toList();
-        if (OutputMainService.usesDate(list)) f.add(new FileDraft(path, dateHeaderSource(list)));
+        Set<String> existing = new HashSet<>();
+        for (var x : List.of(f, s)) for (var d : x) if (d != null && d.path() != null) existing.add(d.path());
+        f = new ArrayList<>(f.stream().map(d -> withDateIncludeFixed(d, header, existing)).toList());
+        s = s.stream().map(d -> withDateIncludeFixed(d, header, existing)).toList();
+        f.add(new FileDraft(path, dateHeaderSource(list)));
         return List.of(f, s);
+    }
+
+    /** 파일 안의 #include "…/date.h" 가운데 실제 파일이 없고 이름만 날짜 헤더와 같은 것을 진짜 경로로 바꾼다 */
+    private static FileDraft withDateIncludeFixed(FileDraft d, String header, Set<String> existing) {
+        if (d == null || d.content() == null) return d;
+        String name = header.substring(header.lastIndexOf('/') + 1);
+        Matcher m = INCLUDE.matcher(d.content());
+        StringBuilder sb = new StringBuilder();
+        boolean changed = false;
+        while (m.find()) {
+            String target = m.group(2);
+            String base = target.substring(target.lastIndexOf('/') + 1);
+            if (base.equals(name) && !target.equals(header) && !existing.contains("src/" + target)) {
+                m.appendReplacement(sb, Matcher.quoteReplacement(m.group(1) + header + m.group(3)));
+                changed = true;
+            } else {
+                m.appendReplacement(sb, Matcher.quoteReplacement(m.group()));
+            }
+        }
+        if (!changed) return d;
+        m.appendTail(sb);
+        return new FileDraft(d.path(), sb.toString());
     }
 
     /** Date(y, m, d)와 DateTime(y, m, d, h, min). 멤버 순서는 Main 의 집합 초기화({y, m, d})와 같고, 같음과 크기 비교 연산자를 갖는다 */

@@ -21,6 +21,8 @@ final class RegenBudgetService {
     static final int MAX_TEXT_REGENS = 2;
     static final int MAX_TEST_REGENS = 2;
     static final int MAX_RESTARTS = 1;
+    /** 설계도 형식 조기 재시작(코드 검사 전)은 일반 재시작과 따로 센다(13차 welfare: 조기 재시작이 예산을 먼저 써 사례 단계 실패에서 멈춤) */
+    static final int MAX_EARLY_RESTARTS = 1;
 
     /** 다음 다시 만들기 방법 */
     enum Redo {
@@ -36,13 +38,15 @@ final class RegenBudgetService {
     private final double cap;
     private final double baseCap;
     private final String capMode;
-    private int textRegens, testRegens, restarts, stageRegens;
+    private int textRegens, testRegens, restarts, stageRegens, earlyRestarts;
     private final List<Map<String, Object>> costEstimates = new ArrayList<>();
     private boolean capStopped;
     private String capDetail = "";
     /** 직전 시도의 실패 서명(검사 이름 + 설명)과, 같은 실패가 연달아 나온 시도 수(첫 실패 포함) */
     private Set<String> lastFailures = Set.of();
     private int sameStreak;
+    static final int KEY_GATE_FAIL_STOP = 3;
+    private int keyGateFails;
     private String sameFailDetail;
 
     /**
@@ -119,6 +123,14 @@ final class RegenBudgetService {
         }
     }
 
+    boolean canEarlyRestart() {
+        return earlyRestarts < MAX_EARLY_RESTARTS;
+    }
+
+    void useEarlyRestart() {
+        earlyRestarts++;
+    }
+
     private static int kindOf(Stage stage) {
         return stage == Stage.BLUEPRINT ? 2 : stage == Stage.WRITING || stage == Stage.QUESTIONS ? 0 : 1;
     }
@@ -171,6 +183,13 @@ final class RegenBudgetService {
         sameStreak = same ? sameStreak + 1 : 1;
         lastFailures = now;
         int limit = props.sameFailStop();
+        // 정답 키 점검이 시도 3번에서 실패하면(사이에 다른 검사가 끼어도) 답 노출 점검과 번갈아 반대로 요구하는 교착으로 보고 멈춘다(8차 regional-appointment)
+        if (failed.stream().anyMatch(c -> TaskPipelineService.KEY_GATE.equals(c.name()))) keyGateFails++;
+        if (limit != 0 && keyGateFails >= KEY_GATE_FAIL_STOP) {
+            sameFailDetail = "정답 키 점검이 시도 " + keyGateFails + "번 실패해 남은 시도를 쓰지 않음: "
+                    + failed.stream().map(c -> c.name() + ": " + TaskGeneratorService.clip(c.detail())).collect(Collectors.joining(" / "));
+            return true;
+        }
         if (limit == 0 || sameStreak < limit) return false;
         sameFailDetail = "시도 " + sameStreak + "번 연달아 같은 이유로 실패해 남은 시도를 쓰지 않음: "
                 + failed.stream().map(c -> c.name() + ": " + TaskGeneratorService.clip(c.detail())).collect(Collectors.joining(" / "));
@@ -182,8 +201,18 @@ final class RegenBudgetService {
         return sameFailDetail;
     }
 
+    private static final java.util.regex.Pattern CASE_NAME = java.util.regex.Pattern.compile("(?<![A-Za-z0-9])Q\\d+");
+
+    /**
+     * 검사 이름과 실패한 사례 이름(Q1 …)이 같으면 같은 실패로 본다(설명 속 숫자만 달라지는 반복을 일찍 멈춘다, 10차 380: 기준 180일과 270일로 6번).
+     * 설명에 사례 이름이 없으면 설명 전체를 비교한다(이유가 바뀐 정상 재시도를 막지 않게)
+     */
     private static String signature(GenCheckResultDto c) {
-        return c.name() + "|" + (c.detail() == null ? "" : c.detail().strip().replaceAll("\\s+", " "));
+        String detail = c.detail() == null ? "" : c.detail().strip().replaceAll("\\s+", " ");
+        java.util.Set<String> cases = new java.util.TreeSet<>();
+        java.util.regex.Matcher m = CASE_NAME.matcher(detail);
+        while (m.find()) cases.add(m.group());
+        return c.name() + "|" + (cases.isEmpty() ? detail : String.join(",", cases));
     }
 
     /** report gates.budget: 종류별로 쓴 다시 만들기(글 문제 text, 테스트·정답 문제 test, 설계도부터 restarts) */

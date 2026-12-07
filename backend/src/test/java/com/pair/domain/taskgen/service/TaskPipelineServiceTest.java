@@ -330,6 +330,28 @@ class TaskPipelineServiceTest {
     }
 
     @Test
+    @DisplayName("설계도 형식 문제를 부분 수정으로 고친 뒤에도 조기 점검이 돌고, 걸리면 1번 더 고친다")
+    void earlyReviewRunsAfterFormatPatch() throws Exception {
+        BlueprintDto b = devBlueprint();
+        BlueprintDto thin = new BlueprintDto(b.title(), b.summary(), b.code(), b.category(), b.competencies(), b.scenario(), b.api(),
+                b.facts(), b.examples(), b.flaws(), b.judgments(), List.of("하나"), b.conclusion(), b.tables(),
+                b.figures(), b.docs(), b.questionPlan(), b.cases(), b.neededFiles(), b.fillers(), b.exampleSetups(), b.exampleNote());
+        String keywords = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(b.trapKeywords());
+        var patch = new com.pair.domain.taskgen.dto.BlueprintPatchDto(List.of(new com.pair.domain.taskgen.dto.BlueprintPatchDto.Change("trapKeywords", "set", keywords)));
+        StageAi ai = new StageAi().add(BlueprintDto.class, thin).add(com.pair.domain.taskgen.dto.BlueprintPatchDto.class, patch)
+                .add(com.pair.domain.taskgen.dto.ReviewResultDto.class, new com.pair.domain.taskgen.dto.ReviewResultDto(List.of(
+                        new com.pair.domain.taskgen.dto.ReviewResultDto.Violation("M2", "ADD 모자 15550 1", "hiddenCase:required_2", "근거가 두 규칙을 못 가른다", "BLUEPRINT"))))
+                .add(com.pair.domain.taskgen.dto.ReviewResultDto.class, new com.pair.domain.taskgen.dto.ReviewResultDto(List.of()))
+                .add(DevWritingDto.class, devWriting()).add(DevCodeDto.class, devCode()).add(DevAnswerDto.class, devAnswer());
+        var run = devRun(ai);
+        run.create(s -> {});
+
+        assertThat(ai.order.stream().filter(t -> t == com.pair.domain.taskgen.dto.ReviewResultDto.class).count()).isEqualTo(1); // 형식 고침 뒤 점검 1번(이전에는 0번)
+        assertThat(ai.patchUsers).hasSize(2);
+        assertThat(ai.patchUsers.get(1)).contains("M2");
+    }
+
+    @Test
     @DisplayName("작성 결과 확인: 사실이나 예가 글에 그대로 없으면 fail, 있으면 통과")
     void factsCheck() {
         StageAi ai = devAi();
@@ -764,10 +786,10 @@ class TaskPipelineServiceTest {
     }
 
     @Test
-    @DisplayName("단계별 모델·추론 강도는 직군마다 설정으로 바꾼다(기본: DEV·BIZ 생성 sol, 관문 Sonnet, 모두 medium)")
+    @DisplayName("단계별 모델·추론 강도는 직군마다 설정으로 바꾼다(기본: DEV 생성 Sonnet, BIZ 생성 sol, BIZ 관문 Sonnet, 모두 medium)")
     void stageSettings() {
-        assertThat(PROPS.stage(true, "BLUEPRINT").model()).isEqualTo("gpt-6.1-sol");
-        assertThat(PROPS.stage(true, "WRITING").model()).isEqualTo("gpt-6.1-sol");
+        assertThat(PROPS.stage(true, "BLUEPRINT").model()).isEqualTo("claude-sonnet-5-5");
+        assertThat(PROPS.stage(true, "WRITING").model()).isEqualTo("claude-sonnet-5-5");
         assertThat(PROPS.stage(false, "BLUEPRINT").model()).isEqualTo("gpt-6.1-sol");
         assertThat(PROPS.stage(false, "ANSWER").effort()).isEqualTo("medium");
         assertThat(PROPS.staged()).isTrue();

@@ -59,6 +59,11 @@ final class GateSentenceFixService {
 
     /** 받은 고침 중 쓸 것: before 가 고칠 문장이고, after 가 비지 않고 달라졌고, 숫자가 같은 것 (before → after) */
     static Map<String, String> accepted(Map<String, String> targets, BizSentenceFixDto result) {
+        return accepted(targets, result, false);
+    }
+
+    /** keepBasis: 비개발. 원문이 보고 기준을 가리키는 말(월보, 심사표 …)을 썼는데 고친 문장에서 사라지면 쓰지 않는다(기준 말을 지우면 정답 키 점검이 모호하다고 낸다) */
+    static Map<String, String> accepted(Map<String, String> targets, BizSentenceFixDto result, boolean keepBasis) {
         Map<String, String> out = new LinkedHashMap<>();
         if (result == null || result.fixes() == null) return out;
         for (var fix : result.fixes()) {
@@ -66,6 +71,7 @@ final class GateSentenceFixService {
             String before = fix.before().strip(), after = fix.after().strip();
             if (!targets.containsKey(before) || after.isEmpty() || after.equals(before)) continue;
             if (!BizNumbersService.numbers(before).equals(BizNumbersService.numbers(after))) continue;
+            if (keepBasis && BizFairnessService.pointsAtBasis(before) && !BizFairnessService.pointsAtBasis(after)) continue;
             out.put(before, after);
         }
         return out;

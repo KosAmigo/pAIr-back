@@ -176,7 +176,8 @@ final class BizBlueprintService {
     }
 
     private static final Pattern VALUE_NUM = Pattern.compile("(?<![\\d.,])\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|(?<![\\d.,])\\d+(?:\\.\\d+)?");
-    private static final Pattern NOT_VALUE = Pattern.compile("^\\s*(월|일|년|분기|쪽|페이지|번째|차|시(?!간))");
+    /** 값이 아닌 단위. "일"은 뺀다: "N월 N일"은 앞의 maskDates 가 지우므로, 남은 "270일"은 일수 기준 같은 문서 값이다(10차 380) */
+    private static final Pattern NOT_VALUE = Pattern.compile("^\\s*(월|년|분기|쪽|페이지|번째|차|시(?!간))");
     private static final Pattern TYPE_TAG = Pattern.compile("^\\s*\\[?([RB]\\d+)");
     private static final Pattern Q_NUM = Pattern.compile("Q\\s*(\\d+)");
     /** 근거 문장 하나에 허용하는 값 숫자 수(입력 둘과 결과가 한 문장에 있으면 계산 규칙이 드러난다) */
@@ -253,6 +254,15 @@ final class BizBlueprintService {
             String code = tag(f.what());
             if ("B5".equals(code) && !"B5".equals(assigned)) bad.add("누계 대 월별 값(B5)은 배정된 유형이 아닙니다. 배정된 유형(" + (assigned.isEmpty() ? "없음" : assigned) + ")만 쓰세요");
         }
+        // 5-2. 같은 유형 함정 둘 이상이면 한 가지 눈치만으로 모두 풀린다(10차 379: 함정 3개가 모두 B5)
+        java.util.Map<String, Integer> kinds = new java.util.TreeMap<>();
+        for (var f : nz(b.flaws())) {
+            String code = tag(f.what());
+            if (!code.isEmpty()) kinds.merge(code, 1, Integer::sum);
+        }
+        kinds.forEach((code, n) -> {
+            if (n > 1) bad.add("같은 유형 함정(" + code + ")이 " + n + "개입니다. 함정마다 다른 유형을 쓰세요");
+        });
         // 6. 모든 문항이 함정 하나에 걸리면 기계적이다
         Set<Integer> caught = new LinkedHashSet<>();
         for (var f : nz(b.flaws())) {
@@ -261,14 +271,47 @@ final class BizBlueprintService {
         }
         long questions = nz(b.cases()).stream().filter(c -> !c.judgment()).count();
         if (questions >= 4 && caught.size() >= questions) bad.add("모든 문항이 함정에 걸립니다. 함정과 상관없이 자료 두 곳을 읽어야 하는 문항을 하나 이상 두세요");
+        // 7. 60분 과제는 함정 둘 이상(12차 426: 설계도 재시도 중 하나가 빠져 비함정 4문항을 AI가 모두 맞힘)
+        if (minutes >= MIN_MINUTES_TWO_TRAPS && nz(b.flaws()).size() < 2) bad.add(minutes + "분 과제는 함정이 2개 이상이어야 합니다(지금 " + nz(b.flaws()).size() + "개). 다른 유형의 함정을 하나 더 넣으세요");
+        bad.addAll(b9ValueProblems(b));
         bad.addAll(csvOnlyProblems(b));
         bad.addAll(trapFactProblems(b));
         bad.addAll(repeatedTrapProblems(b));
         bad.addAll(evidenceNamesRuleProblems(b));
+        bad.addAll(b10NameProblems(b));
         bad.addAll(BizExposureService.proceduralProblems(b));
         bad.addAll(BizExposureService.confirmedValueProblems(b));
         bad.addAll(BizExposureService.alternativeProblems(b));
         bad.addAll(BizExposureService.askProblems(b));
+        return bad;
+    }
+
+    static final int MIN_MINUTES_TWO_TRAPS = 60;
+    private static final Pattern EXCLUDE_VALUE = Pattern.compile("취소|중복|재처리|환불|반품|무효|재주문|체험");
+
+    /**
+     * B9 실적 정의 함정인데 CSV 한 열의 값이 첫 완료, 취소, 중복, 재처리처럼 포함과 제외를 행 값으로 나눠 놓으면 열을 훑는 것만으로 규칙이 드러난다
+     * (12차 424: AI가 "첫 완료만"으로 읽어 함정을 맞혔다). 열 이름이 아니라 열 값을 본다
+     */
+    static List<String> b9ValueProblems(BlueprintDto b) {
+        if (nz(b.flaws()).stream().noneMatch(f -> "B9".equals(tag(f.what())))) return List.of();
+        List<String> bad = new ArrayList<>();
+        for (var t : nz(b.tables())) {
+            int cols = nz(t.columns()).size();
+            for (int c = 0; c < cols; c++) {
+                Set<String> kinds = new LinkedHashSet<>();
+                for (var row : nz(t.rows())) {
+                    if (c >= row.size() || row.get(c) == null) continue;
+                    Matcher m = EXCLUDE_VALUE.matcher(row.get(c));
+                    if (m.find()) kinds.add(m.group());
+                }
+                if (kinds.size() >= 2) {
+                    bad.add("B9 실적 정의 함정인데 " + t.path() + " 의 '" + t.columns().get(c) + "' 열 값이 포함과 제외(" + String.join(", ", kinds) + ")를 행마다 나눠 적어 규칙이 드러납니다. "
+                            + "취소, 중복, 재처리를 행으로 나누지 말고 한 열의 합계로 두세요");
+                    break;
+                }
+            }
+        }
         return bad;
     }
 
@@ -370,6 +413,54 @@ final class BizBlueprintService {
             List<String> named = words.stream().filter(w -> ev.contains(w)).toList();
             if (named.size() >= EVIDENCE_COLUMN_WORDS) {
                 bad.add("함정 근거 문장이 제외할 항목을 열 이름 그대로 말합니다(" + named + "). 계산 규칙이 드러나니, 근거는 어떤 기준·시스템·목록을 썼다는 출처만 적고 무엇을 뺐는지는 다른 자료와 대조해야 알게 바꾸세요: " + shorten(f.evidence()));
+            }
+        }
+        return bad;
+    }
+
+    private static final Pattern RULE_VERB = Pattern.compile("옮겼|옮겨|가져왔|가져와|사용했|사용한다|사용함|쓴다|쓴다고|쓰는|기준으로|읽었|집계했|따른다|따라|에서\\s*뽑");
+    private static final Pattern SOURCE_WORD = Pattern.compile("([가-힣A-Za-z]{1,10})\\s*자료원");
+
+    /**
+     * 13차 443(B10): 지난 값 대조형 함정의 근거 문장이 CSV 에 있는 값 이름(자료원, 월, 시스템 이름)을 "~에서 옮겼다고 설명함"처럼 규칙으로 말하면
+     * 근거 문서 하나로 풀려 함정이 안 통한다. 또 비함정 문항 문장이 함정 문항에 없는 "X 자료원" 이름을 쓰면 두 문항을 나란히 읽는 것만으로 자료원이 다르다는 힌트가 된다.
+     * 모두 값 이름을 문장에서 빼고 지난 값(결과)과 CSV 열 값을 이어야 보이게 바꾸게 한다
+     */
+    static List<String> b10NameProblems(BlueprintDto b) {
+        List<String> bad = new ArrayList<>();
+        Set<String> values = new LinkedHashSet<>();
+        for (var t : nz(b.tables())) {
+            for (var row : nz(t.rows())) {
+                for (String cell : row) {
+                    if (cell != null && cell.strip().length() >= 2 && !cell.strip().matches(".*\\d.*")) values.add(cell.strip().replaceAll("\\s+", ""));
+                }
+            }
+        }
+        for (var f : nz(b.flaws())) {
+            if (!"B10".equals(tag(f.what()))) continue;
+            String ev = f.evidence() == null ? "" : f.evidence().replaceAll("\\s+", "");
+            if (RULE_VERB.matcher(f.evidence() == null ? "" : f.evidence()).find()) {
+                List<String> named = values.stream().filter(ev::contains).limit(3).toList();
+                if (!named.isEmpty()) {
+                    bad.add("B10 함정 근거 문장이 값 이름(" + named + ")을 규칙처럼 말합니다. 어느 자료원·월·시스템을 썼는지는 쓰지 말고 지난 값(결과)만 적어 CSV 열 값과 이어야 보이게 바꾸세요: " + shorten(f.evidence()));
+                }
+            }
+            Set<String> trapNames = new LinkedHashSet<>(trapQuestionNames(b, f));
+            Set<String> trapSources = new LinkedHashSet<>();
+            for (var c : nz(b.cases())) {
+                if (c.judgment() || c.name() == null || !trapNames.contains(c.name())) continue;
+                Matcher m = SOURCE_WORD.matcher(c.ask() == null ? "" : c.ask());
+                while (m.find()) trapSources.add(m.group(1));
+            }
+            for (var c : nz(b.cases())) {
+                if (c.judgment() || c.name() == null || trapNames.contains(c.name())) continue;
+                Matcher m = SOURCE_WORD.matcher(c.ask() == null ? "" : c.ask());
+                while (m.find()) {
+                    if (!trapSources.contains(m.group(1))) {
+                        bad.add("비함정 문항 " + c.name() + " 이 함정 문항에 없는 자료원 이름('" + m.group(1) + " 자료원')을 씁니다. 두 문항을 나란히 읽으면 자료원이 다르다는 힌트가 되니 자료원 이름 없는 말(표 이름, 기록 이름)로 바꾸세요");
+                        break;
+                    }
+                }
             }
         }
         return bad;

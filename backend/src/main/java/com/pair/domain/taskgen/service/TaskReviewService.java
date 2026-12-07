@@ -27,7 +27,7 @@ final class TaskReviewService {
         ALT("alt-solution", true, false, Set.of("M2"), true),
         CONSISTENCY("consistency", true, true, Set.of("C1", "C2", "C3"), false),
         FILLER("filler-leak", true, true, Set.of("M6", "M5"), true),
-        BLUEPRINT("blueprint-leak", true, true, Set.of("M5", "M4"), true);
+        BLUEPRINT("blueprint-leak", true, true, Set.of("M5", "M4", "M2"), true);
 
         final String resource;
         final boolean dev, biz, gate;
@@ -43,14 +43,31 @@ final class TaskReviewService {
 
     }
 
+    /**
+     * 13차: 일관성 점검(C2)이 함정 근거 문장(flaws.evidence)을 CSV 와 맞추라고 지적하면 버린다(고치면 함정이 사라진다).
+     * 지적한 글(quote)과 근거 문장이 서로 포함하면 같은 문장으로 본다
+     */
+    static List<Violation> withoutFlawEvidence(List<Violation> violations, BlueprintDto bp) {
+        if (violations == null || bp == null || nz(bp.flaws()).isEmpty()) return violations;
+        List<String> evidences = nz(bp.flaws()).stream().map(f -> GenTextService.norm(f.evidence())).filter(e -> e.length() >= 8).toList();
+        if (evidences.isEmpty()) return violations;
+        return violations.stream().filter(v -> {
+            String q = GenTextService.norm(v.quote());
+            return !"C2".equals(v.item()) || q.length() < 8 || evidences.stream().noneMatch(e -> e.contains(q) || q.contains(e));
+        }).toList();
+    }
+
     /** 관문 하나: 결과에 붙는 이름, 점검, 부르는 단계(모델). 답 노출은 두 모델이 따로 본다 */
     record Gate(String name, Check check, Stage stage) {}
+
+    /** 테스트 근거 점검 관문(출력 비교형은 사례 단계 직후에 단계 안에서도 부른다) */
+    static final Gate BACKING_GATE = new Gate(TaskPipelineService.BACKING_GATE, Check.BACKING, Stage.REVIEW);
 
     static List<Gate> gates(boolean dev) {
         return dev
                 ? List.of(new Gate(TaskPipelineService.LEAK_A_GATE, Check.LEAK, Stage.REVIEW), new Gate(TaskPipelineService.LEAK_B_GATE, Check.LEAK, Stage.REVIEW2),
                         new Gate(TaskPipelineService.FILLER_GATE, Check.FILLER, Stage.FILLER_REVIEW),
-                        new Gate(TaskPipelineService.BACKING_GATE, Check.BACKING, Stage.REVIEW), new Gate(TaskPipelineService.ALT_GATE, Check.ALT, Stage.REVIEW))
+                        BACKING_GATE, new Gate(TaskPipelineService.ALT_GATE, Check.ALT, Stage.REVIEW))
                 : List.of(new Gate(TaskPipelineService.LEAK_A_GATE, Check.LEAK, Stage.REVIEW), new Gate(TaskPipelineService.LEAK_B_GATE, Check.LEAK, Stage.REVIEW2),
                         new Gate(TaskPipelineService.FILLER_GATE, Check.FILLER, Stage.FILLER_REVIEW),
                         new Gate(TaskPipelineService.KEY_GATE, Check.ANSWER_KEY, Stage.REVIEW));
@@ -61,7 +78,7 @@ final class TaskReviewService {
 
     private static final String OUTPUT = """
 
-            출력: violations 목록(item, quote, location, fix, stage). quote 는 과제에서 그대로 복사한 글, fix 는 고칠 방향 한두 문장. 위반이 없으면 빈 목록.
+            출력: violations 목록(item, quote, location, fix, stage). quote 는 과제에서 그대로 복사한 글, fix 는 고칠 방향 한두 문장. 위반이 없으면 빈 목록. fix 와 설명은 반드시 한국어로만 쓴다(중국어, 영어 문장 금지).
             stage 는 정답 키·테스트 근거 점검에서만 채운다(다른 점검은 빈 값): 고치려면 어느 단계가 필요한지. WRITING(응시자 자료에 사실·예를 더하면 됨), BLUEPRINT(사례 자체가 자료와 안 맞아 사례를 바꾸거나 빼야 함), ANSWER(테스트나 정답 키가 잘못 쓰임), QUESTIONS(문항 글·보기 문제). 모르면 빈 값.
             """;
 
@@ -104,7 +121,7 @@ final class TaskReviewService {
         };
     }
 
-    private static final java.util.regex.Pattern NOT_VIOLATION = java.util.regex.Pattern.compile("위반이?\\s*(아닙니다|아니다|아님|아니므로)");
+    private static final java.util.regex.Pattern NOT_VIOLATION = java.util.regex.Pattern.compile("위반(이|은)?\\s*(아닙니다|아니다|아님|아니므로)|해당(하지\\s*않(음|습니다|으므로)|\\s*없(음|습니다))|문제(가)?\\s*없(음|습니다|으므로)|수정\\s*(은\\s*)?(불필요|필요\\s*없|이\\s*필요하지\\s*않)");
 
     /** BIZ 객관식 보기 위치의 위반인가. 보기는 설계도 보기 후보를 코드가 그대로 넣어(정답 보기에 정답 값이 있는 게 당연) 문항 글을 다시 써도 안 바뀐다 */
     static boolean onChoice(Violation v) {
@@ -159,7 +176,7 @@ final class TaskReviewService {
      * 테스트형의 예(요구사항 줄) 칸은 없다
      */
     List<String> outputBlueprintProblems(BlueprintDto bp, List<com.pair.domain.taskgen.dto.DevOutputBlueprintDto.CasePlan> samples) {
-        StringBuilder sb = new StringBuilder(OUTPUT_MODE).append('\n').append("[숨은 결함(출제자만 아는 정보)]\n").append(flaws(bp)).append("[응시자 글에 그대로 들어갈 사실]\n");
+        StringBuilder sb = new StringBuilder(OUTPUT_MODE).append('\n').append("[숨은 결함(출제자만 아는 정보, 근거 문장과 함정에 빠진 기대 오답 포함)]\n").append(flawsDetailed(bp)).append("[응시자 글에 그대로 들어갈 사실]\n");
         bp.facts().forEach(f -> sb.append("- ").append(f.text()).append('\n'));
         sb.append("[판단 지점]\n");
         bp.judgments().forEach(j -> {
@@ -193,7 +210,7 @@ final class TaskReviewService {
         for (var v : vs) {
             if (!sb.isEmpty()) sb.append(" / ");
             sb.append(v.item()).append(" [").append(v.location()).append("] ").append(v.quote()).append(" → ").append(v.fix());
-            if (v.stage() != null && v.stage().strip().toUpperCase().matches("WRITING|BLUEPRINT|ANSWER|QUESTIONS|CODE")) sb.append(" [단계:").append(v.stage().strip().toUpperCase()).append(']');
+            if (v.stage() != null && v.stage().strip().toUpperCase().matches("WRITING|BLUEPRINT|ANSWER|QUESTIONS|CODE|CASES")) sb.append(" [단계:").append(v.stage().strip().toUpperCase()).append(']');
         }
         return sb.toString();
     }
@@ -290,6 +307,10 @@ final class TaskReviewService {
             }
             case ANSWER_KEY -> {
                 sb.append("[함정(설계도, 출제자만 아는 정보. 아래 \"함정 예외\" 참고)]\n").append(flawsDetailed(bp));
+                if (bp != null) {
+                    List<String> settled = BizFairnessService.settledFlaws(bp, d.documents());
+                    if (!settled.isEmpty()) sb.append("[지난 값으로 규칙이 정해진 함정]\n").append(String.join("\n", settled)).append('\n');
+                }
                 sb.append("[판단 지점(설계도)]\n").append(StageCallService.json(bp == null ? List.of() : bp.judgments())).append('\n');
                 sb.append("[설계도 사례(기대 결과)]\n").append(StageCallService.json(bp == null ? List.of() : bp.cases())).append('\n');
                 sb.append(questions(d, true));

@@ -201,6 +201,10 @@ final class StageRouteService {
         if (hint == null && previous != null && previous.stream().anyMatch(p -> sameReason(p, c))) {
             hint = "같은 검사가 같은 이유로 되풀이해 실패했습니다. 이 단계만 다시 만들어서는 고쳐지지 않으니 설계도(사실·사례·보기·판단 지점)부터 고치세요.";
         }
+        // 12차 426: 계산식 숫자 검사가 값만 바꿔 가며 3번 되풀이됐다. 같은 검사가 또 실패하면 답 단계만이 아니라 문항 글부터 다시 한다
+        if (hint == null && c.name().equals(BizCheckService.CALC_NUMBERS) && previous != null && previous.stream().anyMatch(p -> p.name().equals(c.name()))) {
+            return new GenCheckResultDto(c.name(), false, c.detail() + " (같은 검사가 되풀이해 실패했습니다. 답 단계만으로는 고쳐지지 않아 문항 글부터 다시 만듭니다)").withStages("QUESTIONS", "ANSWER");
+        }
         if (hint == null) return c;
         return new GenCheckResultDto(TaskPipelineService.BLUEPRINT_SENTENCE_CHECK, false, hint + " [" + c.name() + "] " + c.detail()).withStages("BLUEPRINT");
     }

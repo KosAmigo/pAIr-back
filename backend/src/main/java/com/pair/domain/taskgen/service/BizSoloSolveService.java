@@ -112,18 +112,34 @@ public class BizSoloSolveService {
         return out;
     }
 
-    /** 함정이 걸린 문항의 번호(0부터): 모든 단답형 + 결론 문구와 같은 보기를 가진 객관식 */
+    private static final java.util.regex.Pattern Q_NUMBER = java.util.regex.Pattern.compile("Q\\s*(\\d+)");
+
+    /**
+     * 함정이 걸린 문항의 번호(0부터). 숨은 결함의 caughtBy("Q3, 결론")만 본다(12차 426: 모든 단답형을 세면 함정 문항 Q1이 빠지고 비함정 단답이 함정으로 기록됐다).
+     * "결론"이면 결론 문구와 같은 보기를 가진 객관식을 더한다. 숨은 결함이 없거나 caughtBy 가 문항을 가리키지 않는 옛 과제는 모든 단답형 + 결론 문구 객관식으로 센다
+     */
     static List<Integer> trapQuestions(BizDraftDto d) {
+        java.util.Set<Integer> caught = new java.util.TreeSet<>();
+        boolean conclusion = false, named = false;
+        for (var f : d.hiddenFlaws() == null ? List.<com.pair.domain.taskgen.dto.DevDraftDto.HiddenFlaw>of() : d.hiddenFlaws()) {
+            if (f == null || f.caughtBy() == null) continue;
+            var m = Q_NUMBER.matcher(f.caughtBy());
+            while (m.find()) {
+                int idx = Integer.parseInt(m.group(1)) - 1;
+                if (idx >= 0 && idx < d.questions().size()) { caught.add(idx); named = true; }
+            }
+            if (f.caughtBy().contains("결론")) { conclusion = true; named = true; }
+        }
         String right = normalize(d.trap() == null ? null : d.trap().correctConclusion());
         String wrong = normalize(d.trap() == null ? null : d.trap().wrongConclusion());
         List<Integer> out = new ArrayList<>();
+        List<Double> trapValues = BizCheckService.trapValues(d);
         for (int i = 0; i < d.questions().size(); i++) {
             var q = d.questions().get(i);
-            if (q.type() == BizDraftDto.Type.SHORT) {
-                out.add(i);
-            } else if (q.choices().stream().anyMatch(c -> sameText(normalize(c.content()), right) || sameText(normalize(c.content()), wrong))) {
-                out.add(i);
-            }
+            boolean sameAsConclusion = q.type() != BizDraftDto.Type.SHORT && q.choices().stream().anyMatch(c -> sameText(normalize(c.content()), right) || sameText(normalize(c.content()), wrong));
+            // 13차: 객관식 보기에 함정 값(흔한 오답, 함정에 빠진 결론의 숫자)이 있으면 그 문항도 같은 함정 문항이다(445 Q1, 447 Q1)
+            boolean hasTrapChoice = q.type() != BizDraftDto.Type.SHORT && q.choices().stream().anyMatch(c -> BizCheckService.numbersIn(c.content()).stream().anyMatch(n -> n >= 10 && trapValues.stream().anyMatch(t -> BizCheckService.close(n, t))));
+            if (named ? caught.contains(i) || (conclusion && sameAsConclusion) || hasTrapChoice : q.type() == BizDraftDto.Type.SHORT || sameAsConclusion) out.add(i);
         }
         return out;
     }

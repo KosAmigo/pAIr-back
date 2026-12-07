@@ -210,6 +210,11 @@ public abstract class TaskGeneratorService<D> {
         return null;
     }
 
+    /** 정답 키 점검 위반에서 버릴 것을 거른다(직군별). 기본은 그대로 */
+    protected List<Violation> keyViolations(BlueprintDto bp, D draft, List<Violation> violations) {
+        return violations;
+    }
+
     /** 관문 검사(답 노출·정답 키·테스트 근거·다른 풀이)를 하는 직군인가. false 면 코드 검사만 한다 */
     protected boolean reviewable() {
         return false;
@@ -238,6 +243,19 @@ public abstract class TaskGeneratorService<D> {
     static final String STEP_REVIEW = "관문 검사 중";
     public static final String STEP_SOLO = "AI 단독 풀이 중";
     static final String GATE_SKIPPED = "관문 검사 호출 실패";
+    private static final String CREDIT_SHORT = "크레딧이 부족합니다";
+
+    /**
+     * 크레딧이 바닥나 검사(답 노출 관문, 정답 키 점검, AI 단독 풀이)를 못 한 과제는 통과로 저장하지 않고 실패로 끝낸다.
+     * 14차 regional-donor-review 가 검사 호출 실패를 경고로 남긴 채 "통과"로 저장돼 첫 시도 통과 수와 검수 대상이 부풀었다
+     */
+    static void failIfCreditShort(List<GenCheckResultDto> checks) {
+        for (GenCheckResultDto c : checks) {
+            if (c.detail() != null && c.detail().contains(CREDIT_SHORT)) {
+                throw new com.pair.infra.ai.AiUnavailableException("AI 크레딧이 부족해 검사를 끝내지 못했습니다. 크레딧을 충전한 뒤 다시 시도하세요. (" + c.name() + ": " + clip(c.detail()) + ")");
+            }
+        }
+    }
     static final String RESTART_CHECK = "설계도부터 다시 만듦";
     static final String WARN_CHECK = "일관성·품질 경고";
 
@@ -248,10 +266,11 @@ public abstract class TaskGeneratorService<D> {
     /** 관문 1번의 실행 결과 */
     record GateRun(TaskReviewService.Gate gate, GenCheckResultDto result, List<Violation> warnings, int dropped, Map<String, Object> notes) {}
 
-    private List<GateRun> runGates(TaskReviewService reviewer, TaskGenRequest form, BlueprintDto bp, D draft) {
+    private List<GateRun> runGates(TaskReviewService reviewer, TaskGenRequest form, BlueprintDto bp, D draft, boolean backingChecked) {
         List<GateRun> out = new ArrayList<>();
         for (TaskReviewService.Gate g : TaskReviewService.gates(devTrack())) {
             if (g.check() == TaskReviewService.Check.FILLER && !props.materialGate()) continue;
+            if (g.check() == TaskReviewService.Check.BACKING && backingChecked) continue; // 사례 단계 직후에 이미 통과했다
             String input = g.check() == TaskReviewService.Check.FILLER ? TaskReviewService.fillerInput(bp, fillerTexts(draft, bp)) : checkInput(g.check(), form, bp, draft);
             if (input == null) continue;
             List<Violation> violations;
@@ -263,8 +282,8 @@ public abstract class TaskGeneratorService<D> {
                 notes = x.notes();
             } else {
                 TaskReviewService.Findings f = reviewer.run(g.check(), g.stage(), input);
-                violations = f.violations();
-                dropped = f.dropped();
+                violations = g.check() == TaskReviewService.Check.ANSWER_KEY ? keyViolations(bp, draft, f.violations()) : f.violations();
+                dropped = f.dropped() + f.violations().size() - violations.size();
             }
             GateRun run = new GateRun(g, TaskReviewService.result(g, violations), violations.stream().filter(v -> !v.mustFix()).toList(), dropped, notes);
             out.add(run);
@@ -342,10 +361,10 @@ public abstract class TaskGeneratorService<D> {
         long[] attemptStarted = {System.nanoTime()}; // 이번 시도를 시작한 때
         double[] attemptSpent = {0}; // 이번 시도를 시작할 때까지 쓴 비용($)
         boolean sentenceFixTried = false; // 이번 시도에서 걸린 문장만 고치기를 이미 했는가
-        // 설계도 형식 실패가 부분 수정 뒤에도 남으면 글, 코드, 문항을 만들지 않고 바로 설계도를 처음부터 다시 받는다(재시작 예산 1번을 쓴다)
+        // 설계도 형식 실패가 부분 수정 뒤에도 남으면 글, 코드, 문항을 만들지 않고 바로 설계도를 처음부터 다시 받는다(조기 재시작 예산 1번을 쓰고, 일반 재시작 예산은 건드리지 않는다)
         run.earlyRestart(problems -> {
-            if (!budget.canResume(Stage.BLUEPRINT)) return false;
-            budget.useResume(Stage.BLUEPRINT);
+            if (!budget.canEarlyRestart()) return false;
+            budget.useEarlyRestart();
             regenerations.add(discarded(regenerations.size() + 1, "blueprint", List.of(Stage.BLUEPRINT.name()),
                     List.of(Map.<String, Object>of("name", TaskPipelineService.BLUEPRINT_CHECK, "detail", clip(String.join(" / ", problems)))),
                     attemptStarted[0], spent(run, reviewCalls) - attemptSpent[0]));
@@ -369,7 +388,7 @@ public abstract class TaskGeneratorService<D> {
             if (gated && allPassed(results)) { // 코드 검사를 통과한 뒤에만 AI 관문을 돈다(비용)
                 onStep.accept(GenStepDto.of(GenStep.GATE, STEP_REVIEW));
                 try {
-                    gates = runGates(reviewer, form, run.blueprint(), draft);
+                    gates = runGates(reviewer, form, run.blueprint(), draft, run.backingChecked());
                     round.put("gates", GenReportService.gateRecords(gates));
                 } catch (RuntimeException e) { // 관문 호출이 실패하면 과제를 버리지 않고 경고로 남긴다
                     retryError = "관문 검사 호출 실패: " + e.getMessage();
@@ -460,6 +479,7 @@ public abstract class TaskGeneratorService<D> {
         LATER_BUDGET.set(new LanguageVariantService.Budget(translationBudget, u -> StageCallService.cost(props, u)));
         Extra extra = afterChecks(form, draft, finalChecks, onStep);
         finalChecks.addAll(extra.checks());
+        failIfCreditShort(finalChecks);
         results = finalChecks;
 
         List<StageUsageDto> usage = new ArrayList<>(run.usage());
@@ -493,7 +513,7 @@ public abstract class TaskGeneratorService<D> {
         gates.forEach(g -> warnings.addAll(g.warnings()));
         try {
             String input = checkInput(TaskReviewService.Check.CONSISTENCY, form, run.blueprint(), draft);
-            if (input != null) warnings.addAll(reviewer.run(TaskReviewService.Check.CONSISTENCY, Stage.REVIEW, input).violations());
+            if (input != null) warnings.addAll(TaskReviewService.withoutFlawEvidence(reviewer.run(TaskReviewService.Check.CONSISTENCY, Stage.REVIEW, input).violations(), run.blueprint()));
         } catch (RuntimeException e) {
             warnLog.put("consistencyError", String.valueOf(e.getMessage()));
         }

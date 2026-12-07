@@ -90,7 +90,7 @@ class BizReview4Test {
         assertThat(meta.get("작성일")).isEqualTo("2027-03-15");
         List<String> deadlineOnly = List.of("문서 종류: 보고서\n작성일: 2026-01-05\n작성자: 김서연\n\n## 1. 개요\n| 날짜 | 담당 | 기한 |\n|---|---|---|\n| 2027-03-15 | 김서연 | 2027-03-20 |");
         var scheduled = PdfMarkdownService.parse(DocKindService.withHead("보고서", DOC_A, deadlineOnly, cast)).meta();
-        assertThat(scheduled.get("작성일")).isEqualTo(cast.date(DOC_A));
+        assertThat(scheduled.get("작성일")).isLessThan("2027-03-20"); // 기한 표의 날짜는 사건이 아니라 작성일을 올리지 않고, 기한 앞(한 달 넘게 벌어지면 2주 전)에 둔다
         assertThat(DocKindService.latestBodyDate(deadlineOnly)).isNull();
     }
 

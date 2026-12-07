@@ -1,6 +1,7 @@
 package com.pair.domain.taskgen.dto;
 
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 /**
  * 1단계 설계도: 글 없이 구조만. 숨은 결함, 판단 지점, 사실 목록, 예 목록, (BIZ) 숫자표를 정한다.
@@ -69,6 +70,17 @@ public record BlueprintDto(
     public BlueprintDto withPlan(List<Fact> newFacts, List<Doc> newDocs, List<String> newNeeded, List<Filler> newFillers) {
         return new BlueprintDto(title, summary, code, category, competencies, scenario, api, newFacts, examples, flaws, judgments, trapKeywords, conclusion,
                 tables, figures, newDocs, questionPlan, cases, newNeeded, newFillers, exampleSetups, exampleNote);
+    }
+
+    /** 사실, 결함 근거, 사례 기대 결과와 근거 문장에 f 를 적용한 복사본(출력 기호 인용을 맞출 때) */
+    public BlueprintDto mapText(UnaryOperator<String> f) {
+        List<Fact> newFacts = facts == null ? null : facts.stream().map(x -> x == null ? null : new Fact(f.apply(x.text()), x.place())).toList();
+        List<Flaw> newFlaws = flaws == null ? null : flaws.stream().map(x -> x == null ? null
+                : new Flaw(x.what(), x.where(), f.apply(x.evidence()), x.caughtBy(), x.wrongAnswer(), x.separatedBy(), x.altRule(), x.pastResult(), x.altPastResult())).toList();
+        List<Case> newCases = cases == null ? null : cases.stream().map(x -> x == null ? null
+                : new Case(x.name(), x.situation(), f.apply(x.expected()), f.apply(x.basis()), x.ask(), x.choices(), x.judgment())).toList();
+        return new BlueprintDto(title, summary, code, category, competencies, scenario, api, newFacts, examples, newFlaws, judgments, trapKeywords, conclusion,
+                tables, figures, docs, questionPlan, newCases, neededFiles, fillers, exampleSetups, exampleNote);
     }
 
     /** 관련 적은 자료 하나: path 는 파일 이름(DEV src/…java, BIZ 자료/…pdf·csv), summary 는 한 줄 내용(결함·답과 상관없는 일반 업무 내용) */

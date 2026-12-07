@@ -93,7 +93,9 @@ final class DocDateService {
             String kind = docKinds.containsKey(p) ? docKinds.get(p) : FillerService.kindOf(bp, p);
             // 종류 순서가 날짜의 큰 틀이고, 같은 종류 안(그리고 salt 가 커질수록 종류 순서 자체)은 경로 해시로 흩는다
             int hash = Math.floorMod((p + salt).hashCode(), 1000);
-            key.put(p, salt >= SALTS / 2 ? hash : rank(kind) * 1000 + hash);
+            // 13차: 필요한 문서끼리는 salt 가 커져도 종류 순서(정산·보고서, 공문, 회의록, 메일)를 지킨다(445 회의록 04-13이 공문 08-21보다 앞, 446 회의록이 봄 장터 안건을 이미 다룸)
+            boolean keepOrder = salt < SALTS / 2 || nz(bp.neededFiles()).contains(p);
+            key.put(p, keepOrder ? rank(kind) * 1000 + hash : hash);
         }
         sorted.sort(Comparator.comparingInt(key::get));
         long span = java.time.temporal.ChronoUnit.DAYS.between(w[0], w[1]);

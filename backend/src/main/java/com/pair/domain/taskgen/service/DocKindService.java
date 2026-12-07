@@ -266,6 +266,11 @@ public final class DocKindService {
     public static List<String> withHead(String kind, String path, List<String> pages, CompanyRosterService.Cast cast) {
         String company = cast.company();
         if (kind == null || pages == null || pages.isEmpty()) return pages;
+        pages = DocDateFixService.withYear(pages, cast.date(path) != null && cast.date(path).length() >= 4 ? cast.date(path).substring(0, 4) : DEFAULT_YEAR);
+        Map<String, String> headMeta = PdfMarkdownService.parse(pages).meta();
+        String headDate = headMeta.get("작성일") != null ? headMeta.get("작성일") : headMeta.get("보낸 날짜");
+        // 12차: 작성일보다 90일 넘게 뒤인 본문 날짜(연도 넘김 2027-03 등)는 작성일 가까이로 당긴다
+        pages = DocDateFixService.pullFarDates(pages, cast.date(path) != null ? cast.date(path) : headDate);
         Map<String, String> meta = new LinkedHashMap<>(PdfMarkdownService.parse(pages).meta());
         String year = DEFAULT_YEAR;
         for (String v : meta.values()) {
@@ -273,6 +278,7 @@ public final class DocKindService {
             if (y.find()) { year = y.group(1); break; }
         }
         String bodyLatest = latestBodyDate(pages);
+        String docDate;
         meta.put("문서 종류", kind);
         meta.put("회사명", company);
         meta.put("보안 등급", normSecurity(meta.get("보안 등급"), path + "sec"));
@@ -283,12 +289,14 @@ public final class DocKindService {
             meta.remove("작성자");
             meta.put("받는 사람", personWithDept(CompanyRosterService.other(cast, meta.get("받는 사람"), path + "to", from)));
             meta.put("참조", blank(meta.get("참조")) || "없음".equals(meta.get("참조").strip()) ? "없음" : personWithDept(CompanyRosterService.other(cast, meta.get("참조"), path + "cc", from)));
-            String sent = cast.date(path) != null ? notBeforeBody(cast.date(path), bodyLatest) : normDate(meta.get("보낸 날짜") != null ? meta.get("보낸 날짜") : meta.get("작성일"), year, path);
-            meta.put("보낸 날짜", DocDateFixService.reconcile(sent, pages));
+            String sent = notBeforeBody(cast.date(path) != null ? cast.date(path) : normDate(meta.get("보낸 날짜") != null ? meta.get("보낸 날짜") : meta.get("작성일"), year, path), bodyLatest);
+            docDate = DocDateFixService.reconcile(sent, pages);
+            meta.put("보낸 날짜", docDate);
             meta.remove("작성일");
             if (blank(meta.get("제목"))) meta.put("제목", BizCheckService.titleOf(path));
         } else {
-            String date = DocDateFixService.reconcile(cast.date(path) != null ? notBeforeBody(cast.date(path), bodyLatest) : normDate(meta.get("작성일"), year, path), pages);
+            String date = DocDateFixService.reconcile(notBeforeBody(cast.date(path) != null ? cast.date(path) : normDate(meta.get("작성일"), year, path), bodyLatest), pages);
+            docDate = date;
             meta.put("작성일", date);
             CompanyRosterService.Person by = CompanyRosterService.pick(cast, meta.get("작성자"), path);
             meta.put("작성자", by.label());
@@ -300,7 +308,28 @@ public final class DocKindService {
             if (meta.containsKey("제목") && blank(meta.get("제목"))) meta.put("제목", BizCheckService.titleOf(path));
             if (meta.containsKey("참조") && blank(meta.get("참조"))) meta.put("참조", "없음");
         }
-        return PdfMarkdownService.withMeta(PdfMarkdownService.mergedHeadings(pages), meta, List.of("문서 종류", "회사명", "문서번호"));
+        // 사건 날짜가 작성일을 위로 밀어 기한이 작성일 앞에 남으면 기한을 뒤로 민다
+        // 14차: 작성일이 본문 사건에 맞춰 옮겨진 뒤의 최종 작성일 기준으로 벗어난 기한을 한 번 더 당긴다(필러 기한 08-10 대 작성일 12-12)
+        return DocDateFixService.shiftDeadlines(DocDateFixService.pullStrayDates(PdfMarkdownService.withMeta(PdfMarkdownService.mergedHeadings(pages), meta, List.of("문서 종류", "회사명", "문서번호")), docDate), docDate);
+    }
+
+    /**
+     * 문장을 고친 뒤(문장 다듬기, 나열 다시 쓰기) 머리 정보의 작성일(메일은 보낸 날짜)을 본문에 다시 맞춘다. 바뀐 날짜가 없으면 같은 목록을 돌려준다.
+     * 회의록 일시가 작성일과 같은 날이면 같이 옮긴다
+     */
+    static List<String> redate(String kind, List<String> pages) {
+        if (kind == null || pages == null || pages.isEmpty()) return pages;
+        Map<String, String> meta = new LinkedHashMap<>(PdfMarkdownService.parse(pages).meta());
+        String key = kind.equals("메일") ? "보낸 날짜" : "작성일";
+        String old = meta.get(key);
+        if (old == null) return pages;
+        pages = DocDateFixService.pullFarDates(pages, old);
+        String fixed = DocDateFixService.reconcile(old, pages);
+        if (fixed.equals(old)) return DocDateFixService.shiftDeadlines(pages, old);
+        meta.put(key, fixed);
+        String when = meta.get("일시");
+        if (when != null && when.startsWith(old)) meta.put("일시", fixed + when.substring(old.length()));
+        return DocDateFixService.shiftDeadlines(DocDateFixService.pullStrayDates(PdfMarkdownService.withMeta(PdfMarkdownService.mergedHeadings(pages), meta, List.of("문서 종류", "회사명", "문서번호")), fixed), fixed);
     }
 
     private static final Pattern MONTH_DAY = Pattern.compile("(?<![\\d-])(1[0-2]|[1-9])월\\s*(3[01]|[12]\\d|[1-9])일");
@@ -330,10 +359,29 @@ public final class DocKindService {
                     String iso = DEFAULT_YEAR + "-" + String.format("%02d", Integer.parseInt(md.group(1))) + "-" + String.format("%02d", Integer.parseInt(md.group(2)));
                     if (latest == null || iso.compareTo(latest) > 0) latest = iso;
                 }
+                // 연도 없는 "09-28" 꼴(7차 299: 보낸 날짜 08-10 메일이 09-28~09-30 처리 경과를 서술)
+                Matcher bare = BARE_DATE.matcher(line);
+                while (bare.find()) {
+                    String iso = DEFAULT_YEAR + "-" + bare.group(1) + "-" + bare.group(2);
+                    if (latest == null || iso.compareTo(latest) > 0) latest = iso;
+                }
+                // 일 없이 "9월 청구값"처럼 대상월만 적힌 줄: 문서는 그 달이 끝난 뒤에 쓴다(예정, 기한 같은 앞일 말이 든 줄은 보지 않는다)
+                if (!FUTURE_WORD.matcher(line).find()) {
+                    Matcher mo = MONTH_ONLY.matcher(line);
+                    while (mo.find()) {
+                        int mon = Integer.parseInt(mo.group(1));
+                        String iso = DEFAULT_YEAR + "-" + String.format("%02d", mon) + "-" + String.format("%02d", java.time.YearMonth.of(Integer.parseInt(DEFAULT_YEAR), mon).lengthOfMonth());
+                        if (latest == null || iso.compareTo(latest) > 0) latest = iso;
+                    }
+                }
             }
         }
         return latest;
     }
+
+    private static final Pattern BARE_DATE = Pattern.compile("(?<![\\d-])(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])(?![\\d-])");
+    private static final Pattern MONTH_ONLY = Pattern.compile("(?<![\\d-])(1[0-2]|[1-9])월(?!\\s*\\d)");
+    private static final Pattern FUTURE_WORD = Pattern.compile("예정|계획|기한|다음|차기|향후|편성|착수|추진"); // 마감, 목표, 배정, 제출, 신청, 까지, 부터는 지난 사실 문장에도 흔해 뺐다(8차 306, 310)
 
     /** 코드가 정한 날짜가 본문 사건 날짜보다 앞서면 본문의 가장 늦은 날짜로 올린다 */
     private static String notBeforeBody(String scheduled, String bodyLatest) {

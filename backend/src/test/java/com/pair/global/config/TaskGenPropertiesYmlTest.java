@@ -37,19 +37,21 @@ class TaskGenPropertiesYmlTest {
     }
 
     @Test
-    @DisplayName("직군마다 단계 모델: 모두 sol 이 생성, DEV 관문은 sol·답 노출 2차 Sonnet, BIZ 관문은 Sonnet·2차 terra. 결함을 모르는 글 단계(작성·문항 글)는 low, 나머지는 medium. BIZ 직접 풀이는 Sonnet")
+    @DisplayName("직군마다 단계 모델: DEV 는 Sonnet 이 생성(필러 Haiku), 관문 sol·답 노출 2차와 필러 검사 terra. BIZ 는 sol 이 생성, 관문 Sonnet·2차 terra. 결함을 모르는 글 단계(작성·문항 글)는 low, 나머지는 medium. BIZ 직접 풀이는 Sonnet")
     void stagesAndSolverFromYml() throws Exception {
         TaskGenProperties p = load();
         String sonnet = "claude-sonnet-5-5", sol = "gpt-6.1-sol", terra = "gpt-6.1-terra";
-        Object[][] dev = {{"BLUEPRINT", sol}, {"WRITING", sol}, {"CODE", sol}, {"ANSWER", sol}, {"REVIEW", sol}, {"REVIEW2", sonnet}};
-        Object[][] biz = {{"BLUEPRINT", sol}, {"WRITING", sol}, {"QUESTIONS", sol}, {"ANSWER", sol}, {"REVIEW", sonnet}, {"REVIEW2", terra}};
+        Object[][] dev = {{"BLUEPRINT", sonnet}, {"WRITING", sonnet}, {"CODE", sonnet}, {"ANSWER", sonnet}, {"REVIEW", sol}, {"REVIEW2", terra},
+                {"FILLER", "claude-haiku-5-5"}, {"FILLER_REVIEW", terra}};
+        Object[][] biz = {{"BLUEPRINT", sol}, {"WRITING", sol}, {"QUESTIONS", sol}, {"ANSWER", sol}, {"REVIEW", sonnet}, {"REVIEW2", terra},
+                {"FILLER", "claude-haiku-5-5"}, {"FILLER_REVIEW", terra}};
         for (Object[] r : dev) {
             assertThat(p.stage(true, (String) r[0]).model()).as("DEV " + r[0]).isEqualTo(r[1]);
-            assertThat(p.stage(true, (String) r[0]).effort()).as("DEV " + r[0]).isEqualTo(r[0].equals("WRITING") ? "low" : "medium");
+            assertThat(p.stage(true, (String) r[0]).effort()).as("DEV " + r[0]).isEqualTo(r[0].equals("WRITING") || r[0].equals("FILLER") || r[0].equals("FILLER_REVIEW") ? "low" : "medium");
         }
         for (Object[] r : biz) {
             assertThat(p.stage(false, (String) r[0]).model()).as("BIZ " + r[0]).isEqualTo(r[1]);
-            assertThat(p.stage(false, (String) r[0]).effort()).as("BIZ " + r[0]).isEqualTo(r[0].equals("WRITING") || r[0].equals("QUESTIONS") ? "low" : "medium");
+            assertThat(p.stage(false, (String) r[0]).effort()).as("BIZ " + r[0]).isEqualTo(r[0].equals("WRITING") || r[0].equals("QUESTIONS") || r[0].equals("FILLER") || r[0].equals("FILLER_REVIEW") ? "low" : "medium");
         }
         assertThat(p.stage(true, "REVIEW").maxTokens()).isEqualTo(16000);
         assertThat(p.stage(false, "QUESTIONS").maxTokens()).isEqualTo(8000);

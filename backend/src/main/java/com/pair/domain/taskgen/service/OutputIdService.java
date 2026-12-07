@@ -74,11 +74,28 @@ final class OutputIdService {
         return out;
     }
 
+    /** 이 명령 목록의 ID 접두어(클래스 이름에서 정한다: 사례 단계 전에도 알 수 있어 작성 단계가 업무 자료의 ID 를 같은 꼴로 쓰게 한다) */
+    static String prefixOf(CommandListDto list) {
+        return PREFIXES.get(Math.floorMod(String.valueOf(list.className()).hashCode(), PREFIXES.size()));
+    }
+
+    /**
+     * 작성 입력에 붙는 줄: 명령이 ID 값을 받으면 업무 자료가 그 대상을 같은 꼴(접두어-4자리 숫자)의 ID 로 적게 한다(이름만 쓰면 응시자가 기록과 명령의 대상을 잇지 못한다, 6차 검토).
+     * ID 값을 받는 명령이 없으면 빈 문자열
+     */
+    static String writingLine(CommandListDto list, List<String> api) {
+        if (idArgs(list, api).isEmpty()) return "";
+        String prefix = prefixOf(list);
+        return "\nIDs: some commands take an id value, and code gives every such id the shape " + prefix + "-NNNN (NNNN = four digits, e.g. " + prefix + "-1042). "
+                + "When an artifact refers to one of those records (an order, a receipt, a member, a request), write its id in that same shape (" + prefix + "-NNNN, other digits are fine) next to the people's names, "
+                + "never by a name or a word alone, so the candidate can match the artifacts to the case inputs.\n";
+    }
+
     /** ID 인자의 값을 번호 꼴로 바꾼 사례들(모든 사례에서 같은 값은 같은 번호). ID 인자가 없으면 그대로 */
     static List<OutputCaseDto> filled(CommandListDto list, List<String> api, List<OutputCaseDto> cases) {
         Map<String, Set<Integer>> idArgs = withSequenced(idArgs(list, api), list, cases);
         if (idArgs.isEmpty()) return cases;
-        String prefix = PREFIXES.get(Math.floorMod(String.valueOf(list.className()).hashCode(), PREFIXES.size()));
+        String prefix = prefixOf(list);
         Map<String, String> mapping = new LinkedHashMap<>();
         Set<String> taken = new HashSet<>();
         for (OutputCaseDto c : cases) if (c.input() != null) collectReal(c.input(), idArgs, taken);
@@ -115,8 +132,8 @@ final class OutputIdService {
         for (int i : idArgs.get(t.getFirst())) {
             if (i + 1 >= t.size()) continue;
             String v = t.get(i + 1);
-            if (REAL.matcher(v).matches()) continue;
-            t.set(i + 1, mapping.computeIfAbsent(v, k -> next(k, prefix, taken)));
+            if (REAL.matcher(v).matches() && v.startsWith(prefix + "-")) continue;
+            t.set(i + 1, mapping.computeIfAbsent(v, k -> REAL.matcher(k).matches() ? samePrefix(k, prefix, taken) : next(k, prefix, taken)));
             changed = true;
         }
         if (!changed) return raw;
@@ -126,6 +143,15 @@ final class OutputIdService {
             sb.append(token.isEmpty() || token.contains(" ") || token.contains("\t") ? "\"" + token + "\"" : token);
         }
         return sb.toString();
+    }
+
+    /**
+     * 14차 검토 shared, print, complaint: 사례 모델이 쓴 번호 꼴 ID 의 접두어(D-1042, CIV-2185)가 작성 단계가 받은 접두어(AP, ORD)와 달라 업무 자료의 ID 와 이어지지 않았다.
+     * 숫자는 살리고 접두어만 바꾼다(D-1042 는 AP-1042). 이미 그 번호를 쓰면 다음 번호로
+     */
+    private static String samePrefix(String value, String prefix, Set<String> taken) {
+        String id = prefix + value.substring(value.indexOf('-'));
+        return taken.add(id) ? id : next(value, prefix, taken);
     }
 
     /** 값에서 정한 4자리 번호(1000~9999). 이미 쓴 번호면 다음 번호로 */
