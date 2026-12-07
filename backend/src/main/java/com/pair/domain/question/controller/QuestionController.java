@@ -1,5 +1,7 @@
 package com.pair.domain.question.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
 
 import lombok.RequiredArgsConstructor;
@@ -12,6 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.pair.domain.question.service.QuestionService;
 
+@Tag(name = "문항", description = "풀이 화면의 객관식, 단답형 문항 조회와 답 저장")
 @RestController
 @RequestMapping("/api")
 @RequiredArgsConstructor
@@ -20,12 +23,14 @@ public class QuestionController {
     private final QuestionService questions;
 
     /** 풀이 화면의 문항(객관식·단답형)과 저장한 답. 정답 정보는 내보내지 않는다 */
+    @Operation(summary = "풀이 화면 문항과 저장한 답 조회")
     @GetMapping("/attempts/{id}/questions")
     public List<com.pair.domain.question.service.QuestionService.QuestionView> questions(@PathVariable String id) {
         return questions.list(Long.parseLong(id));
     }
 
     /** 문항 답 저장(덮어쓰기). 빈 답은 답 지우기. 풀이 중에만 */
+    @Operation(summary = "문항 답 저장 (빈 답은 삭제)")
     @PutMapping("/attempts/{id}/questions/{questionId}/answer")
     public org.springframework.http.ResponseEntity<String> answer(@PathVariable String id, @PathVariable Long questionId,
             @RequestBody com.pair.domain.question.service.QuestionService.AnswerRequest req) throws com.fasterxml.jackson.core.JsonProcessingException {

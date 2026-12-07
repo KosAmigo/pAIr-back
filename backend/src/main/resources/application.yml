@@ -141,6 +141,16 @@ spring:
         speech: none
         transcription: none
 
+# API 명세(springdoc). 로컬 기본은 켬, 운영(docker-compose.prod.yml)은 PAIR_SWAGGER_ENABLED=false 로 끈다(내부 API 목록을 열지 않는다)
+springdoc:
+  paths-to-exclude: /internal/**
+  api-docs:
+    enabled: ${PAIR_SWAGGER_ENABLED:true}
+  swagger-ui:
+    enabled: ${PAIR_SWAGGER_ENABLED:true}
+    tags-sorter: alpha
+    operations-sorter: alpha
+
 # 서버 시작 때 패키지 구조·이름 규칙 검사 (global/config/PackageRulesConfig). 운영 서버에서는 PACKAGE_RULES_ENABLED=false
 package-rules:
   enabled: ${PACKAGE_RULES_ENABLED:true}

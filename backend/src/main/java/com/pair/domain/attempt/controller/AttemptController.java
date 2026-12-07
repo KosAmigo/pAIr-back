@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -47,6 +49,7 @@ import com.pair.domain.task.repository.TaskDefRepository;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+@Tag(name = "응시", description = "과제 풀이 시작, 저장, 실행, AI 채팅, 제출, 리포트, 복기")
 @RestController
 @RequestMapping("/api")
 public class AttemptController {
@@ -97,6 +100,7 @@ public class AttemptController {
         this.chatAttachments = chatAttachments;
     }
 
+    @Operation(summary = "자가진단 응시 시작")
     @PostMapping("/attempts")
     public Map<String, Object> start(CurrentUser user, @RequestBody StartAttemptRequest req) {
         AttemptStateDto a = attempts.startSelf(req.taskId(), user.userId());
@@ -107,6 +111,7 @@ public class AttemptController {
      * 내 기록: 내 자가진단 응시 목록 (DB attempts, 최근 순). 채점이 끝난 응시는 항목 점수를 함께 준다.
      * 빈 응시는 includeEmpty=true 일 때만 empty=true 를 붙여 준다 (과제 창의 이어서 풀기용).
      */
+    @Operation(summary = "내 자가진단 응시 목록 조회")
     @GetMapping("/attempts")
     public List<Map<String, Object>> list(CurrentUser user, @RequestParam(defaultValue = "false") boolean includeEmpty) {
         List<Attempt> rows = records.findByUserIdAndModeOrderByStartedAtDesc(user.userId(), Attempt.Mode.SELF)
@@ -153,12 +158,14 @@ public class AttemptController {
     }
 
     /** 복기에서 제출하지 않은 풀이 지우기 */
+    @Operation(summary = "제출하지 않은 풀이 삭제")
     @DeleteMapping("/attempts/{id}")
     public Map<String, Object> delete(@PathVariable String id) {
         registry.delete(id);
         return Map.of("deleted", true);
     }
 
+    @Operation(summary = "응시 화면 상태 조회")
     @GetMapping("/attempts/{id}")
     public Map<String, Object> attempt(@PathVariable String id) {
         // 후속 질문 단계에서 응시별 질문이 아직 만들어지는 중이면 최대 8초 기다리고, 그래도 없으면 고정 질문으로 채운다
@@ -188,11 +195,13 @@ public class AttemptController {
     }
 
     /** 응시 화면이 보이는 동안 30초마다 보내는 신호. 지금까지 푼 시간을 돌려준다(자리를 비운 시간은 빠진다) */
+    @Operation(summary = "화면 활성 신호 전송, 풀이 시간 반환")
     @PostMapping("/attempts/{id}/active")
     public Map<String, Object> active(@PathVariable String id) {
         return Map.of("elapsedSeconds", activeTime.touch(Long.parseLong(id)));
     }
 
+    @Operation(summary = "작업 파일 내용 조회")
     @GetMapping("/attempts/{id}/file")
     public Map<String, String> file(@PathVariable String id, @RequestParam String path) {
         String content = store.readFiles(id).get(path);
@@ -200,6 +209,7 @@ public class AttemptController {
         return Map.of("path", path, "content", content);
     }
 
+    @Operation(summary = "작업 파일 저장")
     @PutMapping("/attempts/{id}/file")
     public Map<String, Object> save(@PathVariable String id, @RequestParam String path, @RequestBody SaveFileRequest req) {
         attempts.saveFile(id, path, req.content() == null ? "" : req.content());
@@ -207,12 +217,14 @@ public class AttemptController {
     }
 
     /** 풀이 중 언어 바꾸기: 작업 파일은 그 언어판의 시작 파일로 초기화된다 */
+    @Operation(summary = "풀이 언어 변경, 작업 파일 초기화")
     @PostMapping("/attempts/{id}/language")
     public Map<String, Object> changeLanguage(@PathVariable String id, @RequestBody ChangeLanguageRequest req) {
         AttemptStateDto a = attempts.changeLanguage(id, req.language());
         return Map.of("taskId", a.taskId(), "language", attempts.language(a), "languages", attempts.languages(a));
     }
 
+    @Operation(summary = "작업 코드 빌드")
     @PostMapping("/attempts/{id}/build")
     public CodeRunner.BuildResult build(@PathVariable String id) {
         return attempts.build(id);
@@ -222,18 +234,21 @@ public class AttemptController {
      * 입력 중인 코드의 오류 밑줄. files 는 화면의 저장 전 내용(경로 → 내용), 서버에 저장된 나머지 파일과 합쳐 분석한다.
      * C++ 검사가 바빠 이번엔 분석하지 못했으면 204(본문 없음): 화면은 이전 밑줄을 그대로 둔다.
      */
+    @Operation(summary = "입력 중인 코드의 오류 진단")
     @PostMapping("/attempts/{id}/diagnostics")
     public ResponseEntity<Map<String, List<CodeRunner.CompileDiagnostic>>> diagnostics(@PathVariable String id, @RequestBody DiagnosticsRequest req) {
         List<CodeRunner.CompileDiagnostic> found = attempts.diagnostics(id, req.files());
         return found == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(Map.of("diagnostics", found));
     }
 
+    @Operation(summary = "코드 자동완성 후보 조회")
     @PostMapping("/attempts/{id}/complete")
     public Map<String, List<JavaDiagnostics.Completion>> complete(@PathVariable String id, @RequestBody CursorRequest req) {
         return Map.of("items", attempts.complete(id, req.files(), req.path(), req.offset()));
     }
 
     /** 커서 위치 이름의 정의. 작업 파일 안에 없으면 definition 은 null. */
+    @Operation(summary = "커서 위치 이름의 정의 조회")
     @PostMapping("/attempts/{id}/definition")
     public java.util.Map<String, JavaDiagnostics.Definition> definition(@PathVariable String id, @RequestBody CursorRequest req) {
         var d = attempts.definition(id, req.files(), req.path(), req.offset());
@@ -242,11 +257,13 @@ public class AttemptController {
         return out;
     }
 
+    @Operation(summary = "작업 코드 실행")
     @PostMapping("/attempts/{id}/run")
     public CodeRunner.RunResult run(@PathVariable String id, @RequestBody(required = false) RunRequest req) {
         return attempts.run(id, req == null ? null : req.cases());
     }
 
+    @Operation(summary = "AI 어시스턴트에게 질문")
     @PostMapping("/attempts/{id}/chat")
     public List<TurnResponse> chat(@PathVariable String id, @RequestBody ChatRequest req) {
         if (req.message() == null || req.message().isBlank()) throw new IllegalArgumentException("메시지가 비어 있습니다.");
@@ -270,6 +287,7 @@ public class AttemptController {
      * 채팅 스트리밍 (Server-Sent Events). 답변 글자가 오는 대로 "delta" 이벤트로 보내고,
      * 다 받아 기록에 저장한 뒤 "done" 이벤트로 새 턴 2개(질문, 답변)를 보낸다. 실패하면 "error" 이벤트.
      */
+    @Operation(summary = "AI 어시스턴트 질문(스트리밍 SSE)")
     @PostMapping(value = "/attempts/{id}/chat/stream", produces = org.springframework.http.MediaType.TEXT_EVENT_STREAM_VALUE)
     public org.springframework.web.servlet.mvc.method.annotation.SseEmitter chatStream(@PathVariable String id, @RequestBody ChatRequest req) {
         if (req.message() == null || req.message().isBlank()) throw new IllegalArgumentException("메시지가 비어 있습니다.");
@@ -309,11 +327,13 @@ public class AttemptController {
     }
 
     /** 질문에 붙였던 첨부의 원문(그때 AI 에게 실제로 보낸 글자). 응시 주인만(복기 화면에서 펼쳐 본다) */
+    @Operation(summary = "질문 첨부 원문 조회")
     @GetMapping("/attempts/{id}/attachments/{attachmentId}")
     public ChatAttachmentService.Detail attachment(@PathVariable String id, @PathVariable long attachmentId) {
         return chatAttachments.detail(Long.parseLong(id), attachmentId);
     }
 
+    @Operation(summary = "AI 코드 수정 제안 적용, 거절")
     @PostMapping("/attempts/{id}/edits")
     public AttemptService.EditDecision decideEdit(@PathVariable String id, @RequestBody EditDecisionRequest req) {
         if (!"apply".equals(req.action()) && !"reject".equals(req.action())) throw new IllegalArgumentException("action 은 apply 또는 reject 입니다.");
@@ -321,12 +341,14 @@ public class AttemptController {
     }
 
     /** 복기 트리: 이 응시의 체크포인트(질문마다 하나) 목록 */
+    @Operation(summary = "응시의 체크포인트 목록 조회")
     @GetMapping("/attempts/{id}/checkpoints")
     public List<com.pair.domain.attempt.service.CheckpointService.View> checkpoints(@PathVariable String id) {
         return checkpoints.list(id);
     }
 
     /** 체크포인트 이름 붙이기(복기 트리에서). 빈 값이면 이름을 지운다. 내 체크포인트만 */
+    @Operation(summary = "체크포인트 이름 붙이기")
     @PatchMapping("/checkpoints/{checkpointId}")
     public com.pair.domain.attempt.service.CheckpointService.View renameCheckpoint(CurrentUser user, @PathVariable Long checkpointId,
             @RequestBody CheckpointLabelRequest req) {
@@ -334,18 +356,21 @@ public class AttemptController {
     }
 
     /** 복기 트리: 이 응시가 속한 트리의 모든 응시(부모, 갈라진 질문 시점 포함). 내 응시만 */
+    @Operation(summary = "복기 트리 조회")
     @GetMapping("/attempts/{id}/tree")
     public List<com.pair.domain.attempt.service.ReplayTreeService.Node> tree(CurrentUser user, @PathVariable String id) {
         return replayTree.tree(user.userId(), id);
     }
 
     /** 복기 비교: 두 풀이의 감점 근거를 항목·체크별로 나란히 준다(채점이 끝난 내 풀이만) */
+    @Operation(summary = "두 풀이의 감점 근거 비교")
     @GetMapping("/attempts/{id}/compare")
     public com.pair.domain.attempt.service.ReplayCompareService.Result compare(CurrentUser user, @PathVariable String id, @RequestParam("with") String with) {
         return replayCompare.compare(user.userId(), id, with);
     }
 
     /** 복기 비교: 과제 원본과 두 풀이의 최종 코드(코드 변경 비교용). 원본·A·B 가 모두 같은 파일은 뺀다. 내 자가진단 응시만 */
+    @Operation(summary = "두 풀이의 최종 코드 비교")
     @GetMapping("/attempts/{id}/compare/files")
     public List<com.pair.domain.attempt.service.ReplayCompareService.FileDiff> compareFiles(CurrentUser user, @PathVariable String id,
             @RequestParam("with") String with) {
@@ -353,26 +378,31 @@ public class AttemptController {
     }
 
     /** 롤백: 체크포인트에서 갈라진 새 응시를 만든다 */
+    @Operation(summary = "체크포인트로 롤백, 새 응시 생성")
     @PostMapping("/checkpoints/{checkpointId}/rollback")
     public com.pair.domain.attempt.service.RollbackService.Result rollback(CurrentUser user, @PathVariable Long checkpointId) {
         return rollbacks.rollback(user.userId(), checkpointId);
     }
 
+    @Operation(summary = "풀이 제출")
     @PostMapping("/attempts/{id}/submit")
     public AttemptStateDto submit(@PathVariable String id) {
         return attempts.submit(id);
     }
 
+    @Operation(summary = "후속 질문 답변 제출")
     @PostMapping("/attempts/{id}/followups")
     public AttemptStateDto followUps(@PathVariable String id, @RequestBody FollowUpRequest req) {
         return attempts.followUps(id, req.answers());
     }
 
+    @Operation(summary = "응시 다시 채점")
     @PostMapping("/attempts/{id}/rescore")
     public AttemptStateDto rescore(@PathVariable String id) {
         return rescores.rescore(id);
     }
 
+    @Operation(summary = "채점 리포트 조회")
     @GetMapping("/attempts/{id}/report")
     public Map<String, Object> report(@PathVariable String id) {
         AttemptStateDto a = store.load(id);

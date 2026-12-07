@@ -10,6 +10,8 @@ import com.pair.domain.credit.entity.CreditLedger;
 import com.pair.domain.credit.repository.CreditLedgerRepository;
 import com.pair.domain.credit.service.CreditPurchaseService;
 import com.pair.domain.credit.service.CreditService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -34,48 +36,57 @@ import com.pair.domain.attempt.repository.ChatTurnRepository;
 @RestController
 @RequestMapping("/api/credits")
 @RequiredArgsConstructor
+@Tag(name = "크레딧", description = "크레딧 잔액, 상품, 구매, 환불, 사용 내역")
 public class CreditController {
     private final CreditService credits;
     private final CreditPurchaseService purchases;
     private final CreditLedgerRepository ledger;
     private final ChatTurnRepository turns;
 
+    @Operation(summary = "크레딧 잔액 조회")
     @GetMapping
     public BalanceResponse balance(CurrentUser user) {
         return new BalanceResponse(credits.balance(user.userId()), credits.isUnlimited(user.userId()));
     }
 
+    @Operation(summary = "크레딧 상품 목록 조회")
     @GetMapping("/products")
     public List<ProductResponse> products(@SuppressWarnings("unused") /* 로그인 필수(401)용 */ CurrentUser user) {
         return purchases.products();
     }
 
+    @Operation(summary = "크레딧 구매 주문 생성")
     @PostMapping("/purchases")
     public PurchaseResponse create(CurrentUser user, @Valid @RequestBody CreatePurchaseRequest request) {
         return purchases.create(user.userId(), request.credits());
     }
 
+    @Operation(summary = "결제 승인 확정")
     @PostMapping("/purchases/{orderId}/confirm")
     public PurchaseResponse confirm(CurrentUser user, @PathVariable String orderId,
                                                        @Valid @RequestBody ConfirmRequest request) {
         return purchases.confirm(user.userId(), orderId, request.paymentKey(), request.amount());
     }
 
+    @Operation(summary = "결제 주문 상태 복구")
     @PostMapping("/purchases/{orderId}/recover")
     public PurchaseResponse recover(CurrentUser user, @PathVariable String orderId) {
         return purchases.recover(user.userId(), orderId);
     }
 
+    @Operation(summary = "결제 대기 주문 취소")
     @PostMapping("/purchases/{orderId}/cancel")
     public PurchaseResponse cancel(CurrentUser user, @PathVariable String orderId) {
         return purchases.cancelReady(user.userId(), orderId);
     }
 
+    @Operation(summary = "크레딧 구매 환불")
     @PostMapping("/purchases/{orderId}/refund")
     public PurchaseResponse refund(CurrentUser user, @PathVariable String orderId) {
         return purchases.refund(user.userId(), orderId);
     }
 
+    @Operation(summary = "크레딧 구매 내역 조회(페이지)")
     @GetMapping("/purchases")
     public Page<PurchaseResponse> history(CurrentUser user,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
@@ -83,6 +94,7 @@ public class CreditController {
         return purchases.history(user.userId(), page, size);
     }
 
+    @Operation(summary = "크레딧 사용 내역 조회(페이지)")
     @GetMapping("/ledger")
     public Page<LedgerResponse> ledger(CurrentUser user, @RequestParam(defaultValue = "0") int page,
                                    @RequestParam(defaultValue = "20") int size) {

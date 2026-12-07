@@ -1,5 +1,7 @@
 package com.pair.domain.exam.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -25,6 +27,7 @@ import com.pair.infra.ai.InferenceEndpoint;
  * - /internal/vision/events: 감지 이벤트
  * - /internal/vision/register: 추론 서버 자기 주소 등록 (pair.vision.inference-registration 이 켜졌을 때만)
  */
+@Tag(name = "내부: 추론 서버", description = "추론 서버가 HMAC 서명으로 부르는 내부 API")
 @RestController
 @RequiredArgsConstructor
 public class VisionInternalController {
@@ -38,6 +41,7 @@ public class VisionInternalController {
     private final InferenceEndpoint endpoint;
     private final ObjectMapper json;
 
+    @Operation(summary = "감지 이벤트 수신 (서명 필요)")
     @PostMapping("/internal/vision/events")
     public ResponseEntity<VisionEventResponse> event(
             @RequestHeader(value = "X-Vision-Key-Id", required = false) String keyId,
@@ -51,6 +55,7 @@ public class VisionInternalController {
         return ResponseEntity.status(out.created() ? HttpStatus.CREATED : HttpStatus.OK).body(out.body());
     }
 
+    @Operation(summary = "추론 서버 주소 등록 (서명 필요)")
     @PostMapping("/internal/vision/register")
     public ResponseEntity<VisionRegisterResponse> register(
             @RequestHeader(value = "X-Vision-Key-Id", required = false) String keyId,

@@ -1,5 +1,7 @@
 package com.pair.domain.stats.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -15,10 +17,12 @@ import com.pair.global.security.CurrentUser;
 @RestController
 @RequestMapping("/api/admin")
 @RequiredArgsConstructor
+@Tag(name = "관리자 회원", description = "회원 목록 조회(관리자 전용)")
 public class AdminMemberController {
 
     private final AdminMemberService members;
 
+    @Operation(summary = "회원 목록 조회(역할, 검색어 필터)")
     @GetMapping("/members")
     public AdminMemberPageResponse members(CurrentUser user,
             @RequestParam(defaultValue = "ALL") AdminMemberService.RoleFilter role,
