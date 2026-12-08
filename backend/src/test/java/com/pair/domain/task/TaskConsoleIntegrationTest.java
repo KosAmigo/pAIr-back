@@ -84,6 +84,7 @@ class TaskConsoleIntegrationTest extends ExamIntegrationTest {
         mvc.perform(manager(get("/api/console/tasks/order-deadlock"))).andExpect(status().isForbidden());
         mvc.perform(admin(get("/api/console/tasks/order-deadlock")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.definition.id").value("order-deadlock"));
-        mvc.perform(admin(post("/api/console/tasks/no-such/publish"))).andExpect(status().isNotFound());
+        mvc.perform(admin(post("/api/console/tasks/no-such/publish")))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("TASK_NOT_FOUND"));
     }
 }

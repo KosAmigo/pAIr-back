@@ -103,7 +103,7 @@ class PromptVersionStateRepositoryTest {
         assertThat(ids.indexOf(base.id())).isLessThan(ids.indexOf(child.id()));
 
         assertThatThrownBy(() -> store.get("없는-버전")).isInstanceOf(NoSuchElementException.class);
-        assertThatThrownBy(() -> store.create(draft("  ", null, null))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> store.create(draft("  ", null, null))).isInstanceOf(com.pair.global.error.BadRequestException.class);
     }
 
     @Test

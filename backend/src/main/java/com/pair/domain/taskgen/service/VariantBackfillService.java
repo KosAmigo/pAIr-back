@@ -1,6 +1,7 @@
 package com.pair.domain.taskgen.service;
 
 import com.pair.domain.task.entity.Task;
+import com.pair.global.error.BadRequestException;
 import com.pair.domain.task.repository.TaskRepository;
 import com.pair.domain.taskgen.dto.LanguageVariantDto;
 import com.pair.domain.taskgen.dto.StageUsageDto;
@@ -56,7 +57,7 @@ public class VariantBackfillService {
         variants.requireStartable();
         List<String> list = codes == null ? List.of()
                 : new ArrayList<>(new LinkedHashSet<>(codes.stream().filter(c -> c != null && !c.isBlank()).map(String::strip).toList()));
-        if (list.isEmpty()) throw new IllegalArgumentException("codes 에 과제 code 를 하나 이상 넣으세요.");
+        if (list.isEmpty()) throw new BadRequestException("codes 에 과제 code 를 하나 이상 넣으세요.");
         synchronized (this) {
             if (running) throw new ConflictException("이미 언어판 붙이기가 진행 중입니다.");
             running = true;

@@ -25,6 +25,7 @@ import com.pair.domain.task.service.TaskMaterialService;
 import com.pair.domain.task.entity.Task;
 import com.pair.domain.task.service.TaskConsoleService.TaskSummary;
 import com.pair.global.security.CurrentUser;
+import com.pair.global.error.BadRequestException;
 import com.pair.global.error.ForbiddenException;
 
 /**
@@ -100,7 +101,7 @@ public class TaskConsoleController {
     @PatchMapping("/{taskId}/usage")
     public TaskSummary changeUsage(CurrentUser user, @PathVariable String taskId, @RequestBody UsageRequest req) {
         user.requireAdmin();
-        if (req == null || req.usage() == null) throw new IllegalArgumentException("usage 는 SELF 또는 LIVE 여야 합니다.");
+        if (req == null || req.usage() == null) throw new BadRequestException("usage 는 SELF 또는 LIVE 여야 합니다.");
         return console.changeUsage(taskId, req.usage());
     }
 

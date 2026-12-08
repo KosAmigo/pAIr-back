@@ -261,8 +261,7 @@ class ExamFlowIntegrationTest {
     @DisplayName("없는 과제로는 회차를 만들 수 없다")
     void rejectsUnknownTask() {
         ExamSessionRequest req = new ExamSessionRequest(103L, "t", T0.plusSeconds(60), T0.plusSeconds(3600), true, List.of("no-such-task"));
-        assertThatThrownBy(() -> sessions.create(req, 1L)) // 없는 과제는 task 도메인이 던지는 예외 (다른 도메인이 옮겨도 같이 통과)
-                .isInstanceOfAny(java.util.NoSuchElementException.class, NotFoundException.class);
+        assertThatThrownBy(() -> sessions.create(req, 1L)).isInstanceOf(com.pair.domain.task.exception.TaskNotFoundException.class);
     }
 
     // ── 대상자 ──

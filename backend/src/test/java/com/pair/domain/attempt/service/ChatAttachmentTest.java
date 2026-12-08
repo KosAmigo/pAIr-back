@@ -21,7 +21,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -182,11 +181,11 @@ class ChatAttachmentTest extends BearerIntegrationTest {
                 .hasMessageContaining("두 번");
         assertThatThrownBy(() -> attempts.chat(devId, "q", List.of(new Ref("OTHER", devFile, null)), null)).isInstanceOf(ChatAttachmentException.class);
         // PDF: 쪽 누락, 숨은 PDF, 없는 쪽
-        assertThatThrownBy(() -> attempts.chat(bizId, "q", List.of(pdf(PDF, null)), null)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("쪽");
-        assertThatThrownBy(() -> attempts.chat(bizId, "q", List.of(pdf(HIDDEN_PDF, "1")), null)).isInstanceOf(NoSuchElementException.class);
-        assertThatThrownBy(() -> attempts.chat(bizId, "q", List.of(pdf(PDF, "9")), null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> attempts.chat(bizId, "q", List.of(pdf(PDF, null)), null)).isInstanceOf(com.pair.global.error.BadRequestException.class).hasMessageContaining("쪽");
+        assertThatThrownBy(() -> attempts.chat(bizId, "q", List.of(pdf(HIDDEN_PDF, "1")), null)).isInstanceOf(com.pair.global.error.NotFoundException.class);
+        assertThatThrownBy(() -> attempts.chat(bizId, "q", List.of(pdf(PDF, "9")), null)).isInstanceOf(com.pair.global.error.BadRequestException.class);
         // 다른 과제의 응시에서는 이 과제의 자료가 안 보인다
-        assertThatThrownBy(() -> attempts.chat(devId, "q", List.of(pdf(PDF, "1")), null)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> attempts.chat(devId, "q", List.of(pdf(PDF, "1")), null)).isInstanceOf(com.pair.global.error.NotFoundException.class);
 
         verify(assistant, never()).send(any());
         assertThat(credits.balance(userId)).isEqualTo(before);

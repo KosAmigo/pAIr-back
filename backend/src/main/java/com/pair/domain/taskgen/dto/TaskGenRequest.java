@@ -7,6 +7,7 @@ import java.util.stream.Collectors;
 
 import com.pair.domain.scoring.service.RubricService;
 import com.pair.domain.task.entity.Task;
+import com.pair.global.error.BadRequestException;
 
 /**
  * 관리자가 내는 과제 생성 폼 (설계 4장).
@@ -45,8 +46,8 @@ public record TaskGenRequest(String track, String topic, String trap, String usa
     /** 직군 값 검사: 대문자 DEV 또는 BIZ. 아니면 IllegalArgumentException(400) */
     public static String cleanTrack(String track) {
         String t = clean(track).toUpperCase();
-        if (t.isEmpty()) throw new IllegalArgumentException("직군 구분(track)을 입력하세요.");
-        if (!t.equals("DEV") && !t.equals("BIZ")) throw new IllegalArgumentException("track 은 DEV 또는 BIZ 여야 합니다: " + track);
+        if (t.isEmpty()) throw new BadRequestException("직군 구분(track)을 입력하세요.");
+        if (!t.equals("DEV") && !t.equals("BIZ")) throw new BadRequestException("track 은 DEV 또는 BIZ 여야 합니다: " + track);
         return t;
     }
 
@@ -56,9 +57,9 @@ public record TaskGenRequest(String track, String topic, String trap, String usa
         String tp = required(topic, "주제(topic)", 200);
         String tr = required(trap, "함정(trap)", 500);
         String u = clean(usage).isEmpty() ? "SELF" : clean(usage).toUpperCase();
-        if (!u.equals("SELF") && !u.equals("LIVE")) throw new IllegalArgumentException("usage 는 SELF 또는 LIVE 여야 합니다.");
+        if (!u.equals("SELF") && !u.equals("LIVE")) throw new BadRequestException("usage 는 SELF 또는 LIVE 여야 합니다.");
         int m = minutes == null ? 60 : minutes;
-        if (!MINUTES.contains(m)) throw new IllegalArgumentException("제한 시간(minutes)은 20, 40, 60 중 하나여야 합니다.");
+        if (!MINUTES.contains(m)) throw new BadRequestException("제한 시간(minutes)은 20, 40, 60 중 하나여야 합니다.");
         return new TaskGenRequest(t, tp, tr, u, m, checkedCompetencies(competencies));
     }
 
@@ -73,10 +74,10 @@ public record TaskGenRequest(String track, String topic, String trap, String usa
         if (raw == null) return out;
         for (String k : raw) {
             String v = clean(k).toLowerCase();
-            if (!COMPETENCY_KEYS.contains(v)) throw new IllegalArgumentException("모르는 역량(competencies)입니다: " + k);
+            if (!COMPETENCY_KEYS.contains(v)) throw new BadRequestException("모르는 역량(competencies)입니다: " + k);
             if (!out.contains(v)) out.add(v);
         }
-        if (out.size() > MAX_COMPETENCIES) throw new IllegalArgumentException("역량(competencies)은 " + MAX_COMPETENCIES + "개까지 고를 수 있습니다.");
+        if (out.size() > MAX_COMPETENCIES) throw new BadRequestException("역량(competencies)은 " + MAX_COMPETENCIES + "개까지 고를 수 있습니다.");
         return out;
     }
 
@@ -101,8 +102,8 @@ public record TaskGenRequest(String track, String topic, String trap, String usa
 
     private static String required(String s, String label, int max) {
         String v = clean(s);
-        if (v.isEmpty()) throw new IllegalArgumentException(label + "을(를) 입력하세요.");
-        if (v.length() > max) throw new IllegalArgumentException(label + "은(는) " + max + "자 이하여야 합니다.");
+        if (v.isEmpty()) throw new BadRequestException(label + "을(를) 입력하세요.");
+        if (v.length() > max) throw new BadRequestException(label + "은(는) " + max + "자 이하여야 합니다.");
         return v;
     }
 }

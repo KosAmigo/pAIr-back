@@ -26,6 +26,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.pair.domain.task.entity.Task;
+import com.pair.global.error.BadRequestException;
 import com.pair.domain.taskgen.dto.TaskTransferDto;
 import com.pair.infra.storage.LocalTaskFileStorage;
 import com.pair.infra.storage.S3TaskFileStorage;
@@ -81,7 +82,7 @@ public class TaskTransferService {
     /** 입력(code 또는 id) 하나당 과제 묶음 하나를 옮긴다. 한 묶음이 실패해도 다음 묶음은 계속한다 */
     public List<TaskTransferDto> transfer(List<String> inputs, long adminId, boolean dryRun) {
         if (!dryRun && count(target, "select count(*) from users where user_id = ?", adminId) == 0) {
-            throw new IllegalArgumentException("RDS 에 user_id " + adminId + " 가 없습니다. --admin-id 를 확인하세요.");
+            throw new BadRequestException("RDS 에 user_id " + adminId + " 가 없습니다. --admin-id 를 확인하세요.");
         }
         List<TaskTransferDto> out = new ArrayList<>();
         Set<Long> done = new LinkedHashSet<>();

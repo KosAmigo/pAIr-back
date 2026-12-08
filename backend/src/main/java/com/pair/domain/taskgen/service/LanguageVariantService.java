@@ -1,6 +1,7 @@
 package com.pair.domain.taskgen.service;
 
 import com.pair.domain.taskgen.dto.DevDraftDto;
+import com.pair.global.error.BadRequestException;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.GenStepDto;
 import com.pair.domain.taskgen.entity.GenStep;
@@ -65,9 +66,9 @@ public class LanguageVariantService {
 
     static final String LOCAL_MODE_MESSAGE = "개발 과제는 세 언어 검사가 필요해 실행 방식이 docker 또는 remote여야 합니다.";
 
-    /** 개발 과제 생성을 시작하기 전에 부른다: 이 서버가 Python·C++ 를 실행할 수 없으면(pair.run.mode=local) 거절한다(IllegalArgumentException → 400) */
+    /** 개발 과제 생성을 시작하기 전에 부른다: 이 서버가 Python·C++ 를 실행할 수 없으면(pair.run.mode=local) 거절한다(BadRequestException → 400) */
     public void requireStartable() {
-        if (cfg.requireDocker() && !run.multiLanguage()) throw new IllegalArgumentException(LOCAL_MODE_MESSAGE);
+        if (cfg.requireDocker() && !run.multiLanguage()) throw new BadRequestException("RUN_MODE_UNSUPPORTED", LOCAL_MODE_MESSAGE);
         run.warnIfEnvironmentDiffers();
     }
 

@@ -126,8 +126,8 @@ class TaskGenCapacityTest {
         assertThat(c.mayPickOne(10)).isFalse();
         c.setMax(12);
         assertThat(c.mayPickOne(10)).isTrue();
-        assertThatThrownBy(() -> c.setMax(0)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> c.setMax(TaskGenCapacityService.MAX_LIMIT + 1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> c.setMax(0)).isInstanceOf(com.pair.global.error.BadRequestException.class);
+        assertThatThrownBy(() -> c.setMax(TaskGenCapacityService.MAX_LIMIT + 1)).isInstanceOf(com.pair.global.error.BadRequestException.class);
         assertThat(c.max()).isEqualTo(12);
     }
 

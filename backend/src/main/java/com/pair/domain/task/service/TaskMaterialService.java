@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -20,6 +19,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.pair.domain.attempt.repository.AttemptRepository;
+import com.pair.global.error.BadRequestException;
+import com.pair.global.error.NotFoundException;
 import com.pair.infra.storage.TaskFileStorage;
 
 /** 응시 파일로 복사되지 않는 PDF(storage_key)만 다룬다. 실전 복사본은 원본 과제의 자료를 쓴다. 숨은 파일(HIDDEN)과 목록에 없는 경로는 "없는 자료"(404)다. */
@@ -64,7 +65,7 @@ public class TaskMaterialService {
 
     @Transactional(readOnly = true)
     public AttachText attachForAttempt(long attemptId, String path, String pagesParam) {
-        if (pagesParam == null || pagesParam.isBlank()) throw new IllegalArgumentException("PDF 는 첨부할 쪽을 지정해 주세요. 예: 1-2");
+        if (pagesParam == null || pagesParam.isBlank()) throw new BadRequestException("PDF 는 첨부할 쪽을 지정해 주세요. 예: 1-2");
         long taskId = attemptContentTaskId(attemptId);
         TaskFile f = require(taskId, path);
         List<PageText> texts = pageTexts(taskId, path, pagesParam);
@@ -117,7 +118,7 @@ public class TaskMaterialService {
 
     /** 응시가 지금 쓰는 내용 과제(실전 복사본은 원본, 언어를 바꿨으면 그 언어판)의 번호 */
     private long attemptContentTaskId(long attemptId) {
-        var a = attempts.findById(attemptId).orElseThrow(() -> new NoSuchElementException("없는 응시입니다: " + attemptId));
+        var a = attempts.findById(attemptId).orElseThrow(() -> new NotFoundException("없는 응시입니다: " + attemptId));
         return catalog.require(catalog.definitionCode(catalog.require(a.getTaskId()), a.getLanguage())).getId();
     }
 
@@ -143,7 +144,7 @@ public class TaskMaterialService {
         TaskFile f = require(taskId, path);
         byte[] bytes = storage.get(f.getStorageKey()).orElseThrow(() -> {
             log.warn("PDF 자료가 저장소에 없습니다: task={} path={} key={}", taskId, f.getPath(), f.getStorageKey());
-            return new NoSuchElementException("자료 파일을 찾을 수 없습니다.");
+            return new NotFoundException("자료 파일을 찾을 수 없습니다.");
         });
         String name = f.getPath().substring(f.getPath().lastIndexOf('/') + 1);
         return new PdfFile(name, bytes);
@@ -153,7 +154,7 @@ public class TaskMaterialService {
         TaskFile f = require(taskId, path);
         List<DocumentPage> all = pages.findByTaskFileIdOrderByPageNoAsc(f.getId());
         if (spec == null || spec.isBlank()) {
-            if (all.size() > MAX_PAGES) throw new IllegalArgumentException("쪽이 " + MAX_PAGES + "쪽을 넘습니다. pages 로 쪽을 골라 주세요.");
+            if (all.size() > MAX_PAGES) throw new BadRequestException("쪽이 " + MAX_PAGES + "쪽을 넘습니다. pages 로 쪽을 골라 주세요.");
             return all.stream().map(p -> new PageText(p.getPageNo(), p.getText())).toList();
         }
         Map<Integer, String> byNo = new HashMap<>();
@@ -161,7 +162,7 @@ public class TaskMaterialService {
         List<PageText> out = new ArrayList<>();
         for (int no : parsePages(spec)) {
             String text = byNo.get(no);
-            if (text == null) throw new IllegalArgumentException(no + "쪽이 없습니다. 이 문서는 " + all.size() + "쪽입니다.");
+            if (text == null) throw new BadRequestException(no + "쪽이 없습니다. 이 문서는 " + all.size() + "쪽입니다.");
             out.add(new PageText(no, text));
         }
         return out;
@@ -172,22 +173,22 @@ public class TaskMaterialService {
         TreeSet<Integer> set = new TreeSet<>();
         for (String part : spec.split(",", -1)) {
             Matcher m = PART.matcher(part.trim());
-            if (!m.matches()) throw new IllegalArgumentException("pages 형식이 올바르지 않습니다. 예: 1,3-4");
+            if (!m.matches()) throw new BadRequestException("pages 형식이 올바르지 않습니다. 예: 1,3-4");
             int from = Integer.parseInt(m.group(1));
             int to = m.group(2) == null ? from : Integer.parseInt(m.group(2));
-            if (from < 1 || to < from) throw new IllegalArgumentException("쪽 범위가 올바르지 않습니다: " + part.trim());
-            if (to - from + 1 > MAX_PAGES) throw new IllegalArgumentException("한 번에 최대 " + MAX_PAGES + "쪽까지 볼 수 있습니다.");
+            if (from < 1 || to < from) throw new BadRequestException("쪽 범위가 올바르지 않습니다: " + part.trim());
+            if (to - from + 1 > MAX_PAGES) throw new BadRequestException("한 번에 최대 " + MAX_PAGES + "쪽까지 볼 수 있습니다.");
             for (int i = from; i <= to; i++) set.add(i);
-            if (set.size() > MAX_PAGES) throw new IllegalArgumentException("한 번에 최대 " + MAX_PAGES + "쪽까지 볼 수 있습니다.");
+            if (set.size() > MAX_PAGES) throw new BadRequestException("한 번에 최대 " + MAX_PAGES + "쪽까지 볼 수 있습니다.");
         }
         return List.copyOf(set);
     }
 
     /** 경로 조작·숨은 파일·다른 과제 파일은 모두 여기서 404 */
     private TaskFile require(long taskId, String path) {
-        if (path == null || path.isBlank()) throw new IllegalArgumentException("path 가 필요합니다.");
+        if (path == null || path.isBlank()) throw new BadRequestException("path 가 필요합니다.");
         return files.findByTaskIdAndPath(taskId, path).filter(f -> TaskFile.VISIBLE.equals(f.getVisibility()))
-                .filter(TaskMaterialService::isPdf).orElseThrow(() -> new NoSuchElementException("없는 자료입니다: " + path));
+                .filter(TaskMaterialService::isPdf).orElseThrow(() -> new NotFoundException("없는 자료입니다: " + path));
     }
 
     private static boolean isPdf(TaskFile f) {

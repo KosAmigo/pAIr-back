@@ -432,7 +432,7 @@ class TaskGenQueueTest extends ExamIntegrationTest {
         assertThat(s.status(solo).error()).contains("모델이 죽었어요");
         assertThat(s.active()).hasSize(3);
         assertThat(s.batch(batch.batchId())).hasSize(2);
-        assertThatThrownBy(() -> s.start(form("x"), 1L, "BATCH", 2, null)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> s.start(form("x"), 1L, "SOON", null, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> s.start(form("x"), 1L, "BATCH", 2, null)).isInstanceOf(com.pair.global.error.BadRequestException.class);
+        assertThatThrownBy(() -> s.start(form("x"), 1L, "SOON", null, null)).isInstanceOf(com.pair.global.error.BadRequestException.class);
     }
 }

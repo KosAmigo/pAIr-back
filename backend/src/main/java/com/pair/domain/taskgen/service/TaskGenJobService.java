@@ -3,6 +3,7 @@ package com.pair.domain.taskgen.service;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.domain.exam.service.LiveSessionGateService;
+import com.pair.global.error.BadRequestException;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.GenStepDto;
 import com.pair.domain.taskgen.dto.StepPlanDto;
@@ -200,7 +201,7 @@ public class TaskGenJobService {
         Instant deadline = null;
         if (TaskGenJob.BATCH.equals(m)) {
             int h = deadlineHours == null ? 3 : deadlineHours;
-            if (!DEADLINE_HOURS.contains(h)) throw new IllegalArgumentException("batchDeadlineHours 는 3, 6, 12, 24 중 하나여야 합니다.");
+            if (!DEADLINE_HOURS.contains(h)) throw new BadRequestException("batchDeadlineHours 는 3, 6, 12, 24 중 하나여야 합니다.");
             deadline = now.plus(Duration.ofHours(h));
         }
         String id = UUID.randomUUID().toString();
@@ -270,7 +271,7 @@ public class TaskGenJobService {
 
     private static String checkedMode(String mode) {
         String m = mode == null || mode.isBlank() ? TaskGenJob.NOW : mode.strip().toUpperCase();
-        if (!m.equals(TaskGenJob.NOW) && !m.equals(TaskGenJob.BATCH)) throw new IllegalArgumentException("mode 는 NOW 또는 BATCH 여야 합니다.");
+        if (!m.equals(TaskGenJob.NOW) && !m.equals(TaskGenJob.BATCH)) throw new BadRequestException("mode 는 NOW 또는 BATCH 여야 합니다.");
         return m;
     }
 

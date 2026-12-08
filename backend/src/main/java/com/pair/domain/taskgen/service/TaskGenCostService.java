@@ -2,6 +2,7 @@ package com.pair.domain.taskgen.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.domain.taskgen.dto.TaskGenCostEstimateResponse;
+import com.pair.global.error.BadRequestException;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import com.pair.domain.taskgen.entity.TaskGenJob;
 import com.pair.domain.taskgen.repository.TaskGenJobRepository;
@@ -30,13 +31,13 @@ public class TaskGenCostService {
 
     public TaskGenCostEstimateResponse estimate(String track, Integer minutes, String mode, Integer count) {
         String t = "BIZ".equalsIgnoreCase(track) ? "BIZ" : "DEV";
-        if (track != null && !t.equalsIgnoreCase(track)) throw new IllegalArgumentException("track 은 DEV 또는 BIZ 예요.");
+        if (track != null && !t.equalsIgnoreCase(track)) throw new BadRequestException("track 은 DEV 또는 BIZ 예요.");
         int m = minutes == null ? 60 : minutes;
-        if (m <= 0) throw new IllegalArgumentException("minutes 는 1 이상이어야 해요.");
+        if (m <= 0) throw new BadRequestException("minutes 는 1 이상이어야 해요.");
         String md = mode == null || mode.isBlank() ? TaskGenJob.NOW : mode.toUpperCase(Locale.ROOT);
-        if (!TaskGenJob.NOW.equals(md) && !TaskGenJob.BATCH.equals(md)) throw new IllegalArgumentException("mode 는 NOW 또는 BATCH 예요.");
+        if (!TaskGenJob.NOW.equals(md) && !TaskGenJob.BATCH.equals(md)) throw new BadRequestException("mode 는 NOW 또는 BATCH 예요.");
         int n = count == null ? 1 : count;
-        if (n < 1) throw new IllegalArgumentException("count 는 1 이상이어야 해요.");
+        if (n < 1) throw new BadRequestException("count 는 1 이상이어야 해요.");
 
         double cap = props.costCap("DEV".equals(t), m);
         List<Double> costs = recentCosts(t, m, md);
