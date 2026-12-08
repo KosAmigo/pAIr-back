@@ -63,6 +63,56 @@ class ApiExceptionHandlerTest {
             throw AiUnavailableException.forUser("AI가 답변을 끝내지 못했습니다(length). 질문을 조금 나누거나 범위를 좁혀 다시 보내 주세요.");
         }
 
+        @GetMapping("/biz/bad")
+        void bizBad() {
+            throw new BadRequestException("입력이 잘못됐습니다.");
+        }
+
+        @GetMapping("/biz/notfound")
+        void bizNotFound() {
+            throw new NotFoundException("TASK_NOT_FOUND", "과제를 찾을 수 없습니다.");
+        }
+
+        @GetMapping("/biz/conflict")
+        void bizConflict() {
+            throw new ConflictException("이미 있습니다.");
+        }
+
+        @GetMapping("/biz/forbidden")
+        void bizForbidden() {
+            throw new ForbiddenException("권한이 없습니다.");
+        }
+
+        @GetMapping("/biz/unauthorized")
+        void bizUnauthorized() {
+            throw new UnauthorizedException("로그인이 필요합니다.");
+        }
+
+        @GetMapping("/biz/coded")
+        void bizCoded() {
+            throw new CodedException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "LIMIT_REACHED", "한도를 넘었습니다.");
+        }
+
+        @GetMapping("/biz/credit")
+        void bizCredit() {
+            throw new com.pair.domain.credit.exception.InsufficientCreditException("크레딧이 모자랍니다.");
+        }
+
+        @GetMapping("/biz/limit")
+        void bizLimit() {
+            throw new TooManyRequestsException(90);
+        }
+
+        @GetMapping("/biz/chats")
+        void bizChats() {
+            throw new com.pair.domain.attempt.exception.TooManyChatsException("채팅이 너무 많습니다.", 41);
+        }
+
+        @GetMapping("/biz/runs")
+        void bizRuns() {
+            throw new com.pair.domain.attempt.exception.TooManyRunsException("너무 자주 실행했습니다.");
+        }
+
         @PostMapping(value = "/sample", consumes = MediaType.APPLICATION_JSON_VALUE)
         void post(@SuppressWarnings("unused") @RequestBody Map<String, String> body) {
         }
@@ -74,6 +124,40 @@ class ApiExceptionHandlerTest {
     void setUp() {
         mvc = MockMvcBuilders.standaloneSetup(new SampleController()).setControllerAdvice(new ApiExceptionHandler())
                 .addFilters(new RequestIdFilter()).build();
+    }
+
+    @Test
+    @DisplayName("업무 예외: 상태는 예외가 정하고 본문은 {message, code}")
+    void businessExceptionsShareOneFormat() throws Exception {
+        record Case(String path, int status, String code, String message) {
+        }
+        for (Case c : new Case[] {
+                new Case("/biz/bad", 400, "BAD_REQUEST", "입력이 잘못됐습니다."),
+                new Case("/biz/notfound", 404, "TASK_NOT_FOUND", "과제를 찾을 수 없습니다."),
+                new Case("/biz/conflict", 409, "CONFLICT", "이미 있습니다."),
+                new Case("/biz/forbidden", 403, "FORBIDDEN", "권한이 없습니다."),
+                new Case("/biz/unauthorized", 401, "UNAUTHORIZED", "로그인이 필요합니다."),
+                new Case("/biz/coded", 422, "LIMIT_REACHED", "한도를 넘었습니다."),
+                new Case("/biz/credit", 402, "INSUFFICIENT_CREDIT", "크레딧이 모자랍니다."),
+                new Case("/biz/runs", 429, "TOO_MANY_RUNS", "너무 자주 실행했습니다.")}) {
+            mvc.perform(get(c.path())).andExpect(status().is(c.status()))
+                    .andExpect(jsonPath("$.code").value(c.code()))
+                    .andExpect(jsonPath("$.message").value(c.message()))
+                    .andExpect(jsonPath("$.errorId").doesNotExist())
+                    .andExpect(header().doesNotExist("Retry-After"));
+        }
+    }
+
+    @Test
+    @DisplayName("429: 기다릴 시간을 아는 예외는 Retry-After 헤더를 붙인다")
+    void retryAfterHeader() throws Exception {
+        mvc.perform(get("/biz/limit")).andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "90"))
+                .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"))
+                .andExpect(jsonPath("$.message").value("요청이 너무 많습니다. 2분 뒤에 다시 시도해 주세요."));
+        mvc.perform(get("/biz/chats")).andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "41"))
+                .andExpect(jsonPath("$.code").value("TOO_MANY_CHATS"));
     }
 
     @Test

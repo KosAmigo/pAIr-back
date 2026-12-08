@@ -43,6 +43,12 @@ com.pair
 - Put transactions on service methods. Watch for N+1 queries.
 - AI model calls go through `infra/ai/ModelClient` (`json(...)` for structured output, `text(...)` for plain text). Pass the model name, prompt, max tokens and effort; it picks the vendor from the name (`claude-*` → Anthropic, `gpt-*` → OpenAI) and returns token counts. Keep model names in settings, not code, so switching models is a config change. Don't add new per-vendor clients or call Spring AI chat models directly. Exceptions: streaming (`AssistantClient`) and the OpenAI Batch API (`BatchClient`). Need a new vendor or call type? Extend `ModelClient`.
 
+### Errors
+- Expected business errors (the user can see the message) are thrown from the `global/error` `BusinessException` tree: `BadRequestException` (400), `NotFoundException` (404), `UnauthorizedException`, `ForbiddenException`, `ConflictException`, `TooManyRequestsException`, or `CodedException` (own status). `ApiExceptionHandler` turns them into `{"message","code"}` (+ `Retry-After` when known).
+- A domain gives names to its errors in `domain/<f>/exception/`: "not found" = `XxxNotFoundException extends NotFoundException` (code `TASK_NOT_FOUND`), a broken business rule = a named subclass (`ExamAlreadyStartedException extends ConflictException`). A plain input-format error may use `new BadRequestException("message")`. `code` is UPPER_SNAKE; never rename a code the frontend branches on.
+- Internal invariant violations (missing config, serialization failure, unreachable branch) stay JDK exceptions (`IllegalStateException`); they are not business errors.
+- Do not add `throw new IllegalArgumentException/IllegalStateException/NoSuchElementException` or bare `.orElseThrow()` in `domain/**/controller|service`. `ExceptionRulesTest` counts them per file against `src/test/resources/exception-baseline.txt` (fails when it grows, and when it shrinks without the baseline). Regenerate after removing some: `UPDATE_EXCEPTION_BASELINE=true ./gradlew cleanTest test --tests '*ExceptionRulesTest'` (PowerShell: `$env:UPDATE_EXCEPTION_BASELINE='true'`); if the baseline file conflicts in a merge, take either side and regenerate it.
+
 ### Code hygiene
 Rules for IntelliJ warnings. The shared profile is `backend/qodana-profile.xml` (import it in IntelliJ: Settings > Inspections > Import Profile; `.idea` is not committed); CI Qodana reports new warnings.
 - Leave no unused import, parameter, field or method in code you changed. When you remove a feature, remove its callers and test helpers too.
@@ -72,6 +78,7 @@ A rule that nothing enforces is only advice. When a mistake repeats, enforce it 
 | No field `@Autowired` (constructor injection) | `SourceHygieneTest` |
 | No unused import | `SourceHygieneTest` |
 | Call-limit windows (login, IP, chat, run) live only in `global/security/RateCounter` (Redis in prod; no new `peekFirst()` copies) | `SourceHygieneTest` |
+| No new JDK exception throw / bare `orElseThrow()` in `domain/**/controller\|service` (per-file baseline) | `ExceptionRulesTest` |
 | No batch ids (`g33`) in comments; history lives in commit messages | `CommentRulesTest` |
 | Unused code (except imports), duplicate code, null/`Optional` checks, `RoundingMode`, `@Transactional` self-call | Qodana report in CI only (not enforced; Error Prone/NullAway proposed, would affect every build) |
 | Everything else in this file | judgment, no check |

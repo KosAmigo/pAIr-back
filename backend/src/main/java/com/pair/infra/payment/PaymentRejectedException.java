@@ -1,5 +1,7 @@
 package com.pair.infra.payment;
 
-public class PaymentRejectedException extends RuntimeException {
-    public PaymentRejectedException(String message) { super(message); }
+import com.pair.global.error.ConflictException;
+
+public class PaymentRejectedException extends ConflictException {
+    public PaymentRejectedException(String message) { super("PAYMENT_REJECTED", message); }
 }

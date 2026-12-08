@@ -35,83 +35,16 @@ public class ApiExceptionHandler {
         return body(HttpStatus.NOT_FOUND, "없는 경로입니다. 화면은 https://localhost:5173 에서 여세요.");
     }
 
-    @ExceptionHandler(com.pair.global.error.UnauthorizedException.class)
-    ResponseEntity<Map<String, String>> unauthorized(RuntimeException e) {
-        return body(HttpStatus.UNAUTHORIZED, e.getMessage());
-    }
-
-    @ExceptionHandler(com.pair.global.error.CodedException.class)
-    ResponseEntity<Map<String, String>> coded(com.pair.global.error.CodedException e) {
-        return ResponseEntity.status(e.status()).body(Map.of("message", e.getMessage(), "code", e.code()));
-    }
-
-    @ExceptionHandler(com.pair.global.error.ForbiddenException.class)
-    ResponseEntity<Map<String, String>> forbidden(RuntimeException e) {
-        return body(HttpStatus.FORBIDDEN, e.getMessage());
-    }
-
-    /** 이미 등록된 이메일로 가입을 요청한 경우 409를 반환한다. */
-    @ExceptionHandler(com.pair.global.error.ConflictException.class)
-    ResponseEntity<Map<String, String>> conflict(RuntimeException e) {
-        return body(HttpStatus.CONFLICT, e.getMessage());
-    }
-
-    @ExceptionHandler(com.pair.domain.credit.exception.InsufficientCreditException.class)
-    ResponseEntity<Map<String, String>> insufficientCredit(RuntimeException e) {
-        return body(HttpStatus.PAYMENT_REQUIRED, e.getMessage());
-    }
-
-    @ExceptionHandler(com.pair.infra.payment.PaymentUnavailableException.class)
-    ResponseEntity<Map<String, String>> paymentUnavailable(RuntimeException e) {
-        log.warn("결제 상태 확인 실패: {}", e.getMessage());
-        return body(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
-    }
-
-    @ExceptionHandler(com.pair.infra.payment.PaymentRejectedException.class)
-    ResponseEntity<Map<String, String>> paymentRejected(RuntimeException e) {
-        return body(HttpStatus.CONFLICT, e.getMessage());
-    }
-
-    /** 동시 실행 상한 초과 (AI 과제 생성) */
-    @ExceptionHandler(com.pair.domain.taskgen.exception.TooManyJobsException.class)
-    ResponseEntity<Map<String, String>> tooManyJobs(RuntimeException e) {
-        return body(HttpStatus.TOO_MANY_REQUESTS, e.getMessage());
-    }
-
-    /** 한 IP 에서 너무 많이 요청함 */
-    @ExceptionHandler(TooManyRequestsException.class)
-    ResponseEntity<Map<String, String>> tooManyRequests(TooManyRequestsException e) {
-        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).contentType(MediaType.APPLICATION_JSON)
-                .header(org.springframework.http.HttpHeaders.RETRY_AFTER, String.valueOf(e.getRetryAfterSeconds()))
-                .body(Map.of("message", e.getMessage()));
-    }
-
-    /** 로그인 실패가 너무 많음 */
-    @ExceptionHandler(com.pair.domain.auth.exception.TooManyLoginAttemptsException.class)
-    ResponseEntity<Map<String, String>> tooManyLogins(com.pair.domain.auth.exception.TooManyLoginAttemptsException e) {
-        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).contentType(MediaType.APPLICATION_JSON)
-                .header(org.springframework.http.HttpHeaders.RETRY_AFTER, String.valueOf(e.getRetryAfterSeconds()))
-                .body(Map.of("message", e.getMessage()));
-    }
-
-    /** 같은 응시를 너무 많이 채점함 */
-    @ExceptionHandler(com.pair.domain.attempt.exception.TooManyRescoresException.class)
-    ResponseEntity<Map<String, String>> tooManyRescores(RuntimeException e) {
-        return body(HttpStatus.TOO_MANY_REQUESTS, e.getMessage());
-    }
-
-    /** AI 채팅을 1분에 너무 많이 보냄(1인 또는 서비스 전체) */
-    @ExceptionHandler(com.pair.domain.attempt.exception.TooManyChatsException.class)
-    ResponseEntity<Map<String, String>> tooManyChats(com.pair.domain.attempt.exception.TooManyChatsException e) {
-        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).contentType(MediaType.APPLICATION_JSON)
-                .header(org.springframework.http.HttpHeaders.RETRY_AFTER, String.valueOf(e.getRetryAfterSeconds()))
-                .body(Map.of("message", e.getMessage()));
-    }
-
-    /** 빌드·실행을 너무 자주 누름 */
-    @ExceptionHandler(com.pair.domain.attempt.exception.TooManyRunsException.class)
-    ResponseEntity<Map<String, String>> tooManyRuns(RuntimeException e) {
-        return body(HttpStatus.TOO_MANY_REQUESTS, e.getMessage());
+    /**
+     * 예상된 업무 오류는 전부 여기서 {"message","code"} 로 돌려준다. 상태와 code 는 예외가 정하고,
+     * 다시 시도할 시간을 알면 Retry-After 헤더를 붙인다. 5xx 는 원인을 로그에 남긴다.
+     */
+    @ExceptionHandler(BusinessException.class)
+    ResponseEntity<Map<String, String>> business(BusinessException e) {
+        if (e.status().is5xxServerError()) log.warn("업무 오류 {} [{}]: {}", e.status().value(), e.code(), e.getMessage());
+        var res = ResponseEntity.status(e.status()).contentType(MediaType.APPLICATION_JSON);
+        if (e.retryAfterSeconds() != null) res.header(org.springframework.http.HttpHeaders.RETRY_AFTER, String.valueOf(e.retryAfterSeconds()));
+        return res.body(Map.of("message", e.getMessage(), "code", e.code()));
     }
 
     @ExceptionHandler(NoSuchElementException.class)
