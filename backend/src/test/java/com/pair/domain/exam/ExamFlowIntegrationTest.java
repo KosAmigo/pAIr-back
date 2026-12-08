@@ -256,7 +256,7 @@ class ExamFlowIntegrationTest {
     @DisplayName("없는 과제로는 회차를 만들 수 없다")
     void rejectsUnknownTask() {
         ExamSessionRequest req = new ExamSessionRequest(103L, "t", T0.plusSeconds(60), T0.plusSeconds(3600), true, List.of("no-such-task"));
-        assertThatThrownBy(() -> sessions.create(req, 1L)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> sessions.create(req, 1L)).isInstanceOf(com.pair.domain.task.exception.TaskNotFoundException.class);
     }
 
     // ── 대상자 ──
