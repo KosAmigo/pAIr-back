@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.pair.domain.exam.dto.ExamAuditLogResponse;
 import com.pair.domain.exam.service.ConsoleAccessService;
 import com.pair.domain.exam.service.ExamAuditService;
+import com.pair.global.error.BadRequestException;
 import com.pair.global.security.CurrentUser;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -54,7 +55,7 @@ public class ExamAuditController {
     /** 삭제한 회사의 기록도 관리자는 볼 수 있어야 하므로 회사 존재 확인(companyFor)은 하지 않는다 */
     private static Long companyOf(CurrentUser user, Long requested) {
         if (!user.isAdmin()) return user.companyId();
-        if (requested == null) throw new IllegalArgumentException("관리자는 companyId 를 넣어야 합니다.");
+        if (requested == null) throw new BadRequestException("관리자는 companyId 를 넣어야 합니다.");
         return requested;
     }
 }

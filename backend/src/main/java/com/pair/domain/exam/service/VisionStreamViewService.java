@@ -5,7 +5,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.NoSuchElementException;
+import com.pair.domain.exam.exception.ExamParticipantNotFoundException;
+import com.pair.domain.exam.exception.ProctorEventNotFoundException;
+import com.pair.domain.exam.exception.ProctorPhotoNotFoundException;
+import com.pair.global.error.BadRequestException;
+import com.pair.global.error.NotFoundException;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -91,19 +95,19 @@ public class VisionStreamViewService {
                 }
             }
         }
-        throw new NoSuchElementException("그 시각의 사진이 없습니다.");
+        throw new ProctorPhotoNotFoundException("그 시각의 사진이 없습니다.");
     }
 
     private Allowed allowed(Long sessionId, Long participantId, Long eventId, String channelWire) {
         ExamParticipant p = participants.findById(participantId).filter(x -> x.getSession().getId().equals(sessionId))
-                .orElseThrow(() -> new NoSuchElementException("없는 대상자입니다."));
+                .orElseThrow(ExamParticipantNotFoundException::new);
         ExamSession s = p.getSession();
-        if (!vision.isActive(s)) throw new NoSuchElementException("서버 추론 감독을 쓰지 않는 회차입니다."); // 적용 조건이 거짓이면 404
+        if (!vision.isActive(s)) throw new NotFoundException("VISION_NOT_ACTIVE", "서버 추론 감독을 쓰지 않는 회차입니다."); // 적용 조건이 거짓이면 404
         ProctorEvent e = events.findById(eventId).filter(x -> x.getParticipantId().equals(participantId))
-                .orElseThrow(() -> new NoSuchElementException("없는 이벤트입니다."));
+                .orElseThrow(ProctorEventNotFoundException::new);
         if (e.getType() != ProctorEvent.Type.SUPERVISION_PAUSED) throw outOfRange();
         ProctorStreamPack.Channel channel = ProctorStreamPack.Channel.ofWire(channelWire == null ? "webcam" : channelWire)
-                .orElseThrow(() -> new IllegalArgumentException("channel 은 webcam 또는 phone 입니다."));
+                .orElseThrow(() -> new BadRequestException("channel 은 webcam 또는 phone 입니다."));
         if (channel == ProctorStreamPack.Channel.PHONE && !props.phoneViewable()) {
             throw new CodedException(HttpStatus.FORBIDDEN, "PHONE_NOT_VIEWABLE", "휴대폰 사진은 열람할 수 없게 설정되어 있습니다.");
         }
