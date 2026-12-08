@@ -18,7 +18,7 @@ class ReferenceDocServiceTest {
     /** 가짜 임베딩: "가격"이 들어가면 (1,0), 아니면 (0,1). 부른 글 목록을 기록한다. */
     static class FakeEmbeddings extends EmbeddingClient {
         final List<List<String>> calls = new ArrayList<>();
-        FakeEmbeddings() { super(null); }
+        FakeEmbeddings() { super(null, "text-embedding-3-small"); }
         @Override public Result embed(List<String> texts) {
             calls.add(new ArrayList<>(texts));
             List<float[]> out = new ArrayList<>();
@@ -115,12 +115,12 @@ class ReferenceDocServiceTest {
         var s = service.build(one(PAGES), QUERY, true);
         assertEquals("filled", s.chunkSource());
         assertEquals(4, s.chunkEmbedTokens());
-        assertEquals(EmbeddingClient.MODEL, store.find(List.of(10L), false).get(10L).getFirst().embeddingModel());
+        assertEquals("text-embedding-3-small", store.find(List.of(10L), false).get(10L).getFirst().embeddingModel());
     }
 
     @Test
     void embeddingFailureFallsBackToWholeMaterials() {
-        EmbeddingClient broken = new EmbeddingClient(null) {
+        EmbeddingClient broken = new EmbeddingClient(null, "text-embedding-3-small") {
             @Override public Result embed(List<String> texts) { throw new IllegalStateException("embedding down"); }
         };
         var s = new ReferenceDocService(broken, store).build(one(PAGES), QUERY, true);

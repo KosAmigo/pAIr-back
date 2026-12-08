@@ -150,7 +150,7 @@ public class ReferenceDocService {
         long t0 = System.nanoTime();
         Map<String, float[]> known = new LinkedHashMap<>(); // 해시 → 벡터(모델이 같은 저장분만)
         for (List<DocumentChunkDto> rows : chunkStore.find(stale, true).values()) {
-            for (DocumentChunkDto c : rows) if (EmbeddingClient.MODEL.equals(c.embeddingModel())) known.putIfAbsent(c.contentHash(), c.embedding());
+            for (DocumentChunkDto c : rows) if (embeddings.modelName().equals(c.embeddingModel())) known.putIfAbsent(c.contentHash(), c.embedding());
         }
         List<String> hashes = new ArrayList<>();
         List<String> texts = new ArrayList<>();
@@ -174,7 +174,7 @@ public class ReferenceDocService {
             List<DocumentChunkDto> rows = new ArrayList<>();
             for (Entry e : byFile.get(id)) {
                 rows.add(new DocumentChunkDto(id, e.chunkNo(), e.chunk().label(), pageNo(e.chunk().label()), e.chunk().text(),
-                        e.hash(), EmbeddingClient.MODEL, null, known.get(e.hash())));
+                        e.hash(), embeddings.modelName(), null, known.get(e.hash())));
             }
             built.put(id, rows);
             try {
@@ -196,12 +196,12 @@ public class ReferenceDocService {
         return new Prepared(entries, "filled", tokens, ms(t0), search);
     }
 
-    private static boolean matches(List<Entry> now, List<DocumentChunkDto> stored) {
+    private boolean matches(List<Entry> now, List<DocumentChunkDto> stored) {
         if (stored == null || stored.size() != now.size()) return false;
         for (int i = 0; i < now.size(); i++) {
             DocumentChunkDto s = stored.get(i);
             if (s.chunkNo() != now.get(i).chunkNo() || !now.get(i).hash().equals(s.contentHash())
-                    || !EmbeddingClient.MODEL.equals(s.embeddingModel())) return false;
+                    || !embeddings.modelName().equals(s.embeddingModel())) return false;
         }
         return true;
     }
