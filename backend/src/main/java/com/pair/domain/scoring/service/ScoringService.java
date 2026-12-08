@@ -730,7 +730,8 @@ public class ScoringService {
             int maxChars = jp == null ? PairProperties.Judge.DEFAULT_FULL_MAX_CHARS : jp.fullMaxChars();
             boolean rag = ReferenceDocService.useRag(materials, mode, maxChars);
             ReferenceDocService.Section ref = referenceDocs.build(materialFiles, submission.toString(), rag);
-            if (rag) reference = ref.text();
+            boolean ragText = "rag".equals(ref.mode()); // rag 가 실패해 통째로 돌아온 경우(fallback)는 앞부분
+            if (ragText) reference = ref.text();
             else prefixReference = ref.text();
             Map<String, Object> info = new LinkedHashMap<>();
             info.put("mode", ref.mode());
@@ -744,7 +745,7 @@ public class ScoringService {
             info.put("chunkEmbedTokens", ref.chunkEmbedTokens());
             info.put("embedMs", ref.embedMs());
             info.put("searchMs", ref.searchMs());
-            info.put("inCachedPrefix", !rag);
+            info.put("inCachedPrefix", !ragText);
             extras.put("referenceDocs", info);
         }
         String prefix = judgePrefix(task, judgeChecks, prefixReference);

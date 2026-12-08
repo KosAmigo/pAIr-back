@@ -119,6 +119,48 @@ class ReferenceDocServiceTest {
     }
 
     @Test
+    void embeddingFailureFallsBackToWholeMaterials() {
+        EmbeddingClient broken = new EmbeddingClient(null) {
+            @Override public Result embed(List<String> texts) { throw new IllegalStateException("embedding down"); }
+        };
+        var s = new ReferenceDocService(broken, store).build(one(PAGES), QUERY, true);
+        assertEquals("full", s.mode());
+        assertEquals("fallback", s.chunkSource());
+        assertTrue(s.text().contains("다른 이야기 4"));
+        assertTrue(s.text().contains("가격 이야기"));
+        assertEquals(0, s.chunksUsed());
+    }
+
+    @Test
+    void longPageSplitsKeepingPageNumber() {
+        String para = "가".repeat(1200);
+        String text = "--- 1쪽 ---\n짧은 쪽\n--- 3쪽 ---\n" + para + "\n\n" + para + "\n\n" + para + "\n";
+        var chunks = ReferenceDocService.split("자료/a.txt", text);
+        assertEquals(List.of("1쪽", "3쪽", "3쪽-2"), chunks.stream().map(ReferenceDocService.Chunk::label).toList());
+        assertTrue(chunks.stream().allMatch(c -> c.text().length() <= ReferenceDocService.MAX_CHUNK_CHARS));
+        assertTrue(chunks.stream().allMatch(c -> c.label().length() <= 30));
+    }
+
+    @Test
+    void headinglessLongTextSplitsAndHardCutsLongParagraph() {
+        String text = "나".repeat(7000) + "\n\n끝 문단";
+        var chunks = ReferenceDocService.split("자료/a.md", text);
+        assertEquals(List.of("부분 1", "부분 1-2", "부분 1-3", "부분 1-4"), chunks.stream().map(ReferenceDocService.Chunk::label).toList());
+        assertTrue(chunks.stream().allMatch(c -> c.text().length() <= ReferenceDocService.MAX_CHUNK_CHARS));
+        assertEquals("끝 문단", chunks.getLast().text());
+    }
+
+    @Test
+    void subChunkLabelsStoreThePageNumber() {
+        String para = "가".repeat(2000);
+        service.prepare(one("--- 7쪽 ---\n" + para + "\n\n" + para + "\n"));
+        var rows = store.find(List.of(10L), false).get(10L);
+        assertEquals(2, rows.size());
+        assertEquals(7, rows.get(0).pageNo());
+        assertEquals(7, rows.get(1).pageNo());
+    }
+
+    @Test
     void prepareFillsWithoutQuery() {
         var p = service.prepare(one(PAGES));
         assertEquals("filled", p.source());
