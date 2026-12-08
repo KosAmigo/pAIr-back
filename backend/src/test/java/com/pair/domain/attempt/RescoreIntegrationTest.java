@@ -30,6 +30,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.dto.AttemptStateDto.Status;
+import com.pair.domain.attempt.exception.AttemptStateException;
 import com.pair.domain.attempt.exception.TooManyRescoresException;
 import com.pair.domain.attempt.repository.AttemptRepository;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
@@ -91,7 +92,7 @@ class RescoreIntegrationTest extends BearerIntegrationTest {
     }
 
     private void rejected() {
-        assertThatThrownBy(() -> service.rescore(id)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> service.rescore(id)).isInstanceOf(AttemptStateException.class);
         verify(scoring, never()).scoreAsync(id);
     }
 

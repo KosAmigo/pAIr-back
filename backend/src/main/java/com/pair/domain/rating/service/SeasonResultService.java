@@ -18,7 +18,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import com.pair.domain.rating.exception.SeasonNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,7 +59,7 @@ public class SeasonResultService {
     public SeasonRankingResponse page(int season, Long userId, boolean regularUser, int page, int size) {
         closeFinished();
         List<SeasonResult> rows = results.findBySeason(season);
-        if (rows.isEmpty()) throw new NoSuchElementException("끝난 시즌의 결과가 없습니다.");
+        if (rows.isEmpty()) throw new SeasonNotFoundException("끝난 시즌의 결과가 없습니다.");
         Map<Long, AuthAccount> owners = new HashMap<>();
         accounts.findAllById(rows.stream().map(SeasonResult::getUserId).toList()).forEach(a -> owners.put(a.getId(), a));
 

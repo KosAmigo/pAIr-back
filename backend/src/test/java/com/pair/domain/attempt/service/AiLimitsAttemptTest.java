@@ -11,6 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.pair.domain.attempt.exception.ChatAttachmentException;
+import com.pair.domain.attempt.exception.ChatTurnLimitException;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
 import com.pair.domain.attempt.service.ChatAttachmentService.Ref;
 import com.pair.domain.auth.AuthTestSupport;
@@ -80,7 +82,7 @@ class AiLimitsAttemptTest extends BearerIntegrationTest {
         String id = attempts.startSelf(TestTasks.SELF_DEV, userId).id();
         attempts.chat(id, "하나", List.of(), null);
         attempts.chat(id, "둘", List.of(), null);
-        assertThatThrownBy(() -> attempts.chat(id, "셋", List.of(), null)).isInstanceOf(IllegalStateException.class).hasMessageContaining("한도(2회)");
+        assertThatThrownBy(() -> attempts.chat(id, "셋", List.of(), null)).isInstanceOf(ChatTurnLimitException.class).hasMessageContaining("한도(2회)");
     }
 
     @Test
@@ -90,7 +92,7 @@ class AiLimitsAttemptTest extends BearerIntegrationTest {
         List<String> names = new ArrayList<>(store.readFiles(id).keySet());
 
         assertThatThrownBy(() -> attempts.chat(id, "q", List.of(file(names.getFirst()), file(names.get(1))), null))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("1개");
+                .isInstanceOf(ChatAttachmentException.class).hasMessageContaining("1개");
         verify(assistant, never()).send(any());
         attempts.chat(id, "q", List.of(file(names.get(0))), null); // 1개는 된다
     }
@@ -102,7 +104,7 @@ class AiLimitsAttemptTest extends BearerIntegrationTest {
         String name = new ArrayList<>(store.readFiles(id).keySet()).getFirst();
         store.writeWorkspaceFile(id, name, "가".repeat(51));
 
-        assertThatThrownBy(() -> attempts.chat(id, "q", List.of(file(name)), null)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("50");
+        assertThatThrownBy(() -> attempts.chat(id, "q", List.of(file(name)), null)).isInstanceOf(ChatAttachmentException.class).hasMessageContaining("50");
         store.writeWorkspaceFile(id, name, "가".repeat(50));
         attempts.chat(id, "q", List.of(file(name)), null); // 정확히 한도는 받는다
     }

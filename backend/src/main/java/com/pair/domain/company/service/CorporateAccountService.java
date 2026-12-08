@@ -18,6 +18,9 @@ import org.springframework.transaction.annotation.Transactional;
 import com.pair.global.security.InviteTokenService;
 import com.pair.domain.auth.entity.AuthAccount;
 import com.pair.domain.auth.repository.AuthAccountRepository;
+import com.pair.domain.auth.exception.PasswordTooLongException;
+import com.pair.domain.company.exception.CompanyMemberNotFoundException;
+import com.pair.global.error.BadRequestException;
 import com.pair.global.error.ConflictException;
 import com.pair.global.security.CurrentUser;
 import com.pair.domain.auth.service.EmailVerificationService;
@@ -91,11 +94,11 @@ public class CorporateAccountService {
     @Transactional
     public AuthAccount reissue(Long userId) {
         AuthAccount account = accounts.lockById(userId)
-                .orElseThrow(() -> new java.util.NoSuchElementException("회원을 찾을 수 없습니다."));
+                .orElseThrow(() -> new CompanyMemberNotFoundException("회원을 찾을 수 없습니다."));
         if (!account.isActive() || account.getCompanyId() == null
                 || (account.getRole() != CurrentUser.Role.MANAGER && account.getRole() != CurrentUser.Role.PROCTOR)
                 || (!account.isPasswordChangeRequired() && account.isEmailVerified())) {
-            throw new IllegalStateException("초기 인증이 끝난 기업 계정은 재발급할 수 없습니다.");
+            throw new BadRequestException("초기 인증이 끝난 기업 계정은 재발급할 수 없습니다.");
         }
         String placeholder = newInvalidPasswordHash();
         account.resetOnboarding(placeholder);
@@ -118,7 +121,7 @@ public class CorporateAccountService {
 
     public static String hashSignupPassword(String password) {
         if (password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) {
-            throw new IllegalArgumentException("비밀번호는 UTF-8 기준 72바이트 이하여야 합니다.");
+            throw new PasswordTooLongException();
         }
         return PASSWORD_ENCODER.encode(password);
     }

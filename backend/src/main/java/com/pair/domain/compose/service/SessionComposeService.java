@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 
+import com.pair.global.error.BadRequestException;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -115,7 +117,7 @@ public class SessionComposeService {
     public ComposeNextResponse next(ComposeNextRequest req, Long companyId) {
         List<ComposeSlotDto> slots = slotsOf(req.job(), req.totalMinutes());
         ExamSession.Focus focus = focusOf(req.focus());
-        if (req.index() < 0 || req.index() >= slots.size()) throw new IllegalArgumentException("없는 칸 번호입니다: " + req.index());
+        if (req.index() < 0 || req.index() >= slots.size()) throw new BadRequestException("없는 칸 번호입니다: " + req.index());
         Set<String> exclude = req.excludeTaskIds() == null ? Set.of() : new HashSet<>(req.excludeTaskIds());
         List<TaskSummary> candidates = ordered(pool(companyId), slots.get(req.index()), focus, exclude, req.seed(), req.index());
         return new ComposeNextResponse(candidates.isEmpty() ? null : toDto(candidates.getFirst()), candidates.size());
@@ -126,10 +128,10 @@ public class SessionComposeService {
         try {
             j = Job.valueOf(job.trim());
         } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("직무는 DEV, BIZ, MIX 중 하나여야 합니다.");
+            throw new BadRequestException("직무는 DEV, BIZ, MIX 중 하나여야 합니다.");
         }
         List<ComposeSlotDto> slots = SLOTS.get(j).get(totalMinutes);
-        if (slots == null) throw new IllegalArgumentException("총 시간은 40, 60, 80, 120 중 하나여야 합니다.");
+        if (slots == null) throw new BadRequestException("총 시간은 40, 60, 80, 120 중 하나여야 합니다.");
         return slots;
     }
 
@@ -137,7 +139,7 @@ public class SessionComposeService {
         try {
             return ExamSession.Focus.valueOf(focus.trim());
         } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("중점은 BALANCE, VERIFY, DECOMPOSE, JUDGE, DELIVER 중 하나여야 합니다.");
+            throw new BadRequestException("중점은 BALANCE, VERIFY, DECOMPOSE, JUDGE, DELIVER 중 하나여야 합니다.");
         }
     }
 

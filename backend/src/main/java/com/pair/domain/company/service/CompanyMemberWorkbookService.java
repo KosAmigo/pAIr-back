@@ -17,6 +17,7 @@ import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 import com.pair.domain.company.dto.InquiryMemberInputDto;
+import com.pair.domain.company.exception.MemberRosterException;
 import com.pair.infra.xlsx.XlsxRosterService;
 import com.pair.infra.xlsx.XlsxStyleService;
 import com.pair.global.security.CurrentUser;
@@ -157,6 +158,15 @@ public final class CompanyMemberWorkbookService {
 
     /** 엑셀 명단 읽기. 줄 번호는 엑셀 행 번호로 알려 준다 */
     public static List<InquiryMemberInputDto> read(byte[] bytes) {
+        try {
+            return parse(bytes);
+        } catch (IllegalArgumentException e) {
+            // XlsxRosterService 는 읽기 오류를 IllegalArgumentException 으로 올리고 다른 예외는 "읽지 못했습니다"로 덮으므로, 여기서 업무 예외로 바꾼다
+            throw new MemberRosterException(e.getMessage());
+        }
+    }
+
+    private static List<InquiryMemberInputDto> parse(byte[] bytes) {
         return XlsxRosterService.readRows(bytes, HEADER_SEARCH_ROWS,
                 cells -> {
                     int n = -1, e = -1, ro = -1;

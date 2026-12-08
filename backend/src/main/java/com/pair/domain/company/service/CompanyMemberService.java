@@ -8,12 +8,13 @@ import com.pair.domain.company.dto.MemberListResponse;
 import com.pair.domain.company.dto.ReplaceManagerRequest;
 import com.pair.domain.company.entity.Company;
 import com.pair.domain.company.entity.CompanyAccountEvent;
+import com.pair.domain.company.exception.CompanyMemberNotFoundException;
+import com.pair.domain.company.exception.CompanyNotFoundException;
 import com.pair.domain.company.repository.CompanyAccountEventRepository;
 import com.pair.domain.company.repository.CompanyRepository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
-import java.util.NoSuchElementException;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -22,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.pair.global.security.InviteTokenService;
 import com.pair.domain.auth.entity.AuthAccount;
 import com.pair.domain.auth.repository.AuthAccountRepository;
+import com.pair.global.error.BadRequestException;
 import com.pair.global.error.ConflictException;
 import com.pair.global.security.CurrentUser;
 import com.pair.global.security.CurrentUser.Role;
@@ -55,9 +57,9 @@ public class CompanyMemberService {
                 .orElseThrow(() -> new ForbiddenException("현재 회사 매니저가 아닙니다."));
         AuthAccount proctor = companyAccounts.stream().filter(a -> a.getId() == proctorUserId
                 && a.getRole() == Role.PROCTOR && a.isActive()).findFirst()
-                .orElseThrow(() -> new NoSuchElementException("같은 회사의 활성 감독관을 찾을 수 없습니다."));
+                .orElseThrow(() -> new CompanyMemberNotFoundException("같은 회사의 활성 감독관을 찾을 수 없습니다."));
         if (!proctor.isEmailVerified() || proctor.isPasswordChangeRequired()) {
-            throw new IllegalStateException("이메일 인증과 비밀번호 변경을 완료한 감독관만 매니저를 위임받을 수 있습니다.");
+            throw new BadRequestException("이메일 인증과 비밀번호 변경을 완료한 감독관만 매니저를 위임받을 수 있습니다.");
         }
 
         manager.changeRole(Role.PROCTOR);
@@ -78,7 +80,7 @@ public class CompanyMemberService {
     @Transactional(readOnly = true)
     public CompanyDetailResponse company(Long companyId) {
         Company company = companies.findById(companyId).filter(c -> !c.isDeleted())
-                .orElseThrow(() -> new NoSuchElementException("회사를 찾을 수 없습니다."));
+                .orElseThrow(CompanyNotFoundException::new);
         return new CompanyDetailResponse(CompanyResponse.from(company), accountViews(companyId));
     }
 
@@ -86,7 +88,7 @@ public class CompanyMemberService {
     public ManagerReplacementResponse replaceManager(long companyId, CurrentUser admin,
             ReplaceManagerRequest request) {
         admin.requireAdmin();
-        if (companies.findById(companyId).filter(c -> !c.isDeleted()).isEmpty()) throw new NoSuchElementException("회사를 찾을 수 없습니다.");
+        if (companies.findById(companyId).filter(c -> !c.isDeleted()).isEmpty()) throw new CompanyNotFoundException();
         String email = request.email().trim().toLowerCase(Locale.ROOT);
         if (accounts.existsByEmailIgnoreCase(email)) throw new ConflictException("이미 가입된 이메일입니다.");
         List<AuthAccount> companyAccounts = accounts.lockByCompanyId(companyId);
@@ -114,8 +116,8 @@ public class CompanyMemberService {
         admin.requireAdmin();
         // 잠그기 전 값으로 판단하면 그 사이 탈퇴·교체된 계정을 재발급할 수 있다
         AuthAccount account = accounts.lockById(userId)
-                .orElseThrow(() -> new NoSuchElementException("회원을 찾을 수 없습니다."));
-        if (account.getCompanyId() == null) throw new IllegalArgumentException("기업 계정이 아닙니다.");
+                .orElseThrow(() -> new CompanyMemberNotFoundException("회원을 찾을 수 없습니다."));
+        if (account.getCompanyId() == null) throw new BadRequestException("기업 계정이 아닙니다.");
         AuthAccount updated = corporateAccounts.reissue(userId);
         events.save(new CompanyAccountEvent(updated.getCompanyId(), "ONBOARDING_REISSUED",
                 admin.userId(), updated.getId(), null, Instant.now()));

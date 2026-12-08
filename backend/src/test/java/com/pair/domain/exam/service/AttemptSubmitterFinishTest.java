@@ -17,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import com.pair.domain.attempt.dto.AttemptStateDto;
+import com.pair.domain.attempt.exception.AttemptStateException;
 import com.pair.domain.attempt.service.AttemptService;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
 
@@ -91,7 +92,7 @@ class AttemptSubmitterFinishTest {
     void finishAll_racedByCandidate_isNotFailure() {
         when(store.load("7")).thenReturn(attempt("7", AttemptStateDto.Status.FOLLOWUP), attempt("7", AttemptStateDto.Status.FOLLOWUP),
                 attempt("7", AttemptStateDto.Status.SCORING));
-        doThrow(new IllegalStateException("이미 제출한 후속 질문입니다.")).when(service).followUps("7", List.of());
+        doThrow(new AttemptStateException("이미 제출한 후속 질문입니다.")).when(service).followUps("7", List.of());
 
         assertThat(submitter.finishAll(List.of("7"))).isZero();
     }

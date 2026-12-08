@@ -4,6 +4,8 @@ import com.pair.global.config.BearerIntegrationTest;
 
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.dto.ChatTurnStateDto;
+import com.pair.domain.attempt.exception.ChatAttachmentException;
+import com.pair.domain.attempt.exception.ChatAttachmentNotFoundException;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -174,11 +176,11 @@ class ChatAttachmentTest extends BearerIntegrationTest {
         List<Ref> six = names.stream().limit(6).map(ChatAttachmentTest::file).toList();
         assertThat(six).hasSize(6);
 
-        assertThatThrownBy(() -> attempts.chat(devId, "q", six, null)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("5개");
-        assertThatThrownBy(() -> attempts.chat(devId, "q", List.of(file("없는/파일.java")), null)).isInstanceOf(NoSuchElementException.class);
-        assertThatThrownBy(() -> attempts.chat(devId, "q", List.of(file(devFile), file(devFile)), null)).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> attempts.chat(devId, "q", six, null)).isInstanceOf(ChatAttachmentException.class).hasMessageContaining("5개");
+        assertThatThrownBy(() -> attempts.chat(devId, "q", List.of(file("없는/파일.java")), null)).isInstanceOf(ChatAttachmentNotFoundException.class);
+        assertThatThrownBy(() -> attempts.chat(devId, "q", List.of(file(devFile), file(devFile)), null)).isInstanceOf(ChatAttachmentException.class)
                 .hasMessageContaining("두 번");
-        assertThatThrownBy(() -> attempts.chat(devId, "q", List.of(new Ref("OTHER", devFile, null)), null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> attempts.chat(devId, "q", List.of(new Ref("OTHER", devFile, null)), null)).isInstanceOf(ChatAttachmentException.class);
         // PDF: 쪽 누락, 숨은 PDF, 없는 쪽
         assertThatThrownBy(() -> attempts.chat(bizId, "q", List.of(pdf(PDF, null)), null)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("쪽");
         assertThatThrownBy(() -> attempts.chat(bizId, "q", List.of(pdf(HIDDEN_PDF, "1")), null)).isInstanceOf(NoSuchElementException.class);
@@ -202,7 +204,7 @@ class ChatAttachmentTest extends BearerIntegrationTest {
         store.writeWorkspaceFile(devId, devFile2, "나".repeat(30_001));
         clearInvocations(assistant);
         assertThatThrownBy(() -> attempts.chat(devId, "넘침", List.of(file(devFile2)), null))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("30,000자");
+                .isInstanceOf(ChatAttachmentException.class).hasMessageContaining("30,000자");
         verify(assistant, never()).send(any());
     }
 

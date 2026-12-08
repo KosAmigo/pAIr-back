@@ -25,6 +25,7 @@ import com.pair.domain.company.service.CompanyDeletionService;
 import com.pair.domain.company.service.CompanyInquiryService;
 import com.pair.domain.company.service.CompanyInviteService;
 import com.pair.domain.company.service.CompanyMemberService;
+import com.pair.domain.company.exception.CompanyNotFoundException;
 import com.pair.domain.exam.entity.ExamSession;
 import com.pair.domain.exam.repository.ExamSessionRepository;
 import com.pair.domain.exam.service.ConsoleAccessService;
@@ -86,7 +87,7 @@ class CompanyDeletionIntegrationTest extends BearerIntegrationTest {
         // 회사: 목록·상세에서 사라지고, 관리자가 회차를 새로 열 수도 없다
         assertThat(companies.findById(amigo).orElseThrow().isDeleted()).isTrue();
         assertThat(members.allCompanies()).noneMatch(c -> c.id() == amigo);
-        assertThatThrownBy(() -> members.company(amigo)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> members.company(amigo)).isInstanceOf(CompanyNotFoundException.class);
         assertThatThrownBy(() -> access.companyFor(admin, amigo)).isInstanceOf(NoSuchElementException.class);
         // 회차: 예정은 취소, 끝난 회차는 그대로(기록 보존)
         assertThat(sessions.findById(upcoming.getId()).orElseThrow().getCanceledAt()).isNotNull();

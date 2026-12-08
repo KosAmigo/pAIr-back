@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import com.pair.domain.attempt.dto.AttemptStateDto.Status;
+import com.pair.domain.attempt.exception.AttemptStateException;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
 import com.pair.domain.attempt.service.AttemptService;
 import com.pair.domain.auth.AuthTestSupport;
@@ -58,7 +59,7 @@ class FollowUpsConcurrencyTest extends BearerIntegrationTest {
                     try {
                         attempts.followUps(id, List.of(answer));
                         return true;
-                    } catch (IllegalStateException e) {
+                    } catch (AttemptStateException e) {
                         return false;
                     }
                 }));
@@ -79,7 +80,7 @@ class FollowUpsConcurrencyTest extends BearerIntegrationTest {
     @Test
     void secondFollowUpIsRejected() {
         attempts.followUps(id, List.of("첫 답"));
-        assertThatThrownBy(() -> attempts.followUps(id, List.of("두 번째 답"))).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> attempts.followUps(id, List.of("두 번째 답"))).isInstanceOf(AttemptStateException.class);
         assertThat(store.load(id).followUpAnswers()).containsExactly("첫 답");
     }
 }
