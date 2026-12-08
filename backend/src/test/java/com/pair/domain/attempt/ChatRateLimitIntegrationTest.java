@@ -93,7 +93,7 @@ class ChatRateLimitIntegrationTest extends BearerIntegrationTest {
                         .accept(MediaType.TEXT_EVENT_STREAM)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"message\":\" \"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("메시지가 비어 있습니다."))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("입력값이 올바르지 않습니다: message")))
                 .andReturn();
         assertThat(refused.getResponse().getContentType()).startsWith(MediaType.APPLICATION_JSON_VALUE);
     }

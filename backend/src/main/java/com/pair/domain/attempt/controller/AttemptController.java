@@ -8,6 +8,7 @@ import java.util.Set;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -102,7 +103,7 @@ public class AttemptController {
 
     @Operation(summary = "자가진단 응시 시작")
     @PostMapping("/attempts")
-    public Map<String, Object> start(CurrentUser user, @RequestBody StartAttemptRequest req) {
+    public Map<String, Object> start(CurrentUser user, @Valid @RequestBody StartAttemptRequest req) {
         AttemptStateDto a = attempts.startSelf(req.taskId(), user.userId());
         return Map.of("attemptId", a.id());
     }
@@ -211,7 +212,7 @@ public class AttemptController {
 
     @Operation(summary = "작업 파일 저장")
     @PutMapping("/attempts/{id}/file")
-    public Map<String, Object> save(@PathVariable String id, @RequestParam String path, @RequestBody SaveFileRequest req) {
+    public Map<String, Object> save(@PathVariable String id, @RequestParam String path, @Valid @RequestBody SaveFileRequest req) {
         attempts.saveFile(id, path, req.content() == null ? "" : req.content());
         return Map.of("saved", true);
     }
@@ -219,7 +220,7 @@ public class AttemptController {
     /** 풀이 중 언어 바꾸기: 작업 파일은 그 언어판의 시작 파일로 초기화된다 */
     @Operation(summary = "풀이 언어 변경, 작업 파일 초기화")
     @PostMapping("/attempts/{id}/language")
-    public Map<String, Object> changeLanguage(@PathVariable String id, @RequestBody ChangeLanguageRequest req) {
+    public Map<String, Object> changeLanguage(@PathVariable String id, @Valid @RequestBody ChangeLanguageRequest req) {
         AttemptStateDto a = attempts.changeLanguage(id, req.language());
         return Map.of("taskId", a.taskId(), "language", attempts.language(a), "languages", attempts.languages(a));
     }
@@ -236,21 +237,21 @@ public class AttemptController {
      */
     @Operation(summary = "입력 중인 코드의 오류 진단")
     @PostMapping("/attempts/{id}/diagnostics")
-    public ResponseEntity<Map<String, List<CodeRunner.CompileDiagnostic>>> diagnostics(@PathVariable String id, @RequestBody DiagnosticsRequest req) {
+    public ResponseEntity<Map<String, List<CodeRunner.CompileDiagnostic>>> diagnostics(@PathVariable String id, @Valid @RequestBody DiagnosticsRequest req) {
         List<CodeRunner.CompileDiagnostic> found = attempts.diagnostics(id, req.files());
         return found == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(Map.of("diagnostics", found));
     }
 
     @Operation(summary = "코드 자동완성 후보 조회")
     @PostMapping("/attempts/{id}/complete")
-    public Map<String, List<JavaDiagnostics.Completion>> complete(@PathVariable String id, @RequestBody CursorRequest req) {
+    public Map<String, List<JavaDiagnostics.Completion>> complete(@PathVariable String id, @Valid @RequestBody CursorRequest req) {
         return Map.of("items", attempts.complete(id, req.files(), req.path(), req.offset()));
     }
 
     /** 커서 위치 이름의 정의. 작업 파일 안에 없으면 definition 은 null. */
     @Operation(summary = "커서 위치 이름의 정의 조회")
     @PostMapping("/attempts/{id}/definition")
-    public java.util.Map<String, JavaDiagnostics.Definition> definition(@PathVariable String id, @RequestBody CursorRequest req) {
+    public java.util.Map<String, JavaDiagnostics.Definition> definition(@PathVariable String id, @Valid @RequestBody CursorRequest req) {
         var d = attempts.definition(id, req.files(), req.path(), req.offset());
         var out = new java.util.HashMap<String, JavaDiagnostics.Definition>();
         out.put("definition", d);
@@ -259,14 +260,13 @@ public class AttemptController {
 
     @Operation(summary = "작업 코드 실행")
     @PostMapping("/attempts/{id}/run")
-    public CodeRunner.RunResult run(@PathVariable String id, @RequestBody(required = false) RunRequest req) {
+    public CodeRunner.RunResult run(@PathVariable String id, @Valid @RequestBody(required = false) RunRequest req) {
         return attempts.run(id, req == null ? null : req.cases());
     }
 
     @Operation(summary = "AI 어시스턴트에게 질문")
     @PostMapping("/attempts/{id}/chat")
-    public List<TurnResponse> chat(@PathVariable String id, @RequestBody ChatRequest req) {
-        if (req.message() == null || req.message().isBlank()) throw new IllegalArgumentException("메시지가 비어 있습니다.");
+    public List<TurnResponse> chat(@PathVariable String id, @Valid @RequestBody ChatRequest req) {
         AttemptStateDto a = store.load(id);
         var at = attempts.checkChatRate(id);
         List<ChatTurnStateDto> added;
@@ -289,8 +289,7 @@ public class AttemptController {
      */
     @Operation(summary = "AI 어시스턴트 질문(스트리밍 SSE)")
     @PostMapping(value = "/attempts/{id}/chat/stream", produces = org.springframework.http.MediaType.TEXT_EVENT_STREAM_VALUE)
-    public org.springframework.web.servlet.mvc.method.annotation.SseEmitter chatStream(@PathVariable String id, @RequestBody ChatRequest req) {
-        if (req.message() == null || req.message().isBlank()) throw new IllegalArgumentException("메시지가 비어 있습니다.");
+    public org.springframework.web.servlet.mvc.method.annotation.SseEmitter chatStream(@PathVariable String id, @Valid @RequestBody ChatRequest req) {
         AttemptStateDto a = store.load(id);
         var at = attempts.checkChatRate(id); // 스트림을 열기 전에: 넘으면 429(오류 이벤트가 아니라)
         var emitter = new org.springframework.web.servlet.mvc.method.annotation.SseEmitter(6 * 60 * 1000L);
@@ -335,8 +334,7 @@ public class AttemptController {
 
     @Operation(summary = "AI 코드 수정 제안 적용, 거절")
     @PostMapping("/attempts/{id}/edits")
-    public AttemptService.EditDecision decideEdit(@PathVariable String id, @RequestBody EditDecisionRequest req) {
-        if (!"apply".equals(req.action()) && !"reject".equals(req.action())) throw new IllegalArgumentException("action 은 apply 또는 reject 입니다.");
+    public AttemptService.EditDecision decideEdit(@PathVariable String id, @Valid @RequestBody EditDecisionRequest req) {
         return attempts.decideEdit(id, req.turn(), req.index(), "apply".equals(req.action()));
     }
 
@@ -351,7 +349,7 @@ public class AttemptController {
     @Operation(summary = "체크포인트 이름 붙이기")
     @PatchMapping("/checkpoints/{checkpointId}")
     public com.pair.domain.attempt.service.CheckpointService.View renameCheckpoint(CurrentUser user, @PathVariable Long checkpointId,
-            @RequestBody CheckpointLabelRequest req) {
+            @Valid @RequestBody CheckpointLabelRequest req) {
         return checkpoints.rename(user.userId(), checkpointId, req.label());
     }
 
@@ -392,7 +390,7 @@ public class AttemptController {
 
     @Operation(summary = "후속 질문 답변 제출")
     @PostMapping("/attempts/{id}/followups")
-    public AttemptStateDto followUps(@PathVariable String id, @RequestBody FollowUpRequest req) {
+    public AttemptStateDto followUps(@PathVariable String id, @Valid @RequestBody FollowUpRequest req) {
         return attempts.followUps(id, req.answers());
     }
 
