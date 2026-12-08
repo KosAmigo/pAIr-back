@@ -12,6 +12,7 @@ import com.pair.domain.auth.repository.AuthAccountRepository;
 import com.pair.domain.auth.service.AuthService;
 import com.pair.domain.rating.dto.SeasonRankingResponse;
 import com.pair.domain.rating.entity.RatingEvent;
+import com.pair.domain.rating.exception.SeasonNotFoundException;
 import com.pair.domain.rating.repository.RatingEventRepository;
 import com.pair.domain.rating.service.RatingService;
 import com.pair.domain.rating.service.SeasonResultService;
@@ -19,7 +20,6 @@ import com.pair.domain.task.TestTasks;
 import com.pair.domain.task.repository.TaskRepository;
 import com.pair.global.config.BearerIntegrationTest;
 import java.time.Instant;
-import java.util.NoSuchElementException;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
@@ -97,7 +97,7 @@ class SeasonResultIntegrationTest extends BearerIntegrationTest {
 
     @Test
     void unknownSeasonAndTaskSeasonParam() throws Exception {
-        assertThatThrownBy(() -> seasons.page(9999, null, false, 0, 10)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> seasons.page(9999, null, false, 0, 10)).isInstanceOf(SeasonNotFoundException.class);
         AuthResponse a = player("x" + UUID.randomUUID().toString().substring(0, 6), true, ratings.currentSeason(), 0, 1500);
         String bearer = "Bearer " + a.token();
         mvc.perform(get("/api/rankings/seasons").header("Authorization", bearer)).andExpect(status().isOk());

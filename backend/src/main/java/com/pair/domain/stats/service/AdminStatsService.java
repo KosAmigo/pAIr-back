@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 
+import com.pair.global.error.BadRequestException;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -76,9 +78,9 @@ public class AdminStatsService {
         LocalDate to = toDate != null ? toDate
                 : fromDate != null ? fromDate.plusDays(DEFAULT_DAYS - 1) : LocalDate.now(clock.withZone(KST));
         LocalDate from = fromDate != null ? fromDate : to.minusDays(DEFAULT_DAYS - 1);
-        if (from.isAfter(to)) throw new IllegalArgumentException("시작일이 종료일보다 늦습니다.");
+        if (from.isAfter(to)) throw new BadRequestException("시작일이 종료일보다 늦습니다.");
         if (ChronoUnit.DAYS.between(from, to) + 1 > MAX_DAYS) {
-            throw new IllegalArgumentException("기간은 " + MAX_DAYS + "일 이내로 골라 주세요.");
+            throw new BadRequestException("기간은 " + MAX_DAYS + "일 이내로 골라 주세요.");
         }
         Instant start = from.atStartOfDay(KST).toInstant();
         Instant end = to.plusDays(1).atStartOfDay(KST).toInstant();

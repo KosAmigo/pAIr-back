@@ -7,7 +7,6 @@ import com.pair.domain.attempt.repository.AttemptStateRepository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.TreeMap;
 
 import lombok.RequiredArgsConstructor;
@@ -17,7 +16,9 @@ import org.springframework.transaction.annotation.Transactional;
 import com.pair.domain.attempt.entity.CheckpointFile;
 import com.pair.domain.attempt.repository.CheckpointFileRepository;
 import com.pair.domain.attempt.entity.Checkpoint;
+import com.pair.domain.attempt.exception.CheckpointNotFoundException;
 import com.pair.domain.attempt.repository.CheckpointRepository;
+import com.pair.global.error.BadRequestException;
 import com.pair.domain.task.repository.TaskDefRepository;
 
 /**
@@ -67,11 +68,11 @@ public class CheckpointService {
     @Transactional
     public View rename(Long userId, Long checkpointId, String label) {
         Checkpoint cp = checkpoints.findById(checkpointId)
-                .orElseThrow(() -> new NoSuchElementException("없는 체크포인트입니다."));
+                .orElseThrow(() -> new CheckpointNotFoundException("없는 체크포인트입니다."));
         Attempt attempt = records.findById(cp.getAttemptId()).orElseThrow();
-        if (attempt.isDeleted() || !userId.equals(attempt.getUserId())) throw new NoSuchElementException("없는 체크포인트입니다.");
+        if (attempt.isDeleted() || !userId.equals(attempt.getUserId())) throw new CheckpointNotFoundException("없는 체크포인트입니다.");
         String name = label == null ? "" : label.strip();
-        if (name.length() > MAX_LABEL) throw new IllegalArgumentException("이름은 " + MAX_LABEL + "자 이하로 입력하세요.");
+        if (name.length() > MAX_LABEL) throw new BadRequestException("이름은 " + MAX_LABEL + "자 이하로 입력하세요.");
         cp.rename(name.isEmpty() ? null : name);
         return new View(cp.getId(), cp.getTurnNo(), cp.getLabel(), cp.getCreatedAt());
     }

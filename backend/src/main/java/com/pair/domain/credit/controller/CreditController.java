@@ -26,6 +26,8 @@ import org.springframework.data.domain.PageRequest;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+
+import com.pair.global.error.BadRequestException;
 import java.util.stream.Collectors;
 import jakarta.validation.Valid;
 
@@ -108,6 +110,6 @@ public class CreditController {
     }
 
     private static void validatePage(int page, int size) {
-        if (page < 0 || size < 1 || size > 100) throw new IllegalArgumentException("페이지 또는 크기가 올바르지 않습니다.");
+        if (page < 0 || size < 1 || size > 100) throw new BadRequestException("페이지 또는 크기가 올바르지 않습니다.");
     }
 }

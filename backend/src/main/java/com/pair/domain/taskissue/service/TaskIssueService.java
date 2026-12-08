@@ -22,7 +22,9 @@ import com.pair.domain.taskissue.dto.TaskIssueRequest;
 import com.pair.domain.taskissue.dto.TaskIssueResponse;
 import com.pair.domain.taskissue.entity.TaskIssue;
 import com.pair.domain.taskissue.repository.TaskIssueRepository;
+import com.pair.global.error.BadRequestException;
 import com.pair.global.error.ForbiddenException;
+import com.pair.global.error.NotFoundException;
 import com.pair.global.security.CurrentUser;
 
 @Service
@@ -38,7 +40,7 @@ public class TaskIssueService {
         if (user.role() != CurrentUser.Role.USER) throw new ForbiddenException("자가진단 회원만 문제 건의를 제출할 수 있습니다.");
         Task task = tasks.findByCode(request.taskId())
                 .filter(t -> t.getUsage() == Task.Usage.SELF && t.getStatus() != Task.Status.HIDDEN)
-                .orElseThrow(() -> new java.util.NoSuchElementException("과제를 찾을 수 없습니다."));
+                .orElseThrow(() -> new NotFoundException("TASK_NOT_FOUND", "과제를 찾을 수 없습니다."));
         AuthAccount account = accounts.findById(user.userId())
                 .filter(AuthAccount::isActive)
                 .orElseThrow(() -> new ForbiddenException("활성 회원만 문제 건의를 제출할 수 있습니다."));
@@ -51,8 +53,8 @@ public class TaskIssueService {
 
     @Transactional(readOnly = true)
     public TaskIssuePageResponse list(String taskCode, TaskIssue.Category category, TaskIssue.Status status, int page, int size) {
-        if (page < 0) throw new IllegalArgumentException("page 는 0 이상이어야 합니다.");
-        if (size < 1 || size > 100) throw new IllegalArgumentException("size 는 1~100 사이여야 합니다.");
+        if (page < 0) throw new BadRequestException("page 는 0 이상이어야 합니다.");
+        if (size < 1 || size > 100) throw new BadRequestException("size 는 1~100 사이여야 합니다.");
         Long groupId = taskCode == null || taskCode.isBlank() ? null
                 : tasks.findByCode(taskCode.trim()).map(Task::groupId).orElse(-1L);
         Page<TaskIssue> result = issues.search(groupId, category, status,
@@ -65,7 +67,7 @@ public class TaskIssueService {
 
     @Transactional
     public AdminTaskIssueResponse changeStatus(long id, TaskIssue.Status status) {
-        TaskIssue issue = issues.findById(id).orElseThrow(() -> new java.util.NoSuchElementException("건의를 찾을 수 없습니다."));
+        TaskIssue issue = issues.findById(id).orElseThrow(() -> new NotFoundException("TASK_ISSUE_NOT_FOUND", "건의를 찾을 수 없습니다."));
         issue.changeStatus(status, Instant.now());
         return adminResponse(issue, tasks.findById(issue.getTask().groupId()).orElse(issue.getTask()));
     }

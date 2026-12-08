@@ -26,7 +26,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.pair.domain.auth.service.AuthService;
 import com.pair.domain.auth.AuthTestSupport;
+import com.pair.domain.credit.exception.OrderAmountMismatchException;
 import com.pair.global.error.ConflictException;
+import com.pair.global.error.NotFoundException;
 
 class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
     @Autowired AuthService auth;
@@ -95,7 +97,7 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
                 new ProductResponse(4600, 19990), new ProductResponse(15000, 49990));
         String id = purchases.create(user, 1000).orderId();
         String key = "pay-" + id;
-        assertThatThrownBy(() -> purchases.confirm(user, id, key, 1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> purchases.confirm(user, id, key, 1)).isInstanceOf(OrderAmountMismatchException.class);
         verify(toss, never()).confirm(anyString(), anyString(), anyInt(), anyString());
         purchases.confirm(user, id, key, 4990);
         purchases.confirm(user, id, key, 4990);
@@ -111,7 +113,7 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
         long other = user();
         String id = purchases.create(owner, 1000).orderId();
         assertThatThrownBy(() -> purchases.confirm(other, id, "pay", 4990))
-                .isInstanceOf(java.util.NoSuchElementException.class);
+                .isInstanceOf(NotFoundException.class);
         purchases.cancelReady(owner, id);
         assertThatThrownBy(() -> purchases.confirm(owner, id, "pay", 4990)).isInstanceOf(ConflictException.class);
         verify(toss, never()).confirm(anyString(), anyString(), anyInt(), anyString());

@@ -31,6 +31,7 @@ import com.pair.domain.credit.service.CreditService;
 import com.pair.domain.task.TestTasks;
 import com.pair.domain.task.repository.TaskRepository;
 import com.pair.global.config.BearerIntegrationTest;
+import com.pair.domain.attempt.exception.CheckpointNotFoundException;
 import com.pair.global.error.ConflictException;
 import com.pair.global.error.ForbiddenException;
 import com.pair.infra.ai.AssistantClient;
@@ -116,7 +117,7 @@ class AttemptDeleteTest extends BearerIntegrationTest {
         mvc.perform(get("/api/attempts/{id}/tree", id).header("Authorization", bearer(owner))).andExpect(status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.length()").value(1));
         registry.delete(id);
-        assertThatThrownBy(() -> rollbacks.rollback(owner.user().id(), checkpointId)).isInstanceOf(java.util.NoSuchElementException.class);
+        assertThatThrownBy(() -> rollbacks.rollback(owner.user().id(), checkpointId)).isInstanceOf(CheckpointNotFoundException.class);
     }
 
     @Test

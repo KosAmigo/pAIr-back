@@ -7,12 +7,16 @@ import com.pair.domain.attempt.service.AttemptService;
 import com.pair.domain.attempt.service.EditProposalService;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import com.pair.domain.attempt.exception.AttemptStateException;
+import com.pair.domain.attempt.exception.FileNotEditableException;
+import com.pair.global.error.BadRequestException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
@@ -68,7 +72,8 @@ class AttemptGuardsTest extends BearerIntegrationTest {
     void 로그와_자료_경로는_저장할_수_없고_내용도_그대로다() throws Exception {
         String before = store.readFiles(devId).get("logs/app.log");
         assertThat(before).isNotNull();
-        save("logs/app.log", "지움").andExpect(status().isBadRequest());
+        save("logs/app.log", "지움").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("FILE_NOT_EDITABLE"));
         assertThat(store.readFiles(devId).get("logs/app.log")).isEqualTo(before);
         // 다른 파일은 그대로 저장된다
         save("NOTES.md", "원인 메모").andExpect(status().isOk());
@@ -124,7 +129,7 @@ class AttemptGuardsTest extends BearerIntegrationTest {
 
         // 화면이 버튼을 막을 수 있게 적용 불가로 내려간다
         assertThat(attempts.edits(devId).get(aiTurn)).singleElement().satisfies(v -> assertThat(v.applicable()).isFalse());
-        assertThatThrownBy(() -> attempts.decideEdit(devId, aiTurn, index, true)).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> attempts.decideEdit(devId, aiTurn, index, true)).isInstanceOf(FileNotEditableException.class)
                 .hasMessageContaining("읽기 전용");
         assertThat(store.readFiles(devId).get("logs/app.log")).isEqualTo(before);
         assertThat(store.events(devId)).noneMatch(e -> "aiEdit".equals(e.path("type").asText()));
@@ -147,7 +152,7 @@ class AttemptGuardsTest extends BearerIntegrationTest {
             verify(runner).run(sent.capture());
             assertThat(new java.util.HashSet<Object>(((java.util.Map<?, ?>) sent.getValue()).keySet())).filteredOn(k -> k.toString().startsWith("cases/")).containsExactlyInAnyOrder("cases/sample_2.in", "cases/my_1.in")
                     .doesNotContain("cases/sample_1.in");
-            assertThatThrownBy(() -> attempts.run(id, List.of("my_2"))).isInstanceOf(IllegalArgumentException.class)
+            assertThatThrownBy(() -> attempts.run(id, List.of("my_2"))).isInstanceOf(BadRequestException.class)
                     .hasMessageContaining("실행할 사례");
         } finally {
             taskFiles.deleteAll(added);
@@ -172,7 +177,7 @@ class AttemptGuardsTest extends BearerIntegrationTest {
                 org.assertj.core.groups.Tuple.tuple("cases/my_2/x.in", false), org.assertj.core.groups.Tuple.tuple("test/ExtraTest.java", false),
                 org.assertj.core.groups.Tuple.tuple("src/../cases/sample_9.in", false));
         int blocked = views.stream().filter(v -> v.path().equals("cases/sample_9.in")).findFirst().orElseThrow().index();
-        assertThatThrownBy(() -> attempts.decideEdit(devId, aiTurn, blocked, true)).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> attempts.decideEdit(devId, aiTurn, blocked, true)).isInstanceOf(FileNotEditableException.class)
                 .hasMessageContaining("새 파일");
         assertThat(store.readFiles(devId)).doesNotContainKey("cases/sample_9.in");
     }
@@ -210,7 +215,7 @@ class AttemptGuardsTest extends BearerIntegrationTest {
 
         save("NOTES.md", "제출 뒤 메모").andExpect(status().isBadRequest());
         assertThat(store.readFiles(devId).get("NOTES.md")).isEqualTo(before);
-        assertThatThrownBy(() -> attempts.chat(devId, "더 물어볼게요")).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> attempts.chat(devId, "더 물어볼게요")).isInstanceOf(AttemptStateException.class);
         verify(assistant, never()).send(any());
         assertThat(store.turns(devId)).isEmpty();
     }

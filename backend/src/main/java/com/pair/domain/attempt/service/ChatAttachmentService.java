@@ -8,7 +8,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.Set;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -17,6 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.pair.domain.attempt.dto.ChatTurnStateDto.Message;
 import com.pair.domain.attempt.entity.ChatAttachment;
+import com.pair.domain.attempt.exception.ChatAttachmentException;
+import com.pair.domain.attempt.exception.ChatAttachmentNotFoundException;
 import com.pair.domain.attempt.repository.ChatAttachmentRepository;
 import com.pair.domain.attempt.entity.ChatTurn;
 import com.pair.domain.attempt.repository.ChatTurnRepository;
@@ -98,32 +99,32 @@ public class ChatAttachmentService {
         int maxFiles = limits == null ? this.maxFiles : limits.maxAttach();
         int maxChars = limits == null ? this.maxChars : limits.contextChars();
         if (refs == null || refs.isEmpty()) return List.of();
-        if (refs.size() > maxFiles) throw new IllegalArgumentException("첨부는 한 번에 " + maxFiles + "개까지 붙일 수 있습니다.");
+        if (refs.size() > maxFiles) throw new ChatAttachmentException("첨부는 한 번에 " + maxFiles + "개까지 붙일 수 있습니다.");
         List<Resolved> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         int total = 0;
         for (Ref r : refs) {
             if (r == null || r.source() == null || r.path() == null || r.path().isBlank()) {
-                throw new IllegalArgumentException("첨부할 파일 정보가 올바르지 않습니다.");
+                throw new ChatAttachmentException("첨부할 파일 정보가 올바르지 않습니다.");
             }
             Resolved a = switch (r.source()) {
                 case ChatAttachment.ATTEMPT_FILE -> {
                     String content = files.get(r.path());
-                    if (content == null) throw new NoSuchElementException("없는 자료입니다: " + r.path());
+                    if (content == null) throw new ChatAttachmentNotFoundException("없는 자료입니다: " + r.path());
                     yield new Resolved(r.source(), r.path(), null, "text/plain", null, content);
                 }
                 case ChatAttachment.TASK_FILE -> {
                     TaskMaterialService.AttachText t = materials.attachForAttempt(attemptId, r.path(), r.pages());
                     yield new Resolved(r.source(), r.path(), t.pages(), "application/pdf", t.taskFileId(), t.text());
                 }
-                default -> throw new IllegalArgumentException("첨부 출처가 올바르지 않습니다: " + r.source());
+                default -> throw new ChatAttachmentException("첨부 출처가 올바르지 않습니다: " + r.source());
             };
-            if (!seen.add(a.key())) throw new IllegalArgumentException("같은 첨부가 두 번 들어 있습니다: " + a.path());
+            if (!seen.add(a.key())) throw new ChatAttachmentException("같은 첨부가 두 번 들어 있습니다: " + a.path());
             total += a.text().length();
             out.add(a);
         }
         if (total > maxChars) {
-            throw new IllegalArgumentException("첨부가 너무 깁니다(" + String.format("%,d", total) + "자). 합계 "
+            throw new ChatAttachmentException("첨부가 너무 깁니다(" + String.format("%,d", total) + "자). 합계 "
                     + String.format("%,d", maxChars) + "자 이하로 줄이거나 PDF 쪽 범위를 좁혀 주세요.");
         }
         return out;
@@ -191,9 +192,9 @@ public class ChatAttachmentService {
     @Transactional(readOnly = true)
     public Detail detail(long attemptId, long attachmentId) {
         ChatAttachment a = attachments.findById(attachmentId)
-                .orElseThrow(() -> new NoSuchElementException("없는 첨부입니다."));
+                .orElseThrow(() -> new ChatAttachmentNotFoundException("없는 첨부입니다."));
         if (turns.findById(a.getTurnId()).filter(t -> t.getAttemptId() == attemptId).isEmpty()) {
-            throw new NoSuchElementException("없는 첨부입니다.");
+            throw new ChatAttachmentNotFoundException("없는 첨부입니다.");
         }
         return new Detail(a.getId(), a.getSourceType(), a.getFileName(), a.getPages(), a.getSentText().length(), a.getSentText());
     }

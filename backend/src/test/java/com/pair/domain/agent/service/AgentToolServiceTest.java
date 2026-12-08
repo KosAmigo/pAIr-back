@@ -24,6 +24,7 @@ import com.pair.domain.agent.dto.AgentToolDto;
 import com.pair.domain.agent.exception.AgentToolException;
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.dto.ChatTurnStateDto;
+import com.pair.domain.attempt.exception.AttemptNotFoundException;
 import com.pair.domain.attempt.repository.DbAttemptStateRepository;
 import com.pair.domain.task.entity.DocumentPage;
 import com.pair.domain.task.entity.QuestionChoice;
@@ -83,7 +84,7 @@ class AgentToolServiceTest {
                 event("run", "2026-11-30T09:11:00Z", "\"passed\":true")));
         when(attempts.readFiles("7")).thenReturn(new TreeMap<>(Map.of("src/A.java", "class A {\n int y;\n int z;\n}\n", "README.md", "# 읽기")));
         when(defs.visibleFiles("order-deadlock")).thenReturn(Map.of("src/A.java", "class A {\n int w;\n}\n"));
-        when(attempts.turns("404")).thenThrow(new NoSuchElementException("없는 응시입니다: 404"));
+        when(attempts.turns("404")).thenThrow(new AttemptNotFoundException("없는 응시입니다: 404"));
     }
 
     @Test

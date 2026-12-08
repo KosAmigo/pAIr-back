@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.Objects;
 
 import org.springframework.stereotype.Service;
@@ -24,7 +23,11 @@ import com.pair.domain.task.repository.TaskRepository;
 import com.pair.domain.taskstar.dto.TaskStarDetailResponse;
 import com.pair.domain.taskstar.dto.TaskStarStateResponse;
 import com.pair.domain.taskstar.entity.TaskStar;
+import com.pair.domain.taskstar.exception.TaskNotRatableException;
 import com.pair.domain.taskstar.repository.TaskStarRepository;
+import com.pair.domain.attempt.exception.AttemptNotFoundException;
+import com.pair.global.error.BadRequestException;
+import com.pair.global.error.NotFoundException;
 import com.pair.global.security.CurrentUser;
 
 import lombok.RequiredArgsConstructor;
@@ -64,9 +67,9 @@ public class TaskStarService {
     /** 별점을 주거나 고친다. 점수는 서버가 채점 결과에서 읽는다 */
     @Transactional
     public TaskStarStateResponse rate(CurrentUser user, long attemptId, int value) {
-        if (value < 1 || value > 5) throw new IllegalArgumentException("별점은 1~5점입니다.");
+        if (value < 1 || value > 5) throw new BadRequestException("별점은 1~5점입니다.");
         Attempt a = require(attemptId);
-        if (!"RATABLE".equals(statusOf(user, a))) throw new IllegalStateException("채점까지 끝낸 내 자가진단 응시에서만 별점을 줄 수 있습니다.");
+        if (!"RATABLE".equals(statusOf(user, a))) throw new TaskNotRatableException();
         int score = (int) Math.max(0, Math.min(100, Math.round(Objects.requireNonNull(scoreOf(a)))));
         Long groupId = groupId(a);
         var now = clock.instant();
@@ -81,7 +84,7 @@ public class TaskStarService {
     public TaskStarDetailResponse detail(String taskCode) {
         Task t = tasks.findByCode(taskCode)
                 .filter(x -> x.getUsage() == Task.Usage.SELF && x.getStatus() != Task.Status.HIDDEN)
-                .orElseThrow(() -> new NoSuchElementException("없는 과제입니다: " + taskCode));
+                .orElseThrow(() -> new NotFoundException("TASK_NOT_FOUND", "없는 과제입니다: " + taskCode));
         long[] count = new long[BUCKETS];
         long[] sum = new long[BUCKETS];
         for (var s : stars.totalsByScore(t.groupId())) {
@@ -114,11 +117,11 @@ public class TaskStarService {
     }
 
     private Attempt require(long attemptId) {
-        return attempts.findById(attemptId).orElseThrow(() -> new NoSuchElementException("없는 응시입니다: " + attemptId));
+        return attempts.findById(attemptId).orElseThrow(() -> new AttemptNotFoundException("없는 응시입니다: " + attemptId));
     }
 
     private Long groupId(Attempt a) {
-        return tasks.findById(a.getTaskId()).orElseThrow(() -> new NoSuchElementException("없는 과제입니다: " + a.getTaskId())).groupId();
+        return tasks.findById(a.getTaskId()).orElseThrow(() -> new NotFoundException("TASK_NOT_FOUND", "없는 과제입니다: " + a.getTaskId())).groupId();
     }
 
     private String statusOf(CurrentUser user, Attempt a) {

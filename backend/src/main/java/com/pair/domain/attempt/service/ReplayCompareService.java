@@ -1,13 +1,14 @@
 package com.pair.domain.attempt.service;
 
 import com.pair.domain.attempt.entity.Attempt;
+import com.pair.domain.attempt.exception.AttemptNotFoundException;
+import com.pair.domain.attempt.exception.AttemptStateException;
 import com.pair.domain.attempt.repository.AttemptRepository;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
@@ -18,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.pair.domain.task.repository.TaskDefRepository;
+import com.pair.global.error.BadRequestException;
 
 /**
  * 복기에서 두 풀이의 감점 근거를 항목·체크별로 나란히 맞춘다. 점수가 왜 달라졌는지(어느 체크가 감점에서 통과로 바뀌었는지)를 보여 주기 위한 것.
@@ -57,7 +59,7 @@ public class ReplayCompareService {
     public List<FileDiff> files(Long userId, String aId, String bId) {
         Attempt ra = mine(userId, aId);
         Attempt rb = mine(userId, bId);
-        if (!ra.getTaskId().equals(rb.getTaskId())) throw new IllegalArgumentException("같은 과제의 풀이끼리만 비교할 수 있습니다.");
+        if (!ra.getTaskId().equals(rb.getTaskId())) throw new BadRequestException("같은 과제의 풀이끼리만 비교할 수 있습니다.");
         Map<String, String> base = tasks.visibleFiles(store.load(aId).taskId());
         Map<String, String> fa = store.readFiles(aId);
         Map<String, String> fb = store.readFiles(bId);
@@ -136,15 +138,15 @@ public class ReplayCompareService {
     private Attempt mine(Long userId, String id) {
         Attempt r;
         try {
-            r = records.findById(Long.parseLong(id)).orElseThrow(() -> new NoSuchElementException("없는 응시입니다: " + id));
+            r = records.findById(Long.parseLong(id)).orElseThrow(() -> new AttemptNotFoundException("없는 응시입니다: " + id));
         } catch (NumberFormatException e) {
-            throw new NoSuchElementException("없는 응시입니다: " + id);
+            throw new AttemptNotFoundException("없는 응시입니다: " + id);
         }
-        if (r.isDeleted() || r.getMode() != Attempt.Mode.SELF || !userId.equals(r.getUserId())) throw new NoSuchElementException("없는 응시입니다: " + id);
+        if (r.isDeleted() || r.getMode() != Attempt.Mode.SELF || !userId.equals(r.getUserId())) throw new AttemptNotFoundException("없는 응시입니다: " + id);
         return r;
     }
 
-    private static IllegalStateException notScored(String id) {
-        return new IllegalStateException("채점이 끝난 풀이만 비교할 수 있습니다. (응시 " + id + ")");
+    private static AttemptStateException notScored(String id) {
+        return new AttemptStateException("채점이 끝난 풀이만 비교할 수 있습니다. (응시 " + id + ")");
     }
 }

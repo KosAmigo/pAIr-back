@@ -13,6 +13,7 @@ import com.pair.domain.auth.service.AuthService;
 import com.pair.domain.auth.service.RefreshCookieService;
 import com.pair.domain.company.entity.Company;
 import com.pair.domain.company.repository.CompanyRepository;
+import com.pair.global.error.BadRequestException;
 import com.pair.global.error.ConflictException;
 import com.pair.global.error.UnauthorizedException;
 import com.pair.global.security.HeaderCurrentUserResolver;
@@ -698,7 +699,7 @@ class AuthIntegrationTest extends BearerIntegrationTest {
             auth.signup(new SignupRequest("재가입 사용자", email, "secure-pass-123", code, null,
                     AuthTestSupport.LEGAL_VERSION, AuthTestSupport.LEGAL_VERSION));
             return true;
-        } catch (ConflictException | IllegalArgumentException e) {
+        } catch (ConflictException | BadRequestException e) {
             return false;
         }
     }

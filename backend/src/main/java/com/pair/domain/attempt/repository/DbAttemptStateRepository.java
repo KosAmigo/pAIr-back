@@ -1,6 +1,8 @@
 package com.pair.domain.attempt.repository;
 
 import com.pair.domain.attempt.entity.Attempt;
+import com.pair.domain.attempt.exception.AttemptNotFoundException;
+import com.pair.domain.attempt.exception.FileNotEditableException;
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.dto.FollowUpMetaDto;
 import com.pair.domain.attempt.service.AttemptRegistryService;
@@ -12,7 +14,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -105,7 +106,7 @@ public class DbAttemptStateRepository implements AttemptStateRepository {
     @Transactional
     public void writeWorkspaceFile(String id, String path, String content) {
         AttemptFile f = files.findByAttemptIdAndPath(key(id), path)
-                .orElseThrow(() -> new IllegalArgumentException("수정할 수 없는 파일입니다: " + path));
+                .orElseThrow(() -> new FileNotEditableException("수정할 수 없는 파일입니다: " + path));
         f.update(content, Instant.now());
         files.save(f);
     }
@@ -113,7 +114,7 @@ public class DbAttemptStateRepository implements AttemptStateRepository {
     @Override
     @Transactional
     public void createWorkspaceFile(String id, String path) {
-        if (AttemptStateRepository.notCreatable(path)) throw new IllegalArgumentException("이 경로에는 파일을 만들 수 없습니다: " + path);
+        if (AttemptStateRepository.notCreatable(path)) throw new FileNotEditableException("이 경로에는 파일을 만들 수 없습니다: " + path);
         Long attemptId = key(id);
         if (files.existsByAttemptIdAndPath(attemptId, path)) return;
         files.save(new AttemptFile(attemptId, path, "", Instant.now()));
@@ -223,12 +224,12 @@ public class DbAttemptStateRepository implements AttemptStateRepository {
     }
 
     private Attempt record(String id) {
-        return records.findById(key(id)).orElseThrow(() -> new NoSuchElementException("없는 응시입니다: " + id));
+        return records.findById(key(id)).orElseThrow(() -> new AttemptNotFoundException("없는 응시입니다: " + id));
     }
 
     private static Long key(String id) {
         Long k = AttemptRegistryService.parse(id);
-        if (k == null) throw new NoSuchElementException("없는 응시입니다: " + id);
+        if (k == null) throw new AttemptNotFoundException("없는 응시입니다: " + id);
         return k;
     }
 

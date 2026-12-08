@@ -206,7 +206,7 @@ public class AttemptController {
     @GetMapping("/attempts/{id}/file")
     public Map<String, String> file(@PathVariable String id, @RequestParam String path) {
         String content = store.readFiles(id).get(path);
-        if (content == null) throw new java.util.NoSuchElementException("없는 파일입니다: " + path);
+        if (content == null) throw new com.pair.global.error.NotFoundException("FILE_NOT_FOUND", "없는 파일입니다: " + path);
         return Map.of("path", path, "content", content);
     }
 
