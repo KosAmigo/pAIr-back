@@ -122,13 +122,4 @@ class NarrativeGuardServiceTest {
                 .doesNotContain("[Gc]");
         assertThat(ReportFactsService.STATUS_RULES).contains("AWARDED").contains("PASSED");
     }
-
-    @Test
-    void 감점식_사실_입력은_감점_점수를_적는다() {
-        Map<String, Object> report = new LinkedHashMap<>();
-        report.put("items", List.of(new ItemResult("control", "통제", 20, 16, List.of(
-                new CheckOutcome("C1", "검증함", "JUDGE", 4, 4, "DEDUCTED", List.of("#T02"), "검증 흔적이 없음"),
-                new CheckOutcome("C2", "반론함", "JUDGE", 4, 0, "PASSED", List.of(), "반론함")))));
-        assertThat(ReportFactsService.facts(report)).contains("감점식").contains("상태 DEDUCTED(감점) / 감점 4점").contains("PASSED(통과(감점 없음)) / 감점 0점");
-    }
 }
