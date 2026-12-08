@@ -6,6 +6,8 @@ import com.pair.domain.company.dto.InviteSentResponse;
 import com.pair.domain.company.dto.MemberListResponse;
 import com.pair.domain.company.service.CompanyInviteService;
 import com.pair.domain.company.service.CompanyMemberService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.validation.annotation.Validated;
@@ -24,16 +26,19 @@ import jakarta.validation.Valid;
 @RequestMapping("/api/console/company")
 @Validated
 @RequiredArgsConstructor
+@Tag(name = "기업 콘솔", description = "기업 매니저의 멤버 조회, 감독관 초대, 매니저 위임")
 public class CompanyConsoleController {
 
     private final CompanyMemberService members;
     private final CompanyInviteService invites;
 
+    @Operation(summary = "기업 멤버 목록 조회")
     @GetMapping("/members")
     public MemberListResponse members(CurrentUser user) {
         return members.membersForManager(user);
     }
 
+    @Operation(summary = "감독관 초대 이메일 발송")
     @PostMapping("/proctor-invites")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public InviteSentResponse inviteProctor(CurrentUser user, @Valid @RequestBody CompanyInviteRequest request) {
@@ -41,6 +46,7 @@ public class CompanyConsoleController {
         return new InviteSentResponse("감독관 초대 이메일을 발송했습니다.");
     }
 
+    @Operation(summary = "매니저 권한 위임")
     @PostMapping("/manager-delegation")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delegate(CurrentUser user, @Valid @RequestBody DelegateRequest request) {

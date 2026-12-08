@@ -100,6 +100,11 @@ Summary for people: pAIr-docs `설계/백엔드_테스트와_빌드.md`.
 - Tag slow tests `@Tag("slow")`: Spring contexts (the bases already have it), real JVM/code runs, anything over ~10s.
 - Don't change `src/test/resources/spring.properties` (context cache 64: closing a context drops the shared H2 tables) or the test memory/fork settings in `build.gradle` without asking.
 
+## API spec (Swagger)
+- springdoc: UI `/swagger-ui.html`, spec `/v3/api-docs`. Every controller has `@Tag` and every public handler `@Operation(summary = ...)` (Korean). `/internal/**` is excluded (`springdoc.paths-to-exclude`). Groups live in `global/config/OpenApiConfig`; a new URL prefix needs a group there.
+- On/off: `PAIR_SWAGGER_ENABLED` (default true locally, `false` in `docker-compose.prod.yml`). Auth interceptors only cover `/api/**`, so the spec paths stay open; don't widen them.
+- Export openapi.json: `./gradlew test --tests '*OpenApiIntegrationTest' -PopenapiOut=build/openapi/openapi.json` (run from `backend/`).
+
 ## Finishing a task
 - Add tests for new or changed business logic.
 - Run `./gradlew build` before merging and report changed files and results briefly. Locally it skips `@Tag("slow")` (about 1 min); CI runs everything. To run all tests locally: `./gradlew fullTest` (about 5 min), or IntelliJ's shared run configs in `.run/` (빠른 빌드 / 전체 테스트 / 서버 실행). Running one slow test directly (IntelliJ ▶ or `--tests`) still runs it.
