@@ -23,6 +23,9 @@ public final class AdditiveRubricService {
     public static final String ADDITIVE = "additive";
     public static final String DEDUCT = "deduct";
 
+    /** 판정 합치기에서 OpenAI 표 한 장이 Claude 표 한 장의 몇 배로 세어지는지 (Claude 쪽 표 갈림이 총점을 흔드는 것을 줄임) */
+    static final double OPENAI_VOTE_WEIGHT = 3.0;
+
     /** 결과(R) 항목: g(R)을 곱하지 않는 항목 */
     static final String RESULT_ITEM = "delivery";
     static final int RESULT_POINTS = 30;

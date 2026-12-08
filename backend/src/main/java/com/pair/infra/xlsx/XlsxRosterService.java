@@ -20,12 +20,21 @@ import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.apache.poi.ss.usermodel.HorizontalAlignment;
+import org.apache.poi.openxml4j.util.ZipSecureFile;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.usermodel.XSSFCellStyle;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 public final class XlsxRosterService {
+
+    /** 압축을 푼 뒤 파일 하나(시트 XML 등)의 크기 상한. 명단은 수천 행이어도 1MB 안쪽이다 */
+    public static final long MAX_ENTRY_BYTES = 10L * 1024 * 1024;
+
+    static {
+        // 올린 xlsx 는 ZIP 이라 작게 압축한 큰 파일(압축 폭탄)로 메모리를 채울 수 있다. 파일 하나가 이 크기를 넘으면 POI 가 읽다가 멈춘다
+        ZipSecureFile.setMaxEntrySize(MAX_ENTRY_BYTES);
+    }
 
     private XlsxRosterService() {}
 

@@ -21,6 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.ToDoubleFunction;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -694,13 +695,22 @@ public class ScoringService {
         // 티켓에 "PR 설명에 적는다"류 완료 조건이 없는 개발 과제는 F4 를 적용하지 않고, NOTES.md 가 없는 개발 과제는 감점식 D4 를 적용하지 않는다
         boolean prNote = dev && AdditiveRubricService.needsPrNote(task.ticket());
         boolean notesTask = dev && tasks.visibleFiles(task.id()).containsKey("NOTES.md");
-        List<Check> judgeChecks = checks.stream()
+        List<Check> judgeCandidates = checks.stream()
                 .filter(c -> c.method() == Method.JUDGE)
                 .filter(c -> !additive || !c.code().equals(AdditiveRubricService.PR_NOTE) || prNote)
                 .filter(c -> additive || !dev || !c.code().equals("D4") || notesTask)
                 .filter(c -> usedAi || !NEEDS_AI.contains(c.item()))
                 .filter(c -> !emptyAnswer || !AdditiveRubricService.EMPTY_ANSWER_SKIPPED.contains(c.code()))
                 .toList();
+        // 가산식: 코드가 센 사실만으로 답이 정해지는 체크는 모델을 부르지 않고 코드가 정하고, 나머지 판정에는 그 사실을 확정값으로 준다
+        JudgeFactsService.Facts facts = additive && usedAi ? JudgeFactsService.of(turns, events) : null;
+        int totalFiles = facts == null ? 0 : dev ? tasks.visibleFiles(task.id()).size() : tasks.materialFiles(task.id()).size();
+        Map<String, Boolean> decided = facts == null ? Map.of() : JudgeFactsService.decided(facts, dev);
+        List<Check> judgeChecks = judgeCandidates.stream().filter(c -> !decided.containsKey(c.code())).toList();
+        for (Check c : judgeCandidates) {
+            Boolean shown = decided.get(c.code());
+            if (shown != null) results.put(c.code(), decidedOutcome(c, shown, JudgeFactsService.reason(c.code(), shown, facts)));
+        }
         if (emptyAnswer) {
             checks.stream().filter(c -> AdditiveRubricService.EMPTY_ANSWER_SKIPPED.contains(c.code()))
                     .forEach(c -> results.put(c.code(), skippedAdditive(c, "결과 없음, 작업 흔적 거의 없음")));
@@ -730,7 +740,8 @@ public class ScoringService {
             int maxChars = jp == null ? PairProperties.Judge.DEFAULT_FULL_MAX_CHARS : jp.fullMaxChars();
             boolean rag = ReferenceDocService.useRag(materials, mode, maxChars);
             ReferenceDocService.Section ref = referenceDocs.build(materialFiles, submission.toString(), rag);
-            if (rag) reference = ref.text();
+            boolean ragText = "rag".equals(ref.mode()); // rag 가 실패해 통째로 돌아온 경우(fallback)는 앞부분
+            if (ragText) reference = ref.text();
             else prefixReference = ref.text();
             Map<String, Object> info = new LinkedHashMap<>();
             info.put("mode", ref.mode());
@@ -744,13 +755,14 @@ public class ScoringService {
             info.put("chunkEmbedTokens", ref.chunkEmbedTokens());
             info.put("embedMs", ref.embedMs());
             info.put("searchMs", ref.searchMs());
-            info.put("inCachedPrefix", !rag);
+            info.put("inCachedPrefix", !ragText);
             extras.put("referenceDocs", info);
         }
         String prefix = judgePrefix(task, judgeChecks, prefixReference);
         String body = judgeBody(task, judgeChecks, transcript(turns, a.startedAt()), files, reference,
                 a.followUpQuestions() != null && !a.followUpQuestions().isEmpty() ? a.followUpQuestions() : task.followUps(),
-                a.followUpAnswers(), eventSummary(events, a.startedAt()), additive, hiddenSummary);
+                a.followUpAnswers(), eventSummary(events, a.startedAt()), additive, hiddenSummary,
+                facts == null ? null : JudgeFactsService.text(facts, totalFiles, dev));
         // 그림자 에이전트: 기존 판정과 나란히 돌리고 점수에는 쓰지 않는다. 가산식은 에이전트의 판정 방향이 달라 돌리지 않는다.
         ShadowRun shadowRun = additive ? null : startShadow(src, attemptId, opt, calls, a, task, judgeChecks, turns, events, files);
         // 두 채점 모델을 동시에 부른다. 한쪽이 실패하면 남은 한쪽으로만 판정한다.
@@ -800,7 +812,10 @@ public class ScoringService {
             notes.add("근거로 든 대화 턴(#T번호)이나 후속 질문(후속 Q번호)이 실제로 없는 판정 " + unknownRefs + "건은 그 근거를 무효로 보고, 근거가 남지 않으면 "
                     + (additive ? "점수를 주지 않음(근거 없음)" : "감점하지 않음(근거 없음)") + "으로 처리함");
         }
-        for (Check c : judgeChecks) results.put(c.code(), additive ? combineAdditive(c, byJudge) : combine(c, byJudge));        if (additive && dev && !prNote) {
+        for (Check c : judgeChecks) {
+            results.put(c.code(), additive ? combineAdditive(c, byJudge, ScoringService::voteWeight) : combine(c, byJudge));
+        }
+        if (additive && dev && !prNote) {
             // F4 를 적용하지 않는 과제: 같은 항목의 다른 체크에서 받은 비율로 F4 배점을 환산해 항목 배점 합(15)을 지킨다
             Check f4 = check(checks, AdditiveRubricService.PR_NOTE);
             int gained = 0;
@@ -833,7 +848,8 @@ public class ScoringService {
                     + (resultKnown ? "R = " + round1(resultRatio) + ", g = " + round1(g) : "결과를 객관적으로 잴 수 없어(문항이나 숨은 사례 없음) 결과 0점, g = 1")
                     + ". 항목 점수는 g(R)을 곱한 값이고 큰 감점(S)은 해당 항목에서 뺀 값(0 미만이면 0)이라 총점은 항목 점수의 합");
             notes.add("이중 채점: 판정 체크는 두 채점 모델(" + String.join(", ", judges.stream().map(Judge::model).toList())
-                    + ")을 여러 번 불러(Haiku 2번 + terra 2번 = 4표) 호출마다 '보임'을 정한 뒤, 보인다고 한 표의 비율만큼 점수를 줌(큰 감점은 과반일 때만 깎음)"
+                    + ")을 여러 번 불러(Haiku 2번 + terra 2번 = 4표) 호출마다 '보임'을 정한 뒤, 보인다고 한 표의 비율만큼 점수를 줌(OpenAI 표는 Claude 표의 " + (int) AdditiveRubricService.OPENAI_VOTE_WEIGHT
+                    + "배로 셈, 큰 감점은 가중 과반일 때만 깎음). 요청 수, 첨부, 적용 뒤 실행처럼 코드가 센 사실만으로 정해지는 체크는 모델을 부르지 않고 코드가 정함"
                     + (repeat > 1 ? "(모델마다 " + repeat + "배로 호출)" : "") + ". 일부만 보인다고 하면 '판정 엇갈림'으로 표시하고 점수를 주지 않음");
         } else {
             notes.add("채점 기준: pAIr-docs 평가/채점_기준표.md (감점식, 총점 " + RubricService.total() + "점)");
@@ -994,8 +1010,9 @@ public class ScoringService {
     /** 응시마다 다른 뒷부분(대화, 이벤트, 파일, 후속 답변). */
     private String judgeBody(TaskDefDto task, List<Check> checks, String transcript, Map<String, String> files, String reference,
                              List<String> questions, List<String> answers,
-                             String events, boolean additive, String hiddenSummary) {
+                             String events, boolean additive, String hiddenSummary, String codeFacts) {
         StringBuilder sb = new StringBuilder();
+        if (codeFacts != null) sb.append("\n# 코드가 센 사실 (확정값)\n").append(codeFacts);
         sb.append("\n# 대화 기록 (응시자는 AI가 대화창에 붙여 넣은 내용만 볼 수 있다는 것을 안내받았음)\n").append(transcript).append("\n");
         sb.append("# 응시 이벤트 요약 (저장, 빌드, 테스트 실행)\n").append(events).append("\n");
         sb.append("# 최종 제출 파일\n");
@@ -1124,6 +1141,11 @@ public class ScoringService {
         return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), 0, "PASSED", pev, views.getFirst().reason(), views);
     }
 
+    /** 표 한 장의 가중치: OpenAI 표는 두 표가 거의 늘 같아 안정적이라 Claude 표보다 무겁게 센다 */
+    static double voteWeight(Judge j) {
+        return "openai".equals(j.name().split("#")[0]) ? AdditiveRubricService.OPENAI_VOTE_WEIGHT : 1.0;
+    }
+
     private static void addTokens(Map<String, long[]> acc, Judge j, Judge.Result<?> r) {
         long[] t = acc.get(j instanceof Repeated rp ? rp.base().name() : j.name());
         t[0] += r.inputTokens();
@@ -1233,15 +1255,29 @@ public class ScoringService {
      * 반올림은 체크마다 한다(DB 가 체크별 deducted 합으로 항목 점수를 다시 계산하므로 정수로 맞춰 둔다).
      */
     static CheckOutcome combineAdditive(Check c, Map<? extends Judge, Map<String, CheckVerdict>> byJudge) {
+        return combineAdditive(c, byJudge, j -> 1.0);
+    }
+
+    /** 같은 합치기에 표마다 가중치를 준다(모델 쪽 표 갈림이 점수를 덜 흔들게). 비율은 가중치 합 기준이다. */
+    static CheckOutcome combineAdditive(Check c, Map<? extends Judge, Map<String, CheckVerdict>> byJudge, ToDoubleFunction<Judge> weight) {
         boolean penalty = AdditiveRubricService.isPenalty(c.code());
         int notShown = penalty ? 0 : c.points();
         int shownDeducted = penalty ? c.points() : 0;
         List<JudgeView> views = new ArrayList<>();
+        double totalWeight = 0;
+        double shownWeight = 0;
+        int shownVotes = 0;
         for (var e : byJudge.entrySet()) {
+            double w = weight.applyAsDouble(e.getKey());
+            totalWeight += w;
             CheckVerdict v = e.getValue().get(c.code());
             if (v == null) continue;
             views.add(new JudgeView(e.getKey().name(), e.getKey().model(), v.violated(), v.count(),
                     v.evidence() == null ? List.of() : v.evidence(), v.reason()));
+            if (v.violated() && v.evidence() != null && !v.evidence().isEmpty()) {
+                shownWeight += w;
+                shownVotes++;
+            }
         }
         if (views.isEmpty()) {
             return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), notShown, "SKIPPED", List.of(), "채점 모델이 판정하지 않음", views);
@@ -1252,12 +1288,12 @@ public class ScoringService {
             return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), shownDeducted, penalty ? "DEDUCTED" : "AWARDED", ev, withEvidence.getFirst().reason(), views);
         }
         if (!withEvidence.isEmpty()) {
-            // 보인다고 한 비율에 비례해 반올림한다. 큰 감점은 과반 미만이면 깎지 않는다.
-            int shown = withEvidence.size();
-            int part = (int) Math.round((double) c.points() * shown / byJudge.size());
-            boolean cut = penalty && shown * 2 > byJudge.size();
+            // 보인다고 한 표의 가중 비율에 비례해 반올림한다. 큰 감점은 가중 과반 미만이면 깎지 않는다.
+            double ratio = shownWeight / totalWeight;
+            int part = (int) Math.round(c.points() * ratio);
+            boolean cut = penalty && ratio > 0.5;
             int deducted = penalty ? (cut ? part : 0) : c.points() - part;
-            String what = shown + "/" + byJudge.size() + " 판정만 " + (penalty ? "해당한다고" : "보인다고") + " 봐서 ";
+            String what = shownVotes + "/" + byJudge.size() + " 판정만 " + (penalty ? "해당한다고" : "보인다고") + " 봐서 ";
             String result = penalty ? (cut ? part + "점을 깎음. " : "감점하지 않음. ") : part + "점을 줌. ";
             return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), deducted, "SPLIT", ev,
                     "판정 엇갈림: " + what + result + withEvidence.getFirst().reason(), views);
@@ -1414,6 +1450,12 @@ public class ScoringService {
     /** 가산식의 자동 가점 체크(보였으면 점수) */
     private static CheckOutcome gainOutcome(Check c, boolean shown, String reason) {
         return new CheckOutcome(c.code(), c.label(), "AUTO", c.points(), shown ? 0 : c.points(), shown ? "AWARDED" : "NOT_SHOWN", List.of(), reason);
+    }
+
+    /** 코드가 센 사실로 정한 판정 체크: 가점 체크는 보였으면 점수, 큰 감점은 해당하면 깎음 */
+    private static CheckOutcome decidedOutcome(Check c, boolean shown, String reason) {
+        if (!AdditiveRubricService.isPenalty(c.code())) return gainOutcome(c, shown, reason);
+        return new CheckOutcome(c.code(), c.label(), "AUTO", c.points(), shown ? c.points() : 0, shown ? "DEDUCTED" : "PASSED", List.of(), reason);
     }
 
     /** 가산식의 결과 체크(R): 결과 점수 result 만큼 받음 */

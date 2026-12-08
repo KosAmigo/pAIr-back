@@ -69,9 +69,13 @@ class ServerVisionEntryGateIntegrationTest extends ExamIntegrationTest {
     }
 
     private String inviteTo(boolean serverVision, String email) {
+        return inviteTo(serverVision, true, email);
+    }
+
+    private String inviteTo(boolean serverVision, boolean proctoring, String email) {
         Instant start = Instant.now().plus(Duration.ofHours(2));
         SessionSummaryResponse s = sessions.create(
-                new ExamSessionRequest(901L, "서버 추론 회차", start, start.plus(Duration.ofHours(1)), true, List.of(TASK), serverVision), 1L);
+                new ExamSessionRequest(901L, "서버 추론 회차", start, start.plus(Duration.ofHours(1)), proctoring, List.of(TASK), serverVision), 1L);
         sessions.addParticipants(s.id(), List.of(new ParticipantInputDto("응시자", email)));
         Long pid = participants.findBySessionIdOrderByIdAsc(s.id()).stream().filter(p -> p.getEmail().equals(email)).findFirst().orElseThrow().getId();
         return appEvents.stream(InvitesCreatedDto.class).flatMap(e -> e.invites().stream())
@@ -137,7 +141,15 @@ class ServerVisionEntryGateIntegrationTest extends ExamIntegrationTest {
         EntryInfoResponse info = entry.info(token);
         assertThat(info.serverVision()).isFalse();
         assertThat(info.serverVisionReady()).isFalse();
-        assertThat(info.consentVersionRequired()).isEqualTo("v2");
+        assertThat(info.consentVersionRequired()).isEqualTo(ExamEntryService.BROWSER_CONSENT_VERSION);
         assertThat(entry.enter(token).serverVision()).isFalse();
+    }
+
+    @Test
+    @DisplayName("감독을 끈 회차는 동의 문구가 없으므로 요구 버전이 none 이다")
+    void noProctoringRequiresNoConsentText() {
+        String token = inviteTo(false, false, "noproctor@test.dev");
+
+        assertThat(entry.info(token).consentVersionRequired()).isEqualTo(ExamEntryService.NO_PROCTORING_CONSENT_VERSION);
     }
 }
