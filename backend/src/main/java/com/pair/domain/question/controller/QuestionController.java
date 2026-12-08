@@ -2,6 +2,7 @@ package com.pair.domain.question.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import java.util.List;
 
 import lombok.RequiredArgsConstructor;
@@ -33,7 +34,7 @@ public class QuestionController {
     @Operation(summary = "문항 답 저장 (빈 답은 삭제)")
     @PutMapping("/attempts/{id}/questions/{questionId}/answer")
     public org.springframework.http.ResponseEntity<String> answer(@PathVariable String id, @PathVariable Long questionId,
-            @RequestBody com.pair.domain.question.service.QuestionService.AnswerRequest req) throws com.fasterxml.jackson.core.JsonProcessingException {
+            @Valid @RequestBody com.pair.domain.question.service.QuestionService.AnswerRequest req) throws com.fasterxml.jackson.core.JsonProcessingException {
         // 답 지우기(빈 답)는 JSON null 을 돌려준다
         String body = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(questions.answer(Long.parseLong(id), questionId, req));
         return org.springframework.http.ResponseEntity.ok().contentType(org.springframework.http.MediaType.APPLICATION_JSON).body(body);
