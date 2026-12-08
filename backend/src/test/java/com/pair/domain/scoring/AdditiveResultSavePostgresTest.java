@@ -112,7 +112,7 @@ class AdditiveResultSavePostgresTest {
         }
         List<ItemResult> items = List.of(new ItemResult("usage", "AI 활용력", 20, 10, outcomes));
 
-        records.finish(sid, dev, true, items, List.of(new JudgeUsage("claude", "haiku", 100, 10, 0)));
+        records.finish(sid, dev, items, List.of(new JudgeUsage("claude", "haiku", 100, 10, 0)));
 
         try {
             assertThat(scorings.findById(sid).orElseThrow().getStatus()).isEqualTo("DONE");

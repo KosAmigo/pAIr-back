@@ -102,15 +102,10 @@ public class GraderController {
         return grader.estimate(req);
     }
 
-    /** agent: 그림자 채점 에이전트도 함께 실행, agentModel: 비면 설정 값, scheme: deduct(감점식, 기본) 또는 additive(가산식) */
-    public record StartRequest(List<GraderService.AttemptRef> attempts, String versionId, int count, int judgeRepeat, String mode,
-                               int batchWaitMinutes, boolean agent, String agentModel, String scheme) {}
-
     @Operation(summary = "채점 실행 시작")
     @PostMapping("/runs")
-    public GraderService.RunMeta start(@RequestBody StartRequest req) {
-        return grader.start(new GraderService.RunRequest(req.attempts(), req.versionId(), req.count(), req.judgeRepeat(), req.mode(), req.batchWaitMinutes(),
-                req.agent(), req.agentModel(), req.scheme()));
+    public GraderService.RunMeta start(@RequestBody GraderService.RunRequest req) {
+        return grader.start(req);
     }
 
     @Operation(summary = "채점 실행 목록 조회")
@@ -123,13 +118,6 @@ public class GraderController {
     @GetMapping("/runs/{id}")
     public Map<String, Object> run(@PathVariable String id) {
         return Map.of("meta", grader.meta(id), "results", grader.results(id));
-    }
-
-    /** 항목별 기존 판정·사람 정답 일치, 반복 흔들림, 응시당 비용·시간 */
-    @Operation(summary = "채점 에이전트 요약 조회")
-    @GetMapping("/runs/{id}/agent-summary")
-    public GraderService.AgentSummary agentSummary(@PathVariable String id) {
-        return grader.agentSummary(id);
     }
 
     @Operation(summary = "채점 실행 취소")

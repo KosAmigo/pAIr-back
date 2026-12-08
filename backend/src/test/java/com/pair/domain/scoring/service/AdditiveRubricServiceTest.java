@@ -1,7 +1,6 @@
 package com.pair.domain.scoring.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.HashSet;
 import java.util.List;
@@ -142,16 +141,5 @@ class AdditiveRubricServiceTest {
         assertThat(AdditiveRubricService.isEmptyAnswer(true, 0, 3)).isFalse();
         assertThat(AdditiveRubricService.isEmptyAnswer(true, 0.1, 1)).isFalse();
         assertThat(AdditiveRubricService.isEmptyAnswer(false, 0, 1)).isFalse();
-    }
-
-    @Test
-    void 채점_방식_이름은_감점식이_기본이고_모르는_값은_막는다() {
-        assertThat(AdditiveRubricService.normalize(null)).isEqualTo("deduct");
-        assertThat(AdditiveRubricService.normalize("")).isEqualTo("deduct");
-        assertThat(AdditiveRubricService.normalize("DEDUCT")).isEqualTo("deduct");
-        assertThat(AdditiveRubricService.normalize("additive")).isEqualTo("additive");
-        assertThat(AdditiveRubricService.isAdditive("Additive")).isTrue();
-        assertThat(AdditiveRubricService.isAdditive(null)).isFalse();
-        assertThatThrownBy(() -> AdditiveRubricService.normalize("plus")).isInstanceOf(IllegalArgumentException.class);
     }
 }

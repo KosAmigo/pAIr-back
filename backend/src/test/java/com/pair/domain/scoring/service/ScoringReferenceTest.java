@@ -303,7 +303,7 @@ class ScoringReferenceTest {
                     .toList();
             return new Judge.Result<>(new ScoringService.JudgeResult(verdicts), 0, 0, 0);
         };
-        Map<String, Object> report = scoring.evaluate(store, id, new ScoringService.Options(version, 1, false, null, "additive"), shownEverywhere);
+        Map<String, Object> report = scoring.evaluate(store, id, new ScoringService.Options(version, 1), shownEverywhere);
 
         assertThat(report).containsEntry("scheme", "additive");
         @SuppressWarnings("unchecked")
@@ -339,10 +339,9 @@ class ScoringReferenceTest {
                     .toList();
             return new Judge.Result<>(new ScoringService.JudgeResult(verdicts), 0, 0, 0);
         };
-        ScoringService.Options additive = new ScoringService.Options(version, 1, false, null, "additive");
-        Map<String, Object> report = scoring.evaluate(store, id, additive, fake);
+        Map<String, Object> report = scoring.evaluate(store, id, new ScoringService.Options(version, 1), fake);
 
-        assertThat(report).containsEntry("scheme", "additive").doesNotContainKey("shadow");
+        assertThat(report).containsEntry("scheme", "additive");
         assertThat(seen.getFirst().system()).contains("후속 질문 \"후속 Q2\"");
         @SuppressWarnings("unchecked")
         List<ScoringService.ItemResult> items = (List<ScoringService.ItemResult>) report.get("items");
@@ -357,7 +356,7 @@ class ScoringReferenceTest {
             seen.add(new Prompt(system, prefix, body));
             return new Judge.Result<>(new ScoringService.JudgeResult(List.of(new ScoringService.CheckVerdict("F1", true, 0, List.of("Q1"), "이유"))), 0, 0, 0);
         };
-        Map<String, Object> report = scoring.evaluate(store, id, new ScoringService.Options(version, 1, false, null, "additive"), fake);
+        Map<String, Object> report = scoring.evaluate(store, id, new ScoringService.Options(version, 1), fake);
 
         @SuppressWarnings("unchecked")
         List<ScoringService.ItemResult> items = (List<ScoringService.ItemResult>) report.get("items");

@@ -53,12 +53,6 @@ public final class BatchCallService implements ScoringService.Calls {
         this.live = live;
     }
 
-    /** 요청을 모으는 단계에서는 그림자 에이전트를 돌리지 않는다(최종 리포트를 만들 때만) */
-    @Override
-    public boolean agentAllowed() {
-        return last;
-    }
-
     public List<Used> liveUsed() {
         synchronized (liveUsed) {
             return List.copyOf(liveUsed);

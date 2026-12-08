@@ -58,7 +58,7 @@ class ScoringSaveOrderTest extends ExamIntegrationTest {
     }
 
     private Map<String, Object> report(Object extra) {
-        CheckOutcome u0 = new CheckOutcome("U0", "라벨", "AUTO", 20, 0, "PASSED", List.of(), null);
+        CheckOutcome u0 = new CheckOutcome("A1", "라벨", "JUDGE", 4, 0, "AWARDED", List.of(), null);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("version", 2);
         m.put("total", 100);

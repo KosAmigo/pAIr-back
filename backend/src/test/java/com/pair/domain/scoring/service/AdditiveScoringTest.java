@@ -162,18 +162,13 @@ class AdditiveScoringTest {
     }
 
     @Test
-    void 가산식은_claude를_설정한_횟수만큼_부른다() {
+    void 채점_모델_호출_스레드는_채점_1건의_표_수에_맞춘다() {
         Judge claude = org.mockito.Mockito.mock(Judge.class);
         Judge openai = org.mockito.Mockito.mock(Judge.class);
-        org.mockito.Mockito.when(claude.name()).thenReturn("claude");
-        org.mockito.Mockito.when(claude.calls()).thenReturn(1);
-        org.mockito.Mockito.when(openai.name()).thenReturn("openai");
+        org.mockito.Mockito.when(claude.calls()).thenReturn(2);
         org.mockito.Mockito.when(openai.calls()).thenReturn(2);
-        assertThat(ScoringService.callsFor(claude, true, 2)).isEqualTo(2);
-        assertThat(ScoringService.callsFor(openai, true, 2)).isEqualTo(2);
-        assertThat(ScoringService.callsFor(claude, false, 2)).isEqualTo(1);
-        // 가산식은 채점 1건에 4번 부르므로 동시 4건이면 16개
-        assertThat(ScoringService.judgeThreads(4, List.of(claude, openai), 2)).isEqualTo(16);
+        // 채점 1건에 4번 부르므로 동시 4건이면 16개
+        assertThat(ScoringService.judgeThreads(4, List.of(claude, openai))).isEqualTo(16);
     }
 
     private static CheckOutcome got(String code, int deducted) {

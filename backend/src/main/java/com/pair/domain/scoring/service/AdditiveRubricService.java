@@ -10,7 +10,7 @@ import com.pair.domain.scoring.service.RubricService.Track;
 /**
  * 가산식 채점 기준표. 출처: pAIr-docs 평가/채점_개편_설계.md
  * 결과 30 + (과정 55 + 설명 15) x g(R) - 큰 감점. g(R) = 0.5 + 0.5 x R.
- * 항목 6개와 배점은 감점식(RubricService.ITEMS)과 같다. 체크는 직군별(DEV, BIZ)로 따로 둔다.
+ * 항목 6개와 배점은 RubricService.ITEMS 다. 체크는 직군별(DEV, BIZ)로 따로 둔다.
  * 판정 체크의 violated=true 는 "그 좋은 행동이 보임"(가점)이다. S 체크만 "해당함"(감점)이다.
  * 체크의 points 는 가점 체크면 받을 수 있는 점수, S 체크면 감점이다. G 체크는 g(R)로 줄어든 점수를 기록하는 자동 체크다.
  */
@@ -19,9 +19,8 @@ public final class AdditiveRubricService {
     private AdditiveRubricService() {
     }
 
-    /** 채점 방식 이름 (채점 툴 요청의 scheme, 설정 pair.scoring.scheme) */
+    /** 리포트 JSON 의 scheme 값. 옛 감점식 리포트는 scheme 이 없거나 "deduct" 다(읽기만 지원) */
     public static final String ADDITIVE = "additive";
-    public static final String DEDUCT = "deduct";
 
     /** 판정 합치기에서 OpenAI 표 한 장이 Claude 표 한 장의 몇 배로 세어지는지 (Claude 쪽 표 갈림이 총점을 흔드는 것을 줄임) */
     static final double OPENAI_VOTE_WEIGHT = 3.0;
@@ -74,17 +73,6 @@ public final class AdditiveRubricService {
 
     private static String flatten(String s) {
         return s == null ? "" : s.replaceAll("\\s+", "").toLowerCase(java.util.Locale.ROOT);
-    }
-
-    public static boolean isAdditive(String scheme) {
-        return ADDITIVE.equalsIgnoreCase(scheme);
-    }
-
-    /** 감점식이 기본이다. 알 수 없는 값은 막는다. */
-    public static String normalize(String scheme) {
-        if (scheme == null || scheme.isBlank() || DEDUCT.equalsIgnoreCase(scheme)) return DEDUCT;
-        if (isAdditive(scheme)) return ADDITIVE;
-        throw new IllegalArgumentException("채점 방식은 deduct 또는 additive 입니다: " + scheme);
     }
 
     /** 결과 R(0~1)이 과정 점수에 곱하는 비율 */
