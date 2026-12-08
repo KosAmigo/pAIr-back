@@ -69,7 +69,10 @@ public class QuestionService {
     public record QuestionView(Long id, int seq, String type, String content, Integer points,
                                List<ChoiceView> choices, AnswerView answer) {}
 
-    public record AnswerRequest(List<Long> choiceIds, String text) {}
+    /** text 는 서비스가 앞뒤 공백을 지운 뒤 SHORT_MAX_CHARS(200)로 막는다. 여기는 공백이 섞여도 잘못 거절하지 않도록 넉넉히 둔 안전망이다 */
+    public record AnswerRequest(
+            @jakarta.validation.constraints.Size(max = 100) List<Long> choiceIds,
+            @jakarta.validation.constraints.Size(max = 1_000) String text) {}
 
     public record ReportItem(int seq, String type, String content, int points, int score,
                              String yourAnswer, String correctAnswer, boolean correct) {}

@@ -32,7 +32,10 @@ import com.pair.domain.task.service.TaskMaterialService;
 public class ChatAttachmentService {
 
     /** 클라이언트가 보내는 첨부 대상. source: ATTEMPT_FILE | TASK_FILE, pages 는 TASK_FILE(PDF)만 쓴다 */
-    public record Ref(String source, String path, String pages) {}
+    public record Ref(
+            @jakarta.validation.constraints.Size(max = 30) String source,
+            @jakarta.validation.constraints.Size(max = 300) String path,
+            @jakarta.validation.constraints.Size(max = 100) String pages) {}
 
     /** 서버가 읽어 온 첨부. TASK_FILE 은 taskFileId 가 있다 */
     public record Resolved(String source, String path, String pages, String mimeType, Long taskFileId, String text) {
