@@ -74,6 +74,12 @@ class AttemptRequestValidationTest extends BearerIntegrationTest {
     }
 
     @Test
+    void 파일_저장은_내용이_빠지면_400이고_빈_문자열은_저장된다() throws Exception {
+        assertInvalid(send(put("/api/attempts/{id}/file", id).param("path", "src/Main.java"), "{}"));
+        send(put("/api/attempts/{id}/file", id).param("path", "NOTES.md"), "{\"content\":\"\"}").andExpect(status().isOk());
+    }
+
+    @Test
     void 파일_저장은_내용이_한도를_넘으면_400이다() throws Exception {
         assertInvalid(send(put("/api/attempts/{id}/file", id).param("path", "src/Main.java"),
                 "{\"content\":\"" + "a".repeat(1_000_001) + "\"}"));

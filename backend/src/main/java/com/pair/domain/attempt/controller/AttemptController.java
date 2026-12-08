@@ -213,7 +213,7 @@ public class AttemptController {
     @Operation(summary = "작업 파일 저장")
     @PutMapping("/attempts/{id}/file")
     public Map<String, Object> save(@PathVariable String id, @RequestParam String path, @Valid @RequestBody SaveFileRequest req) {
-        attempts.saveFile(id, path, req.content() == null ? "" : req.content());
+        attempts.saveFile(id, path, req.content());
         return Map.of("saved", true);
     }
 
