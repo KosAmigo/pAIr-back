@@ -41,6 +41,10 @@ public class ReferenceDocService {
     private static final Pattern PAGE = Pattern.compile("(?m)^--- (\\d+)쪽 ---\\s*$");
     private static final Pattern HEADING = Pattern.compile("(?m)^(?=## )");
     private static final Pattern DIGIT = Pattern.compile("\\d");
+    private static final Pattern PAGE_LABEL = Pattern.compile("(\\d+)쪽(?:-\\d+)?");
+    private static final Pattern PARAGRAPH_BREAK = Pattern.compile("\\n[ \\t\\r]*\\n");
+    /** 조각 하나의 최대 글자 수. 한국어는 글자당 토큰이 1개쯤이라 임베딩 입력 한도(8191토큰)보다 한참 작게 둔다. */
+    static final int MAX_CHUNK_CHARS = 3000;
 
     private final EmbeddingClient embeddings;
     private final DocumentChunkRepository chunkStore;
@@ -70,12 +74,24 @@ public class ReferenceDocService {
         return materials.values().stream().mapToLong(String::length).sum() > fullMaxChars;
     }
 
+    /** rag 검색이 실패(임베딩 장애·한도·DB 오류)하면 채점이 멈추지 않게 자료 전체로 대신하고 chunkSource 를 fallback 으로 남긴다. */
     public Section build(List<MaterialFileDto> materials, String submission, boolean rag) {
-        if (!rag || materials.isEmpty()) {
-            StringBuilder sb = new StringBuilder();
-            materials.forEach(f -> sb.append("## ").append(f.path()).append("\n```\n").append(f.text()).append("\n```\n"));
-            return new Section(sb.toString(), "full", sb.length(), 0, 0, 0, "none", 0, 0, 0, 0);
+        if (!rag || materials.isEmpty()) return full(materials, "none");
+        try {
+            return rag(materials, submission);
+        } catch (RuntimeException e) {
+            log.warn("자료 조각 검색에 실패해 자료 전체로 채점합니다: {}", e.toString());
+            return full(materials, "fallback");
         }
+    }
+
+    private static Section full(List<MaterialFileDto> materials, String chunkSource) {
+        StringBuilder sb = new StringBuilder();
+        materials.forEach(f -> sb.append("## ").append(f.path()).append("\n```\n").append(f.text()).append("\n```\n"));
+        return new Section(sb.toString(), "full", sb.length(), 0, 0, 0, chunkSource, 0, 0, 0, 0);
+    }
+
+    private Section rag(List<MaterialFileDto> materials, String submission) {
         List<Chunk> tables = new ArrayList<>();
         List<MaterialFileDto> docs = new ArrayList<>();
         for (MaterialFileDto f : materials) {
@@ -200,7 +216,8 @@ public class ReferenceDocService {
     }
 
     private static Integer pageNo(String label) {
-        return label.endsWith("쪽") ? Integer.valueOf(label.substring(0, label.length() - 1)) : null;
+        Matcher m = PAGE_LABEL.matcher(label);
+        return m.matches() ? Integer.valueOf(m.group(1)) : null;
     }
 
     static String sha256(String text) {
@@ -228,15 +245,44 @@ public class ReferenceDocService {
             for (int i = 0; i < marks.size(); i++) {
                 int end = i + 1 < marks.size() ? marks.get(i + 1)[0] : content.length();
                 String text = content.substring(marks.get(i)[1], end);
-                if (!text.isBlank()) out.add(new Chunk(path, marks.get(i)[2] + "쪽", text));
+                if (!text.isBlank()) addLimited(out, path, marks.get(i)[2] + "쪽", text);
             }
             return out;
         }
         String[] parts = HEADING.split(content);
         for (int i = 0; i < parts.length; i++) {
-            if (!parts[i].isBlank()) out.add(new Chunk(path, "부분 " + (i + 1), parts[i]));
+            if (!parts[i].isBlank()) addLimited(out, path, "부분 " + (i + 1), parts[i]);
         }
         return out;
+    }
+
+    /** 최대 길이를 넘으면 빈 줄(문단) 경계로 나누고, 한 문단이 그래도 길면 글자 수로 자른다. 첫 조각은 원래 이름, 다음은 "이름-2", "이름-3". */
+    private static void addLimited(List<Chunk> out, String path, String label, String text) {
+        if (text.length() <= MAX_CHUNK_CHARS) {
+            out.add(new Chunk(path, label, text));
+            return;
+        }
+        List<String> pieces = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        for (String para : PARAGRAPH_BREAK.split(text)) {
+            if (para.isBlank()) continue;
+            if (!cur.isEmpty() && cur.length() + 2 + para.length() > MAX_CHUNK_CHARS) {
+                pieces.add(cur.toString());
+                cur.setLength(0);
+            }
+            if (para.length() > MAX_CHUNK_CHARS) {
+                for (int i = 0; i < para.length(); i += MAX_CHUNK_CHARS) {
+                    pieces.add(para.substring(i, Math.min(para.length(), i + MAX_CHUNK_CHARS)));
+                }
+            } else {
+                if (!cur.isEmpty()) cur.append("\n\n");
+                cur.append(para);
+            }
+        }
+        if (!cur.isEmpty()) pieces.add(cur.toString());
+        for (int i = 0; i < pieces.size(); i++) {
+            out.add(new Chunk(path, i == 0 ? label : label + "-" + (i + 1), pieces.get(i)));
+        }
     }
 
     /** 제출물에서 숫자가 들어간 문장(줄·마침표 기준)을 검색 문장으로 쓴다. 없으면 제출물 앞부분 하나. */

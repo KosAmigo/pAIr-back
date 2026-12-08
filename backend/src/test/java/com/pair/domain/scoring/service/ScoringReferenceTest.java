@@ -233,6 +233,18 @@ class ScoringReferenceTest {
     }
 
     @Test
+    void 임베딩이_실패하면_채점은_계속되고_자료_전체가_prefix에_들어간다() {
+        when(embeddings.embed(anyList())).thenThrow(new IllegalStateException("embedding down"));
+        String id = newAttempt(BIG, 60L, Map.of("기획안.md", "# 기획안\n가격은 5,900원이다."));
+        List<Prompt> seen = Collections.synchronizedList(new ArrayList<>());
+        Map<String, Object> report = run(id, seen);
+
+        assertThat(ref(report)).containsEntry("mode", "full").containsEntry("chunkSource", "fallback").containsEntry("inCachedPrefix", true);
+        assertThat(seen.getFirst().prefix()).contains("# 제공 자료").contains("가격");
+        assertThat(seen.getFirst().body()).doesNotContain("# 제공 자료");
+    }
+
+    @Test
     void 함정이_있는_과제의_prefix에는_근거_문장과_위치가_들어가고_두_응시가_같다() {
         List<Prompt> p1 = Collections.synchronizedList(new ArrayList<>());
         List<Prompt> p2 = Collections.synchronizedList(new ArrayList<>());
