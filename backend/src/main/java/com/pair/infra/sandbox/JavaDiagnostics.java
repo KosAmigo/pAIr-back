@@ -108,11 +108,11 @@ public class JavaDiagnostics {
 
     private <T> T analyzeWith(Map<String, String> sources, Function<Analysis, T> use) {
         if (sources.size() > MAX_FILES) {
-            throw new IllegalArgumentException("한 번에 분석할 수 있는 파일은 " + MAX_FILES + "개까지입니다.");
+            throw new SandboxInputException("한 번에 분석할 수 있는 파일은 " + MAX_FILES + "개까지입니다.");
         }
         long total = sources.values().stream().mapToLong(String::length).sum();
         if (total > MAX_TOTAL_CHARS) {
-            throw new IllegalArgumentException("분석할 코드가 너무 큽니다.");
+            throw new SandboxInputException("분석할 코드가 너무 큽니다.");
         }
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) {
@@ -404,7 +404,7 @@ public class JavaDiagnostics {
     private void acquire() {
         try {
             if (!slots.tryAcquire(WAIT_MILLIS, TimeUnit.MILLISECONDS)) {
-                throw new IllegalStateException("코드 분석 요청이 많습니다. 잠시 뒤 다시 시도됩니다.");
+                throw new DiagnosticsBusyException();
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

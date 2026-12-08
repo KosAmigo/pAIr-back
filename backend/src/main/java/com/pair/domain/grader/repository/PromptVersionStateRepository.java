@@ -9,7 +9,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import com.pair.domain.grader.exception.PromptVersionNotFoundException;
 
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -97,7 +97,7 @@ public class PromptVersionStateRepository {
 
     public PromptVersionStateDto get(String id) {
         PromptVersion r = versions.findFirstByNameOrderByIdAsc(id == null ? "" : id)
-                .orElseThrow(() -> new NoSuchElementException("없는 프롬프트 버전입니다: " + id));
+                .orElseThrow(() -> new PromptVersionNotFoundException(id));
         return toVersion(r);
     }
 
@@ -136,7 +136,7 @@ public class PromptVersionStateRepository {
         if (!active.isEmpty()) return toVersion(active.getFirst());
         try {
             return get(DEFAULT_ID);
-        } catch (NoSuchElementException e) {
+        } catch (PromptVersionNotFoundException e) {
             return builtin();
         }
     }
@@ -145,7 +145,7 @@ public class PromptVersionStateRepository {
     public synchronized void setActive(String id) {
         tx.executeWithoutResult(s -> {
             PromptVersion rec = versions.findFirstByNameOrderByIdAsc(id == null ? "" : id)
-                    .orElseThrow(() -> new NoSuchElementException("없는 프롬프트 버전입니다: " + id));
+                    .orElseThrow(() -> new PromptVersionNotFoundException(id));
             for (PromptVersion other : versions.findByActiveTrue()) {
                 if (!other.getId().equals(rec.getId())) other.setActive(false);
             }

@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
-import java.util.NoSuchElementException;
+import com.pair.domain.task.exception.TaskNotFoundException;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -59,7 +59,7 @@ class TaskDefRepositoryTest extends ExamIntegrationTest {
         assertThat(tasks.has(TestTasks.SELF_DEV)).isTrue();
         assertThat(tasks.has(TestTasks.LIVE_DEV)).isFalse();
         assertThat(tasks.has("no-such")).isFalse();
-        assertThatThrownBy(() -> tasks.get(TestTasks.LIVE_DEV)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> tasks.get(TestTasks.LIVE_DEV)).isInstanceOf(TaskNotFoundException.class);
     }
 
     @Test

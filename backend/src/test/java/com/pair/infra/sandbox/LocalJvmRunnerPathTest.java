@@ -24,17 +24,17 @@ class LocalJvmRunnerPathTest {
     @Test
     void 상위_폴더로_나가는_경로는_거부한다() {
         assertThatThrownBy(() -> LocalJvmRunner.resolveInside(root, "../x.java"))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(SandboxInputException.class)
                 .hasMessageContaining("작업 폴더 밖 경로는 쓸 수 없습니다: ../x.java");
         assertThatThrownBy(() -> LocalJvmRunner.resolveInside(root, "a/../../x.java"))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(SandboxInputException.class);
     }
 
     @Test
     void 절대_경로는_거부한다() {
         String abs = root.getRoot().resolve("evil").resolve("X.java").toString();
         assertThatThrownBy(() -> LocalJvmRunner.resolveInside(root, abs))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(SandboxInputException.class)
                 .hasMessageContaining("작업 폴더 밖 경로는 쓸 수 없습니다");
     }
 
@@ -42,7 +42,7 @@ class LocalJvmRunnerPathTest {
     void build_는_폴더_밖_경로를_컴파일_전에_거부한다() {
         LocalJvmRunner runner = new LocalJvmRunner(10, List.of());
         assertThatThrownBy(() -> runner.build(Map.of("../x.java", "class X {}")))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(SandboxInputException.class)
                 .hasMessageContaining("작업 폴더 밖 경로는 쓸 수 없습니다");
     }
 }

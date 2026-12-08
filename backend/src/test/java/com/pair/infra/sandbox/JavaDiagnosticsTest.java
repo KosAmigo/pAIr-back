@@ -76,9 +76,9 @@ class JavaDiagnosticsTest {
     void tooManyFilesOrTooMuchCodeIsRejected() {
         Map<String, String> many = new HashMap<>();
         for (int i = 0; i <= JavaDiagnostics.MAX_FILES; i++) many.put("src/F" + i + ".java", "class F" + i + " {}");
-        assertThatThrownBy(() -> diagnostics.check(many)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> diagnostics.check(many)).isInstanceOf(SandboxInputException.class);
         assertThatThrownBy(() -> diagnostics.check(Map.of("src/A.java", "x".repeat(JavaDiagnostics.MAX_TOTAL_CHARS + 1))))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(SandboxInputException.class);
     }
 
     @Test

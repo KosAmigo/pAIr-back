@@ -46,6 +46,6 @@ class XlsxRosterCsvTest {
 
     @Test
     void 닫히지_않은_따옴표는_오류() {
-        assertThatThrownBy(() -> XlsxRosterService.parseCsv("\"a,b")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> XlsxRosterService.parseCsv("\"a,b")).isInstanceOf(XlsxFormatException.class);
     }
 }

@@ -3,7 +3,6 @@ package com.pair.global.security;
 import com.pair.global.error.ForbiddenException;
 import com.pair.global.error.UnauthorizedException;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
 
@@ -14,6 +13,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.HandlerMapping;
 
 import com.pair.domain.attempt.entity.Attempt;
+import com.pair.domain.attempt.exception.AttemptNotFoundException;
 import com.pair.domain.attempt.repository.AttemptRepository;
 import com.pair.domain.exam.service.LiveAttemptAccessService;
 
@@ -88,9 +88,9 @@ public class AttemptOwnerInterceptor implements HandlerInterceptor {
 
     private Attempt find(String id) {
         try {
-            return records.findById(Long.parseLong(id)).filter(r -> !r.isDeleted()).orElseThrow(() -> new NoSuchElementException("없는 응시입니다: " + id));
+            return records.findById(Long.parseLong(id)).filter(r -> !r.isDeleted()).orElseThrow(() -> new AttemptNotFoundException("없는 응시입니다: " + id));
         } catch (NumberFormatException e) {
-            throw new NoSuchElementException("없는 응시입니다: " + id);
+            throw new AttemptNotFoundException("없는 응시입니다: " + id);
         }
     }
 }

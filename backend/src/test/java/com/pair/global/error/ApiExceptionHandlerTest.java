@@ -48,6 +48,11 @@ class ApiExceptionHandlerTest {
             throw new IllegalStateException("docker 를 실행하지 못했습니다 (/usr/bin/docker): Cannot run program", new java.io.IOException("x"));
         }
 
+        @GetMapping("/missing")
+        void missing() {
+            throw new java.util.NoSuchElementException("없는 응시입니다: 7");
+        }
+
         @GetMapping("/library")
         void library() {
             java.util.UUID.fromString("not-a-uuid");
@@ -188,21 +193,15 @@ class ApiExceptionHandlerTest {
     }
 
     @Test
-    @DisplayName("400: 우리 코드가 사용자에게 쓴 문구는 그대로")
-    void badRequestKeepsUserMessage() throws Exception {
-        mvc.perform(get("/closed")).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("응시가 끝났습니다."))
-                .andExpect(jsonPath("$.errorId").doesNotExist());
-    }
-
-    @Test
-    @DisplayName("400: 내부 실패를 감싼 메시지(docker 경로 등)와 라이브러리 메시지는 숨기고 오류 번호만")
-    void badRequestHidesInternalMessages() throws Exception {
-        for (String path : new String[] {"/docker", "/library"}) {
-            var body = mvc.perform(get(path)).andExpect(status().isBadRequest())
+    @DisplayName("JDK 예외(IllegalState·IllegalArgument·NoSuchElement)는 내부 버그라서 500, 메시지는 숨기고 오류 번호만")
+    void jdkExceptionsAreInternalErrors() throws Exception {
+        for (String path : new String[] {"/closed", "/docker", "/library", "/missing"}) {
+            var body = mvc.perform(get(path)).andExpect(status().isInternalServerError())
                     .andExpect(jsonPath("$.errorId").isString())
+                    .andExpect(jsonPath("$.code").doesNotExist())
                     .andReturn().getResponse().getContentAsString();
-            assertThat(body).contains("요청을 처리하지 못했습니다").doesNotContain("docker", "/usr/bin", "UUID", "not-a-uuid");
+            assertThat(body).contains("서버 오류가 발생했습니다")
+                    .doesNotContain("응시가 끝났습니다", "docker", "/usr/bin", "UUID", "not-a-uuid", "없는 응시");
         }
     }
 
@@ -228,12 +227,12 @@ class ApiExceptionHandlerTest {
     }
 
     @Test
-    @DisplayName("채팅 스트림 오류: 따로 처리하는 오류는 메시지를 그대로, 처리하지 못한 오류는 숨긴다")
+    @DisplayName("채팅 스트림 오류: 업무 예외는 메시지와 code, 처리하지 못한 오류(JDK 예외 포함)는 숨긴다")
     void streamErrorKeepsKnownMessagesOnly() {
-        assertThat(ApiExceptionHandler.streamError(new IllegalStateException("응시가 끝났습니다.")))
-                .containsEntry("message", "응시가 끝났습니다.").doesNotContainKey("errorId");
         assertThat(ApiExceptionHandler.streamError(new ForbiddenException("권한이 없습니다.")))
-                .containsEntry("message", "권한이 없습니다.");
+                .containsEntry("message", "권한이 없습니다.").containsEntry("code", "FORBIDDEN").doesNotContainKey("errorId");
+        assertThat(ApiExceptionHandler.streamError(new IllegalStateException("응시가 끝났습니다.")))
+                .doesNotContainEntry("message", "응시가 끝났습니다.").containsKey("errorId");
 
         var hidden = ApiExceptionHandler.streamError(new RuntimeException("connect to 10.0.0.5:8181 refused"));
         assertThat(hidden.get("message")).contains("서버 오류가 발생했습니다").doesNotContain("10.0.0.5");

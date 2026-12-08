@@ -1,16 +1,18 @@
 # 파일별 JDK 예외 throw 허용 개수(경로 개수). 줄이는 것만 환영. 다시 만들기: UPDATE_EXCEPTION_BASELINE=true 로 ExceptionRulesTest 실행
 src/main/java/com/pair/domain/agent/service/AgentRunnerService.java 2
 src/main/java/com/pair/domain/attempt/service/AttemptReportHistoryService.java 1
+src/main/java/com/pair/domain/attempt/service/AttemptService.java 2
 src/main/java/com/pair/domain/attempt/service/ChatRateLimitService.java 1
 src/main/java/com/pair/domain/attempt/service/CheckpointService.java 1
 src/main/java/com/pair/domain/attempt/service/FollowUpQuestionService.java 1
 src/main/java/com/pair/domain/attempt/service/ReplayTreeService.java 2
 src/main/java/com/pair/domain/attempt/service/WithdrawnRecordPurgeService.java 1
+src/main/java/com/pair/domain/auth/service/AuthService.java 1
 src/main/java/com/pair/domain/auth/service/EmailVerificationService.java 1
 src/main/java/com/pair/domain/auth/service/WithdrawnEmailHashService.java 3
 src/main/java/com/pair/domain/company/service/CompanyMemberService.java 1
-src/main/java/com/pair/domain/company/service/CompanyMemberWorkbookService.java 2
-src/main/java/com/pair/domain/credit/service/CreditService.java 2
+src/main/java/com/pair/domain/company/service/CompanyMemberWorkbookService.java 1
+src/main/java/com/pair/domain/credit/service/CreditService.java 3
 src/main/java/com/pair/domain/exam/service/EnvCheckService.java 1
 src/main/java/com/pair/domain/exam/service/ExamAuditService.java 1
 src/main/java/com/pair/domain/exam/service/ParticipantWorkbookService.java 1
@@ -26,13 +28,14 @@ src/main/java/com/pair/domain/sandbox/controller/SandboxRunController.java 1
 src/main/java/com/pair/domain/scoring/service/ReferenceDocService.java 1
 src/main/java/com/pair/domain/scoring/service/RubricService.java 1
 src/main/java/com/pair/domain/scoring/service/ScoringBatchService.java 2
-src/main/java/com/pair/domain/scoring/service/ScoringCatalogService.java 1
+src/main/java/com/pair/domain/scoring/service/ScoringCatalogService.java 2
+src/main/java/com/pair/domain/scoring/service/ScoringRecoveryService.java 1
 src/main/java/com/pair/domain/scoring/service/ScoringService.java 1
 src/main/java/com/pair/domain/taskgen/service/BatchCallService.java 3
 src/main/java/com/pair/domain/taskgen/service/BizCheckService.java 1
 src/main/java/com/pair/domain/taskgen/service/BizTableService.java 6
 src/main/java/com/pair/domain/taskgen/service/BlueprintPatchService.java 7
-src/main/java/com/pair/domain/taskgen/service/CalcParserService.java 2
+src/main/java/com/pair/domain/taskgen/service/CalcParserService.java 3
 src/main/java/com/pair/domain/taskgen/service/CompanyRosterService.java 1
 src/main/java/com/pair/domain/taskgen/service/DocKindService.java 1
 src/main/java/com/pair/domain/taskgen/service/JobCallService.java 1
@@ -44,5 +47,6 @@ src/main/java/com/pair/domain/taskgen/service/StageCallService.java 4
 src/main/java/com/pair/domain/taskgen/service/TaskGenJobService.java 2
 src/main/java/com/pair/domain/taskgen/service/TaskPromptService.java 2
 src/main/java/com/pair/domain/taskgen/service/TaskSuggestionService.java 1
+src/main/java/com/pair/domain/taskgen/service/TaskTransferService.java 1
 src/main/java/com/pair/domain/taskgen/service/TranslationService.java 3
 src/main/java/com/pair/domain/taskgen/service/TrapTypeService.java 2

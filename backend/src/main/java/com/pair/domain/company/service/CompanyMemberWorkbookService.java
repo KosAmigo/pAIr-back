@@ -18,6 +18,7 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 import com.pair.domain.company.dto.InquiryMemberInputDto;
 import com.pair.domain.company.exception.MemberRosterException;
+import com.pair.infra.xlsx.XlsxFormatException;
 import com.pair.infra.xlsx.XlsxRosterService;
 import com.pair.infra.xlsx.XlsxStyleService;
 import com.pair.global.security.CurrentUser;
@@ -160,8 +161,7 @@ public final class CompanyMemberWorkbookService {
     public static List<InquiryMemberInputDto> read(byte[] bytes) {
         try {
             return parse(bytes);
-        } catch (IllegalArgumentException e) {
-            // XlsxRosterService 는 읽기 오류를 IllegalArgumentException 으로 올리고 다른 예외는 "읽지 못했습니다"로 덮으므로, 여기서 업무 예외로 바꾼다
+        } catch (XlsxFormatException e) {
             throw new MemberRosterException(e.getMessage());
         }
     }
@@ -187,7 +187,7 @@ public final class CompanyMemberWorkbookService {
                         parsed = null;
                     }
                     if (parsed != CurrentUser.Role.MANAGER && parsed != CurrentUser.Role.PROCTOR) {
-                        throw new IllegalArgumentException("엑셀 %d번째 행의 역할은 MANAGER 또는 PROCTOR여야 합니다.".formatted(row));
+                        throw new MemberRosterException("엑셀 %d번째 행의 역할은 MANAGER 또는 PROCTOR여야 합니다.".formatted(row));
                     }
                     return new InquiryMemberInputDto(v.get(0), v.get(1), parsed);
                 });

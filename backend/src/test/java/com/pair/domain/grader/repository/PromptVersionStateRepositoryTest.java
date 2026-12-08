@@ -13,7 +13,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import com.pair.domain.grader.exception.PromptVersionNotFoundException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -102,7 +102,7 @@ class PromptVersionStateRepositoryTest {
         assertThat(store.list()).contains(base, child);
         assertThat(ids.indexOf(base.id())).isLessThan(ids.indexOf(child.id()));
 
-        assertThatThrownBy(() -> store.get("없는-버전")).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> store.get("없는-버전")).isInstanceOf(PromptVersionNotFoundException.class);
         assertThatThrownBy(() -> store.create(draft("  ", null, null))).isInstanceOf(com.pair.global.error.BadRequestException.class);
     }
 
@@ -117,7 +117,7 @@ class PromptVersionStateRepositoryTest {
         assertThat(store.activeId()).isEqualTo(b.id());
         assertThat(store.active().id()).isEqualTo(b.id());
         assertThat(versions.findByActiveTrue()).hasSize(1);
-        assertThatThrownBy(() -> store.setActive("없는-버전")).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> store.setActive("없는-버전")).isInstanceOf(PromptVersionNotFoundException.class);
         assertThat(store.activeId()).isEqualTo(b.id());
     }
 

@@ -3,6 +3,7 @@ package com.pair.infra.xlsx;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import com.pair.global.error.BusinessException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
@@ -88,7 +89,7 @@ public final class XlsxRosterService {
                 cell.append(c);
             }
         }
-        if (quoted && !lenient) throw new IllegalArgumentException("CSV 따옴표가 닫히지 않았습니다.");
+        if (quoted && !lenient) throw new XlsxFormatException("CSV 따옴표가 닫히지 않았습니다.");
         if (!cell.isEmpty() || !row.isEmpty()) {
             row.add(cell.toString());
             out.add(row);
@@ -151,7 +152,7 @@ public final class XlsxRosterService {
                     cols = found;
                 }
             }
-            if (headerRow < 0) throw new IllegalArgumentException(missingHeaderMessage);
+            if (headerRow < 0) throw new XlsxFormatException(missingHeaderMessage);
 
             List<T> rows = new ArrayList<>();
             for (int i = headerRow + 1; i <= sheet.getLastRowNum(); i++) {
@@ -166,14 +167,14 @@ public final class XlsxRosterService {
                 }
                 if (allEmpty) continue;
                 if (sampleEmail.equalsIgnoreCase(values.get(emailIndex))) continue; // 지우지 않은 예시 행
-                if (maxRows > 0 && rows.size() >= maxRows) throw new IllegalArgumentException(tooManyMessage);
+                if (maxRows > 0 && rows.size() >= maxRows) throw new XlsxFormatException(tooManyMessage);
                 rows.add(mapper.map(i + 1, values));
             }
             return rows;
-        } catch (IllegalArgumentException e) {
+        } catch (BusinessException e) {
             throw e;
         } catch (IOException | RuntimeException e) {
-            throw new IllegalArgumentException("엑셀 파일을 읽지 못했습니다. 양식을 내려받아 써 주세요.");
+            throw new XlsxFormatException("엑셀 파일을 읽지 못했습니다. 양식을 내려받아 써 주세요.");
         }
     }
 

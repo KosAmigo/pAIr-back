@@ -2,7 +2,6 @@ package com.pair.global.error;
 
 import java.lang.reflect.Method;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.UUID;
 
 import lombok.extern.slf4j.Slf4j;
@@ -45,31 +44,6 @@ public class ApiExceptionHandler {
         var res = ResponseEntity.status(e.status()).contentType(MediaType.APPLICATION_JSON);
         if (e.retryAfterSeconds() != null) res.header(org.springframework.http.HttpHeaders.RETRY_AFTER, String.valueOf(e.retryAfterSeconds()));
         return res.body(Map.of("message", e.getMessage(), "code", e.code()));
-    }
-
-    @ExceptionHandler(NoSuchElementException.class)
-    ResponseEntity<Map<String, String>> notFound(NoSuchElementException e) {
-        return body(HttpStatus.NOT_FOUND, e.getMessage());
-    }
-
-    @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})
-    ResponseEntity<Map<String, String>> bad(RuntimeException e) {
-        return json(HttpStatus.BAD_REQUEST, badBody(e));
-    }
-
-    /** 우리 코드가 사용자에게 보이려고 쓴 문구면 그대로, 아니면(라이브러리 오류, 내부 실패를 감싼 것) 일반 문구와 오류 번호 */
-    private static Map<String, String> badBody(RuntimeException e) {
-        if (writtenForUser(e)) return Map.of("message", e.getMessage());
-        return hidden("요청을 처리하지 못했습니다.", e);
-    }
-
-    /**
-     * 사용자에게 보일 문구로 직접 쓴 예외인가. 라이브러리가 던진 것(첫 줄이 com.pair 밖, 영어 기술 메시지)과
-     * 다른 오류를 감싼 것(JSON·파일·docker 실패 등 내부 사정, 원인 메시지가 붙기도 한다)은 아니다.
-     */
-    static boolean writtenForUser(Throwable e) {
-        StackTraceElement[] st = e.getStackTrace();
-        return e.getMessage() != null && e.getCause() == null && st.length > 0 && st[0].getClassName().startsWith("com.pair.");
     }
 
     /** {@code @Valid} 요청 검증 실패, 잘못된 JSON·enum 값, 필수 파라미터 누락 */
@@ -129,6 +103,7 @@ public class ApiExceptionHandler {
         return body(HttpStatus.SERVICE_UNAVAILABLE, "이메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.");
     }
 
+    /** 위에서 처리하지 않은 모든 오류. JDK 예외(IllegalArgument·IllegalState·NoSuchElement 포함)는 내부 버그라서 여기로 온다 */
     @ExceptionHandler(Exception.class)
     ResponseEntity<Map<String, String>> other(Exception e) {
         return json(HttpStatus.INTERNAL_SERVER_ERROR, unexpected(e));
@@ -136,12 +111,12 @@ public class ApiExceptionHandler {
 
     /**
      * 이 핸들러를 거치지 않는 응답(채팅 스트림의 error 이벤트)에 실을 오류 본문.
-     * 여기서 따로 처리하는 오류는 메시지를 그대로, 처리하지 못한 오류는 500 과 같이 일반 문구와 오류 번호만 준다.
+     * 업무 오류는 메시지와 code, 여기서 따로 처리하는 오류는 메시지를 그대로, 처리하지 못한 오류(JDK 예외 포함)는 500 과 같이 일반 문구와 오류 번호만 준다.
      */
     public static Map<String, String> streamError(Exception e) {
+        if (e instanceof BusinessException b) return Map.of("message", b.getMessage(), "code", b.code());
         if (FALLBACK.equals(HANDLERS.resolveMethod(e))) return unexpected(e);
         if (e instanceof AiUnavailableException ai) return aiBody(ai);
-        if (e instanceof IllegalArgumentException || e instanceof IllegalStateException) return badBody((RuntimeException) e);
         return Map.of("message", e.getMessage() == null ? "요청을 처리하지 못했습니다." : e.getMessage());
     }
 

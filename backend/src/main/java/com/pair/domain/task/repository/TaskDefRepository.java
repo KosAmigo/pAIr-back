@@ -17,7 +17,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import com.pair.domain.task.exception.TaskNotFoundException;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
@@ -173,7 +173,7 @@ public class TaskDefRepository {
 
     private Task find(String id) {
         return records.findByCode(id).filter(TaskDefRepository::hasContent)
-                .orElseThrow(() -> new NoSuchElementException("없는 과제입니다: " + id));
+                .orElseThrow(() -> new TaskNotFoundException(id));
     }
 
     /** 복사본이 아니고 settings 까지 채워진 행만 내용이 있는 과제로 본다 */
