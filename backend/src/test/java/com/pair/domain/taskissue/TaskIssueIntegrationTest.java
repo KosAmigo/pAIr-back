@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.UUID;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +37,11 @@ class TaskIssueIntegrationTest extends BearerIntegrationTest {
     void setUp() {
         TestTasks.seed(tasks);
         member = AuthTestSupport.signup(auth, mail, "건의 회원", UUID.randomUUID() + "@example.com");
+    }
+
+    @AfterEach
+    void cleanUp() {
+        jdbc.update("delete from task_issue_reports where user_id = ?", member.user().id());
     }
 
     @Test
@@ -89,5 +95,132 @@ class TaskIssueIntegrationTest extends BearerIntegrationTest {
             jdbc.update("delete from task_issue_reports where task_id = 9301");
             tasks.findByCode(variant).ifPresent(tasks::delete);
         }
+    }
+
+    private String body(String taskId, String category, String message) {
+        return "{\"taskId\":\"%s\",\"category\":\"%s\",\"message\":\"%s\"}".formatted(taskId, category, message);
+    }
+
+    private int submitIssue(String category, String message) throws Exception {
+        MvcResult r = mvc.perform(post("/api/task-issues").header("Authorization", "Bearer " + member.token())
+                        .contentType(MediaType.APPLICATION_JSON).content(body(TestTasks.SELF_DEV, category, message)))
+                .andExpect(status().isOk()).andReturn();
+        return JsonPath.read(r.getResponse().getContentAsString(), "$.id");
+    }
+
+    private void makeAdmin() {
+        jdbc.update("update users set role = 'ADMIN' where user_id = ?", member.user().id());
+    }
+
+    private int totalOf(String... params) throws Exception {
+        var req = get("/api/admin/task-issues").header("Authorization", "Bearer " + member.token());
+        for (int i = 0; i < params.length; i += 2) req.param(params[i], params[i + 1]);
+        MvcResult r = mvc.perform(req).andExpect(status().isOk()).andReturn();
+        return ((Number) JsonPath.read(r.getResponse().getContentAsString(), "$.totalElements")).intValue();
+    }
+
+    @Test
+    void 요청_검증에_실패하면_400이다() throws Exception {
+        String auth = "Bearer " + member.token();
+        String[] bad = {
+                body(TestTasks.SELF_DEV, "QUESTION_ERROR", ""),
+                body(TestTasks.SELF_DEV, "QUESTION_ERROR", "짧음"),
+                body(TestTasks.SELF_DEV, "QUESTION_ERROR", "가".repeat(2001)),
+                body(TestTasks.SELF_DEV, "NO_SUCH_CATEGORY", "내용이 충분히 깁니다."),
+                body("", "QUESTION_ERROR", "내용이 충분히 깁니다."),
+        };
+        for (String content : bad) {
+            mvc.perform(post("/api/task-issues").header("Authorization", auth)
+                            .contentType(MediaType.APPLICATION_JSON).content(content))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    void 없는_과제_코드로_건의하면_404이다() throws Exception {
+        mvc.perform(post("/api/task-issues").header("Authorization", "Bearer " + member.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("no-such-task", "OTHER", "존재하지 않는 과제입니다.")))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void 로그인하지_않으면_401이고_일반_회원은_관리자_API가_403이다() throws Exception {
+        mvc.perform(post("/api/task-issues").contentType(MediaType.APPLICATION_JSON)
+                        .content(body(TestTasks.SELF_DEV, "OTHER", "로그인 없이 보냅니다.")))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/admin/task-issues")).andExpect(status().isUnauthorized());
+
+        int id = submitIssue("OTHER", "일반 회원이 낸 건의입니다.");
+        mvc.perform(patch("/api/admin/task-issues/{id}/status", id)
+                        .header("Authorization", "Bearer " + member.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"RESOLVED\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void 관리자_목록은_분류와_상태로_거르고_내_건의만_센다() throws Exception {
+        makeAdmin();
+        int allBefore = totalOf("taskId", TestTasks.SELF_DEV);
+        int diffBefore = totalOf("taskId", TestTasks.SELF_DEV, "category", "DIFFICULTY");
+        int closedBefore = totalOf("taskId", TestTasks.SELF_DEV, "category", "DIFFICULTY", "status", "CLOSED");
+        jdbc.update("update users set role = 'USER' where user_id = ?", member.user().id());
+
+        int first = submitIssue("DIFFICULTY", "너무 어렵습니다 첫째.");
+        submitIssue("DIFFICULTY", "너무 어렵습니다 둘째.");
+        submitIssue("OTHER", "기타 의견입니다.");
+        makeAdmin();
+        mvc.perform(patch("/api/admin/task-issues/{id}/status", first)
+                        .header("Authorization", "Bearer " + member.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"CLOSED\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CLOSED"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(allBefore + 3, totalOf("taskId", TestTasks.SELF_DEV));
+        org.junit.jupiter.api.Assertions.assertEquals(diffBefore + 2, totalOf("taskId", TestTasks.SELF_DEV, "category", "DIFFICULTY"));
+        org.junit.jupiter.api.Assertions.assertEquals(closedBefore + 1,
+                totalOf("taskId", TestTasks.SELF_DEV, "category", "DIFFICULTY", "status", "CLOSED"));
+    }
+
+    @Test
+    void 관리자_목록은_페이지로_나뉘고_최신순이며_없는_과제_코드는_빈_목록이다() throws Exception {
+        submitIssue("OTHER", "페이지 테스트 첫째.");
+        submitIssue("OTHER", "페이지 테스트 둘째.");
+        makeAdmin();
+        int total = totalOf("taskId", TestTasks.SELF_DEV);
+
+        mvc.perform(get("/api/admin/task-issues").header("Authorization", "Bearer " + member.token())
+                        .param("taskId", TestTasks.SELF_DEV).param("size", "1").param("page", "0"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].message").value("페이지 테스트 둘째."))
+                .andExpect(jsonPath("$.size").value(1))
+                .andExpect(jsonPath("$.totalElements").value(total))
+                .andExpect(jsonPath("$.totalPages").value(total));
+
+        mvc.perform(get("/api/admin/task-issues").header("Authorization", "Bearer " + member.token())
+                        .param("taskId", "no-such-task"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(0))
+                .andExpect(jsonPath("$.items.length()").value(0));
+
+        mvc.perform(get("/api/admin/task-issues").header("Authorization", "Bearer " + member.token()).param("size", "101"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/admin/task-issues").header("Authorization", "Bearer " + member.token()).param("page", "-1"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void 없는_건의_id의_상태를_바꾸거나_잘못된_상태를_보내면_실패한다() throws Exception {
+        int id = submitIssue("OTHER", "상태 검증용 건의입니다.");
+        makeAdmin();
+        mvc.perform(patch("/api/admin/task-issues/{id}/status", 987654321L)
+                        .header("Authorization", "Bearer " + member.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"RESOLVED\"}"))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(patch("/api/admin/task-issues/{id}/status", id)
+                        .header("Authorization", "Bearer " + member.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"BOGUS\"}"))
+                .andExpect(status().isBadRequest());
     }
 }
