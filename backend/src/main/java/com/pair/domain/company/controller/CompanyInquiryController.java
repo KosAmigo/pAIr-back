@@ -1,6 +1,7 @@
 package com.pair.domain.company.controller;
 
 import com.pair.domain.company.dto.InquiryResponse;
+import com.pair.domain.company.exception.MemberRosterException;
 import com.pair.domain.company.service.CompanyInquiryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -64,7 +65,7 @@ public class CompanyInquiryController {
             return ResponseEntity.status(201).body(inquiries.submit(companyName, businessNo, contactName, contactEmail,
                     message, privacyVersion, membersFile.getBytes()));
         } catch (java.io.IOException e) {
-            throw new IllegalArgumentException("회원 명단 파일을 읽지 못했습니다.");
+            throw new MemberRosterException("회원 명단 파일을 읽지 못했습니다.");
         }
     }
 }

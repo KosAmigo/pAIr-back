@@ -2,6 +2,7 @@ package com.pair.domain.company.entity;
 
 import java.time.Instant;
 
+import com.pair.global.error.BadRequestException;
 import com.pair.global.security.CurrentUser;
 
 import jakarta.persistence.Column;
@@ -78,7 +79,7 @@ public class CompanyInvite {
     }
 
     public void accept(Long userId, Instant now) {
-        if (acceptedAt != null) throw new IllegalStateException("이미 사용된 초대입니다.");
+        if (acceptedAt != null) throw new BadRequestException("이미 사용된 초대입니다.");
         acceptedUserId = userId;
         acceptedAt = now;
     }

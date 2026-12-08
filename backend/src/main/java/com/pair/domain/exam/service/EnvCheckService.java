@@ -7,7 +7,9 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import com.pair.domain.exam.exception.ExamParticipantNotFoundException;
+import com.pair.domain.exam.exception.ExamSessionStateException;
+import com.pair.global.error.BadRequestException;
 import java.util.Set;
 
 import lombok.RequiredArgsConstructor;
@@ -52,9 +54,9 @@ public class EnvCheckService {
         Instant now = clock.instant();
         ExamParticipant p = participants.requireByInviteToken(token);
         ExamSession s = p.getSession();
-        if (!s.isProctoring()) throw new IllegalStateException("감독을 쓰지 않는 회차입니다.");
-        if (s.getCanceledAt() != null) throw new IllegalStateException("취소된 회차입니다.");
-        if (now.isAfter(s.getEndsAt())) throw new IllegalStateException("끝난 시험의 점검 상태는 받지 않습니다.");
+        if (!s.isProctoring()) throw new ExamSessionStateException("감독을 쓰지 않는 회차입니다.");
+        if (s.getCanceledAt() != null) throw new ExamSessionStateException("취소된 회차입니다.");
+        if (now.isAfter(s.getEndsAt())) throw new ExamSessionStateException("끝난 시험의 점검 상태는 받지 않습니다.");
         String text = write(result);
         progress.findById(p.getId()).ifPresentOrElse(
                 existing -> existing.update(text, now),
@@ -66,7 +68,7 @@ public class EnvCheckService {
     public EnvCheckResponse view(Long sessionId, Long participantId) {
         ExamParticipant p = participants.findById(participantId)
                 .filter(x -> x.getSession().getId().equals(sessionId))
-                .orElseThrow(() -> new NoSuchElementException("없는 대상자입니다."));
+                .orElseThrow(ExamParticipantNotFoundException::new);
         var live = progress.findById(p.getId());
         var saved = consents.findById(p.getId());
         if (live.isEmpty() && saved.isEmpty()) return null;
@@ -120,10 +122,10 @@ public class EnvCheckService {
     private String write(JsonNode result) {
         try {
             String text = json.writeValueAsString(result);
-            if (text.length() > MAX_CHARS) throw new IllegalArgumentException("환경 점검 상태가 너무 깁니다.");
+            if (text.length() > MAX_CHARS) throw new BadRequestException("환경 점검 상태가 너무 깁니다.");
             return text;
         } catch (JsonProcessingException e) {
-            throw new IllegalArgumentException("환경 점검 상태를 읽지 못했습니다.");
+            throw new BadRequestException("환경 점검 상태를 읽지 못했습니다.");
         }
     }
 

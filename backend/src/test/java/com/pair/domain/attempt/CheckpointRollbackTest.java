@@ -13,6 +13,9 @@ import com.pair.domain.attempt.service.ReplayTreeService;
 import com.pair.domain.attempt.service.RollbackService;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import com.pair.domain.attempt.exception.AttemptNotFoundException;
+import com.pair.domain.attempt.exception.CheckpointNotFoundException;
+import com.pair.global.error.BadRequestException;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -22,7 +25,6 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -159,7 +161,7 @@ class CheckpointRollbackTest {
         Long other = accounts.save(new AuthAccount(UUID.randomUUID() + "@pair.test", "다른 사람", "x")).getId();
         Long cp1 = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).getFirst().getId();
 
-        assertThatThrownBy(() -> rollbacks.rollback(other, cp1)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> rollbacks.rollback(other, cp1)).isInstanceOf(CheckpointNotFoundException.class);
     }
 
     @Test
@@ -199,8 +201,8 @@ class CheckpointRollbackTest {
         Long cp1 = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).getFirst().getId();
         Long other = accounts.save(new AuthAccount(UUID.randomUUID() + "@pair.test", "다른 사람", "x")).getId();
 
-        assertThatThrownBy(() -> checkpoints.rename(userId, cp1, "가".repeat(101))).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> checkpoints.rename(other, cp1, "내 것")).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> checkpoints.rename(userId, cp1, "가".repeat(101))).isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> checkpoints.rename(other, cp1, "내 것")).isInstanceOf(CheckpointNotFoundException.class);
         assertThat(checkpoints.list(id).getFirst().label()).isNull();
     }
 
@@ -236,7 +238,7 @@ class CheckpointRollbackTest {
     @Test
     void 남의_복기_트리는_볼_수_없다() {
         Long other = accounts.save(new AuthAccount(UUID.randomUUID() + "@pair.test", "다른 사람", "x")).getId();
-        assertThatThrownBy(() -> replayTree.tree(other, id)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> replayTree.tree(other, id)).isInstanceOf(AttemptNotFoundException.class);
     }
 
     @Test

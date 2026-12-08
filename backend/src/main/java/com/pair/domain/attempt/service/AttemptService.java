@@ -3,7 +3,12 @@ package com.pair.domain.attempt.service;
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.dto.ChatTurnStateDto;
 import com.pair.domain.attempt.entity.Attempt;
+import com.pair.domain.attempt.exception.AttemptNotFoundException;
+import com.pair.domain.attempt.exception.AttemptStateException;
+import com.pair.domain.attempt.exception.ChatTurnLimitException;
+import com.pair.domain.attempt.exception.FileNotEditableException;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
+import com.pair.global.error.BadRequestException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -71,11 +76,11 @@ public class AttemptService {
     @Transactional
     public AttemptStateDto startSelf(String taskCode, Long userId) {
         Task t = catalog.require(taskCode);
-        if (t.getUsage() != Task.Usage.SELF) throw new IllegalArgumentException("자가진단 과제가 아닙니다: " + taskCode);
+        if (t.getUsage() != Task.Usage.SELF) throw new BadRequestException("자가진단 과제가 아닙니다: " + taskCode);
         // 다른 언어판은 기준 과제도 공개 중이어야 한다
         if (t.getStatus() != Task.Status.OPEN
                 || t.getBaseTaskId() != null && catalog.require(t.getBaseTaskId()).getStatus() != Task.Status.OPEN) {
-            throw new IllegalStateException("지금은 응시할 수 없는 과제입니다.");
+            throw new BadRequestException("TASK_NOT_OPEN", "지금은 응시할 수 없는 과제입니다.");
         }
         credits.checkAttempt(userId);
         Instant now = Instant.now();
@@ -119,15 +124,15 @@ public class AttemptService {
         lock.lock();
         try {
             AttemptStateDto a = store.load(id);
-            if (!isLive(id)) throw new IllegalArgumentException("자가진단은 시작할 때 고른 언어로 풉니다.");
+            if (!isLive(id)) throw new BadRequestException("자가진단은 시작할 때 고른 언어로 풉니다.");
             if (a.status() != AttemptStateDto.Status.SOLVING) {
                 throw new com.pair.global.error.ConflictException("이미 제출한 응시는 언어를 바꿀 수 없습니다.");
             }
-            if (!tasks.get(a.taskId()).isDev()) throw new IllegalArgumentException("개발 과제만 언어를 바꿀 수 있습니다.");
+            if (!tasks.get(a.taskId()).isDev()) throw new BadRequestException("개발 과제만 언어를 바꿀 수 있습니다.");
             String target = language == null ? "" : language.toLowerCase(java.util.Locale.ROOT);
             if (target.equals(language(a))) return a;
-            if (!languages(a).contains(target)) throw new IllegalArgumentException("이 과제에서 고를 수 없는 언어입니다: " + language);
-            Attempt r = registry.find(id).orElseThrow(() -> new java.util.NoSuchElementException("없는 응시입니다: " + id));
+            if (!languages(a).contains(target)) throw new BadRequestException("이 과제에서 고를 수 없는 언어입니다: " + language);
+            Attempt r = registry.find(id).orElseThrow(() -> new AttemptNotFoundException("없는 응시입니다: " + id));
             String code = catalog.definitionCode(catalog.require(r.getTaskId()), target);
             transactions.executeWithoutResult(s -> {
                 store.replaceWorkspace(id, target, tasks.visibleFiles(code));
@@ -168,7 +173,7 @@ public class AttemptService {
         Map<String, String> original = tasks.visibleFiles(a.taskId());
         Map<String, String> sources = runSources(id, original, selected);
         if (selected != null && OutputCases.isOutputTask(original.keySet()) && sources.keySet().stream().noneMatch(OutputCases::isInput)) {
-            throw new IllegalArgumentException("실행할 사례가 없습니다. 비어 있지 않은 사례를 골라 주세요.");
+            throw new BadRequestException("실행할 사례가 없습니다. 비어 있지 않은 사례를 골라 주세요.");
         }
         checkRunRate(id);
         CodeRunner.RunResult r = runner.run(sources);
@@ -354,9 +359,9 @@ public class AttemptService {
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
         int limit = props.assistant().maxInputChars();
         if (limit > 0 && message.length() > limit) {
-            throw new IllegalArgumentException("질문은 " + limit + "자 이하로 입력하세요. (현재 " + message.length() + "자)");
+            throw new BadRequestException("질문은 " + limit + "자 이하로 입력하세요. (현재 " + message.length() + "자)");
         }
-        Attempt record = registry.find(id).orElseThrow(() -> new java.util.NoSuchElementException("없는 응시입니다: " + id));
+        Attempt record = registry.find(id).orElseThrow(() -> new AttemptNotFoundException("없는 응시입니다: " + id));
         // 첨부는 AI 를 부르기 전에 검증하고 글자를 읽는다. 틀리면 AI 도 크레딧도 건드리지 않는다
         Map<String, String> filesAtAsk = store.readFiles(id);
         AiLimitsDto limits = tasks.get(a.taskId()).aiLimits();
@@ -365,7 +370,7 @@ public class AttemptService {
         List<ChatTurnStateDto> history = store.turns(id);
         int maxTurns = limits == null ? props.assistant().maxTurns() : limits.turns();
         if (history.size() / 2 >= maxTurns) {
-            throw new IllegalStateException("응시당 AI 질문 한도(" + maxTurns + "회)에 도달했습니다.");
+            throw new ChatTurnLimitException(maxTurns);
         }
         ChatAttachmentService.Built built = attachments.build(record.getId(), history, message, resolved);
         List<Message> msgs = built.messages();
@@ -461,12 +466,12 @@ public class AttemptService {
     private EditDecision decideEditLocked(String id, int turn, int index, boolean apply) {
         requireStatus(id, AttemptStateDto.Status.SOLVING);
         ChatTurnStateDto t = store.turns(id).stream().filter(x -> x.turn() == turn && "ai".equals(x.role())).findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("AI 답변 #T" + turn + " 이 없습니다."));
+                .orElseThrow(() -> new BadRequestException("AI 답변 #T" + turn + " 이 없습니다."));
         EditProposalService.Proposal p = EditProposalService.parse(t.text()).stream().filter(x -> x.index() == index).findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("수정 제안을 찾을 수 없습니다."));
+                .orElseThrow(() -> new BadRequestException("수정 제안을 찾을 수 없습니다."));
         String key = turn + ":" + index;
         String prev = decisions(store.events(id)).get(key);
-        if ("APPLIED".equals(prev)) throw new IllegalStateException("이미 적용한 제안입니다.");
+        if ("APPLIED".equals(prev)) throw new AttemptStateException("이미 적용한 제안입니다.");
         if (!apply) {
             store.appendEvent(id, "aiEdit", Map.of("turn", turn, "index", index, "path", p.path(), "action", "reject"));
             return new EditDecision("REJECTED", p.path(), null);
@@ -475,11 +480,11 @@ public class AttemptService {
         requireWritable(id, p.path());
         Map<String, String> files = store.readFiles(id);
         if (!files.containsKey(p.path()) && !newFileAllowed(p.path(), languageOf(id))) {
-            throw new IllegalArgumentException("이 위치에는 새 파일을 만들 수 없습니다: " + p.path());
+            throw new FileNotEditableException("이 위치에는 새 파일을 만들 수 없습니다: " + p.path());
         }
         Optional<String> next = EditProposalService.apply(p, files.get(p.path()));
         if (next.isEmpty()) {
-            throw new IllegalStateException("지금 파일에서 바꿀 부분을 찾지 못해 적용할 수 없습니다. 코드 보기로 내용을 확인하고 직접 고쳐 주세요.");
+            throw new AttemptStateException("지금 파일에서 바꿀 부분을 찾지 못해 적용할 수 없습니다. 코드 보기로 내용을 확인하고 직접 고쳐 주세요.");
         }
         if (!files.containsKey(p.path())) store.createWorkspaceFile(id, p.path());
         store.appendEvent(id, "aiEdit", Map.of("turn", turn, "index", index, "path", p.path(), "action", "apply",
@@ -516,7 +521,7 @@ public class AttemptService {
 
     /**
      * 후속 질문을 마치고 채점을 시작한다. 상태 확인과 변경(FOLLOWUP → SCORING)을 DB 에서 한 번에 해서,
-     * 동시에 여러 번 불려도 하나만 답을 저장하고 채점을 맡긴다. 나머지는 IllegalStateException.
+     * 동시에 여러 번 불려도 하나만 답을 저장하고 채점을 맡긴다. 나머지는 AttemptStateException.
      */
     public AttemptStateDto followUps(String id, List<String> answers) {
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.FOLLOWUP);
@@ -526,7 +531,7 @@ public class AttemptService {
                 ? a.withFollowUps(given, Instant.now())
                 : a.withFollowUps(given, tasks.get(a.taskId()).followUps(), null, Instant.now());
         if (!registry.startScoring(id, next.followupsDoneAt())) {
-            throw new IllegalStateException("이미 제출한 후속 질문입니다.");
+            throw new AttemptStateException("이미 제출한 후속 질문입니다.");
         }
         store.save(next);
         store.appendEvent(id, "followups", Map.of("count", next.followUpAnswers().size()));
@@ -556,7 +561,7 @@ public class AttemptService {
     private void requireWritable(String id, String path) {
         boolean flagged = id.chars().allMatch(Character::isDigit) && materials.readOnlyForAttempt(Long.parseLong(id), path);
         if (AttemptStateRepository.readOnlyPath(path) || flagged) {
-            throw new IllegalArgumentException("읽기 전용 파일은 고칠 수 없습니다: " + path);
+            throw new FileNotEditableException("읽기 전용 파일은 고칠 수 없습니다: " + path);
         }
     }
 
@@ -570,7 +575,7 @@ public class AttemptService {
     private AttemptStateDto requireStatus(String id, AttemptStateDto.Status status) {
         AttemptStateDto a = store.load(id);
         if (a.status() != status) {
-            throw new IllegalStateException("지금 단계(" + a.status() + ")에서는 할 수 없는 요청입니다.");
+            throw new AttemptStateException("지금 단계(" + a.status() + ")에서는 할 수 없는 요청입니다.");
         }
         return a;
     }

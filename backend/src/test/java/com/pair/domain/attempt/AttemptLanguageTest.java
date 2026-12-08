@@ -23,6 +23,7 @@ import com.pair.domain.task.repository.TaskQuestionRepository;
 import com.pair.domain.task.repository.TaskRepository;
 import com.pair.domain.task.service.TaskCatalogService;
 import com.pair.global.config.BearerIntegrationTest;
+import com.pair.global.error.BadRequestException;
 import com.pair.global.error.ConflictException;
 import java.time.Instant;
 import java.util.List;
@@ -145,8 +146,8 @@ class AttemptLanguageTest extends BearerIntegrationTest {
     @Test
     void 없는_언어는_400() {
         String liveId = live();
-        assertThatThrownBy(() -> attempts.changeLanguage(liveId, "cpp")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> attempts.changeLanguage(liveId, "ruby")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> attempts.changeLanguage(liveId, "cpp")).isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> attempts.changeLanguage(liveId, "ruby")).isInstanceOf(BadRequestException.class);
     }
 
     @Test
@@ -162,6 +163,6 @@ class AttemptLanguageTest extends BearerIntegrationTest {
         String bizId = String.valueOf(biz.getId());
         store.create(new AttemptStateDto(bizId, TestTasks.SELF_BIZ, "openai", "test", Instant.now(), null, null, null,
                 AttemptStateDto.Status.SOLVING, List.of(), null, null), Map.of("작업.md", "# 기획"));
-        assertThatThrownBy(() -> attempts.changeLanguage(bizId, "python")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> attempts.changeLanguage(bizId, "python")).isInstanceOf(BadRequestException.class);
     }
 }

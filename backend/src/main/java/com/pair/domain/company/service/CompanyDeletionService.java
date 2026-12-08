@@ -3,7 +3,6 @@ package com.pair.domain.company.service;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.NoSuchElementException;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -17,6 +16,7 @@ import com.pair.domain.company.dto.CompanyDeletionResponse;
 import com.pair.domain.company.entity.Company;
 import com.pair.domain.company.entity.CompanyAccountEvent;
 import com.pair.domain.company.entity.CompanyInvite;
+import com.pair.domain.company.exception.CompanyNotFoundException;
 import com.pair.domain.company.repository.CompanyAccountEventRepository;
 import com.pair.domain.company.repository.CompanyInviteRepository;
 import com.pair.domain.company.repository.CompanyRepository;
@@ -52,7 +52,7 @@ public class CompanyDeletionService {
     public CompanyDeletionResponse delete(long companyId, CurrentUser admin) {
         if (!admin.isAdmin()) throw new ForbiddenException("관리자 권한이 필요합니다.");
         Company company = companies.lockById(companyId)
-                .orElseThrow(() -> new NoSuchElementException("회사를 찾을 수 없습니다."));
+                .orElseThrow(CompanyNotFoundException::new);
         if (company.isDeleted()) throw new ConflictException("이미 삭제한 회사입니다.");
         Instant now = clock.instant();
 

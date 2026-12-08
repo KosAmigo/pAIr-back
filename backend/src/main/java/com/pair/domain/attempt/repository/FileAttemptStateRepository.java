@@ -2,6 +2,8 @@ package com.pair.domain.attempt.repository;
 
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.dto.ChatTurnStateDto;
+import com.pair.domain.attempt.exception.AttemptNotFoundException;
+import com.pair.domain.attempt.exception.FileNotEditableException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -12,7 +14,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 
@@ -85,7 +86,7 @@ public class FileAttemptStateRepository implements AttemptStateRepository {
     @Override
     public AttemptStateDto load(String id) {
         Path p = dir(id).resolve("attempt.json");
-        if (!Files.exists(p)) throw new NoSuchElementException("없는 응시입니다: " + id);
+        if (!Files.exists(p)) throw new AttemptNotFoundException("없는 응시입니다: " + id);
         try {
             return json.readValue(p.toFile(), AttemptStateDto.class);
         } catch (IOException | RuntimeException e) {
@@ -113,7 +114,7 @@ public class FileAttemptStateRepository implements AttemptStateRepository {
             Path ws = workspace(id);
             Path target = ws.resolve(rel).normalize();
             if (!target.startsWith(ws) || !Files.exists(target)) {
-                throw new IllegalArgumentException("수정할 수 없는 파일입니다: " + rel);
+                throw new FileNotEditableException("수정할 수 없는 파일입니다: " + rel);
             }
             Files.writeString(target, content, StandardCharsets.UTF_8);
             Path snap = dir(id).resolve("snapshots").resolve(Instant.now().toEpochMilli() + "_" + rel.replace("/", "__"));
@@ -130,7 +131,7 @@ public class FileAttemptStateRepository implements AttemptStateRepository {
         try {
             Path ws = workspace(id);
             Path target = ws.resolve(rel).normalize();
-            if (!target.startsWith(ws) || AttemptStateRepository.notCreatable(rel)) throw new IllegalArgumentException("이 경로에는 파일을 만들 수 없습니다: " + rel);
+            if (!target.startsWith(ws) || AttemptStateRepository.notCreatable(rel)) throw new FileNotEditableException("이 경로에는 파일을 만들 수 없습니다: " + rel);
             if (Files.exists(target)) return;
             Files.createDirectories(target.getParent());
             Files.writeString(target, "", StandardCharsets.UTF_8);

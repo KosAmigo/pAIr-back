@@ -25,6 +25,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.pair.domain.attempt.service.AttemptService;
+import com.pair.global.error.BadRequestException;
 import com.pair.domain.task.entity.TaskFile;
 import com.pair.domain.task.repository.TaskFileRepository;
 import com.pair.domain.task.repository.TaskQuestionRepository;
@@ -133,7 +134,7 @@ class TaskListApiTest extends ExamIntegrationTest {
         addPythonVariant();
         setStatus(TestTasks.SELF_DEV, Task.Status.CLOSED);
         assertThatThrownBy(() -> attempts.startSelf(PYTHON_VARIANT, 1L))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("응시할 수 없는");
+                .isInstanceOf(BadRequestException.class).hasMessageContaining("응시할 수 없는");
     }
 
     private void setStatus(String code, Task.Status status) {

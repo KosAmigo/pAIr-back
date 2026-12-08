@@ -4,7 +4,10 @@ import com.pair.global.config.BearerIntegrationTest;
 
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.auth.dto.AuthResponse;
+import com.pair.domain.attempt.exception.AttemptNotFoundException;
+import com.pair.domain.attempt.exception.AttemptStateException;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
+import com.pair.global.error.BadRequestException;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -14,7 +17,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -117,19 +119,19 @@ class ReplayCompareTest extends BearerIntegrationTest {
     @Test
     void 채점이_끝나지_않았거나_이전_형식이면_비교할_수_없다() {
         String solving = attempts.startSelf(TestTasks.SELF_DEV, owner.user().id()).id();
-        assertThatThrownBy(() -> compare.compare(owner.user().id(), a, solving)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> compare.compare(owner.user().id(), a, solving)).isInstanceOf(AttemptStateException.class);
 
         store.writeReport(b, Map.of("version", 1, "total", 70));
-        assertThatThrownBy(() -> compare.compare(owner.user().id(), a, b)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> compare.compare(owner.user().id(), a, b)).isInstanceOf(AttemptStateException.class);
     }
 
     @Test
     void 남의_응시나_없는_응시는_404로_본다() {
         var other = signup();
         String othersAttempt = attempts.startSelf(TestTasks.SELF_DEV, other.user().id()).id();
-        assertThatThrownBy(() -> compare.compare(owner.user().id(), a, othersAttempt)).isInstanceOf(NoSuchElementException.class);
-        assertThatThrownBy(() -> compare.compare(owner.user().id(), a, "999999")).isInstanceOf(NoSuchElementException.class);
-        assertThatThrownBy(() -> compare.compare(owner.user().id(), a, "abc")).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> compare.compare(owner.user().id(), a, othersAttempt)).isInstanceOf(AttemptNotFoundException.class);
+        assertThatThrownBy(() -> compare.compare(owner.user().id(), a, "999999")).isInstanceOf(AttemptNotFoundException.class);
+        assertThatThrownBy(() -> compare.compare(owner.user().id(), a, "abc")).isInstanceOf(AttemptNotFoundException.class);
     }
 
     @Test
@@ -192,7 +194,7 @@ class ReplayCompareTest extends BearerIntegrationTest {
     @Test
     void 다른_과제의_풀이끼리는_비교할_수_없다() {
         String biz = attempts.startSelf(TestTasks.SELF_BIZ, owner.user().id()).id();
-        assertThatThrownBy(() -> compare.files(owner.user().id(), a, biz)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> compare.files(owner.user().id(), a, biz)).isInstanceOf(BadRequestException.class);
     }
 
     @Test

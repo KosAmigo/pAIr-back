@@ -2,7 +2,7 @@ package com.pair.domain.exam.service;
 
 import java.time.Clock;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import com.pair.global.error.NotFoundException;
 import java.util.Optional;
 
 import lombok.RequiredArgsConstructor;
@@ -40,7 +40,7 @@ public class ViewerAccessService {
         CurrentUser user = found.get();
         try {
             access.requireSession(user, sessionId);
-        } catch (ForbiddenException | NoSuchElementException notAllowed) {
+        } catch (ForbiddenException | NotFoundException notAllowed) {
             return ViewerAccessDto.denied();
         }
         Optional<ExamParticipant> target = participants.findById(participantId).filter(p -> p.getSession().getId().equals(sessionId));

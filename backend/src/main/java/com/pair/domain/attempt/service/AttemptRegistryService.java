@@ -3,13 +3,13 @@ package com.pair.domain.attempt.service;
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.entity.Attempt;
 import com.pair.domain.attempt.entity.Checkpoint;
+import com.pair.domain.attempt.exception.AttemptNotFoundException;
 import com.pair.domain.attempt.repository.CheckpointRepository;
 import com.pair.global.error.ConflictException;
 import com.pair.global.error.ForbiddenException;
 import com.pair.domain.attempt.repository.AttemptRepository;
 import java.time.Instant;
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.Optional;
 
 import lombok.RequiredArgsConstructor;
@@ -33,7 +33,7 @@ public class AttemptRegistryService {
      */
     @Transactional
     public void delete(String attemptId) {
-        Attempt r = find(attemptId).orElseThrow(() -> new NoSuchElementException("없는 응시입니다: " + attemptId));
+        Attempt r = find(attemptId).orElseThrow(() -> new AttemptNotFoundException("없는 응시입니다: " + attemptId));
         if (r.getMode() != Attempt.Mode.SELF) throw new ForbiddenException("실전 시험 응시는 삭제할 수 없습니다.");
         List<Long> checkpointIds = checkpoints.findByAttemptIdIn(List.of(r.getId())).stream().map(Checkpoint::getId).toList();
         if (!checkpointIds.isEmpty()

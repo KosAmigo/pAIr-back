@@ -3,6 +3,7 @@ package com.pair.domain.exam.service;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.pair.global.error.BadRequestException;
 import com.pair.infra.xlsx.XlsxRosterService;
 
 /**
@@ -21,12 +22,12 @@ public final class ParticipantCsvService {
         if (ParticipantWorkbookService.isXlsx(bytes)) return ParticipantWorkbookService.readParticipants(bytes, maxRows);
         String text = XlsxRosterService.decodeCsv(bytes);
         List<List<String>> records = XlsxRosterService.parseCsv(text);
-        if (records.isEmpty()) throw new IllegalArgumentException("CSV 가 비어 있습니다.");
+        if (records.isEmpty()) throw new BadRequestException("CSV 가 비어 있습니다.");
 
         List<String> header = records.getFirst();
         int nameCol = findColumn(header, "이름", "name");
         int emailCol = findColumn(header, "이메일", "email");
-        if (nameCol < 0 || emailCol < 0) throw new IllegalArgumentException("첫 행에 '이름', '이메일' 열이 있어야 합니다. 양식을 내려받아 써 주세요.");
+        if (nameCol < 0 || emailCol < 0) throw new BadRequestException("첫 행에 '이름', '이메일' 열이 있어야 합니다. 양식을 내려받아 써 주세요.");
 
         List<CsvRow> rows = new ArrayList<>();
         for (int i = 1; i < records.size(); i++) {
@@ -34,7 +35,7 @@ public final class ParticipantCsvService {
             String name = cell(r, nameCol);
             String email = cell(r, emailCol);
             if (name.isEmpty() && email.isEmpty()) continue; // 빈 줄
-            if (rows.size() >= maxRows) throw new IllegalArgumentException("한 번에 " + maxRows + "명까지 올릴 수 있습니다.");
+            if (rows.size() >= maxRows) throw new BadRequestException("한 번에 " + maxRows + "명까지 올릴 수 있습니다.");
             rows.add(new CsvRow(i + 1, name, email));
         }
         return rows;

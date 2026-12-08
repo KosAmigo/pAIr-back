@@ -13,10 +13,12 @@ import com.pair.domain.auth.dto.WithdrawalRequest;
 import com.pair.domain.auth.entity.AuthAccount;
 import com.pair.domain.auth.entity.RefreshSession;
 import com.pair.domain.auth.exception.EmailVerificationException;
+import com.pair.domain.auth.exception.PasswordTooLongException;
 import com.pair.domain.auth.repository.AuthAccountRepository;
 import com.pair.domain.auth.repository.RefreshSessionRepository;
 import com.pair.domain.company.entity.Company;
 import com.pair.domain.company.repository.CompanyRepository;
+import com.pair.global.error.BadRequestException;
 import com.pair.global.error.ConflictException;
 import com.pair.global.error.ForbiddenException;
 import com.pair.global.error.UnauthorizedException;
@@ -185,7 +187,7 @@ public class AuthService {
         if (account.isPasswordChangeRequired()) consents.record(account.getId(), request.termsVersion(), request.privacyVersion());
         // 현재 비밀번호는 위에서 확인했으므로 문자열 비교로 충분하다. 메일로 받은 임시 비밀번호를 그대로 쓰면 변경 의무를 피하게 된다
         if (request.newPassword().equals(request.currentPassword())) {
-            throw new IllegalArgumentException("새 비밀번호는 현재 비밀번호와 달라야 합니다.");
+            throw new BadRequestException("새 비밀번호는 현재 비밀번호와 달라야 합니다.");
         }
         account.changePassword(PASSWORD_ENCODER.encode(request.newPassword()));
         sessions.revokeAll(account.getId());
@@ -197,7 +199,7 @@ public class AuthService {
         JwtTokens.VerifiedToken jwt = requireAccess(accessToken);
         AuthAccount account = lockCurrentAccount(jwt);
         String name = request.name().trim();
-        if (name.isEmpty()) throw new IllegalArgumentException("이름을 입력해 주세요.");
+        if (name.isEmpty()) throw new BadRequestException("이름을 입력해 주세요.");
         account.rename(name);
         return userResponse(account);
     }
@@ -237,7 +239,7 @@ public class AuthService {
     private void requireAvailableNickname(String nickname, Long exceptUserId) {
         NicknameAvailabilityResponse r = nicknames.check(nickname, exceptUserId);
         if (r.available()) return;
-        if (NicknameService.formatProblem(nickname) != null) throw new IllegalArgumentException(r.message());
+        if (NicknameService.formatProblem(nickname) != null) throw new BadRequestException(r.message());
         throw new ConflictException(r.message());
     }
 
@@ -330,7 +332,7 @@ public class AuthService {
 
     private static void requireBcryptLength(String password) {
         if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw new IllegalArgumentException("비밀번호는 UTF-8 기준 72바이트 이하여야 합니다.");
+            throw new PasswordTooLongException();
         }
     }
 }

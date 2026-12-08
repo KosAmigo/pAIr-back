@@ -7,6 +7,9 @@ import com.pair.domain.company.dto.InquiryResponse;
 import com.pair.domain.company.entity.Company;
 import com.pair.domain.company.entity.CompanyInquiry;
 import com.pair.domain.company.entity.CompanyInquiryMember;
+import com.pair.domain.company.exception.CompanyInquiryNotFoundException;
+import com.pair.domain.company.exception.CompanyInquiryStateException;
+import com.pair.domain.company.exception.MemberRosterException;
 import com.pair.domain.company.repository.CompanyInquiryMemberRepository;
 import com.pair.domain.company.repository.CompanyInquiryRepository;
 import com.pair.domain.company.repository.CompanyRepository;
@@ -25,6 +28,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.pair.domain.auth.repository.AuthAccountRepository;
+import com.pair.global.error.BadRequestException;
 import com.pair.global.error.ConflictException;
 import com.pair.global.security.CurrentUser;
 
@@ -43,22 +47,22 @@ public class CompanyInquiryService {
 
     /** 회원 명단 업로드 파일 검사: 비어 있지 않고 .csv 또는 .xlsx 여야 한다 */
     public static void requireRosterFile(org.springframework.web.multipart.MultipartFile file) {
-        if (file == null || file.isEmpty()) throw new IllegalArgumentException("회원 명단 파일(엑셀 또는 CSV)을 올려 주세요.");
+        if (file == null || file.isEmpty()) throw new MemberRosterException("회원 명단 파일(엑셀 또는 CSV)을 올려 주세요.");
         String filename = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase();
-        if (!filename.endsWith(".csv") && !filename.endsWith(".xlsx")) throw new IllegalArgumentException("회원 명단은 엑셀(.xlsx) 또는 CSV 파일만 올릴 수 있습니다.");
+        if (!filename.endsWith(".csv") && !filename.endsWith(".xlsx")) throw new MemberRosterException("회원 명단은 엑셀(.xlsx) 또는 CSV 파일만 올릴 수 있습니다.");
     }
 
     @Transactional
     public InquiryResponse submit(String companyName, String businessNo, String contactName,
             String contactEmail, String message, String privacyVersion, byte[] csv) {
-        if (csv == null || csv.length == 0) throw new IllegalArgumentException("회원 명단 파일(엑셀 또는 CSV)을 올려 주세요.");
-        if (privacyVersion == null || privacyVersion.isBlank()) throw new IllegalArgumentException("개인정보 처리방침에 동의해 주세요.");
+        if (csv == null || csv.length == 0) throw new MemberRosterException("회원 명단 파일(엑셀 또는 CSV)을 올려 주세요.");
+        if (privacyVersion == null || privacyVersion.isBlank()) throw new BadRequestException("개인정보 처리방침에 동의해 주세요.");
         String agreed = required(privacyVersion, 20, "개인정보 처리방침 버전");
         String company = required(companyName, 100, "회사명");
         String business = required(businessNo, 20, "사업자 번호");
         String contact = required(contactName, 50, "담당자 이름");
         String email = normalizeEmail(contactEmail);
-        if (!EMAIL.matcher(email).matches()) throw new IllegalArgumentException("담당자 이메일 형식이 올바르지 않습니다.");
+        if (!EMAIL.matcher(email).matches()) throw new BadRequestException("담당자 이메일 형식이 올바르지 않습니다.");
         List<InquiryMemberInputDto> roster = parseRoster(csv);
         validateRoster(roster);
 
@@ -86,8 +90,8 @@ public class CompanyInquiryService {
     @Transactional
     public CompanyResponse approve(Long inquiryId, Long adminId) {
         CompanyInquiry inquiry = inquiries.lockById(inquiryId)
-                .orElseThrow(() -> new java.util.NoSuchElementException("기업 문의를 찾을 수 없습니다."));
-        if (inquiry.getStatus() != CompanyInquiry.Status.PENDING) throw new IllegalStateException("이미 처리된 기업 문의입니다.");
+                .orElseThrow(CompanyInquiryNotFoundException::new);
+        if (inquiry.getStatus() != CompanyInquiry.Status.PENDING) throw new CompanyInquiryStateException("이미 처리된 기업 문의입니다.");
         List<CompanyInquiryMember> roster = members.findByInquiryIdOrderById(inquiryId);
         validateRoster(roster.stream().map(m -> new InquiryMemberInputDto(m.getName(), m.getEmail(), m.getRole())).toList());
         List<String> registered = accounts.findRegisteredEmails(
@@ -108,7 +112,7 @@ public class CompanyInquiryService {
     @Transactional
     public void dismiss(Long inquiryId, boolean dismissed) {
         CompanyInquiry inquiry = inquiries.lockById(inquiryId)
-                .orElseThrow(() -> new java.util.NoSuchElementException("기업 문의를 찾을 수 없습니다."));
+                .orElseThrow(CompanyInquiryNotFoundException::new);
         if (dismissed) inquiry.dismiss(Instant.now());
         else inquiry.restore();
     }
@@ -116,15 +120,15 @@ public class CompanyInquiryService {
     @Transactional
     public void reject(Long inquiryId, Long adminId) {
         CompanyInquiry inquiry = inquiries.lockById(inquiryId)
-                .orElseThrow(() -> new java.util.NoSuchElementException("기업 문의를 찾을 수 없습니다."));
+                .orElseThrow(CompanyInquiryNotFoundException::new);
         inquiry.reject(adminId, Instant.now());
     }
 
     @Transactional
     public InquiryResponse replaceRoster(Long inquiryId, byte[] csv) {
         CompanyInquiry inquiry = inquiries.lockById(inquiryId)
-                .orElseThrow(() -> new java.util.NoSuchElementException("기업 문의를 찾을 수 없습니다."));
-        if (inquiry.getStatus() != CompanyInquiry.Status.PENDING) throw new IllegalStateException("처리 전 문의만 명단을 바꿀 수 있습니다.");
+                .orElseThrow(CompanyInquiryNotFoundException::new);
+        if (inquiry.getStatus() != CompanyInquiry.Status.PENDING) throw new CompanyInquiryStateException("처리 전 문의만 명단을 바꿀 수 있습니다.");
         List<InquiryMemberInputDto> roster = parseRoster(csv);
         validateRoster(roster);
         List<String> registered = accounts.findRegisteredEmails(
@@ -147,21 +151,21 @@ public class CompanyInquiryService {
 
     private static void validateRoster(List<InquiryMemberInputDto> roster) {
         if (roster.isEmpty() || roster.size() > MAX_MEMBERS) {
-            throw new IllegalArgumentException("회원 명단은 1명 이상 %d명 이하로 입력해 주세요.".formatted(MAX_MEMBERS));
+            throw new MemberRosterException("회원 명단은 1명 이상 %d명 이하로 입력해 주세요.".formatted(MAX_MEMBERS));
         }
         Set<String> emails = new HashSet<>();
         long managers = 0;
         for (InquiryMemberInputDto member : roster) {
             required(member.name(), 50, "회원명");
             String email = normalizeEmail(member.email());
-            if (!EMAIL.matcher(email).matches()) throw new IllegalArgumentException("이메일 형식이 올바르지 않습니다: " + email);
+            if (!EMAIL.matcher(email).matches()) throw new BadRequestException("이메일 형식이 올바르지 않습니다: " + email);
             if (!emails.add(email)) throw new ConflictException("CSV에 이메일이 중복되어 있습니다: " + email);
             if (member.role() != CurrentUser.Role.MANAGER && member.role() != CurrentUser.Role.PROCTOR) {
-                throw new IllegalArgumentException("역할은 MANAGER 또는 PROCTOR여야 합니다.");
+                throw new MemberRosterException("역할은 MANAGER 또는 PROCTOR여야 합니다.");
             }
             if (member.role() == CurrentUser.Role.MANAGER) managers++;
         }
-        if (managers != 1) throw new IllegalArgumentException("회원 명단에는 MANAGER가 정확히 1명 있어야 합니다.");
+        if (managers != 1) throw new MemberRosterException("회원 명단에는 MANAGER가 정확히 1명 있어야 합니다.");
     }
 
     /** 회원 명단: 엑셀(양식) 또는 CSV. 엑셀인지는 파일 내용(ZIP 머리)으로 가린다 */
@@ -174,17 +178,17 @@ public class CompanyInquiryService {
                 .filter(XlsxRosterService::hasContent).toList();
         if (rows.isEmpty() || !rows.getFirst().stream().map(String::trim).toList()
                 .equals(List.of("회원명", "회원이메일", "역할"))) {
-            throw new IllegalArgumentException("CSV 첫 줄은 회원명,회원이메일,역할 순서여야 합니다.");
+            throw new MemberRosterException("CSV 첫 줄은 회원명,회원이메일,역할 순서여야 합니다.");
         }
         List<InquiryMemberInputDto> result = new ArrayList<>();
         for (int i = 1; i < rows.size(); i++) {
             List<String> row = rows.get(i);
-            if (row.size() != 3) throw new IllegalArgumentException("CSV %d번째 행은 3개 열이어야 합니다.".formatted(i + 1));
+            if (row.size() != 3) throw new MemberRosterException("CSV %d번째 행은 3개 열이어야 합니다.".formatted(i + 1));
             CurrentUser.Role role;
             try {
                 role = CurrentUser.Role.valueOf(row.get(2).trim().toUpperCase(Locale.ROOT));
             } catch (IllegalArgumentException e) {
-                throw new IllegalArgumentException("CSV %d번째 역할은 MANAGER 또는 PROCTOR여야 합니다.".formatted(i + 1));
+                throw new MemberRosterException("CSV %d번째 역할은 MANAGER 또는 PROCTOR여야 합니다.".formatted(i + 1));
             }
             result.add(new InquiryMemberInputDto(row.get(0).trim(), row.get(1).trim(), role));
         }
@@ -193,7 +197,7 @@ public class CompanyInquiryService {
 
     private static String required(String value, int maxLength, String label) {
         if (value == null || value.isBlank() || value.trim().length() > maxLength) {
-            throw new IllegalArgumentException("%s은(는) 1~%d자로 입력해 주세요.".formatted(label, maxLength));
+            throw new BadRequestException("%s은(는) 1~%d자로 입력해 주세요.".formatted(label, maxLength));
         }
         return value.trim();
     }

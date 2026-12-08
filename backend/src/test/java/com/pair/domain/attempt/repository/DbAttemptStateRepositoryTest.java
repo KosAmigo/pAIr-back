@@ -3,6 +3,8 @@ package com.pair.domain.attempt.repository;
 import com.pair.global.config.ExamIntegrationTest;
 
 import com.pair.domain.attempt.entity.Attempt;
+import com.pair.domain.attempt.exception.AttemptNotFoundException;
+import com.pair.domain.attempt.exception.FileNotEditableException;
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.service.AttemptRegistryService;
 import com.pair.domain.attempt.dto.ChatTurnStateDto;
@@ -13,7 +15,6 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -97,9 +98,9 @@ class DbAttemptStateRepositoryTest extends ExamIntegrationTest {
         store.writeWorkspaceFile(id, "src/A.java", "class A { int x; }");
         assertThat(store.readFiles(id)).containsEntry("src/A.java", "class A { int x; }").containsKey("README.md");
 
-        assertThatThrownBy(() -> store.writeWorkspaceFile(id, "src/없음.java", "x")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> store.createWorkspaceFile(id, "logs/a.java")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> store.createWorkspaceFile(id, "../a.java")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> store.writeWorkspaceFile(id, "src/없음.java", "x")).isInstanceOf(FileNotEditableException.class);
+        assertThatThrownBy(() -> store.createWorkspaceFile(id, "logs/a.java")).isInstanceOf(FileNotEditableException.class);
+        assertThatThrownBy(() -> store.createWorkspaceFile(id, "../a.java")).isInstanceOf(FileNotEditableException.class);
 
         store.createWorkspaceFile(id, "src/B.java");
         store.createWorkspaceFile(id, "src/B.java");
@@ -145,9 +146,9 @@ class DbAttemptStateRepositoryTest extends ExamIntegrationTest {
     }
 
     @Test
-    void 없는_응시는_NoSuchElement() {
-        assertThatThrownBy(() -> store.load("999999")).isInstanceOf(NoSuchElementException.class);
-        assertThatThrownBy(() -> store.load("abc")).isInstanceOf(NoSuchElementException.class);
+    void 없는_응시는_AttemptNotFound() {
+        assertThatThrownBy(() -> store.load("999999")).isInstanceOf(AttemptNotFoundException.class);
+        assertThatThrownBy(() -> store.load("abc")).isInstanceOf(AttemptNotFoundException.class);
     }
 
     @Test

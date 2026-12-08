@@ -15,6 +15,7 @@ import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.junit.jupiter.api.Test;
 
 import com.pair.domain.company.dto.InquiryMemberInputDto;
+import com.pair.domain.company.exception.MemberRosterException;
 import com.pair.global.security.CurrentUser.Role;
 
 /** 기업 회원 명단 엑셀 양식: 내려받은 양식에 그대로 써서 올리면 읽히고, CSV 도 계속 받는다 */
@@ -60,7 +61,7 @@ class CompanyMemberWorkbookServiceTest {
     @Test
     void rejectsRoleOtherThanManagerOrProctorWithExcelRowNumber() {
         assertThatThrownBy(() -> CompanyMemberWorkbookService.read(filled("관리자", "admin@corp.com", "ADMIN")))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("6번째 행");
+                .isInstanceOf(MemberRosterException.class).hasMessageContaining("6번째 행");
     }
 
     @Test
@@ -70,7 +71,7 @@ class CompanyMemberWorkbookServiceTest {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             wb.write(out);
             assertThatThrownBy(() -> CompanyMemberWorkbookService.read(out.toByteArray()))
-                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("양식을 내려받아");
+                    .isInstanceOf(MemberRosterException.class).hasMessageContaining("양식을 내려받아");
         }
     }
 

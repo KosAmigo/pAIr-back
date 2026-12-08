@@ -3,7 +3,7 @@ package com.pair.domain.exam.service;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import com.pair.domain.exam.exception.ExamSessionNotFoundException;
 import java.util.Objects;
 
 import org.springframework.stereotype.Service;
@@ -139,11 +139,11 @@ public class ExamConsoleActionService {
     }
 
     private ExamSession requireSession(Long sessionId) {
-        return sessionRecords.findById(sessionId).orElseThrow(() -> new NoSuchElementException("없는 회차입니다: " + sessionId));
+        return sessionRecords.findById(sessionId).orElseThrow(() -> new ExamSessionNotFoundException(sessionId));
     }
 
     private Long companyOf(Long sessionId) {
-        return sessionRecords.findCompanyIdById(sessionId).orElseThrow(() -> new NoSuchElementException("없는 회차입니다: " + sessionId));
+        return sessionRecords.findCompanyIdById(sessionId).orElseThrow(() -> new ExamSessionNotFoundException(sessionId));
     }
 
     private static Map<String, Object> snapshotOf(ExamSession s) {

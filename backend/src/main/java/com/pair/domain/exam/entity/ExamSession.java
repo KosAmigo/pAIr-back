@@ -6,6 +6,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import com.pair.domain.exam.exception.ExamSessionStateException;
+import com.pair.global.error.BadRequestException;
+
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
@@ -139,9 +142,9 @@ public class ExamSession {
     }
 
     public void update(String title, Instant startsAt, Instant endsAt, boolean proctoring, List<Long> taskIds) {
-        if (!endsAt.isAfter(startsAt)) throw new IllegalArgumentException("종료 시각은 시작 시각보다 뒤여야 합니다.");
-        if (taskIds == null || taskIds.isEmpty()) throw new IllegalArgumentException("과제를 하나 이상 골라 주세요.");
-        if (taskIds.stream().distinct().count() != taskIds.size()) throw new IllegalArgumentException("같은 과제를 두 번 넣을 수 없습니다.");
+        if (!endsAt.isAfter(startsAt)) throw new BadRequestException("종료 시각은 시작 시각보다 뒤여야 합니다.");
+        if (taskIds == null || taskIds.isEmpty()) throw new BadRequestException("과제를 하나 이상 골라 주세요.");
+        if (taskIds.stream().distinct().count() != taskIds.size()) throw new BadRequestException("같은 과제를 두 번 넣을 수 없습니다.");
         this.title = title;
         this.startsAt = startsAt;
         this.endsAt = endsAt;
@@ -169,8 +172,8 @@ public class ExamSession {
 
     /** 시작 전에만 취소할 수 있다 (DB 에도 canceled_at < starts_at 검사가 있다) */
     public void cancel(Instant at) {
-        if (canceledAt != null) throw new IllegalStateException("이미 취소한 회차입니다.");
-        if (!at.isBefore(startsAt)) throw new IllegalStateException("시작한 회차는 취소할 수 없습니다.");
+        if (canceledAt != null) throw new ExamSessionStateException("이미 취소한 회차입니다.");
+        if (!at.isBefore(startsAt)) throw new ExamSessionStateException("시작한 회차는 취소할 수 없습니다.");
         this.canceledAt = at;
     }
 

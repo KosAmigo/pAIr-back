@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import com.pair.domain.attempt.exception.AttemptNotFoundException;
 import java.util.Set;
 
 import lombok.RequiredArgsConstructor;
@@ -177,7 +177,7 @@ public class AttemptToolService implements AgentToolService {
     private <T> T lookup(java.util.function.Function<AttemptStateRepository, T> read, String id) {
         try {
             return read.apply(repo(id));
-        } catch (NoSuchElementException e) {
+        } catch (AttemptNotFoundException e) {
             throw new AgentToolException("Attempt not found: " + id);
         }
     }

@@ -9,6 +9,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.pair.domain.attempt.dto.AttemptStateDto;
+import com.pair.domain.attempt.exception.AttemptStateException;
 import com.pair.domain.attempt.exception.TooManyRescoresException;
 import com.pair.domain.attempt.repository.AttemptRepository;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
@@ -57,10 +58,10 @@ public class RescoreService {
 
     private void begin(String id) {
         AttemptStateDto a = store.load(id);
-        if (a.followupsDoneAt() == null) throw new IllegalStateException("후속 질문까지 끝난 응시만 다시 채점할 수 있습니다.");
-        if (a.status() == AttemptStateDto.Status.SCORING) throw new IllegalStateException("이미 채점 중입니다.");
+        if (a.followupsDoneAt() == null) throw new AttemptStateException("후속 질문까지 끝난 응시만 다시 채점할 수 있습니다.");
+        if (a.status() == AttemptStateDto.Status.SCORING) throw new AttemptStateException("이미 채점 중입니다.");
         if (a.status() != AttemptStateDto.Status.ERROR && !hasOldReport(a)) {
-            throw new IllegalStateException("채점에 실패했거나 이전 방식으로 채점한 응시만 다시 채점할 수 있습니다.");
+            throw new AttemptStateException("채점에 실패했거나 이전 방식으로 채점한 응시만 다시 채점할 수 있습니다.");
         }
         long attemptId = Long.parseLong(id);
         if (scorings.countByAttemptIdAndStartedAtAfter(attemptId, clock.instant().minus(WINDOW)) >= maxPerDay) {
@@ -69,7 +70,7 @@ public class RescoreService {
         // 새 리포트가 덮어쓰기 전에 지금 리포트를 이력으로 남긴다(아래에서 막히면 이 트랜잭션과 함께 되돌아간다)
         history.archive(attemptId, AttemptReportHistoryService.RESCORE);
         // 동시에 여러 번 눌러도 상태를 바꾼 요청 하나만 채점을 시작한다
-        if (records.startRescoring(attemptId, a.status()) == 0) throw new IllegalStateException("이미 채점 중입니다.");
+        if (records.startRescoring(attemptId, a.status()) == 0) throw new AttemptStateException("이미 채점 중입니다.");
     }
 
     private boolean hasOldReport(AttemptStateDto a) {
