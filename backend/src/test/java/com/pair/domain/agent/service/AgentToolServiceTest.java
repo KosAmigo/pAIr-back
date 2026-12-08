@@ -10,7 +10,7 @@ import static org.mockito.Mockito.when;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import com.pair.domain.task.exception.TaskNotFoundException;
 import java.util.Optional;
 import java.util.TreeMap;
 
@@ -248,7 +248,7 @@ class AgentToolServiceTest {
     void queryCsv() {
         TaskDefRepository d = mock(TaskDefRepository.class);
         when(d.materials("pricing-plan")).thenReturn(Map.of("자료/sales.csv", "product,month,amount\nA,2026-10,\"1,000\"\nA,2026-11,500\nB,2026-10,200\n"));
-        when(d.materials("none")).thenThrow(new NoSuchElementException("없는 과제입니다"));
+        when(d.materials("none")).thenThrow(new TaskNotFoundException("none"));
         var calc = new CalcToolService(d);
 
         String out = call(calc, "query_csv", "{\"taskCode\":\"pricing-plan\",\"path\":\"자료/sales.csv\",\"where\":\"product=A\",\"column\":\"amount\"}");

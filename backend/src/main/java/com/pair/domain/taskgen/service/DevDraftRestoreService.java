@@ -18,7 +18,7 @@ import com.pair.domain.taskgen.repository.GeneratedTaskRepository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import com.pair.domain.task.exception.TaskNotFoundException;
 import java.util.TreeMap;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -45,7 +45,7 @@ public class DevDraftRestoreService {
 
     @Transactional(readOnly = true)
     public Restored restore(String code) {
-        Task t = tasks.findByCode(code).orElseThrow(() -> new NoSuchElementException("없는 과제입니다: " + code));
+        Task t = tasks.findByCode(code).orElseThrow(() -> new TaskNotFoundException(code));
         return restore(t);
     }
 

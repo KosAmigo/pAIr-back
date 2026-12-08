@@ -172,10 +172,10 @@ public class LocalJvmRunner implements CodeRunner {
         try {
             p = base.resolve(name).normalize();
         } catch (java.nio.file.InvalidPathException e) {
-            throw new IllegalArgumentException("작업 폴더 밖 경로는 쓸 수 없습니다: " + name, e);
+            throw new SandboxInputException("작업 폴더 밖 경로는 쓸 수 없습니다: " + name, e);
         }
         if (!p.startsWith(base) || p.equals(base)) {
-            throw new IllegalArgumentException("작업 폴더 밖 경로는 쓸 수 없습니다: " + name);
+            throw new SandboxInputException("작업 폴더 밖 경로는 쓸 수 없습니다: " + name);
         }
         return p;
     }

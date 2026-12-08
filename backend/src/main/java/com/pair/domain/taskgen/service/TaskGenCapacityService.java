@@ -53,7 +53,7 @@ public class TaskGenCapacityService {
         return max;
     }
 
-    /** 최대치를 바꾼다(1~200). 범위 밖이면 IllegalArgumentException(400) */
+    /** 최대치를 바꾼다(1~200). 범위 밖이면 BadRequestException(400) */
     public void setMax(int value) {
         if (value < 1 || value > MAX_LIMIT) throw new BadRequestException("max 는 1 이상 " + MAX_LIMIT + " 이하여야 합니다.");
         this.max = value;

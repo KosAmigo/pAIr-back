@@ -14,7 +14,8 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import com.pair.domain.attempt.exception.AttemptNotFoundException;
+import com.pair.domain.task.exception.TaskNotFoundException;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -223,7 +224,7 @@ public class QuestionService {
     @Transactional(readOnly = true)
     public Rating rateAnswers(String taskCode, Map<Integer, String> answers) {
         Long taskId = tasks.findByCode(taskCode).map(Task::getId)
-                .orElseThrow(() -> new NoSuchElementException("없는 과제입니다: " + taskCode));
+                .orElseThrow(() -> new TaskNotFoundException(taskCode));
         List<TaskQuestion> qs = questions.findByTaskIdAndStageAndActiveTrueOrderBySeqAsc(taskId, TASK);
         List<Long> ids = qs.stream().map(TaskQuestion::getId).toList();
         Map<Long, List<QuestionChoice>> choicesByQ = choicesByQuestion(ids);
@@ -371,6 +372,6 @@ public class QuestionService {
     }
 
     private Attempt attempt(long attemptId) {
-        return attempts.findById(attemptId).orElseThrow(() -> new NoSuchElementException("없는 응시입니다: " + attemptId));
+        return attempts.findById(attemptId).orElseThrow(() -> new AttemptNotFoundException("없는 응시입니다: " + attemptId));
     }
 }

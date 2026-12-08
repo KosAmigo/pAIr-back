@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * 업무 오류를 JDK 예외로 던지지 않게 막는 래칫. domain 의 controller/service 에서
- * IllegalArgumentException, IllegalStateException, NoSuchElementException 을 던지는 곳과 인자 없는 orElseThrow() 를
+ * IllegalArgumentException, IllegalStateException, NoSuchElementException 을 만드는 곳(orElseThrow 람다 안 포함)과 인자 없는 orElseThrow() 를
  * 파일별로 세어, 기준선({@value #BASELINE})보다 늘면 실패하고 줄었는데 기준선이 그대로여도 실패한다(줄인 만큼 기준선도 줄인다).
  * 기준선 다시 만들기: UPDATE_EXCEPTION_BASELINE=true 로 이 테스트를 돌린다(방법은 pAIr-back/CLAUDE.md 의 Errors 절).
  */
@@ -28,7 +28,7 @@ class ExceptionRulesTest {
     static final String BASELINE = "src/test/resources/exception-baseline.txt";
 
     private static final Pattern JDK_THROW = Pattern.compile(
-            "throw\\s+new\\s+(?:java\\.lang\\.|java\\.util\\.)?(IllegalArgumentException|IllegalStateException|NoSuchElementException)\\s*\\(");
+            "\\bnew\\s+(?:java\\.lang\\.|java\\.util\\.)?(IllegalArgumentException|IllegalStateException|NoSuchElementException)\\s*\\(");
     private static final Pattern BARE_OR_ELSE_THROW = Pattern.compile("\\.orElseThrow\\(\\s*\\)");
 
     private static final String HOW_TO_FIX = """
@@ -64,16 +64,17 @@ class ExceptionRulesTest {
     }
 
     @Test
-    @DisplayName("세는 규칙: 주석·텍스트 블록은 빼고, throw 와 인자 없는 orElseThrow 를 센다")
+    @DisplayName("세는 규칙: 주석·텍스트 블록은 빼고, JDK 예외 생성(throw, orElseThrow 람다 포함)과 인자 없는 orElseThrow 를 센다")
     void countingRules() {
         List<String> lines = List.of(
                 "throw new IllegalArgumentException(\"a\");",
                 "throw new java.util.NoSuchElementException(\"b\");",
                 "return repo.find().orElseThrow();",
                 "return repo.find().orElseThrow(() -> new NotFoundException(\"c\"));",
+                "return repo.find().orElseThrow(() -> new NoSuchElementException(\"e\"));",
                 "// throw new IllegalStateException(\"주석\");",
                 "throw new BadRequestException(\"d\");");
-        assertThat(countLines(lines)).isEqualTo(3);
+        assertThat(countLines(lines)).isEqualTo(4);
     }
 
     private static boolean updateRequested() {

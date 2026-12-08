@@ -39,7 +39,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import com.pair.domain.taskgen.exception.TaskGenJobNotFoundException;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.regex.Matcher;
@@ -65,10 +65,10 @@ public class TaskGenContentService {
     private final TaskGenCallRepository calls;
     private final ObjectMapper json;
 
-    /** 없는 작업이면 NoSuchElementException(404). 다른 env 의 작업도 읽는다 */
+    /** 없는 작업이면 404. 다른 env 의 작업도 읽는다 */
     @Transactional(readOnly = true)
     public TaskGenContentResponse content(String jobId) {
-        TaskGenJob job = jobs.findById(jobId).orElseThrow(() -> new NoSuchElementException("없는 작업입니다: " + jobId));
+        TaskGenJob job = jobs.findById(jobId).orElseThrow(() -> new TaskGenJobNotFoundException(jobId));
         return summarize(job, calls.findByJobId(jobId));
     }
 

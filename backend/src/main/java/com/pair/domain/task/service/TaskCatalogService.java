@@ -8,6 +8,7 @@ import com.pair.domain.rating.repository.TaskRatingRepository;
 
 import com.pair.domain.task.dto.TaskDefDto;
 import com.pair.domain.task.entity.Task;
+import com.pair.domain.task.exception.TaskLanguageNotFoundException;
 import com.pair.domain.task.exception.TaskNotFoundException;
 import com.pair.domain.task.repository.TaskRepository;
 import com.pair.domain.taskstar.service.TaskStarService;
@@ -55,13 +56,13 @@ public class TaskCatalogService {
         return require(t.getParentTaskId()).getCode();
     }
 
-    /** language 가 있으면 그 언어판의 내용 code(묶음에 없으면 IllegalArgumentException). null 이면 definitionCode 와 같다 */
+    /** language 가 있으면 그 언어판의 내용 code(묶음에 없으면 TaskLanguageNotFoundException). null 이면 definitionCode 와 같다 */
     @Transactional(readOnly = true)
     public String definitionCode(Task t, String language) {
         String code = definitionCode(t);
         if (language == null) return code;
         return allVariants(code).stream().filter(v -> v.language().equals(language)).map(Variant::id).findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("이 과제에는 " + language + " 판이 없습니다."));
+                .orElseThrow(() -> new TaskLanguageNotFoundException(language));
     }
 
     @Transactional(readOnly = true)

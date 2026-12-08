@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.entity.Attempt;
+import com.pair.domain.attempt.exception.AttemptNotFoundException;
 import com.pair.domain.attempt.repository.AttemptRepository;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
 import com.pair.domain.exam.entity.ExamParticipant;
@@ -32,7 +33,7 @@ public class CandidateSummaryService {
 
     @Transactional(readOnly = true)
     public CandidateSummaryResponse summary(long attemptId) {
-        Attempt a = attempts.findById(attemptId).orElseThrow(() -> new java.util.NoSuchElementException("없는 응시입니다: " + attemptId));
+        Attempt a = attempts.findById(attemptId).orElseThrow(() -> new AttemptNotFoundException("없는 응시입니다: " + attemptId));
         ExamParticipant p = a.getMode() == Attempt.Mode.LIVE && a.getParticipantId() != null
                 ? participants.findById(a.getParticipantId()).orElse(null) : null;
         if (p == null) throw new ForbiddenException("실전 응시자만 볼 수 있습니다.");

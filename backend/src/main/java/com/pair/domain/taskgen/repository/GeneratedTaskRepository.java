@@ -22,7 +22,8 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import com.pair.domain.task.exception.TaskNotFoundException;
+import com.pair.domain.taskgen.exception.TaskGenReportNotFoundException;
 import java.util.Optional;
 
 import java.sql.SQLException;
@@ -259,7 +260,7 @@ public class GeneratedTaskRepository {
      */
     public List<String> saveVariantsFor(String baseCode, TaskGenRequest form, List<LanguageVariantDto> variants, long adminId, Map<String, Object> reportExtra) {
         return withCodeRetryList(attempt -> tx.execute(status -> {
-            Task base = records.findByCode(baseCode).orElseThrow(() -> new NoSuchElementException("없는 과제입니다: " + baseCode));
+            Task base = records.findByCode(baseCode).orElseThrow(() -> new TaskNotFoundException(baseCode));
             Instant now = clock.instant();
             List<String> saved = new ArrayList<>();
             for (LanguageVariantDto v : variants) {
@@ -407,12 +408,12 @@ public class GeneratedTaskRepository {
         return toJson(s);
     }
 
-    /** 과제 콘솔이 보여 줄 확인 결과(report.json 내용). 없으면 NoSuchElementException(404) */
+    /** 과제 콘솔이 보여 줄 확인 결과(report.json 내용). 없으면 404 */
     @Transactional(readOnly = true)
     public String report(String code) {
-        Task t = records.findByCode(code).orElseThrow(() -> new NoSuchElementException("없는 과제입니다: " + code));
+        Task t = records.findByCode(code).orElseThrow(() -> new TaskNotFoundException(code));
         Optional<TaskFile> f = files.findByTaskIdAndPath(t.getId(), REPORT_PATH);
-        return f.map(TaskFile::getContent).orElseThrow(() -> new NoSuchElementException("AI 생성 확인 결과가 없는 과제입니다: " + code));
+        return f.map(TaskFile::getContent).orElseThrow(() -> new TaskGenReportNotFoundException(code));
     }
 
     /** 저장 시도 최대 횟수. 동시에 같은 code 로 저장하면 유니크 제약이 걸려 다음 번호로 다시 시도한다 */
