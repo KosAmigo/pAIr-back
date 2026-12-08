@@ -5,7 +5,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import com.pair.domain.exam.exception.ExamSessionNotFoundException;
+import com.pair.domain.exam.exception.ExamSessionStateException;
 import java.util.concurrent.ConcurrentHashMap;
 
 import lombok.RequiredArgsConstructor;
@@ -128,9 +129,9 @@ public class AutoSubmitService {
      */
     public RescueResult rescue(Long sessionId) {
         Instant now = clock.instant();
-        ExamSession s = sessions.findById(sessionId).orElseThrow(() -> new NoSuchElementException("회차를 찾을 수 없습니다."));
+        ExamSession s = sessions.findById(sessionId).orElseThrow(() -> new ExamSessionNotFoundException("회차를 찾을 수 없습니다."));
         if (s.getCanceledAt() != null || s.phase(now) != ExamSession.Phase.ENDED) {
-            throw new IllegalStateException("종료된 회차에서만 멈춘 응시를 다시 넘길 수 있습니다.");
+            throw new ExamSessionStateException("종료된 회차에서만 멈춘 응시를 다시 넘길 수 있습니다.");
         }
         int pending = 0;
         int failed = 0;

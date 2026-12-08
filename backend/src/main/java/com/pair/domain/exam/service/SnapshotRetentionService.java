@@ -4,7 +4,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.NoSuchElementException;
+import com.pair.domain.exam.exception.ExamSessionNotFoundException;
+import com.pair.domain.exam.exception.SnapshotRetentionException;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -61,20 +62,20 @@ public class SnapshotRetentionService {
     public RetentionResponse extend(Long sessionId, Long userId) {
         ExamSession s = session(sessionId);
         List<SnapshotRetentionExtension> history = extensions.findBySessionIdOrderBySeqAsc(sessionId);
-        if (history.size() >= maxExtensions(s)) throw new IllegalStateException("보관 연장은 최대 " + maxExtensions(s) + "번까지입니다.");
+        if (history.size() >= maxExtensions(s)) throw new SnapshotRetentionException("보관 연장은 최대 " + maxExtensions(s) + "번까지입니다.");
         Instant now = clock.instant();
         // 종료된 회차만 연장한다 (시작 전·진행 중·취소된 회차는 거절)
-        if (s.getCanceledAt() != null || now.isBefore(s.getEndsAt())) throw new IllegalStateException("종료된 회차만 보관을 연장할 수 있습니다.");
+        if (s.getCanceledAt() != null || now.isBefore(s.getEndsAt())) throw new SnapshotRetentionException("종료된 회차만 보관을 연장할 수 있습니다.");
         Instant expiresAt = expiryOf(s, history.size());
-        if (!now.isBefore(expiresAt)) throw new IllegalStateException("이미 삭제 예정 시각이 지나 연장할 수 없습니다.");
+        if (!now.isBefore(expiresAt)) throw new SnapshotRetentionException("이미 삭제 예정 시각이 지나 연장할 수 없습니다.");
         if (now.isBefore(expiresAt.minus(extendWindow(s)))) {
-            throw new IllegalStateException("삭제 예정 " + extendWindow(s).toDays() + "일 전부터 연장할 수 있습니다.");
+            throw new SnapshotRetentionException("삭제 예정 " + extendWindow(s).toDays() + "일 전부터 연장할 수 있습니다.");
         }
         try {
             extensions.saveAndFlush(new SnapshotRetentionExtension(sessionId, history.size() + 1, userId, now, extensionDays(s),
                     expiresAt, expiryOf(s, history.size() + 1L)));
         } catch (DataIntegrityViolationException raced) {
-            throw new IllegalStateException("다른 담당자가 방금 연장했습니다. 새로고침해서 확인하세요.");
+            throw new SnapshotRetentionException("다른 담당자가 방금 연장했습니다. 새로고침해서 확인하세요.");
         }
         return viewOf(s, extensions.findBySessionIdOrderBySeqAsc(sessionId));
     }
@@ -106,6 +107,6 @@ public class SnapshotRetentionService {
     }
 
     private ExamSession session(Long id) {
-        return sessions.findById(id).orElseThrow(() -> new NoSuchElementException("없는 회차입니다: " + id));
+        return sessions.findById(id).orElseThrow(() -> new ExamSessionNotFoundException(id));
     }
 }

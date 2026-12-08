@@ -11,7 +11,11 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import com.pair.domain.exam.exception.ExamParticipantNotFoundException;
+import com.pair.domain.exam.exception.ExamParticipantStateException;
+import com.pair.domain.exam.exception.ExamSessionNotFoundException;
+import com.pair.domain.exam.exception.ExamSessionStateException;
+import com.pair.global.error.BadRequestException;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -72,7 +76,7 @@ public class ExamSessionService {
     @Transactional
     public SessionSummaryResponse create(ExamSessionRequest req, Long createdBy) {
         Instant now = clock.instant();
-        if (req.companyId() == null) throw new IllegalArgumentException("회사를 알 수 없습니다.");
+        if (req.companyId() == null) throw new BadRequestException("회사를 알 수 없습니다.");
         validateSchedule(req, now);
         // 탈퇴의 회차 존재 확인과 회차 생성을 같은 회사 회원 잠금으로 직렬화한다.
         var companyAccounts = accounts.lockByCompanyId(req.companyId());
@@ -91,7 +95,7 @@ public class ExamSessionService {
             visionRequests.sync(s);
         } catch (org.springframework.dao.DataIntegrityViolationException e) {
             // companies 외래 키 위반: 관리자가 없는 회사 번호를 넣은 경우
-            throw new IllegalArgumentException("없는 회사 번호입니다: " + req.companyId());
+            throw new BadRequestException("없는 회사 번호입니다: " + req.companyId());
         }
         return summary(s, now);
     }
@@ -100,7 +104,7 @@ public class ExamSessionService {
         try {
             return ExamSession.ScoringMode.valueOf(value.trim());
         } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("채점 방식은 BATCH 또는 IMMEDIATE 여야 합니다.");
+            throw new BadRequestException("채점 방식은 BATCH 또는 IMMEDIATE 여야 합니다.");
         }
     }
 
@@ -108,7 +112,7 @@ public class ExamSessionService {
         try {
             return ExamSession.Focus.valueOf(value.trim());
         } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("중점은 BALANCE, VERIFY, DECOMPOSE, JUDGE, DELIVER 중 하나여야 합니다.");
+            throw new BadRequestException("중점은 BALANCE, VERIFY, DECOMPOSE, JUDGE, DELIVER 중 하나여야 합니다.");
         }
     }
 
@@ -173,7 +177,7 @@ public class ExamSessionService {
         if (req.scoringMode() != null) s.changeScoringMode(parseScoringMode(req.scoringMode()));
         if (req.focus() != null) s.changeFocus(parseFocus(req.focus()));
         if (req.candidateSummaryVisible() != null) s.changeCandidateSummaryVisible(req.candidateSummaryVisible());
-        if (!s.getCompanyId().equals(req.companyId())) throw new IllegalArgumentException("다른 회사의 회차로 옮길 수 없습니다.");
+        if (!s.getCompanyId().equals(req.companyId())) throw new BadRequestException("다른 회사의 회차로 옮길 수 없습니다.");
         validateSchedule(req, now);
         List<Long> taskIds = liveTaskIds(req.taskIds());
         boolean changed = !s.getTitle().equals(req.title().trim()) || !s.getStartsAt().equals(req.startsAt())
@@ -250,7 +254,7 @@ public class ExamSessionService {
         Instant now = clock.instant();
         ExamSession s = requireOpenForParticipants(sessionId, now);
         List<ParticipantCsvService.CsvRow> rows = ParticipantCsvService.parse(csv, props.maxParticipantsPerUpload());
-        if (rows.isEmpty()) throw new IllegalArgumentException("CSV 에 대상자가 없습니다.");
+        if (rows.isEmpty()) throw new BadRequestException("CSV 에 대상자가 없습니다.");
         List<ParticipantInputDto> inputs = rows.stream().map(row -> new ParticipantInputDto(row.name(), row.email())).toList();
 
         AddParticipantsResponse r;
@@ -274,11 +278,11 @@ public class ExamSessionService {
     public void removeParticipant(Long sessionId, Long participantId) {
         ExamParticipant p = participants.findById(participantId)
                 .filter(x -> x.getSession().getId().equals(sessionId))
-                .orElseThrow(() -> new NoSuchElementException("없는 대상자입니다."));
+                .orElseThrow(ExamParticipantNotFoundException::new);
         if (p.getSession().phase(clock.instant()) != ExamSession.Phase.UPCOMING) {
-            throw new IllegalStateException("시작 전 회차에서만 명단을 고칠 수 있습니다.");
+            throw new ExamSessionStateException("시작 전 회차에서만 명단을 고칠 수 있습니다.");
         }
-        if (p.getEnteredAt() != null) throw new IllegalStateException("이미 입장한 대상자는 뺄 수 없습니다.");
+        if (p.getEnteredAt() != null) throw new ExamParticipantStateException("이미 입장한 대상자는 뺄 수 없습니다.");
         participants.delete(p);
     }
 
@@ -287,11 +291,11 @@ public class ExamSessionService {
     public void resendInvite(Long sessionId, Long participantId) {
         ExamParticipant p = participants.findById(participantId)
                 .filter(x -> x.getSession().getId().equals(sessionId))
-                .orElseThrow(() -> new NoSuchElementException("없는 대상자입니다."));
+                .orElseThrow(ExamParticipantNotFoundException::new);
         Instant now = clock.instant();
         ExamSession.Phase phase = p.getSession().phase(now);
         if (phase == ExamSession.Phase.ENDED || phase == ExamSession.Phase.CANCELED) {
-            throw new IllegalStateException("끝났거나 취소한 회차의 초대 메일은 보낼 수 없습니다.");
+            throw new ExamSessionStateException("끝났거나 취소한 회차의 초대 메일은 보낼 수 없습니다.");
         }
         String token = InviteTokenService.next();
         p.reissueInvite(InviteTokenService.hash(token), now);
@@ -301,7 +305,7 @@ public class ExamSessionService {
     /** 형식·목록 안 중복·이미 등록된 이메일을 거른다. 저장은 하지 않는다 */
     private Checked check(Long sessionId, List<ParticipantInputDto> inputs) {
         if (inputs.size() > props.maxParticipantsPerUpload()) {
-            throw new IllegalArgumentException("한 번에 " + props.maxParticipantsPerUpload() + "명까지 추가할 수 있습니다.");
+            throw new BadRequestException("한 번에 " + props.maxParticipantsPerUpload() + "명까지 추가할 수 있습니다.");
         }
         List<RejectedParticipantDto> rejected = new ArrayList<>();
         List<ParticipantInputDto> candidates = new ArrayList<>();
@@ -344,27 +348,27 @@ public class ExamSessionService {
     private ExamSession requireOpenForParticipants(Long sessionId, Instant now) {
         ExamSession s = require(sessionId);
         switch (s.phase(now)) {
-            case ENDED -> throw new IllegalStateException("끝난 회차에는 대상자를 추가할 수 없습니다.");
-            case CANCELED -> throw new IllegalStateException("취소한 회차에는 대상자를 추가할 수 없습니다.");
+            case ENDED -> throw new ExamSessionStateException("끝난 회차에는 대상자를 추가할 수 없습니다.");
+            case CANCELED -> throw new ExamSessionStateException("취소한 회차에는 대상자를 추가할 수 없습니다.");
             case UPCOMING, LIVE -> { }
         }
         return s;
     }
 
     ExamSession require(Long sessionId) {
-        return sessions.findById(sessionId).orElseThrow(() -> new NoSuchElementException("없는 회차입니다: " + sessionId));
+        return sessions.findById(sessionId).orElseThrow(() -> new ExamSessionNotFoundException(sessionId));
     }
 
     private ExamSession requireUpcoming(Long sessionId, Instant now, String verb) {
         ExamSession s = require(sessionId);
-        if (s.phase(now) == ExamSession.Phase.CANCELED) throw new IllegalStateException("취소한 회차는 " + verb + " 수 없습니다.");
-        if (s.phase(now) != ExamSession.Phase.UPCOMING) throw new IllegalStateException("시작한 회차는 " + verb + " 수 없습니다.");
+        if (s.phase(now) == ExamSession.Phase.CANCELED) throw new ExamSessionStateException("취소한 회차는 " + verb + " 수 없습니다.");
+        if (s.phase(now) != ExamSession.Phase.UPCOMING) throw new ExamSessionStateException("시작한 회차는 " + verb + " 수 없습니다.");
         return s;
     }
 
     private static void validateSchedule(ExamSessionRequest req, Instant now) {
-        if (!req.endsAt().isAfter(req.startsAt())) throw new IllegalArgumentException("종료 시각은 시작 시각보다 뒤여야 합니다.");
-        if (!req.startsAt().isAfter(now)) throw new IllegalArgumentException("시작 시각은 지금보다 뒤여야 합니다.");
+        if (!req.endsAt().isAfter(req.startsAt())) throw new BadRequestException("종료 시각은 시작 시각보다 뒤여야 합니다.");
+        if (!req.startsAt().isAfter(now)) throw new BadRequestException("시작 시각은 지금보다 뒤여야 합니다.");
     }
 
     private static String validate(String name, String email) {

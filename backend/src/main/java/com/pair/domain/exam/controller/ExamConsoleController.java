@@ -44,6 +44,7 @@ import com.pair.domain.exam.dto.ReviewRequest;
 import com.pair.domain.exam.dto.SessionDetailResponse;
 import com.pair.domain.exam.dto.ExamSessionRequest;
 import com.pair.domain.exam.dto.SessionSummaryResponse;
+import com.pair.global.error.BadRequestException;
 import com.pair.global.security.CurrentUser;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -160,13 +161,13 @@ public class ExamConsoleController {
     public AddParticipantsResponse importCsv(CurrentUser user, @PathVariable Long sessionId, @RequestParam("file") MultipartFile file,
             @RequestParam(defaultValue = "false") boolean dryRun) {
         manage(user, sessionId);
-        if (file == null || file.isEmpty()) throw new IllegalArgumentException("파일이 비어 있습니다.");
+        if (file == null || file.isEmpty()) throw new BadRequestException("파일이 비어 있습니다.");
         String name = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase();
-        if (!name.endsWith(".csv") && !name.endsWith(".xlsx")) throw new IllegalArgumentException("CSV(.csv) 또는 엑셀(.xlsx) 파일만 올릴 수 있습니다. 양식을 내려받아 써 주세요.");
+        if (!name.endsWith(".csv") && !name.endsWith(".xlsx")) throw new BadRequestException("CSV(.csv) 또는 엑셀(.xlsx) 파일만 올릴 수 있습니다. 양식을 내려받아 써 주세요.");
         try {
             return actions.importCsv(user, sessionId, file.getBytes(), dryRun);
         } catch (IOException e) {
-            throw new IllegalArgumentException("파일을 읽지 못했습니다.");
+            throw new BadRequestException("파일을 읽지 못했습니다.");
         }
     }
 
