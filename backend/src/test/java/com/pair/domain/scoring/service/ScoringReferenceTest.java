@@ -107,6 +107,7 @@ class ScoringReferenceTest {
         var q2 = taskQuestions.save(new TaskQuestion(60L, "TASK", "SINGLE", 2, "문항 둘"));
         sourceRecords.save(new com.pair.domain.task.entity.QuestionSource(q1.getId(), bigPdf.getId(), "5,6"));
         sourceRecords.save(new com.pair.domain.task.entity.QuestionSource(q2.getId(), bigPdf.getId(), null));
+        when(embeddings.modelName()).thenReturn("text-embedding-3-small");
         when(embeddings.embed(anyList())).thenAnswer(inv -> {
             List<String> texts = inv.getArgument(0);
             List<float[]> v = new ArrayList<>();
