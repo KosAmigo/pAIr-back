@@ -18,7 +18,10 @@ public final class RelayLimitService {
     /** PC 와 휴대폰 모두 없는 짝은 이 시간 뒤에 지운다 (PC 새로고침 동안은 같은 짝 코드를 유지) */
     public static final long EMPTY_PAIR_TTL_MS = 10 * 60_000;
 
-    /** 서버 전체 상한 (초과하면 새 연결·짝을 거절). 값은 임시이며 구현 뒤 실측으로 정한다 */
+    /**
+     * 서버 전체 상한 (초과하면 새 연결·짝을 거절). 서버가 폭주하지 않게 막는 안전 상한이라 목표 동시 응시(10~20명)보다 훨씬 크게 잡았다.
+     * ProctorRelayLoadTest 로 쟀다: 휴대폰 290대가 초당 4장(15KB)씩 보내도 PC 도착 100%, 지연 수 ms 이내. 휴대폰 300대·연결 1,000개에서 새 연결을 거절하는 것도 같은 테스트로 확인한다.
+     */
     public static final int MAX_CONNECTIONS = 1_000;
     public static final int MAX_PHONES = 300;
     public static final int MAX_PAIRS = 1_000;
