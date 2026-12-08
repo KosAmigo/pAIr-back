@@ -281,9 +281,9 @@ class TaskGenFlowTest {
         assertThat(TaskGenFixtures.form().withCompetencies(List.of("Usage", "usage", "potential")).validated().competencies())
                 .containsExactly("usage", "potential");
         assertThatThrownBy(() -> TaskGenFixtures.form().withCompetencies(List.of("nope")).validated())
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(com.pair.global.error.BadRequestException.class);
         assertThatThrownBy(() -> TaskGenFixtures.form().withCompetencies(List.of("usage", "control", "delivery")).validated())
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(com.pair.global.error.BadRequestException.class);
 
         mvc.perform(as(post("/api/admin/task-gen"), "ADMIN").contentType(MediaType.APPLICATION_JSON)
                 .content(FORM.replace("}", ",\"competencies\":[\"nope\"]}"))).andExpect(status().isBadRequest());

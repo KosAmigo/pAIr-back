@@ -161,7 +161,7 @@ class LanguageVariantServiceTest {
     @Test
     void devGenerationIsRefusedAtStartWhenTheRunModeIsLocal() {
         FakeTranslator ai = new FakeTranslator();
-        var e = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> service(ai, false, 2, true).requireStartable());
+        var e = org.junit.jupiter.api.Assertions.assertThrows(com.pair.global.error.BadRequestException.class, () -> service(ai, false, 2, true).requireStartable());
         assertEquals("개발 과제는 세 언어 검사가 필요해 실행 방식이 docker 또는 remote여야 합니다.", e.getMessage());
         service(ai, true, 2, true).requireStartable();
         service(ai, false, 2, false).requireStartable(); // 테스트용 설정(require-docker=false)

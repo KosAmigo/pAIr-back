@@ -142,7 +142,7 @@ class TaskTransferServiceTest {
     @Test
     @DisplayName("RDS 에 없는 작성자 id 는 시작 전에 거절한다")
     void rejectsUnknownAdmin() {
-        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> svc.transfer(List.of("biz-1"), 99, false));
+        org.junit.jupiter.api.Assertions.assertThrows(com.pair.global.error.BadRequestException.class, () -> svc.transfer(List.of("biz-1"), 99, false));
     }
 
     private void seedGroup() {

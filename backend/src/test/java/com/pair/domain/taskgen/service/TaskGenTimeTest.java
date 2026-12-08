@@ -22,8 +22,8 @@ class TaskGenTimeTest {
     void minutesValidation() {
         for (int m : List.of(20, 40, 60)) assertThat(form("DEV", m).validated().minutes()).isEqualTo(m);
         assertThat(form("DEV", null).validated().minutes()).isEqualTo(60);
-        assertThatThrownBy(() -> form("DEV", 30).validated()).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("20, 40, 60");
-        assertThatThrownBy(() -> form("DEV", 90).validated()).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> form("DEV", 30).validated()).isInstanceOf(com.pair.global.error.BadRequestException.class).hasMessageContaining("20, 40, 60");
+        assertThatThrownBy(() -> form("DEV", 90).validated()).isInstanceOf(com.pair.global.error.BadRequestException.class);
     }
 
     @Test

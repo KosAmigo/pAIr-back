@@ -1,5 +1,6 @@
 package com.pair.domain.taskgen.controller;
 
+import com.pair.global.error.BadRequestException;
 import com.pair.domain.taskgen.dto.AutoTopicDto;
 import com.pair.domain.taskgen.dto.TaskGenAutoRequest;
 import com.pair.domain.taskgen.dto.TaskGenAutoResponse;
@@ -77,7 +78,7 @@ public class TaskGenController {
     @PutMapping("/task-gen/capacity")
     public TaskGenCapacityResponse setCapacity(CurrentUser user, @RequestBody TaskGenCapacityRequest req) {
         user.requireAdmin();
-        if (req.max() == null) throw new IllegalArgumentException("max 를 보내세요.");
+        if (req.max() == null) throw new BadRequestException("max 를 보내세요.");
         capacity.setMax(req.max());
         return capacityStatus();
     }
@@ -131,7 +132,7 @@ public class TaskGenController {
             @RequestParam(defaultValue = "true") boolean active) {
         user.requireAdmin();
         if (batchId != null && !batchId.isBlank()) return jobs.batch(batchId);
-        if (!active) throw new IllegalArgumentException("active=true 또는 batchId 를 보내세요.");
+        if (!active) throw new BadRequestException("active=true 또는 batchId 를 보내세요.");
         return jobs.active();
     }
 

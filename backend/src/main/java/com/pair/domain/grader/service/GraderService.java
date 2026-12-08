@@ -1,6 +1,10 @@
 package com.pair.domain.grader.service;
 
 import com.pair.domain.grader.dto.PromptVersionStateDto;
+import com.pair.domain.grader.exception.GraderResultNotFoundException;
+import com.pair.domain.grader.exception.GraderRunNotActiveException;
+import com.pair.domain.grader.exception.GraderRunNotFoundException;
+import com.pair.global.error.BadRequestException;
 import com.pair.domain.grader.repository.PromptVersionStateRepository;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -15,7 +19,6 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -185,7 +188,7 @@ public class GraderService {
     private AttemptStateRepository store(String source) {
         if (SAMPLE.equals(source)) return samples;
         if (MINE.equals(source)) return mine;
-        throw new IllegalArgumentException("응시 출처는 sample 또는 mine 입니다: " + source);
+        throw new BadRequestException("응시 출처는 sample 또는 mine 입니다: " + source);
     }
 
     /* mode: api(바로 호출) 또는 batch(배치 API, 비용 절반, 결과는 몇 분~최대 24시간 뒤) */
@@ -329,7 +332,7 @@ public class GraderService {
         List<AttemptRow> rows = new ArrayList<>();
         for (AttemptRef ref : req.attempts()) {
             AttemptRow r = row(ref.source(), ref.id(), SAMPLE.equals(ref.source()) ? sampleLabels().getOrDefault(ref.id(), ref.id()) : null);
-            if (r == null) throw new IllegalArgumentException("채점할 수 없는 응시입니다(후속 질문 전이거나 없음): " + ref.id());
+            if (r == null) throw new BadRequestException("채점할 수 없는 응시입니다(후속 질문 전이거나 없음): " + ref.id());
             rows.add(r);
         }
         String id = STAMP.format(Instant.now());
@@ -401,7 +404,7 @@ public class GraderService {
 
     public RunMeta cancel(String runId) {
         RunState s = running.get(runId);
-        if (s == null) throw new IllegalStateException("진행 중인 실험 채점이 아닙니다: " + runId);
+        if (s == null) throw new GraderRunNotActiveException(runId);
         s.cancelled = true;
         if (isBatch(s.meta.mode())) {
             synchronized (s) {
@@ -605,7 +608,7 @@ public class GraderService {
         try {
             return json.readValue(runDir(runId).resolve("run.json").toFile(), RunMeta.class);
         } catch (IOException e) {
-            throw new NoSuchElementException("없는 실험 채점입니다: " + runId);
+            throw new GraderRunNotFoundException(runId);
         }
     }
 
@@ -646,9 +649,9 @@ public class GraderService {
     }
 
     public JsonNode result(String runId, String file) {
-        if (!file.matches("[a-z]+__[a-z0-9-]+__\\d+\\.json")) throw new IllegalArgumentException("잘못된 파일 이름: " + file);
+        if (!file.matches("[a-z]+__[a-z0-9-]+__\\d+\\.json")) throw new BadRequestException("잘못된 파일 이름: " + file);
         Path p = resultsDir(runId).resolve(file);
-        if (!Files.exists(p)) throw new NoSuchElementException("없는 결과입니다: " + file);
+        if (!Files.exists(p)) throw new GraderResultNotFoundException(file);
         try {
             return json.readTree(p.toFile());
         } catch (IOException e) {
@@ -672,13 +675,13 @@ public class GraderService {
     }
 
     private void validate(RunRequest req, boolean full) {
-        if (req.attempts() == null || req.attempts().isEmpty()) throw new IllegalArgumentException("채점할 응시를 하나 이상 고르세요.");
-        if (req.count() < 1 || req.count() > 20) throw new IllegalArgumentException("채점 횟수는 1~20번입니다.");
-        if (req.judgeRepeat() < 1 || req.judgeRepeat() > 3) throw new IllegalArgumentException("채점 모델 반복은 1~3번입니다.");
+        if (req.attempts() == null || req.attempts().isEmpty()) throw new BadRequestException("채점할 응시를 하나 이상 고르세요.");
+        if (req.count() < 1 || req.count() > 20) throw new BadRequestException("채점 횟수는 1~20번입니다.");
+        if (req.judgeRepeat() < 1 || req.judgeRepeat() > 3) throw new BadRequestException("채점 모델 반복은 1~3번입니다.");
         if (isBatch(req.mode()) && (req.batchWaitMinutes() < 1 || req.batchWaitMinutes() > 1440)) {
-            throw new IllegalArgumentException("배치 최대 대기 시간은 1~1440분입니다.");
+            throw new BadRequestException("배치 최대 대기 시간은 1~1440분입니다.");
         }
-        if (full && (req.versionId() == null || req.versionId().isBlank())) throw new IllegalArgumentException("프롬프트 버전을 고르세요.");
+        if (full && (req.versionId() == null || req.versionId().isBlank())) throw new BadRequestException("프롬프트 버전을 고르세요.");
         for (AttemptRef r : req.attempts()) store(r.source()).load(r.id());
     }
 
@@ -701,7 +704,7 @@ public class GraderService {
     }
 
     private Path runDir(String runId) {
-        if (runId == null || !runId.matches("[0-9-]+")) throw new IllegalArgumentException("잘못된 실험 ID: " + runId);
+        if (runId == null || !runId.matches("[0-9-]+")) throw new BadRequestException("잘못된 실험 ID: " + runId);
         return runsDir.resolve(runId);
     }
 

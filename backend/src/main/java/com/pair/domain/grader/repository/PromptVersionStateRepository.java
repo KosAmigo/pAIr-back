@@ -18,6 +18,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.pair.domain.scoring.service.RubricService;
+import com.pair.global.error.BadRequestException;
 import com.pair.domain.scoring.service.RubricService.Check;
 import com.pair.domain.scoring.service.ScoringCatalogService;
 import com.pair.domain.scoring.service.ScoringPromptService;
@@ -103,8 +104,8 @@ public class PromptVersionStateRepository {
     /** id 는 "날짜-시각_이름", 같은 이름이 있으면 뒤에 -2, -3 을 붙인다. */
     public synchronized PromptVersionStateDto create(PromptVersionStateDto draft) {
         String name = clean(draft.name());
-        if (name.isEmpty()) throw new IllegalArgumentException("버전 이름을 입력하세요.");
-        if (draft.judgeSystem() == null || draft.judgeSystem().isBlank()) throw new IllegalArgumentException("공통 채점 규칙이 비어 있습니다.");
+        if (name.isEmpty()) throw new BadRequestException("버전 이름을 입력하세요.");
+        if (draft.judgeSystem() == null || draft.judgeSystem().isBlank()) throw new BadRequestException("공통 채점 규칙이 비어 있습니다.");
         Instant now = Instant.now();
         String base = STAMP.format(now) + "_" + name;
         String id = base;
