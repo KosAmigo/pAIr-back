@@ -7,7 +7,6 @@ import static org.mockito.Mockito.when;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -88,7 +87,7 @@ class CompanyDeletionIntegrationTest extends BearerIntegrationTest {
         assertThat(companies.findById(amigo).orElseThrow().isDeleted()).isTrue();
         assertThat(members.allCompanies()).noneMatch(c -> c.id() == amigo);
         assertThatThrownBy(() -> members.company(amigo)).isInstanceOf(CompanyNotFoundException.class);
-        assertThatThrownBy(() -> access.companyFor(admin, amigo)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> access.companyFor(admin, amigo)).isInstanceOf(com.pair.global.error.NotFoundException.class);
         // 회차: 예정은 취소, 끝난 회차는 그대로(기록 보존)
         assertThat(sessions.findById(upcoming.getId()).orElseThrow().getCanceledAt()).isNotNull();
         assertThat(sessions.findById(ended.getId()).orElseThrow().getCanceledAt()).isNull();

@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import com.pair.global.config.ExamProperties;
+import com.pair.global.error.BadRequestException;
 
 /** 응시자가 보낸 사진 검증. 저장소(파일 서버/로컬)와 상관없이 서버에서 먼저 거른다. */
 @Component
@@ -32,16 +33,16 @@ public class SnapshotValidationService {
     public byte[] decode(String snapshot, int maxBytes) {
         String b64 = snapshot.startsWith(DATA_URL_PREFIX) ? snapshot.substring(DATA_URL_PREFIX.length()) : snapshot;
         // base64 는 원본보다 4/3 배 길다. 디코딩 전에 길이로 먼저 거른다
-        if (b64.length() > (long) maxBytes * 4 / 3 + 4) throw new IllegalArgumentException("사진이 너무 큽니다. (한 장 최대 " + maxBytes / 1000 + "KB)");
+        if (b64.length() > (long) maxBytes * 4 / 3 + 4) throw new BadRequestException("사진이 너무 큽니다. (한 장 최대 " + maxBytes / 1000 + "KB)");
         byte[] bytes;
         try {
             bytes = Base64.getDecoder().decode(b64);
         } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("사진 형식이 올바르지 않습니다.");
+            throw new BadRequestException("사진 형식이 올바르지 않습니다.");
         }
-        if (bytes.length > maxBytes) throw new IllegalArgumentException("사진이 너무 큽니다. (한 장 최대 " + maxBytes / 1000 + "KB)");
+        if (bytes.length > maxBytes) throw new BadRequestException("사진이 너무 큽니다. (한 장 최대 " + maxBytes / 1000 + "KB)");
         boolean jpeg = bytes.length > 3 && (bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8 && (bytes[2] & 0xFF) == 0xFF;
-        if (!jpeg) throw new IllegalArgumentException("JPEG 사진만 받습니다.");
+        if (!jpeg) throw new BadRequestException("JPEG 사진만 받습니다.");
         return bytes;
     }
 }

@@ -14,7 +14,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.NoSuchElementException;
+import com.pair.global.error.BadRequestException;
+import com.pair.global.error.NotFoundException;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -282,7 +283,7 @@ class EnvNoticeIntegrationTest {
         Long pid = pid(s.id(), "rej@test.dev");
 
         assertThatThrownBy(() -> envCheck.saveProgress("x".repeat(43), json.createObjectNode()))
-                .isInstanceOf(NoSuchElementException.class);
+                .isInstanceOf(NotFoundException.class);
         var big = json.createObjectNode().put("blob", "a".repeat(EnvCheckService.MAX_CHARS + 1));
         assertThatThrownBy(() -> envCheck.saveProgress(token, big)).hasMessageContaining("너무 깁니다");
 
@@ -291,7 +292,7 @@ class EnvNoticeIntegrationTest {
         assertThatThrownBy(() -> envCheck.saveProgress(plainToken, json.createObjectNode())).hasMessageContaining("감독");
 
         SessionSummaryResponse other = createSession(305L, true);
-        assertThatThrownBy(() -> envCheck.view(other.id(), pid)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> envCheck.view(other.id(), pid)).isInstanceOf(NotFoundException.class);
 
         clock.set(s.endsAt().plus(Duration.ofHours(2)));
         assertThatThrownBy(() -> envCheck.saveProgress(token, json.createObjectNode())).hasMessageContaining("끝난");
@@ -340,18 +341,18 @@ class EnvNoticeIntegrationTest {
         String token = invite(s.id(), "nrej@test.dev");
         Long pid = pid(s.id(), "nrej@test.dev");
 
-        assertThatThrownBy(() -> notices.send(s.id(), pid, "   ", 7L)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> notices.send(s.id(), pid, "   ", 7L)).isInstanceOf(BadRequestException.class);
         assertThatThrownBy(() -> notices.send(s.id(), pid, "가".repeat(NoticeService.MAX_LENGTH + 1), 7L))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(BadRequestException.class);
         notices.send(s.id(), pid, "가".repeat(NoticeService.MAX_LENGTH), 7L); // 정확히 한도는 허용
 
         SessionSummaryResponse other = createSession(313L, true);
-        assertThatThrownBy(() -> notices.send(other.id(), pid, "x", 7L)).isInstanceOf(NoSuchElementException.class);
-        assertThatThrownBy(() -> notices.listOf(other.id(), pid)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> notices.send(other.id(), pid, "x", 7L)).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> notices.listOf(other.id(), pid)).isInstanceOf(NotFoundException.class);
 
         String otherToken = invite(other.id(), "other@test.dev");
         Long noticeId = notices.listOf(s.id(), pid).getFirst().id();
-        assertThatThrownBy(() -> notices.markRead(otherToken, noticeId)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> notices.markRead(otherToken, noticeId)).isInstanceOf(NotFoundException.class);
 
         Long otherPid = pid(other.id(), "other@test.dev");
         sessions.cancel(other.id());
@@ -400,7 +401,7 @@ class EnvNoticeIntegrationTest {
         String token = invite(s.id(), "ph2@test.dev");
         var ok = photoReq(com.pair.domain.exam.entity.EnvCheckPhoto.Stage.WRIST, JPEG);
 
-        assertThatThrownBy(() -> envPhotos.upload("x".repeat(43), ok)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> envPhotos.upload("x".repeat(43), ok)).isInstanceOf(NotFoundException.class);
         var png = new com.pair.domain.exam.dto.EnvCheckPhotoRequest(com.pair.domain.exam.entity.EnvCheckPhoto.Stage.WRIST,
                 java.util.Base64.getEncoder().encodeToString(new byte[] {(byte) 0x89, 'P', 'N', 'G', 1, 2}));
         assertThatThrownBy(() -> envPhotos.upload(token, png)).hasMessageContaining("JPEG");
@@ -426,8 +427,8 @@ class EnvNoticeIntegrationTest {
         var photo = envPhotos.upload(token, photoReq(com.pair.domain.exam.entity.EnvCheckPhoto.Stage.EAR_RIGHT, JPEG));
         Long pid = pid(s.id(), "ph5@test.dev");
 
-        assertThatThrownBy(() -> envPhotos.image(other.id(), photo.id())).isInstanceOf(NoSuchElementException.class);
-        assertThatThrownBy(() -> envPhotos.photosOf(other.id(), pid)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> envPhotos.image(other.id(), photo.id())).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> envPhotos.photosOf(other.id(), pid)).isInstanceOf(NotFoundException.class);
 
         clock.set(s.endsAt().plus(Duration.ofDays(6)));
         assertThat(envPhotos.purgeExpired()).isZero();

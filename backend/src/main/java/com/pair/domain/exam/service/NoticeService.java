@@ -3,7 +3,10 @@ package com.pair.domain.exam.service;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.NoSuchElementException;
+import com.pair.domain.exam.exception.ExamParticipantNotFoundException;
+import com.pair.domain.exam.exception.ExamSessionStateException;
+import com.pair.domain.exam.exception.ProctorNoticeNotFoundException;
+import com.pair.global.error.BadRequestException;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -35,11 +38,11 @@ public class NoticeService {
         Instant now = clock.instant();
         ExamParticipant p = inSession(sessionId, participantId);
         String text = message == null ? "" : message.trim();
-        if (text.isEmpty()) throw new IllegalArgumentException("안내 내용을 입력해 주세요.");
-        if (text.length() > MAX_LENGTH) throw new IllegalArgumentException("안내는 " + MAX_LENGTH + "자까지 보낼 수 있습니다.");
+        if (text.isEmpty()) throw new BadRequestException("안내 내용을 입력해 주세요.");
+        if (text.length() > MAX_LENGTH) throw new BadRequestException("안내는 " + MAX_LENGTH + "자까지 보낼 수 있습니다.");
         ExamSession s = p.getSession();
-        if (s.getCanceledAt() != null) throw new IllegalStateException("취소된 회차에는 안내를 보낼 수 없습니다.");
-        if (now.isAfter(s.getEndsAt())) throw new IllegalStateException("끝난 회차에는 안내를 보낼 수 없습니다.");
+        if (s.getCanceledAt() != null) throw new ExamSessionStateException("취소된 회차에는 안내를 보낼 수 없습니다.");
+        if (now.isAfter(s.getEndsAt())) throw new ExamSessionStateException("끝난 회차에는 안내를 보낼 수 없습니다.");
         return NoticeResponse.from(notices.save(new ProctorNotice(p.getId(), text, senderId, now)));
     }
 
@@ -62,13 +65,13 @@ public class NoticeService {
         ExamParticipant p = participants.requireByInviteToken(token);
         ProctorNotice n = notices.findById(noticeId)
                 .filter(x -> x.getParticipantId().equals(p.getId()))
-                .orElseThrow(() -> new NoSuchElementException("없는 안내입니다."));
+                .orElseThrow(ProctorNoticeNotFoundException::new);
         n.markRead(clock.instant());
     }
 
     private ExamParticipant inSession(Long sessionId, Long participantId) {
         return participants.findById(participantId)
                 .filter(x -> x.getSession().getId().equals(sessionId))
-                .orElseThrow(() -> new NoSuchElementException("없는 대상자입니다."));
+                .orElseThrow(ExamParticipantNotFoundException::new);
     }
 }

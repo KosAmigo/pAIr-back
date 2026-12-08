@@ -9,9 +9,9 @@ import org.springframework.stereotype.Component;
 
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.entity.Attempt;
-import com.pair.domain.attempt.exception.AttemptStateException;
 import com.pair.domain.attempt.service.AttemptService;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
+import com.pair.global.error.BusinessException;
 
 /**
  * 회차와 응시 파일(AttemptStateRepository) 사이의 경계. 응시 행(DB attempts)은 회차 서비스가 만들고, 여기서는 파일만 다룬다.
@@ -69,7 +69,7 @@ public class AttemptSubmitService {
         try {
             if (store.load(attemptId).status() == AttemptStateDto.Status.SOLVING) attempts.submit(attemptId);
             if (store.load(attemptId).status() == AttemptStateDto.Status.FOLLOWUP) attempts.followUps(attemptId, List.of());
-        } catch (AttemptStateException e) {
+        } catch (IllegalStateException | BusinessException e) {
             // 그 사이 응시자가 직접 제출하거나 후속 질문을 마쳐 이미 채점 단계로 넘어갔으면 할 일이 없다. 아니면 진짜 실패다
             AttemptStateDto.Status now = store.load(attemptId).status();
             if (now == AttemptStateDto.Status.SOLVING || now == AttemptStateDto.Status.FOLLOWUP) throw e;
@@ -83,7 +83,7 @@ public class AttemptSubmitService {
             if (store.load(attemptId).status() != AttemptStateDto.Status.SOLVING) return false;
             attempts.submit(attemptId);
             return true;
-        } catch (AttemptStateException e) {
+        } catch (IllegalStateException | BusinessException e) {
             // 그 사이 응시자가 응시 화면에서 직접 제출한 경우
             log.debug("이미 제출된 응시: {}", attemptId);
             return false;

@@ -5,7 +5,13 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.NoSuchElementException;
+import com.pair.domain.exam.exception.ExamParticipantNotFoundException;
+import com.pair.domain.exam.exception.ExamParticipantStateException;
+import com.pair.domain.exam.exception.ExamSessionStateException;
+import com.pair.domain.exam.exception.ProctorEventNotFoundException;
+import com.pair.domain.exam.exception.ProctorPhotoDeletedException;
+import com.pair.domain.exam.exception.ProctorPhotoNotFoundException;
+import com.pair.global.error.BadRequestException;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
@@ -123,7 +129,7 @@ public class ProctorService {
     private Stored store(String token, ProctorEventRequest req, Instant now) {
         ExamParticipant p = participants.requireByInviteToken(token);
         ExamSession s = p.getSession();
-        if (!s.isProctoring()) throw new IllegalStateException("감독을 쓰지 않는 회차입니다.");
+        if (!s.isProctoring()) throw new ExamSessionStateException("감독을 쓰지 않는 회차입니다.");
         // 카메라 이벤트는 서버 추론 회차에서 추론 서버만 만든다. 응시자 PC 는 브라우저·화면 공유 이벤트만 보낼 수 있다.
         // 서버 추론을 끈 회차는 카메라를 쓰지 않으므로 카메라 이벤트를 아예 받지 않는다 (회차마다 기록되는 이벤트 종류가 다르다)
         if (req.type().source().isCamera()) {
@@ -134,13 +140,13 @@ public class ProctorService {
         }
         if (req.type() == ProctorEvent.Type.CONNECTION_LOST || req.type() == ProctorEvent.Type.LINK_EXPIRED
                 || req.type() == ProctorEvent.Type.LINK_RESTORED || req.type() == ProctorEvent.Type.SUPERVISION_PAUSED) {
-            throw new IllegalArgumentException("서버가 직접 남기는 이벤트입니다.");
+            throw new BadRequestException("서버가 직접 남기는 이벤트입니다.");
         }
-        if (!attempts.existsByParticipantId(p.getId())) throw new IllegalStateException("시작하지 않은 시험입니다.");
+        if (!attempts.existsByParticipantId(p.getId())) throw new ExamParticipantStateException("시작하지 않은 시험입니다.");
 
         byte[] jpeg = req.snapshot() == null || req.snapshot().isBlank() ? null : snapshots.decode(req.snapshot());
         if (jpeg != null && !req.type().source().isCamera()) {
-            throw new IllegalArgumentException("브라우저 이벤트와 화면 공유 이벤트에는 사진을 붙이지 않습니다.");
+            throw new BadRequestException("브라우저 이벤트와 화면 공유 이벤트에는 사진을 붙이지 않습니다.");
         }
 
         if (req.clientId() != null) {
@@ -153,7 +159,7 @@ public class ProctorService {
         }
 
         // 종료 뒤에도 잠깐 받는다 (브라우저가 끊겼다 한꺼번에 보낼 수 있다). 이벤트가 일어난 시각이 시험 시간 안이면 늦게 와도 기록한다
-        if (now.isAfter(s.getEndsAt().plus(LATE_GRACE))) throw new IllegalStateException("끝난 시험의 감독 이벤트는 받지 않습니다.");
+        if (now.isAfter(s.getEndsAt().plus(LATE_GRACE))) throw new ExamSessionStateException("끝난 시험의 감독 이벤트는 받지 않습니다.");
         Instant startedAt = clampToExam(req.startedAt(), s.getStartsAt(), now);
 
         // 한 사람의 사진이 너무 많이 쌓이면 이벤트는 남기고 사진만 더 받지 않는다 (저장 공간 보호)
@@ -174,7 +180,7 @@ public class ProctorService {
      */
     private static Instant clampToExam(Instant at, Instant startsAt, Instant now) {
         if (at.isBefore(startsAt.minus(CLOCK_SKEW)) || at.isAfter(now.plus(CLOCK_SKEW))) {
-            throw new IllegalArgumentException("이벤트 시각이 시험 시간 밖입니다.");
+            throw new BadRequestException("이벤트 시각이 시험 시간 밖입니다.");
         }
         if (at.isBefore(startsAt)) return startsAt;
         return at.isAfter(now) ? now : at;
@@ -187,7 +193,7 @@ public class ProctorService {
     public List<ProctorEventResponse> eventsOf(Long sessionId, Long participantId) {
         ExamParticipant p = participants.findById(participantId)
                 .filter(x -> x.getSession().getId().equals(sessionId))
-                .orElseThrow(() -> new NoSuchElementException("없는 대상자입니다."));
+                .orElseThrow(ExamParticipantNotFoundException::new);
         return events.findByParticipantIdOrderByStartedAtAsc(p.getId()).stream().map(ProctorEventResponse::from).toList();
     }
 
@@ -200,18 +206,18 @@ public class ProctorService {
     @Transactional
     public ProctorEventResponse review(Long sessionId, Long eventId, ProctorEvent.Review review, String note, Long reviewerId) {
         ProctorEvent e = eventOf(sessionId, eventId);
-        if (!e.getSource().isCamera()) throw new IllegalArgumentException("브라우저·화면 공유 이벤트는 판정하지 않고 기록만 봅니다.");
+        if (!e.getSource().isCamera()) throw new BadRequestException("브라우저·화면 공유 이벤트는 판정하지 않고 기록만 봅니다.");
         e.review(review, note == null || note.isBlank() ? null : note.trim(), reviewerId, clock.instant());
         return ProctorEventResponse.from(e);
     }
 
-    /** 콘솔에서 사진 보기. 보관 기간이 지나 지운 사진은 IllegalStateException */
+    /** 콘솔에서 사진 보기. 보관 기간이 지나 지운 사진은 ProctorPhotoDeletedException */
     @Transactional(readOnly = true)
     public byte[] snapshot(Long sessionId, Long eventId) {
         ProctorEvent e = eventOf(sessionId, eventId);
-        if (e.getSnapshotKey() == null) throw new NoSuchElementException("사진이 없는 이벤트입니다.");
-        if (e.getSnapshotDeletedAt() != null) throw new IllegalStateException("보관 기간이 지나 삭제된 사진입니다.");
-        return storage.get(e.getSnapshotKey()).orElseThrow(() -> new NoSuchElementException("사진 파일이 없습니다."));
+        if (e.getSnapshotKey() == null) throw new ProctorPhotoNotFoundException("사진이 없는 이벤트입니다.");
+        if (e.getSnapshotDeletedAt() != null) throw new ProctorPhotoDeletedException();
+        return storage.get(e.getSnapshotKey()).orElseThrow(() -> new ProctorPhotoNotFoundException("사진 파일이 없습니다."));
     }
 
     /** 회차 종료 뒤 보관 기간(회차별 기본 일수: 서버 추론 3일·아니면 7일, 연장 반영)이 지난 사진 파일을 지우고 기록만 남긴다. @return 지운 장수 */
@@ -264,9 +270,9 @@ public class ProctorService {
 
     /** 다른 회차 번호로는 이벤트를 볼 수도 판정할 수도 없다 */
     private ProctorEvent eventOf(Long sessionId, Long eventId) {
-        ProctorEvent e = events.findById(eventId).orElseThrow(() -> new NoSuchElementException("없는 이벤트입니다."));
-        ExamParticipant p = participants.findById(e.getParticipantId()).orElseThrow();
-        if (!p.getSession().getId().equals(sessionId)) throw new NoSuchElementException("없는 이벤트입니다.");
+        ProctorEvent e = events.findById(eventId).orElseThrow(ProctorEventNotFoundException::new);
+        ExamParticipant p = participants.findById(e.getParticipantId()).orElseThrow(ExamParticipantNotFoundException::new);
+        if (!p.getSession().getId().equals(sessionId)) throw new ProctorEventNotFoundException();
         return e;
     }
 
@@ -274,10 +280,10 @@ public class ProctorService {
         if (req.detail() == null || req.detail().isNull()) return null;
         try {
             String s = json.writeValueAsString(req.detail());
-            if (s.length() > MAX_DETAIL_CHARS) throw new IllegalArgumentException("이벤트 상세가 너무 깁니다.");
+            if (s.length() > MAX_DETAIL_CHARS) throw new BadRequestException("이벤트 상세가 너무 깁니다.");
             return s;
         } catch (JsonProcessingException e) {
-            throw new IllegalArgumentException("이벤트 상세를 읽지 못했습니다.");
+            throw new BadRequestException("이벤트 상세를 읽지 못했습니다.");
         }
     }
 }

@@ -6,7 +6,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.NoSuchElementException;
+import com.pair.domain.exam.exception.ExamParticipantNotFoundException;
+import com.pair.domain.exam.exception.ExamParticipantStateException;
+import com.pair.domain.exam.exception.ExamSessionNotFoundException;
+import com.pair.domain.exam.exception.ExamSessionStateException;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -112,11 +115,11 @@ public class ConnectionGraceService {
         Instant now = clock.instant();
         ExamParticipant p = participants.lockById(participantId)
                 .filter(x -> x.getSession().getId().equals(sessionId))
-                .orElseThrow(() -> new NoSuchElementException("없는 대상자입니다."));
+                .orElseThrow(ExamParticipantNotFoundException::new);
         requireLive(p.getSession(), now);
-        if (p.getLinkExpiredAt() == null) throw new IllegalStateException("만료되지 않은 링크입니다.");
+        if (p.getLinkExpiredAt() == null) throw new ExamParticipantStateException("만료되지 않은 링크입니다.");
         ParticipantProgressService.Progress pr = progress.of(p);
-        if (pr.finished()) throw new IllegalStateException("이미 제출한 응시자입니다.");
+        if (pr.finished()) throw new ExamParticipantStateException("이미 제출한 응시자입니다.");
         restoreLink(p, now, restoredBy);
         return ParticipantResponse.from(p, pr, now, serverStartedAt);
     }
@@ -128,7 +131,7 @@ public class ConnectionGraceService {
     @Transactional
     public RestoreAllResponse restoreAllExpired(Long sessionId, Long restoredBy) {
         Instant now = clock.instant();
-        ExamSession session = sessions.findById(sessionId).orElseThrow(() -> new NoSuchElementException("없는 회차입니다."));
+        ExamSession session = sessions.findById(sessionId).orElseThrow(() -> new ExamSessionNotFoundException("없는 회차입니다."));
         requireLive(session, now);
         int restored = 0;
         for (Long id : participants.findExpiredIdsBySessionId(sessionId)) {
@@ -141,7 +144,7 @@ public class ConnectionGraceService {
     }
 
     private static void requireLive(ExamSession session, Instant now) {
-        if (session.phase(now) != ExamSession.Phase.LIVE) throw new IllegalStateException("진행 중인 시험에서만 링크를 되살릴 수 있습니다.");
+        if (session.phase(now) != ExamSession.Phase.LIVE) throw new ExamSessionStateException("진행 중인 시험에서만 링크를 되살릴 수 있습니다.");
     }
 
     private void restoreLink(ExamParticipant p, Instant now, Long restoredBy) {

@@ -10,7 +10,12 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import com.pair.domain.exam.exception.ExamSessionStateException;
+import com.pair.domain.exam.exception.PhotoUploadInProgressException;
+import com.pair.domain.exam.exception.ProctorEventNotFoundException;
+import com.pair.domain.exam.exception.ProctorPhotoDeletedException;
+import com.pair.domain.exam.exception.ProctorPhotoNotFoundException;
+import com.pair.global.error.BadRequestException;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -73,27 +78,27 @@ public class EvidenceClipService {
     public void upload(String token, String clientId, ClipUploadRequest req) {
         ExamParticipant p = participants.requireByInviteToken(token);
         ExamSession s = p.getSession();
-        if (!s.isProctoring()) throw new IllegalStateException("감독을 쓰지 않는 회차입니다.");
+        if (!s.isProctoring()) throw new ExamSessionStateException("감독을 쓰지 않는 회차입니다.");
         // 서버 추론 회차의 증거 구간은 백엔드가 상시 저장분에서 승격한다. 응시자 PC 가 올리는 것은 받지 않는다
         if (vision.enabled() && s.isServerVision()) {
             throw new CodedException(org.springframework.http.HttpStatus.BAD_REQUEST, "SERVER_VISION_ONLY", "서버 추론 회차의 증거 사진은 서버가 만듭니다.");
         }
         Instant now = clock.instant();
-        if (now.isAfter(s.getEndsAt().plus(LATE_GRACE))) throw new IllegalStateException("끝난 시험의 증거 사진은 받지 않습니다.");
+        if (now.isAfter(s.getEndsAt().plus(LATE_GRACE))) throw new ExamSessionStateException("끝난 시험의 증거 사진은 받지 않습니다.");
         ProctorEvent event = events.findByParticipantIdAndClientId(p.getId(), clientId)
-                .orElseThrow(() -> new NoSuchElementException("없는 이벤트입니다."));
-        if (!event.getSource().isCamera()) throw new IllegalArgumentException("카메라 이벤트에만 증거 사진을 붙입니다.");
+                .orElseThrow(ProctorEventNotFoundException::new);
+        if (!event.getSource().isCamera()) throw new BadRequestException("카메라 이벤트에만 증거 사진을 붙입니다.");
 
         List<ClipFrameRequest> list = req.frames();
-        if (list.size() > MAX_FRAMES_PER_EVENT) throw new IllegalArgumentException("증거 사진은 이벤트마다 최대 " + MAX_FRAMES_PER_EVENT + "장입니다.");
+        if (list.size() > MAX_FRAMES_PER_EVENT) throw new BadRequestException("증거 사진은 이벤트마다 최대 " + MAX_FRAMES_PER_EVENT + "장입니다.");
         for (ClipFrameRequest f : list) {
-            if (f.source() != ProctorEvent.Source.PC_CAM) throw new IllegalArgumentException("증거 사진은 PC 웹캠(PC_CAM) 사진만 받습니다.");
-            if (f.offsetMs() < MIN_OFFSET_MS || f.offsetMs() > MAX_OFFSET_MS) throw new IllegalArgumentException("증거 구간(이벤트 앞 8초~뒤 4초) 밖의 시각입니다.");
+            if (f.source() != ProctorEvent.Source.PC_CAM) throw new BadRequestException("증거 사진은 PC 웹캠(PC_CAM) 사진만 받습니다.");
+            if (f.offsetMs() < MIN_OFFSET_MS || f.offsetMs() > MAX_OFFSET_MS) throw new BadRequestException("증거 구간(이벤트 앞 8초~뒤 4초) 밖의 시각입니다.");
         }
 
         long bodyChars = 0;
         for (ClipFrameRequest f : list) bodyChars += f.image().length();
-        if (bodyChars > MAX_BODY_BYTES) throw new IllegalArgumentException("증거 사진 요청은 2MB 를 넘을 수 없습니다. 나눠서 보내 주세요.");
+        if (bodyChars > MAX_BODY_BYTES) throw new BadRequestException("증거 사진 요청은 2MB 를 넘을 수 없습니다. 나눠서 보내 주세요.");
 
         Set<String> existing = new HashSet<>();
         Map<ProctorEvent.Source, TreeSet<Integer>> offsets = new EnumMap<>(ProctorEvent.Source.class);
@@ -108,19 +113,19 @@ public class EvidenceClipService {
             offsets.computeIfAbsent(f.source(), k -> new TreeSet<>()).add(f.offsetMs());
         }
         if (existing.size() + incoming.size() > MAX_FRAMES_PER_EVENT) {
-            throw new IllegalArgumentException("증거 사진은 이벤트마다 최대 " + MAX_FRAMES_PER_EVENT + "장입니다.");
+            throw new BadRequestException("증거 사진은 이벤트마다 최대 " + MAX_FRAMES_PER_EVENT + "장입니다.");
         }
         // 합계 24장 = 채널(웹캠·휴대폰)마다 최대 12장, 같은 채널의 사진은 1초 이상 떨어져 있어야 한다
         for (TreeSet<Integer> channel : offsets.values()) {
-            if (channel.size() > MAX_FRAMES_PER_CHANNEL) throw new IllegalArgumentException("증거 사진은 채널마다 최대 " + MAX_FRAMES_PER_CHANNEL + "장입니다.");
+            if (channel.size() > MAX_FRAMES_PER_CHANNEL) throw new BadRequestException("증거 사진은 채널마다 최대 " + MAX_FRAMES_PER_CHANNEL + "장입니다.");
             Integer prev = null;
             for (int at : channel) {
-                if (prev != null && at - prev < MIN_GAP_MS) throw new IllegalArgumentException("같은 채널의 사진은 1초 이상 간격이어야 합니다.");
+                if (prev != null && at - prev < MIN_GAP_MS) throw new BadRequestException("같은 채널의 사진은 1초 이상 간격이어야 합니다.");
                 prev = at;
             }
         }
         if (existing.isEmpty() && !incoming.isEmpty() && frames.countClippedEventsOf(p.getId()) >= MAX_CLIPPED_EVENTS_PER_PARTICIPANT) {
-            throw new IllegalStateException("증거 구간이 붙은 이벤트가 너무 많습니다.");
+            throw new BadRequestException("증거 구간이 붙은 이벤트가 너무 많습니다.");
         }
 
         List<String> written = new ArrayList<>();
@@ -146,7 +151,7 @@ public class EvidenceClipService {
                 row.assignKey(key);
             }
         } catch (org.springframework.dao.DataIntegrityViolationException raced) {
-            throw new IllegalStateException("같은 증거 사진을 다른 요청이 올리는 중입니다. 잠시 뒤 다시 시도해 주세요.");
+            throw new PhotoUploadInProgressException("같은 증거 사진을 다른 요청이 올리는 중입니다. 잠시 뒤 다시 시도해 주세요.");
         }
     }
 
@@ -196,9 +201,9 @@ public class EvidenceClipService {
     public byte[] frameImage(Long sessionId, Long eventId, Long frameId) {
         requireEventIn(sessionId, eventId);
         ProctorEventFrame f = frames.findById(frameId).filter(x -> x.getEventId().equals(eventId))
-                .orElseThrow(() -> new NoSuchElementException("없는 사진입니다."));
-        if (f.getDeletedAt() != null) throw new IllegalStateException("보관 기간이 지나 삭제된 사진입니다.");
-        return storage.get(f.getStorageKey()).orElseThrow(() -> new NoSuchElementException("사진 파일이 없습니다."));
+                .orElseThrow(() -> new ProctorPhotoNotFoundException("없는 사진입니다."));
+        if (f.getDeletedAt() != null) throw new ProctorPhotoDeletedException();
+        return storage.get(f.getStorageKey()).orElseThrow(() -> new ProctorPhotoNotFoundException("사진 파일이 없습니다."));
     }
 
     /** 회차의 이벤트별 증거 사진 수 (콘솔 타임라인이 증거 구간이 있는 이벤트를 표시하려고 한 번에 받는다) */
@@ -215,9 +220,9 @@ public class EvidenceClipService {
 
     /** 다른 회차 번호로는 이벤트의 사진을 볼 수 없다 */
     private ProctorEvent requireEventIn(Long sessionId, Long eventId) {
-        ProctorEvent e = events.findById(eventId).orElseThrow(() -> new NoSuchElementException("없는 이벤트입니다."));
-        ExamParticipant p = participants.findById(e.getParticipantId()).orElseThrow(() -> new NoSuchElementException("없는 이벤트입니다."));
-        if (!p.getSession().getId().equals(sessionId)) throw new NoSuchElementException("없는 이벤트입니다.");
+        ProctorEvent e = events.findById(eventId).orElseThrow(ProctorEventNotFoundException::new);
+        ExamParticipant p = participants.findById(e.getParticipantId()).orElseThrow(ProctorEventNotFoundException::new);
+        if (!p.getSession().getId().equals(sessionId)) throw new ProctorEventNotFoundException();
         return e;
     }
 }
