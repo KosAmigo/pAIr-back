@@ -33,24 +33,40 @@ public final class EditProposalService {
         }
     }
 
-    /** 프런트(src/lib/edits.ts)와 같은 규칙이어야 한다. */
-    static final Pattern BLOCK = Pattern.compile("```edit[ \\t]+path=(\\S+)[ \\t]*\\r?\\n(.*?)\\r?\\n```", Pattern.DOTALL);
+    /**
+     * 프런트(src/lib/edits.ts)와 같은 규칙이어야 한다.
+     * 블록은 시작 줄(```edit path=)부터 다음 시작 줄 전까지이고, 그 안의 SEARCH/REPLACE 쌍을 모두 읽는다.
+     * 그래서 새 내용에 ``` 코드블록이 들어 있어도, 끝 펜스가 없어도 읽힌다. 쌍이 하나도 없으면 첫 ``` 줄까지를 깨진 블록으로 센다.
+     */
+    static final Pattern START = Pattern.compile("```edit[ \\t]+path=(\\S+)[ \\t]*\\r?\\n");
     static final Pattern HUNK = Pattern.compile(
             "<<<<<<< SEARCH\\r?\\n(.*?)(?:\\r?\\n)?=======\\r?\\n(.*?)(?:\\r?\\n)?>>>>>>> REPLACE", Pattern.DOTALL);
+    private static final Pattern FENCE = Pattern.compile("\\r?\\n```");
 
     public static List<Proposal> parse(String text) {
         List<Proposal> out = new ArrayList<>();
         if (text == null) return out;
-        Matcher m = BLOCK.matcher(text);
+        List<int[]> starts = new ArrayList<>();
+        Matcher m = START.matcher(text);
+        while (m.find()) starts.add(new int[] {m.start(), m.end()});
         int i = 0;
-        while (m.find()) {
+        for (int k = 0; k < starts.size(); k++) {
+            int bodyFrom = starts.get(k)[1];
+            String body = text.substring(bodyFrom, k + 1 < starts.size() ? starts.get(k + 1)[0] : text.length());
             List<Hunk> hunks = new ArrayList<>();
-            Matcher h = HUNK.matcher(m.group(2));
+            Matcher h = HUNK.matcher(body);
             while (h.find()) hunks.add(new Hunk(h.group(1), h.group(2)));
-            if (!hunks.isEmpty()) out.add(new Proposal(i, m.group(1).trim(), hunks));
+            if (hunks.isEmpty() && !FENCE.matcher(body).find()) continue; // 끝까지 안 닫힌 깨진 블록은 제안으로 세지 않는다
+            if (!hunks.isEmpty()) out.add(new Proposal(i, pathOf(text, starts.get(k)), hunks));
             i++; // 형식이 깨진 블록도 번호는 센다 (프런트 순서와 맞추기 위해)
         }
         return out;
+    }
+
+    private static String pathOf(String text, int[] start) {
+        Matcher m = START.matcher(text.substring(start[0], start[1]));
+        m.matches();
+        return m.group(1).trim();
     }
 
     /**
