@@ -33,6 +33,40 @@ class PlantedContradictionSupportTest {
         assertThat(p.loaded().biz().csvFiles().getFirst().content()).isEqualTo(biz().biz().csvFiles().getFirst().content());
     }
 
+    private static GateEvalSupport.Loaded withDoc(String page, String description) {
+        var doc = new BizDraftDto.DocDraft("자료/보고서.pdf", List.of(page));
+        var d = new BizDraftDto("제목", "요약", "code", "cat", List.of(description), List.of("자료를 대조한다."), List.of(),
+                List.of(doc), List.of(), "", null, List.of());
+        return new GateEvalSupport.Loaded("BIZ", 20, null, null, d);
+    }
+
+    @Test
+    @DisplayName("쉼표, 점, 괄호 바로 뒤에 붙은 날짜와 숫자도 후보로 고른 값이 실제로 바뀐다")
+    void plantsValueNextToPunctuation() {
+        String[][] cases = {
+                {"마감일은 2026-03-10, 담당자는 김씨입니다.", "마감일은 2026-03-10 이다.", "2026-03-10", "2026-03-13"},
+                {"담당자가 정한 기한은 2026-03-10.", "기한은 2026-03-10 이다.", "2026-03-10", "2026-03-13"},
+                {"기한(2026-03-10) 안에 제출한다.", "기한은 2026-03-10 이다.", "2026-03-10", "2026-03-13"},
+                {"신청 인원은 120, 합격 인원은 7입니다.", "신청 인원은 120 이다.", "120", "123"},
+                {"신청 인원은 120. 합격 인원은 7입니다.", "신청 인원은 120 이다.", "120", "123"},
+                {"신청 인원(120) 이다.", "신청 인원은 120 이다.", "120", "123"},
+                {"총액은 1,250, 비용은 적다.", "총액은 1,250 이다.", "1,250", "1,253"}};
+        for (String[] c : cases) {
+            var p = PlantedContradictionSupport.plant(withDoc(c[0], c[1]), 0).orElseThrow(() -> new AssertionError(c[0]));
+            assertThat(p.spot().original()).as(c[0]).isEqualTo(c[2]);
+            assertThat(p.spot().changed()).isEqualTo(c[3]);
+            assertThat(PlantedContradictionSupport.where(p.loaded(), c[3])).as(c[0]).containsOnlyKeys("자료/보고서.pdf");
+            assertThat(PlantedContradictionSupport.where(p.loaded(), c[2])).as(c[0]).doesNotContainKey("자료/보고서.pdf");
+        }
+    }
+
+    @Test
+    @DisplayName("숫자 사이에 낀 쉼표와 점은 값의 일부로 본다(3,120 속의 120은 따로 안 고른다)")
+    void innerSeparatorsStayPartOfValue() {
+        assertThat(PlantedContradictionSupport.plant(withDoc("합계는 3,120입니다.", "합계는 3,120 이다."), 0).orElseThrow().spot().original()).isEqualTo("3,120");
+        assertThat(PlantedContradictionSupport.plant(withDoc("점수는 3.120입니다.", "점수는 3.120 이다."), 0).orElseThrow().spot().original()).isEqualTo("3.120");
+    }
+
     @Test
     @DisplayName("같은 입력과 번호면 같은 사본, 번호가 다르면 다른 값, 쓸 값이 없으면 비어 있다")
     void deterministicVariants() {
