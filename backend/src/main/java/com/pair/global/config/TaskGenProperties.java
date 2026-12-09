@@ -144,7 +144,7 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
     }
 
     private static final java.util.Map<String, Price> DEFAULT_PRICES = java.util.Map.of(
-            "gpt-6-luna", new Price(0.10, 0.50), "gpt-6.1-terra", new Price(1.0, 5.0), "gpt-6.1-sol", new Price(2.0, 10.0),
+            "gpt-6-luna", new Price(0.10, 0.50), "gpt-6.1-terra", new Price(1.0, 5.0), "gpt-6.1-sol", new Price(2.0, 10.0), "gpt-6.2-sol", new Price(2.0, 10.0),
             "claude-haiku-5-5", new Price(0.10, 0.50, 0.01), "claude-sonnet-5-5", new Price(2.0, 10.0, 0.10));
 
     /**
@@ -257,10 +257,10 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
         if (sameFailStop == null || sameFailStop < 0 || sameFailStop == 1) sameFailStop = 2; // 1 이면 첫 실패에 바로 멈추므로 받지 않는다
         pricing = pricing == null || pricing.isEmpty() ? DEFAULT_PRICES : pricing;
         Stages s = stages == null ? new Stages(null, null) : stages;
-        final String sonnet = "claude-sonnet-5-5", haiku = "claude-haiku-5-5", sol = "gpt-6.1-sol", terra = "gpt-6.1-terra";
+        final String sonnet = "claude-sonnet-5-5", haiku = "claude-haiku-5-5", sol = "gpt-6.2-sol", terra = "gpt-6.1-terra";
         Track d = s.dev() == null ? new Track(null, null, null, null, null, null, null, null, null) : s.dev();
         Track b = s.biz() == null ? new Track(null, null, null, null, null, null, null, null, null) : s.biz();
-        // DEV: Sonnet 이 만들고(필러는 Haiku) OpenAI 가 검사(sol 은 관문 평가에서 오탐이 적음, 답 노출 2차와 필러 검사는 terra). BIZ: sol 이 만들고 Sonnet 과 terra 가 검사(필러는 Haiku, 그 검사는 terra)
+        // DEV: Sonnet 이 만들고(필러는 Haiku) OpenAI 가 검사(sol 은 6.1 관문 평가에서 오탐이 적었음, 6.2 기준선은 과제_검수_에이전트.md, 답 노출 2차와 필러 검사는 terra). BIZ: sol 이 만들고 Sonnet 과 terra 가 검사(필러는 Haiku, 그 검사는 terra)
         stages = new Stages(
                 new Track(orEmpty(d.blueprint()).filled(sonnet, "medium", 24000), orEmpty(d.writing()).filled(sonnet, "medium", 16000),
                         orEmpty(d.code()).filled(sonnet, "medium", 24000), orEmpty(d.questions()).filled(sonnet, "medium", 8000),

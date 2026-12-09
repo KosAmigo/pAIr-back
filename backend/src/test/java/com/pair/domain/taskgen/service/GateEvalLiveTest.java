@@ -196,11 +196,14 @@ class GateEvalLiveTest {
     void evaluateGates() throws Exception {
         Path goldDir = Path.of(System.getenv().getOrDefault("PAIR_GOLD_DIR", "../../taskgen-runs/_verify/gold")).toAbsolutePath().normalize();
         int parallel = Integer.parseInt(System.getenv().getOrDefault("PAIR_TASKGEN_PARALLEL", "6"));
-        List<GateEvalSupport.GoldTask> tasks = GateEvalSupport.loadGold(goldDir.resolve("gold-final.json"));
+        String onlyTrack = env("PAIR_EVAL_TRACK", "");
+        List<GateEvalSupport.GoldTask> tasks = GateEvalSupport.loadGold(goldDir.resolve("gold-final.json")).stream()
+                .filter(t -> onlyTrack.isBlank() || t.track().equalsIgnoreCase(onlyTrack)).toList();
         Files.createDirectories(OUT);
 
         List<GateEvalSupport.TaskScore> scores = Collections.synchronizedList(new ArrayList<>());
         List<String> errors = Collections.synchronizedList(new ArrayList<>());
+        Map<String, double[]> totals = new java.util.concurrent.ConcurrentHashMap<>();
         try (ExecutorService pool = Executors.newFixedThreadPool(parallel)) {
             List<Future<?>> futures = new ArrayList<>();
             for (var t : tasks) {
@@ -211,6 +214,15 @@ class GateEvalLiveTest {
                         TaskReviewService reviewer = new TaskReviewService(calls);
                         Map<GateEvalSupport.EvalGate, List<Violation>> flagged = GateEvalSupport.runGates(loaded, (check, stage, input) -> reviewer.run(check, stage, input).violations(), this::deterministicKey);
                         flagged.forEach((gate, flags) -> scores.add(GateEvalSupport.score(t, gate, flags)));
+                        for (var u : calls.usage()) {
+                            double[] sum = totals.computeIfAbsent(u.model(), k -> new double[4]);
+                            synchronized (sum) {
+                                sum[0] += u.inputTokens();
+                                sum[1] += u.outputTokens();
+                                sum[2] += StageCallService.cost(props, u);
+                                sum[3]++;
+                            }
+                        }
                         System.out.println("[gate-eval] " + t.kind() + " " + t.path().getFileName() + " " + flagged.entrySet().stream().map(e -> e.getKey() + "=" + e.getValue().size()).toList());
                     } catch (Exception | Error e) {
                         errors.add(t.path() + ": " + e);
@@ -224,6 +236,8 @@ class GateEvalLiveTest {
             md.append("\n## 실행하지 못한 과제\n\n");
             errors.forEach(e -> md.append("- ").append(e).append('\n'));
         }
+        md.append("\n## 모델별 호출과 비용 (과제 ").append(tasks.size()).append("개)\n\n| 모델 | 호출 | 입력 토큰 | 출력 토큰 | 비용($) |\n| --- | --- | --- | --- | --- |\n");
+        totals.forEach((m, s) -> md.append(String.format("| %s | %.0f | %.0f | %.0f | %.4f |%n", m, s[3], s[0], s[1], s[2])));
         Files.writeString(OUT.resolve("result.md"), md.toString(), StandardCharsets.UTF_8);
     }
 }

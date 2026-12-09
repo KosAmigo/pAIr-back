@@ -1,5 +1,5 @@
 {
-  "model" : "gpt-6.1-terra, gpt-6.1-sol",
+  "model" : "gpt-6.1-terra, gpt-6.2-sol",
   "attempts" : 4,
   "inputTokens" : 14,
   "outputTokens" : 24,
@@ -46,7 +46,7 @@
       "cacheWriteTokens" : 0
     }, {
       "stage" : "REVIEW:LEAK",
-      "model" : "gpt-6.1-sol",
+      "model" : "gpt-6.2-sol",
       "effort" : "medium",
       "inputTokens" : 1,
       "outputTokens" : 1,
@@ -57,7 +57,7 @@
       "cacheWriteTokens" : 0
     }, {
       "stage" : "REVIEW:LEAK",
-      "model" : "gpt-6.1-sol",
+      "model" : "gpt-6.2-sol",
       "effort" : "medium",
       "inputTokens" : 1,
       "outputTokens" : 1,
@@ -68,7 +68,7 @@
       "cacheWriteTokens" : 0
     }, {
       "stage" : "REVIEW:LEAK",
-      "model" : "gpt-6.1-sol",
+      "model" : "gpt-6.2-sol",
       "effort" : "medium",
       "inputTokens" : 1,
       "outputTokens" : 1,
@@ -79,7 +79,7 @@
       "cacheWriteTokens" : 0
     }, {
       "stage" : "REVIEW:LEAK",
-      "model" : "gpt-6.1-sol",
+      "model" : "gpt-6.2-sol",
       "effort" : "medium",
       "inputTokens" : 1,
       "outputTokens" : 1,

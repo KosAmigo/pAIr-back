@@ -1,5 +1,5 @@
 {
-  "model" : "gpt-6.1-terra, gpt-6.1-sol",
+  "model" : "gpt-6.1-terra, gpt-6.2-sol",
   "attempts" : 2,
   "inputTokens" : 610,
   "outputTokens" : 1220,
@@ -61,7 +61,7 @@
       "cacheWriteTokens" : 0
     }, {
       "stage" : "REVIEW:LEAK",
-      "model" : "gpt-6.1-sol",
+      "model" : "gpt-6.2-sol",
       "effort" : "medium",
       "inputTokens" : 100,
       "outputTokens" : 200,
@@ -72,7 +72,7 @@
       "cacheWriteTokens" : 0
     }, {
       "stage" : "REVIEW:LEAK",
-      "model" : "gpt-6.1-sol",
+      "model" : "gpt-6.2-sol",
       "effort" : "medium",
       "inputTokens" : 100,
       "outputTokens" : 200,
@@ -94,7 +94,7 @@
       "cacheWriteTokens" : 0
     }, {
       "stage" : "REVIEW:BACKING",
-      "model" : "gpt-6.1-sol",
+      "model" : "gpt-6.2-sol",
       "effort" : "medium",
       "inputTokens" : 100,
       "outputTokens" : 200,
@@ -105,7 +105,7 @@
       "cacheWriteTokens" : 0
     }, {
       "stage" : "REVIEW:ALT",
-      "model" : "gpt-6.1-sol",
+      "model" : "gpt-6.2-sol",
       "effort" : "medium",
       "inputTokens" : 100,
       "outputTokens" : 200,
@@ -116,7 +116,7 @@
       "cacheWriteTokens" : 0
     }, {
       "stage" : "REVIEW:CONSISTENCY",
-      "model" : "gpt-6.1-sol",
+      "model" : "gpt-6.2-sol",
       "effort" : "medium",
       "inputTokens" : 100,
       "outputTokens" : 200,

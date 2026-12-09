@@ -251,7 +251,7 @@ class TaskTextCheckTest {
                 com.pair.domain.taskgen.dto.DevWritingDto.class);
         assertThat(ai.users.get(2)).contains("설계도가 아래 문제로 걸렸습니다").contains(TaskPipelineServiceTest.F_SETTLE);
         assertThat(run.usage()).extracting("stage").contains("REVIEW:BLUEPRINT");
-        assertThat(run.usage().stream().filter(u -> u.stage().equals("REVIEW:BLUEPRINT")).findFirst().orElseThrow().model()).isEqualTo("gpt-6.1-sol");
+        assertThat(run.usage().stream().filter(u -> u.stage().equals("REVIEW:BLUEPRINT")).findFirst().orElseThrow().model()).isEqualTo("gpt-6.2-sol");
     }
 
     @Test
