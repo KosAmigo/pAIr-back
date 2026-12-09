@@ -1,5 +1,5 @@
 {
-  "model" : "gpt-6.1-terra, gpt-6.2-sol",
+  "model" : "gpt-6.1-terra, gpt-6.2-sol, claude-sonnet-5-5",
   "attempts" : 2,
   "inputTokens" : 610,
   "outputTokens" : 1220,
@@ -83,7 +83,7 @@
       "cacheWriteTokens" : 0
     }, {
       "stage" : "REVIEW2:LEAK",
-      "model" : "gpt-6.1-terra",
+      "model" : "claude-sonnet-5-5",
       "effort" : "medium",
       "inputTokens" : 100,
       "outputTokens" : 200,
@@ -133,7 +133,7 @@
     },
     "blueprintRetries" : [ ],
     "cost" : {
-      "totalUsd" : 0.0122,
+      "totalUsd" : 0.0133,
       "capUsd" : 0.6,
       "capBasis" : {
         "mode" : "BATCH",
@@ -156,7 +156,7 @@
       "byStageUsd" : {
         "BLUEPRINT" : 1.0E-4,
         "REVIEW:LEAK" : 0.0044,
-        "REVIEW2:LEAK" : 0.0011,
+        "REVIEW2:LEAK" : 0.0022,
         "REVIEW:BACKING" : 0.0022,
         "REVIEW:ALT" : 0.0022,
         "REVIEW:CONSISTENCY" : 0.0022

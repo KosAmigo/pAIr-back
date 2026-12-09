@@ -265,17 +265,17 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
         final String sonnet = "claude-sonnet-5-5", sol = "gpt-6.2-sol", terra = "gpt-6.1-terra";
         Track d = s.dev() == null ? new Track(null, null, null, null, null, null, null, null, null) : s.dev();
         Track b = s.biz() == null ? new Track(null, null, null, null, null, null, null, null, null) : s.biz();
-        // DEV: Sonnet 이 만들고(필러는 terra) OpenAI 가 검사(sol 은 6.1 관문 평가에서 오탐이 적었음, 6.2 기준선은 과제_검수_에이전트.md, 답 노출 2차는 terra, 필러 검사는 만든 회사와 다른 Sonnet). BIZ: sol 이 만들고 Sonnet 과 terra 가 검사(필러는 terra, 그 검사는 Sonnet)
+        // DEV: sol 이 만들고(필러는 terra) sol 이 1차 검사(호출이 따로라 자기 답에 끌리지 않고 핵심 검사는 코드, 6.2 기준선은 과제_검수_에이전트.md), 답 노출 2차와 필러 검사는 만든 회사와 다른 Sonnet(12-05 이전 sol 이 만들던 시기 통과율이 가장 좋았다). BIZ: sol 이 만들고 Sonnet 이 1차와 답 노출 2차를 검사(필러는 terra, 그 검사는 Sonnet)
         stages = new Stages(
-                new Track(orEmpty(d.blueprint()).filled(sonnet, "medium", 48000), orEmpty(d.writing()).filled(sonnet, "medium", 16000),
-                        orEmpty(d.code()).filled(sonnet, "medium", 24000), orEmpty(d.questions()).filled(sonnet, "medium", 8000),
-                        orEmpty(d.answer()).filled(sonnet, "medium", 32000), orEmpty(d.review()).filled(sol, "medium", 16000),
-                        orEmpty(d.review2()).filled(terra, "medium", 16000),
+                new Track(orEmpty(d.blueprint()).filled(sol, "medium", 48000), orEmpty(d.writing()).filled(sol, "medium", 16000),
+                        orEmpty(d.code()).filled(sol, "medium", 24000), orEmpty(d.questions()).filled(sol, "medium", 8000),
+                        orEmpty(d.answer()).filled(sol, "medium", 32000), orEmpty(d.review()).filled(sol, "medium", 16000),
+                        orEmpty(d.review2()).filled(sonnet, "medium", 16000),
                         orEmpty(d.filler()).filled(terra, "low", 24000), orEmpty(d.fillerReview()).filled(sonnet, "low", 6000)),
                 new Track(orEmpty(b.blueprint()).filled(sol, "medium", 24000), orEmpty(b.writing()).filled(sol, "medium", 16000),
                         orEmpty(b.code()).filled(sonnet, "medium", 24000), orEmpty(b.questions()).filled(sol, "medium", 8000),
                         orEmpty(b.answer()).filled(sol, "medium", 32000), orEmpty(b.review()).filled(sonnet, "medium", 16000),
-                        orEmpty(b.review2()).filled(terra, "medium", 16000),
+                        orEmpty(b.review2()).filled(sonnet, "medium", 16000),
                         orEmpty(b.filler()).filled(terra, "low", 24000), orEmpty(b.fillerReview()).filled(sonnet, "low", 6000)));
     }
 
