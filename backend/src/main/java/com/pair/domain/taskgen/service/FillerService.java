@@ -9,8 +9,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 단계 4' 관련 적은 자료(E6·M6)의 입력 만들기와 결과 다듬기. 모델은 StageCallService 로 부른다(호출은 파이프라인이 한다).
@@ -179,6 +183,7 @@ final class FillerService {
                 sb.append("\n[헷갈리는 자료] 이 파일은 과제와 같은 영역의 이름·내용으로 실제처럼 그럴듯하게 쓴다(예: 옛 정책, 지난 버전, 비슷한 기능의 다른 클래스). ")
                         .append("다만 어떤 규칙이 맞는지 결론짓지 않고, 필요한 파일의 로직을 대신 설명하거나 정답·판단 근거로 읽힐 문장·값은 쓰지 않는다.\n");
             }
+            if (f.path().startsWith("src/")) appendForbidden(sb, bp);
             if (f.path().endsWith(".pdf")) sb.append('\n').append(DocKindService.promptFor(kindOf(bp, f.path()), DocKindService.cast(bp), f.path()));
             sb.append("\n[함께 있는 다른 파일의 이름(내용은 모름, 이 파일들을 부르거나 인용하지 않는다)]\n");
             for (String n : bp.neededFiles()) sb.append("- ").append(n).append('\n');
@@ -209,6 +214,49 @@ final class FillerService {
             out.add(sb.toString());
         }
         return out;
+    }
+
+    private static final Set<String> NOT_NAMES = Set.of("java", "md", "txt", "csv", "pdf");
+    private static final Pattern DOTTED = Pattern.compile("[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)+");
+    private static final Pattern BIG_NUMBER = Pattern.compile("\\d[\\d,]*\\d");
+
+    /**
+     * 필러가 쓰지 않을 함정 기능의 이름들: 결함 위치(flaws.where)와 새로 만들 메서드(api 의 "추가:")에 나온 클래스·메서드 이름.
+     * 필러는 결함을 모르는 단계이므로 이유나 답은 주지 않고 이름만 준다
+     */
+    static List<String> forbiddenNames(BlueprintDto bp) {
+        Set<String> out = new LinkedHashSet<>();
+        List<String> sources = new ArrayList<>();
+        if (bp.flaws() != null) bp.flaws().stream().filter(Objects::nonNull).forEach(x -> sources.add(x.where()));
+        if (bp.api() != null) bp.api().stream().filter(a -> a != null && a.startsWith("추가")).forEach(sources::add);
+        for (String s : sources) {
+            if (s == null) continue;
+            Matcher m = DOTTED.matcher(s);
+            while (m.find()) for (String seg : m.group().split("\\.")) if (seg.length() >= 3 && !NOT_NAMES.contains(seg.toLowerCase(Locale.ROOT))) out.add(seg);
+        }
+        return new ArrayList<>(out);
+    }
+
+    /** 필러가 쓰지 않을 상수 값들: 결함 근거 사실(flaws.evidence)에 나온 두 자리 이상 숫자(금액, 등급 기준 등). 사실 문장은 응시자 자료에 이미 있다 */
+    static List<String> forbiddenValues(BlueprintDto bp) {
+        Set<String> out = new LinkedHashSet<>();
+        if (bp.flaws() != null) {
+            for (var x : bp.flaws()) {
+                if (x == null || x.evidence() == null) continue;
+                Matcher m = BIG_NUMBER.matcher(x.evidence());
+                while (m.find()) out.add(m.group());
+            }
+        }
+        return new ArrayList<>(out);
+    }
+
+    private static void appendForbidden(StringBuilder sb, BlueprintDto bp) {
+        List<String> names = forbiddenNames(bp), values = forbiddenValues(bp);
+        if (names.isEmpty() && values.isEmpty()) return;
+        sb.append("\n[이 파일에 쓰지 않을 것] 이 서비스의 다른 파일이 맡는 기능이다. 아래 이름의 클래스·메서드·필드를 만들거나 부르지 않고, ")
+                .append("이 기능의 계산(금액 나누기·배분·반올림·절사, 등급·기간·한도 판정)과 기준 상수를 이 파일에 쓰지 않는다.\n");
+        if (!names.isEmpty()) sb.append("- 이름: ").append(String.join(", ", names)).append('\n');
+        if (!values.isEmpty()) sb.append("- 코드에 상수나 리터럴로 쓰지 않을 값: ").append(String.join(", ", values)).append('\n');
     }
 
     /** 파일별 결과를 하나로 합친다 */

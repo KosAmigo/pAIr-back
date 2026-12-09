@@ -93,6 +93,32 @@ class DevReview11Test {
     }
 
     @Test
+    @DisplayName("15차 member-tier: 필러 입력에 함정 기능의 이름과 상수 값 금지 목록을 주되 결함 설명과 오답은 주지 않는다")
+    void fillerInputForbidsTrapNamesAndValues() {
+        Flaw flaw = new Flaw("30만 원 이상이면 실버인데 시작 코드는 초과로 계산해 경계 값에서 등급이 어긋난다", "TierPolicy.tierOf (src/member/TierPolicy.java)",
+                "김하나: 누적 300,000원이면 실버 등급으로 올립니다.", "tierAtBoundary", "초과만 실버", "tierBelowBoundary");
+        BlueprintDto bp = new BlueprintDto("t", "s", "c", "k", List.of(), "회원 등급 혜택", List.of("기존: TierPolicy.tierOf(long total): String", "추가: BenefitCalculator.discountFor(long total): long"),
+                List.of(), null, List.of(flaw), List.of(), List.of(), null, List.of(), List.of(), List.of(), List.of(), List.of(), List.of("src/member/TierPolicy.java"),
+                List.of(new BlueprintDto.Filler("src/member/ReceiptFormatter.java", "영수증 문구를 만드는 클래스", false)));
+        assertThat(FillerService.forbiddenNames(bp)).contains("TierPolicy", "tierOf", "BenefitCalculator", "discountFor").doesNotContain("java");
+        assertThat(FillerService.forbiddenValues(bp)).containsExactly("300,000");
+        List<String> in = FillerService.inputs(bp, java.util.Map.of("src/member/ReceiptFormatter.java", 800), "");
+        String java = in.getFirst();
+        assertThat(java).contains("이 파일에 쓰지 않을 것", "TierPolicy", "discountFor", "300,000");
+        assertThat(java).doesNotContain("초과만 실버").doesNotContain("경계 값에서 등급이 어긋난다");
+    }
+
+    @Test
+    @DisplayName("15차 course-intake: 형식 검사 메시지가 찾는 낱말(정각, 정확히, 직전, 바로 앞 ...)을 밝히고, 숫자 시각만 적은 사실은 계속 실패한다")
+    void thresholdMessageNamesTheWords() {
+        Flaw flaw = new Flaw("17시 20분 정각부터 다음 영업일인데 시작 코드는 접수 날짜 그대로", "IntakeDayPolicy", "금요일 17:20 접수는 월요일 처리", "required_day_1", "17시 20분 초과만 이월", "required_day_2");
+        BlueprintDto onlyNumbers = blueprint(List.of(new Fact("금요일 17:20 접수는 월요일 처리", "data/ledger.csv"), new Fact("금요일 17:19 접수는 금요일 처리", "issues/ISSUE-1.md")), List.of(flaw));
+        List<String> problems = OutputCaseService.thresholdFactProblems(onlyNumbers);
+        assertThat(problems).hasSize(1);
+        assertThat(problems.getFirst()).contains("정각", "정확히", "직전", "바로 앞", "바로 전", "전까지", "미만");
+    }
+
+    @Test
     @DisplayName("night 1차: 근거 숫자가 딱 떨어지면(20,000 x 800/1000) 막고, 나머지가 생기면(20,001 x 803/1000) 통과")
     void roundingEvidenceNeedsRemainder() {
         assertThat(OutputCaseService.remainderExists("기준액 20,000원, 지급률 800/1000이라 16,000원")).isFalse();

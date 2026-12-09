@@ -289,7 +289,7 @@ final class OutputCaseService {
         long dot = texts.stream().filter(t -> ON_THE_DOT.matcher(t).find()).count();
         boolean before = texts.stream().anyMatch(t -> JUST_BEFORE.matcher(t).find());
         if (dot >= 2 || (dot >= 1 && before)) return List.of();
-        return List.of("임계값(정각) 결함의 근거 사실이 부족합니다: facts 에 \"정각 값의 결과\"(예: 17시 정각은 다음 영업일)와 \"바로 앞 값의 결과\"(예: 16시 정각은 당일 또는 17시 직전은 당일)를 각각 한 문장씩 넣으세요. 한쪽만 있으면 이상과 초과를 근거로 가를 수 없습니다");
+        return List.of("임계값(정각) 결함의 근거 사실이 부족합니다: facts 에 \"정각 값의 결과\"(예: 17시 정각은 다음 영업일)와 \"바로 앞 값의 결과\"(예: 16시 정각은 당일 또는 17시 직전은 당일)를 각각 한 문장씩 넣으세요. 한쪽만 있으면 이상과 초과를 근거로 가를 수 없습니다. 이 검사는 낱말을 글자 그대로 찾습니다: \"정각\" 또는 \"정확히\"가 들어간 사실 문장 하나와, \"직전\", \"바로 앞\", \"바로 전\", \"전까지\", \"미만\" 중 하나가 들어간 사실 문장 하나(또는 \"정각\"/\"정확히\"가 들어간 사실 문장 둘)가 있어야 합니다. 숫자 시각만 적으면 통과하지 못합니다");
     }
 
     private static final Pattern CLOCK = Pattern.compile("(?<!\\d)(\\d{1,2}):(\\d{2})(?!\\d)");

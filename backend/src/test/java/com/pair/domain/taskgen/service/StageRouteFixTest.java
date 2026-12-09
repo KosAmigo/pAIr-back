@@ -49,6 +49,27 @@ class StageRouteFixTest {
         assertThat(BizPipelineService.neededPlanOver(TaskPipelineServiceTest.bizBlueprint(), 20)).isFalse();
     }
 
+    private static BlueprintDto planWith(List<BlueprintDto.Fact> facts, List<BlueprintDto.Case> cases) {
+        return new BlueprintDto("t", "s", "c", "k", List.of(), "sc", List.of(), facts, List.of(), List.of(), List.of(), List.of(), null, List.of(), List.of(), List.of(), List.of(), cases);
+    }
+
+    @Test
+    @DisplayName("15차 course-intake: 테스트 근거 지적이 인용한 문장이 사례 근거뿐이면 설계도로 올리지 않고 사례 단계 표시를 그대로 둔다. 설계도 사실이면 올린다")
+    void caseBasisOnlyQuoteStaysInCases() {
+        String basis = "금요일 17:40 접수는 월요일 처리로 안내했습니다.";
+        String fact = "금요일 17:20 정각에 접수한 건은 다음 영업일 월요일로 처리합니다.";
+        BlueprintDto bp = planWith(List.of(new BlueprintDto.Fact(fact, "issues/ISSUE-1.md")),
+                List.of(new BlueprintDto.Case("required_2", "금요일 17:20 접수", "월요일", basis, null, null, false)));
+        var backing = new GenCheckResultDto(TaskPipelineService.BACKING_GATE, false, "required_2 [required_2] " + basis + " → 정각 경계를 가르는 문장으로 바꾸세요 [단계:CASES]");
+
+        GenCheckResultDto routed = StageRouteService.reroute(bp, backing, List.of());
+        assertThat(routed.name()).isEqualTo(TaskPipelineService.BACKING_GATE);
+        assertThat(StageRouteService.gateOwners(routed, false)).containsExactly(Stage.CASES);
+
+        var onFact = new GenCheckResultDto(TaskPipelineService.BACKING_GATE, false, "required_2 [required_2] " + fact + " → 문장을 바꾸세요 [단계:CASES]");
+        assertThat(StageRouteService.reroute(bp, onFact, List.of()).name()).isEqualTo(TaskPipelineService.BLUEPRINT_SENTENCE_CHECK);
+    }
+
     @Test
     @DisplayName("DEV: 분량 대비 시간은 시작 코드와 정답 쪽, 출력 비교형 한자 [사례] 는 사례 단계")
     void devRoutes() {

@@ -146,6 +146,14 @@ final class StageRouteService {
 
     /** 설계도가 응시자 글에 그대로 넣게 하는 문장들(정규화): 사실, 판단 근거·선택지 문장, 예, 사례 근거, 결함 근거 */
     static List<String> blueprintSentences(com.pair.domain.taskgen.dto.BlueprintDto bp) {
+        return blueprintSentences(bp, true);
+    }
+
+    /**
+     * withCaseBasis=false: 사례 근거 문장(cases.basis)은 뺀다. 사례 단계가 자료의 문장 중에서 고르는 것이라 근거를 잘못 골랐을 때는 사례만 다시 쓰면 되고,
+     * 설계도 문장으로 보면 설계도부터 다시 돌아 재시작 예산을 쓴다(15차 course-intake)
+     */
+    static List<String> blueprintSentences(com.pair.domain.taskgen.dto.BlueprintDto bp, boolean withCaseBasis) {
         List<String> raw = new ArrayList<>();
         if (bp == null) return raw;
         bp.facts().forEach(f -> raw.add(f.text()));
@@ -161,7 +169,7 @@ final class StageRouteService {
         });
         if (bp.exampleSetups() != null) bp.exampleSetups().forEach(s -> raw.add(s.text()));
         raw.add(bp.exampleNote());
-        bp.cases().forEach(c -> raw.add(c.basis()));
+        if (withCaseBasis) bp.cases().forEach(c -> raw.add(c.basis()));
         bp.flaws().forEach(f -> raw.add(f.evidence()));
         return raw.stream().map(GenTextService::norm).filter(s -> s.length() >= MIN_QUOTE).distinct().toList();
     }
@@ -188,7 +196,7 @@ final class StageRouteService {
         if (c.ok() || c.name().equals(TaskPipelineService.BLUEPRINT_CHECK) || c.name().equals(TaskPipelineService.BLUEPRINT_SENTENCE_CHECK)) return c;
         String hint = null;
         if (isGate(c)) {
-            List<String> sentences = blueprintSentences(bp);
+            List<String> sentences = blueprintSentences(bp, false);
             for (String q : quotes(c.detail())) {
                 // 인용이 설계도 문장 안에 있거나, 설계도 문장이 인용의 대부분(80% 이상)이면 설계도 문장 탓. 작성자가 길게 덧붙인 말은 작성 탓
                 if (sentences.stream().anyMatch(s -> s.contains(q) || (q.contains(s) && s.length() * 100 >= q.length() * 80))) {
