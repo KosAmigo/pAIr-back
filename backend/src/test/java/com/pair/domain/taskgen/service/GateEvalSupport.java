@@ -226,6 +226,8 @@ final class GateEvalSupport {
         TaskGenRequest form = new TaskGenRequest(t.track(), "", "", "SELF", t.minutes());
         for (EvalGate g : EvalGate.values()) {
             if (g.check == null || !g.appliesTo(t.track())) continue;
+            String only = System.getenv().getOrDefault("PAIR_EVAL_GATES", "");
+            if (!only.isBlank() && !java.util.List.of(only.split(",")).contains(g.name())) continue;
             String input = "DEV".equals(t.track()) ? TaskReviewService.devInput(g.check, form, t.bp(), t.dev()) : TaskReviewService.bizInput(g.check, form, t.bp(), t.biz());
             if (input == null) continue;
             out.put(g, reviewer.run(g.check, g.stage, input).stream().filter(Violation::mustFix).toList());
