@@ -57,4 +57,35 @@ class GenTextServiceTest {
                 List.of("운송사 확인은 항상 사흘이 걸리고 재무 확인은 하루가 걸린다고 합니다."));
         assertThat(check(p, CORPUS_04).needsRegeneration()).isTrue();
     }
+
+    private static final String THREAD = """
+            # ISSUE-608
+            **박소영** (09-17 10:20): 17건 단가 146원 줄과 3건 단가 431원 줄을 합친 월 합계 3,190원 입니다.
+            **한수진** (09-17 11:05): 8월 정산서 이틀 간격 두 건이 올라왔습니다.
+            **윤지호** (09-18 14:02): 분실 우산 보상액 문의는 별도 이슈로 옮김
+            """;
+
+    @Test
+    @DisplayName("사실 비교: '이름: 문장' 사실을 글이 '**이름** (날짜 시각): 문장'으로 써도 같은 사실로 본다(15차 umbrella 꼴)")
+    void speakerHeadIsIgnored() {
+        assertThat(GenTextService.containsLike(THREAD, "박소영: 17건 단가 146원 줄과 3건 단가 431원 줄을 합친 월 합계 3,190원 입니다.")).isTrue();
+        assertThat(GenTextService.containsLike(THREAD, "한수진: 8월 정산서 이틀 간격 두 건이 올라왔습니다.")).isTrue();
+        assertThat(GenTextService.containsLike(THREAD, "윤지호: 분실 우산 보상액 문의는 별도 이슈로 옮김")).isTrue();
+        assertThat(GenTextService.containsLike(THREAD, "[10:20] 박소영: 17건 단가 146원 줄과 3건 단가 431원 줄을 합친 월 합계 3,190원 입니다.")).isTrue();
+    }
+
+    @Test
+    @DisplayName("사실 비교: 머리를 떼도 본문 문장이 다르면(숫자가 다르거나 없는 문장) 여전히 못 찾는다")
+    void bodyMustStillMatch() {
+        assertThat(GenTextService.containsLike(THREAD, "박소영: 17건 단가 146원 줄과 3건 단가 431원 줄을 합친 월 합계 3,200원 입니다.")).isFalse();
+        assertThat(GenTextService.containsLike(THREAD, "윤지호: 우산 보상액은 전액 환불로 처리한다고 안내했습니다.")).isFalse();
+    }
+
+    @Test
+    @DisplayName("stripSpeakerHeads: 말한 사람 머리 꼴을 떼고 본문은 그대로 둔다")
+    void stripHeads() {
+        assertThat(GenTextService.stripSpeakerHeads("**박소영** (09-17 10:20): 본문 3,190원")).isEqualTo("본문 3,190원");
+        assertThat(GenTextService.stripSpeakerHeads("박소영: 본문")).isEqualTo("본문");
+        assertThat(GenTextService.stripSpeakerHeads("본문에는 콜론: 이 있다")).isEqualTo("본문에는 콜론: 이 있다");
+    }
 }
