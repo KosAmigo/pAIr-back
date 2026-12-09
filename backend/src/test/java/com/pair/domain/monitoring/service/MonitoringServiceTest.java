@@ -14,9 +14,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import com.pair.domain.exam.dto.VisionServerStatusResponse;
+import com.pair.domain.exam.dto.VisionServerStatusResponse.State;
+import com.pair.domain.exam.service.AutoSubmitService;
 import com.pair.domain.exam.service.LiveSessionGateService;
+import com.pair.domain.exam.service.VisionRelayService;
+import com.pair.domain.exam.service.VisionServerService;
 import com.pair.domain.monitoring.dto.MonitoringResponse;
 
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -32,12 +38,15 @@ class MonitoringServiceTest {
     };
     SimpleMeterRegistry meters = new SimpleMeterRegistry();
     LiveSessionGateService gate = mock(LiveSessionGateService.class);
+    VisionServerService vision = mock(VisionServerService.class);
+    AutoSubmitService autoSubmit = mock(AutoSubmitService.class);
     MonitoringService service;
 
     @BeforeEach
     void setUp() {
         when(gate.gate(0)).thenReturn(new LiveSessionGateService.Gate(2, 1, 0, true, 0));
-        service = new MonitoringService(meters, gate, clock);
+        when(vision.status()).thenReturn(new VisionServerStatusResponse(State.READY, null, null, 600, 0.69, 0.12, "RTX 4090", 7, null, null));
+        service = new MonitoringService(meters, gate, vision, autoSubmit, clock);
     }
 
     private void request(String status, int times, long millis) {
@@ -96,11 +105,82 @@ class MonitoringServiceTest {
     @Test
     @DisplayName("지표를 읽다 실패해도 스케줄러는 예외를 밖으로 던지지 않는다")
     void schedulerSwallows() {
-        MonitoringService broken = new MonitoringService(meters, gate, new Clock() {
+        MonitoringService broken = new MonitoringService(meters, gate, vision, autoSubmit, new Clock() {
             @Override public ZoneId getZone() { return ZoneId.of("UTC"); }
             @Override public Clock withZone(ZoneId zone) { return this; }
             @Override public Instant instant() { throw new IllegalStateException("clock"); }
         });
         broken.sampleOnScheduler();
+    }
+
+    @Test
+    @DisplayName("추론 서버 상태와 시험 중 응시자 수를 담는다")
+    void visionStatus() {
+        var v = service.snapshot().exam().vision();
+        assertThat(v.state()).isEqualTo("READY");
+        assertThat(v.gpuName()).isEqualTo("RTX 4090");
+        assertThat(v.activeParticipants()).isEqualTo(7);
+    }
+
+    @Test
+    @DisplayName("추론 서버 상태를 읽다 실패하면 그 항목만 null, 나머지는 정상")
+    void visionFailureIsIsolated() {
+        when(vision.status()).thenThrow(new IllegalStateException("runpod"));
+        var exam = service.snapshot().exam();
+        assertThat(exam.vision()).isNull();
+        assertThat(exam.autoSubmit()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("감독 사진: 넘긴·실패·버린 수와 버린 비율, 넘기는 시간, 초당 처리량")
+    void frames() {
+        counter(VisionRelayService.FRAMES_METRIC, "sent", 90);
+        counter(VisionRelayService.FRAMES_METRIC, "failed", 4);
+        counter(VisionRelayService.FRAMES_METRIC, "dropped", 6);
+        Timer.builder(VisionRelayService.SEND_METRIC).register(meters).record(Duration.ofMillis(10));
+        Timer.builder(VisionRelayService.SEND_METRIC).register(meters).record(Duration.ofMillis(30));
+        service.sample();
+        now.set(now.get().plusSeconds(10));
+        counter(VisionRelayService.FRAMES_METRIC, "sent", 50);
+        service.sample();
+
+        var r = service.snapshot();
+        assertThat(r.exam().frames().sent()).isEqualTo(140);
+        assertThat(r.exam().frames().droppedPercent()).isEqualTo(4.0);
+        assertThat(r.exam().frames().sendAvgMs()).isEqualTo(20.0);
+        assertThat(r.exam().frames().sendMaxMs()).isEqualTo(30.0);
+        assertThat(r.history().get(1).framesPerSec()).isEqualTo(5.0);
+    }
+
+    @Test
+    @DisplayName("자동 제출: 제출·실패 인원, 재시도 중 회차, 처리 지연 평균·최대")
+    void autoSubmit() {
+        counter(AutoSubmitService.COUNT_METRIC, "submitted", 12);
+        counter(AutoSubmitService.COUNT_METRIC, "failed", 1);
+        Timer.builder(AutoSubmitService.LAG_METRIC).register(meters).record(Duration.ofMillis(2000));
+        Timer.builder(AutoSubmitService.LAG_METRIC).register(meters).record(Duration.ofMillis(4000));
+        when(autoSubmit.retryingSessions()).thenReturn(1);
+
+        var a = service.snapshot().exam().autoSubmit();
+        assertThat(a.submitted()).isEqualTo(12);
+        assertThat(a.failed()).isEqualTo(1);
+        assertThat(a.closedSessions()).isEqualTo(2);
+        assertThat(a.retryingSessions()).isEqualTo(1);
+        assertThat(a.avgLagMs()).isEqualTo(3000.0);
+        assertThat(a.maxLagMs()).isEqualTo(4000.0);
+    }
+
+    @Test
+    @DisplayName("시험 지표가 아직 없으면 모두 0")
+    void examEmpty() {
+        var e = service.snapshot().exam();
+        assertThat(e.frames().sent()).isZero();
+        assertThat(e.frames().droppedPercent()).isZero();
+        assertThat(e.autoSubmit().closedSessions()).isZero();
+    }
+
+    private void counter(String name, String result, int times) {
+        Counter c = Counter.builder(name).tag("result", result).register(meters);
+        c.increment(times);
     }
 }
