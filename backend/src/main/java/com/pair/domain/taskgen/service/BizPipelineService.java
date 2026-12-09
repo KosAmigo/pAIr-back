@@ -47,7 +47,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
 
     @Override
     public Run<BizDraftDto> start(TaskGenRequest form) {
-        return new BizRun(form, new StageCallService(ai, props, false), props.materialGate(), deliverables);
+        return new BizRun(form, new StageCallService(ai, props, false), props.materialGate(), props.trapPresolveOn(), deliverables);
     }
 
     /** 다시 돌릴 단계: 관문 → 결과에 담긴 단계 → 검사 이름 표. 모르면 빈 집합 */
@@ -113,8 +113,12 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         /** 이 설계도에 정한 산출물 형태(설계도를 다시 만들면 다시 정한다) */
         private DeliverableDto deliverable;
 
-        BizRun(TaskGenRequest form, StageCallService calls, boolean e6, DeliverableService deliverableChooser) {
+        /** 설계도 직후 함정 사전 풀이(기록만)를 돌리는가 */
+        private final boolean trapPresolve;
+
+        BizRun(TaskGenRequest form, StageCallService calls, boolean e6, boolean trapPresolve, DeliverableService deliverableChooser) {
             super(form, calls, e6);
+            this.trapPresolve = trapPresolve;
             this.deliverableChooser = deliverableChooser;
         }
 
@@ -146,6 +150,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 onStep.accept(GenStepDto.of(GenStep.BLUEPRINT, STEP_BLUEPRINT));
                 bp = blueprint(plan == null ? "" : StageRouteService.feedback(plan.all()));
                 deliverable = null;
+                if (trapPresolve) blueprintFixes.add(BizTrapPresolveService.run(calls, bp));
             }
             // 관련 적은 자료는 설계도만 있으면 쓸 수 있다: 작성·문항·정답 쪽과 동시에 돌려 가장 느린 단계를 겹친다.
             // 파일 분량은 BizLengthService 가 설계도에서 계산한다(처음). 다시 쓸 때는 이미 쓴 필요한 문서의 실제 분량으로 다시 계산한다
@@ -195,6 +200,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                     throw e;
                 }
                 filler = polishFiller(filler);
+                topUpTotal();
                 densityGate();
             }
             return build();
@@ -358,14 +364,32 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             return result;
         }
 
-        private FillerDto lengthenOnce(BizWritingDto written) {
+        /** 지금 글(필요한 문서, CSV, 관련 적은 자료)로 센 자료 전체가 관문(한도 1.5배)에 모자란 글자 수. 0 이하면 닿았다 */
+        private int totalDeficit(BizWritingDto written) {
             int total = 0;
             for (var d : written.documents()) total += attachedText(d.pages()).length();
             for (var f : BizNumbersService.csvFiles(bp)) total += f.content().length();
             for (var d : FillerService.bizDocs(filler, bp)) total += attachedText(d.pages()).length();
             for (var f : FillerService.bizCsvs(filler)) total += f.content().length();
+            return (int) Math.ceil(limits.contextChars() * MaterialGateService.TOTAL_MIN_RATIO) - total;
+        }
+
+        /**
+         * 관련 적은 자료가 막 나온 같은 시도 안에서 자료 전체가 관문에 조금 모자라면 바로 늘린다. 12-03 이후 이 검사로 시도가 12번 떨어졌는데 모두 1~11% 모자란 것이라
+         * (시도 하나 2300~5500초), 다음 시도까지 가지 않고 이미 있는 덧붙이기(lengthenOne)를 먼저 돈다. 한도의 20%를 넘게 모자라면 건드리지 않아 다음 시도가 필러를 다시 쓴다
+         */
+        private void topUpTotal() {
+            if (writing == null || filler == null || nz(bp.fillers()).isEmpty()) return;
+            int deficit = totalDeficit(writing);
+            if (deficit <= 0) return;
+            blueprintFixes.add("자료 전체가 관문보다 " + deficit + "자 모자라 같은 시도 안에서 관련 적은 자료를 덧붙임");
+            FillerDto longer = lengthenOne(writing);
+            if (longer != null) filler = polishFiller(longer);
+        }
+
+        private FillerDto lengthenOnce(BizWritingDto written) {
+            int deficit = totalDeficit(written);
             int min = (int) Math.ceil(limits.contextChars() * MaterialGateService.TOTAL_MIN_RATIO);
-            int deficit = min - total;
             if (deficit <= 0) return null;
             if (deficit > min * BizLengthService.SHORT_FIX_RATIO) {
                 blueprintFixes.add("자료 전체 부족 " + deficit + "자가 한도의 " + Math.round(BizLengthService.SHORT_FIX_RATIO * 100) + "%를 넘어 덧붙이지 않고 필러를 다시 씀");

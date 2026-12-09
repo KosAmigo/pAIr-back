@@ -18,16 +18,32 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * sameFailStop: 다시 만든 뒤에도 같은 검사가 같은 이유로 실패하고 실패 검사가 줄지 않은 시도가 이만큼 연달아 나오면(첫 실패 포함) 남은 시도를 쓰지 않고 멈춘다(기본 2, 0 이면 끔).
  * materialGate: E6·M6(필요한 묶음만 첨부하면 풀리고 자료 전체는 맥락 한도를 넘음)를 단계별 생성에 켠다. 켜면 설계도가 필요한 묶음·관련 적은 자료 목록을 내고,
  * 단계 4'(stages.*.filler, 기본 claude-haiku-5-5)가 관련 적은 자료를 만들며, M6 관문(분량 검사, stages.*.filler-review 가 만든 회사와 다른 회사 모델로 답 노출 검사)이 돈다. 비우면 꺼짐(옛 동작).
+ * trapPresolve: 비개발 설계도가 나온 직후 설계도의 사실, 숫자표, 문항만으로 한 번 풀어 함정이 통하는지 report blueprintFixes 에 기록한다(기록만, 결과로 다시 만들지 않는다). 기본 꺼짐.
  */
 @ConfigurationProperties(prefix = "pair.taskgen")
 public record TaskGenProperties(String model, Integer maxConcurrent, String effort, Integer maxTokens, String solverModel,
         String suggestModel, Integer suggestMaxTokens, String suggestEffort,
         Boolean soloEnabled, String soloModel, Integer soloAttempts,
         String pipeline, Stages stages, String solverEffort, Double costCap, java.util.Map<String, Price> pricing, Boolean materialGate,
-        java.util.Map<String, Double> costCaps, Double nowCostMultiplier, Integer sameFailStop, Boolean enabled) {
+        java.util.Map<String, Double> costCaps, Double nowCostMultiplier, Integer sameFailStop, Boolean enabled, Boolean trapPresolve) {
 
     /** 과제 생성을 거절할 때 보여 주는 문구(프런트도 같은 문구를 쓴다) */
     public static final String DISABLED_MESSAGE = "이 서버에서는 과제를 생성하지 않아요. 개발용 서버에서 생성하세요";
+
+    /** trapPresolve 없이(기본값 꺼짐) 만든다 */
+    public TaskGenProperties(String model, Integer maxConcurrent, String effort, Integer maxTokens, String solverModel,
+            String suggestModel, Integer suggestMaxTokens, String suggestEffort,
+            Boolean soloEnabled, String soloModel, Integer soloAttempts,
+            String pipeline, Stages stages, String solverEffort, Double costCap, java.util.Map<String, Price> pricing, Boolean materialGate,
+            java.util.Map<String, Double> costCaps, Double nowCostMultiplier, Integer sameFailStop, Boolean enabled) {
+        this(model, maxConcurrent, effort, maxTokens, solverModel, suggestModel, suggestMaxTokens, suggestEffort, soloEnabled, soloModel, soloAttempts,
+                pipeline, stages, solverEffort, costCap, pricing, materialGate, costCaps, nowCostMultiplier, sameFailStop, enabled, null);
+    }
+
+    /** 설계도 직후 함정 사전 풀이(비개발, 기록만)를 돌리는지: pair.taskgen.trap-presolve (기본 꺼짐) */
+    public boolean trapPresolveOn() {
+        return Boolean.TRUE.equals(trapPresolve);
+    }
 
     /** enabled 없이(기본값 켜짐) 만든다 */
     public TaskGenProperties(String model, Integer maxConcurrent, String effort, Integer maxTokens, String solverModel,
