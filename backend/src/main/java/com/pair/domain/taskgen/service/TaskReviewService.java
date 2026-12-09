@@ -106,7 +106,7 @@ final class TaskReviewService {
         List<Violation> kept = nz(r.violations()).stream().filter(v -> v != null && v.item() != null && (isQ(v) || check.ids.contains(v.item().strip().toUpperCase())))
                 .filter(v -> !(check == Check.LEAK && biz && recordedDefinition(v)))
                 .filter(v -> !(check == Check.LEAK && biz && onChoice(v)))
-                .filter(v -> !(biz && selfDenied(v))).toList();
+                .filter(v -> !selfDenied(v)).toList();
         return new Findings(check, kept, nz(r.violations()).size() - kept.size());
     }
 
@@ -129,7 +129,7 @@ final class TaskReviewService {
         return loc.contains("보기") || loc.startsWith("choice");
     }
 
-    /** 검수 모델이 이유 칸에 위반이 아니라고 스스로 적은 항목 */
+    /** 검수 모델이 이유 칸에 위반이 아니라고 스스로 적은 항목(개발, 비개발 모두 거른다) */
     static boolean selfDenied(Violation v) {
         return v.fix() != null && NOT_VIOLATION.matcher(v.fix()).find();
     }
