@@ -48,6 +48,11 @@ final class StageCallService {
 
     /** label 이 있으면 기록 이름이 "REVIEW:LEAK" 처럼 된다(검수 점검별 토큰) */
     <T> T call(TaskPipelineService.Stage stage, String label, String system, String user, Class<T> type) {
+        T value = callModel(stage, label, system, user, type);
+        return dev ? value : HanSlipService.fixedValue(value, type); // 비개발 글과 필러는 모두 여기를 지난다: 한글 낱말 속 한자 슬립은 코드가 바로 고친다
+    }
+
+    private <T> T callModel(TaskPipelineService.Stage stage, String label, String system, String user, Class<T> type) {
         TaskGenProperties.Stage cfg = props.stage(dev, stage.name());
         long started = System.nanoTime();
         TaskGenAiService.Output<T> out;

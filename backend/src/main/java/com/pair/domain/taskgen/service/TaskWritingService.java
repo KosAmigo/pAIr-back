@@ -322,7 +322,7 @@ final class TaskWritingService {
             while (m.find() && hits.size() < 3) hits.add(text.substring(Math.max(0, m.start() - 8), Math.min(text.length(), m.end() + 8)).replaceAll("\\s+", " "));
             if (!hits.isEmpty()) {
                 bad.add(tag + " " + hits);
-                String stage = HAN_TAG_STAGE.get(tag);
+                String stage = HAN_TAG_STAGE.entrySet().stream().filter(e -> tag.startsWith(e.getKey())).map(Map.Entry::getValue).findFirst().orElse(null); // "[관련 적은 자료] 제목:" 처럼 문서 제목이 붙은 표시도 같은 단계
                 if (stage != null) stages.add(stage);
             }
         });

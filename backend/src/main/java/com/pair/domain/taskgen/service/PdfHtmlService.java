@@ -347,6 +347,43 @@ public class PdfHtmlService {
         }
     }
 
+    /**
+     * 글꼴 글자표에 없어 PDF 를 만들 수 없는 글자들(한자뿐 아니라 원문자, 화살표, 이모지도). 없으면 빈 집합.
+     * 글 전체를 한 번에 인코딩해 보고 실패할 때만 글자마다 확인한다
+     */
+    public static Set<String> unsupportedChars(String s) {
+        Set<String> out = new java.util.LinkedHashSet<>();
+        if (s == null || s.isEmpty()) return out;
+        String text = s.replaceAll("\\p{Cntrl}", " ");
+        try (PDDocument d = new PDDocument()) {
+            PDType0Font f = PDType0Font.load(d, new ByteArrayInputStream(fontBytes("Regular")));
+            try {
+                f.encode(text);
+                return out;
+            } catch (IllegalArgumentException whole) {
+                for (int cp : text.codePoints().distinct().toArray()) {
+                    String ch = new String(Character.toChars(cp));
+                    try {
+                        f.encode(ch);
+                    } catch (IllegalArgumentException one) {
+                        out.add(ch);
+                    }
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return out;
+    }
+
+    /** 글꼴에 없는 글자를 공백으로 바꾼 글(저장 때 PDF 가 못 만들어져 작업이 죽지 않게 하는 마지막 안전망) */
+    public static String withoutUnsupported(String s) {
+        Set<String> bad = unsupportedChars(s);
+        String out = s;
+        for (String ch : bad) out = out.replace(ch, " ");
+        return out;
+    }
+
     private static byte[] fontBytes(String weight) {
         return FONT_BYTES.computeIfAbsent(weight, w -> {
             try (InputStream in = PdfHtmlService.class.getResourceAsStream("/fonts/Pretendard-" + w + ".ttf")) {
