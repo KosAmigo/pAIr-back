@@ -11,8 +11,8 @@ import java.util.List;
 /**
  * 필요한 문서와 관련 적은 문서가 겉모양으로 구별되는지 코드가 잰다(기준 M6, Q2). 숫자 밀도 = 본문 1000자당 숫자 글자 수.
  * 날짜·시각·문서번호는 세지 않고, 관련 적은 문서는 평균이 아니라 중앙값으로 비교한다.
- * 필요한 문서가 관련 적은 문서 중앙값의 {@link #MIN_RATIO} 배보다 낮으면 "숫자 없는 연결 문장만 많은 문서"가 필요한 문서로 읽히니 그 문서만 다시 쓴다.
- * 관련 적은 문서가 필요한 문서보다 지나치게 촘촘해도(상한 {@link #FILLER_HIGH} 배) 그 문서만 다시 쓴다. 모델을 부르지 않는다
+ * 필요한 문서가 관련 적은 문서 중앙값의 {@link #MIN_RATIO} 배보다 낮거나 관련 적은 문서가 지나치게 촘촘하면(상한 {@link #FILLER_HIGH} 배) 경고 지표로만 남긴다.
+ * 다시 쓰게 하지 않는다: 밀도는 코드가 붙인 기록 표가 맞춘다. 모델을 부르지 않는다
  */
 final class BizDensityService {
 
@@ -74,31 +74,18 @@ final class BizDensityService {
         return String.format(java.util.Locale.ROOT, "%.1f", v);
     }
 
-    /** 작성 단계가 필요한 문서를 다시 쓸 때 주는 말(사실 문장은 그대로, 사건 줄을 늘린다) */
-    static String neededFeedback(Assessment a) {
-        return "이 문서는 숫자(날짜·건수·번호)가 관련 적은 문서보다 훨씬 적어(1000자당 평균 " + one(a.neededAvg()) + "자, 관련 적은 문서 평균 " + one(a.fillerAvg())
-                + "자) 겉모양만으로 필요한 문서로 읽힙니다. \"연결함·협의함·담당함\" 같은 문장으로 분량을 채우지 말고, 날짜·건수·사람·한 일이 든 사건 줄로 다시 쓰세요. "
-                + "예: \"2026-03-12 정산 대조표를 재무팀 박OO 과장에게 보내 2026-03-14 회신을 받음.\" 사실 문장은 한 글자도 바꾸지 않고 그대로 두며, 사실 값 말고 새 금액·건수·비율은 만들지 않는다"
-                + "(날짜, 번호, 쪽, 담당자 이름은 쓴다). 표 행(날짜 | 담당 | 처리 내용)으로 늘려도 된다.";
-    }
-
-    /** 관련 적은 문서를 다시 쓸 때 주는 말(숫자를 줄이고 사건 문장을 넣는다) */
-    static String fillerFeedback(Assessment a) {
-        return "이 문서는 숫자가 필요한 문서보다 지나치게 많습니다(관련 적은 문서 평균 " + one(a.fillerAvg()) + "자, 필요한 문서 평균 " + one(a.neededAvg())
-                + "자, 1000자당). 숫자만 늘어선 표를 줄이고 행 수를 줄이며, 날짜와 사람이 든 문장 위주로 쓰되 분량은 지킵니다.";
-    }
-
-    /** 최종 결과에 남기는 검사(경고): 한 번 고쳐 쓴 뒤에도 남으면 검수자가 본다 */
+    /**
+     * 최종 결과에 남기는 지표(경고만). 숫자 밀도는 코드가 붙인 기록 표(BizRecordTableService)로 맞추므로 문서를 다시 쓰게 하지 않고,
+     * 벌어졌을 때 검수자와 다음 배치 확인이 볼 수 있게 남긴다
+     */
     static GenCheckResultDto check(BlueprintDto bp, List<BizDraftDto.DocDraft> written, List<BizDraftDto.DocDraft> fillers) {
         Assessment a = assess(bp, written, fillers);
         if (a.ok()) {
             return new GenCheckResultDto(NAME, true, "필요한 문서 숫자 밀도 " + one(a.neededAvg()) + ", 관련 적은 문서 평균 " + one(a.fillerAvg()) + "(1000자당).");
         }
-        StringBuilder sb = new StringBuilder("고쳐 쓴 뒤에도 남음: 필요한 문서 평균 " + one(a.neededAvg()) + ", 관련 적은 문서 평균 " + one(a.fillerAvg()) + "(1000자당 숫자 글자 수).");
+        StringBuilder sb = new StringBuilder("필요한 문서 평균 " + one(a.neededAvg()) + ", 관련 적은 문서 평균 " + one(a.fillerAvg()) + "(1000자당 숫자 글자 수).");
         if (!a.lowNeeded().isEmpty()) sb.append(" 평균의 ").append(MIN_RATIO).append("배 아래인 필요한 문서: ").append(a.lowNeeded()).append('.');
         if (!a.highFillers().isEmpty()) sb.append(" 지나치게 촘촘한 관련 적은 문서: ").append(a.highFillers()).append('.');
-        // 필요한 문서가 모자라면 M6 를 깨므로 실패(그 문서만 다시 쓴다). 관련 적은 쪽이 촘촘한 것만 남으면 경고
-        if (a.lowNeeded().isEmpty()) return new GenCheckResultDto(NAME, false, sb.toString(), GenCheckResultDto.WARN).withStages("FILLER");
-        return new GenCheckResultDto(NAME, false, sb.toString()).withStages("WRITING");
+        return new GenCheckResultDto(NAME, false, sb.toString(), GenCheckResultDto.WARN);
     }
 }

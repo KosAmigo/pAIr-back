@@ -182,7 +182,7 @@ final class BizNumbersService {
         List<String> bad = new ArrayList<>();
         for (var d : docs == null ? List.<BizDraftDto.DocDraft>of() : docs) {
             for (String page : d.pages() == null ? List.<String>of() : d.pages()) {
-                for (Hit h : scan(PdfMarkdownService.plain(page))) {
+                for (Hit h : scan(PdfMarkdownService.plain(BizRecordTableService.stripped(page)))) { // 코드가 붙인 중립 기록 표는 건너뛴다
                     if (NOT_A_FIGURE.matcher(h.after()).find() || allowed.contains(h.canon())) continue;
                     String at = h.raw() + "(" + d.path() + ")";
                     if (!bad.contains(at)) bad.add(at);

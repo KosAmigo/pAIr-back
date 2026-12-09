@@ -47,7 +47,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
 
     @Override
     public Run<BizDraftDto> start(TaskGenRequest form) {
-        return new BizRun(form, new StageCallService(ai, props, false), props.materialGate(), deliverables);
+        return new BizRun(form, new StageCallService(ai, props, false), props.materialGate(), props.trapPresolveOn(), deliverables);
     }
 
     /** 다시 돌릴 단계: 관문 → 결과에 담긴 단계 → 검사 이름 표. 모르면 빈 집합 */
@@ -113,8 +113,12 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         /** 이 설계도에 정한 산출물 형태(설계도를 다시 만들면 다시 정한다) */
         private DeliverableDto deliverable;
 
-        BizRun(TaskGenRequest form, StageCallService calls, boolean e6, DeliverableService deliverableChooser) {
+        /** 설계도 직후 함정 사전 풀이(기록만)를 돌리는가 */
+        private final boolean trapPresolve;
+
+        BizRun(TaskGenRequest form, StageCallService calls, boolean e6, boolean trapPresolve, DeliverableService deliverableChooser) {
             super(form, calls, e6);
+            this.trapPresolve = trapPresolve;
             this.deliverableChooser = deliverableChooser;
         }
 
@@ -146,6 +150,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 onStep.accept(GenStepDto.of(GenStep.BLUEPRINT, STEP_BLUEPRINT));
                 bp = blueprint(plan == null ? "" : StageRouteService.feedback(plan.all()));
                 deliverable = null;
+                if (trapPresolve) blueprintFixes.add(BizTrapPresolveService.run(calls, bp));
             }
             // 관련 적은 자료는 설계도만 있으면 쓸 수 있다: 작성·문항·정답 쪽과 동시에 돌려 가장 느린 단계를 겹친다.
             // 파일 분량은 BizLengthService 가 설계도에서 계산한다(처음). 다시 쓸 때는 이미 쓴 필요한 문서의 실제 분량으로 다시 계산한다
@@ -169,8 +174,9 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                     writing = rewriteDocs(TaskWritingService.fillerFeedback(filler), filler);
                 }
                 writing = polishStyle(writing);
-                writing = emptyNeededGate(writing);
+                writing = withoutEmptyLines(writing);
                 earlyWritingGate(onStep);
+                writing = withRecords(writing);
             }
             if (st.contains(Stage.QUESTIONS)) {
                 onStep.accept(GenStepDto.of(GenStep.QUESTIONS, STEP_QUESTIONS));
@@ -195,36 +201,9 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                     throw e;
                 }
                 filler = polishFiller(filler);
-                densityGate();
+                topUpTotal();
             }
             return build();
-        }
-
-        /**
-         * 필요한 문서와 관련 적은 문서의 숫자 밀도 맞추기(M6 겉모양): 관련 적은 문서가 작성과 동시에 돌아 작성 직후에는 비교할 수 없으므로 둘 다 나온 뒤에 한 번 본다.
-         * 필요한 문서가 관련 적은 문서 평균의 0.6배 아래면 그 문서만(사실 문장은 그대로, 사건 줄로) 다시 쓰고, 관련 적은 문서가 지나치게 촘촘하면 그 문서만 다시 쓴다.
-         * 다시 쓴 문서가 자기 자리 사실을 잃으면 이전 글을 둔다. 한 번만 하고 남으면 최종 검사가 경고로 남긴다
-         */
-        private void densityGate() {
-            if (writing == null || filler == null) return;
-            var a = BizDensityService.assess(bp, writing.documents(), FillerService.bizDocs(filler, bp));
-            if (a.ok()) return;
-            if (!a.lowNeeded().isEmpty()) {
-                blueprintFixes.add("필요한 문서 숫자 밀도가 관련 적은 문서보다 낮아 그 문서만 다시 씀: " + a.lowNeeded());
-                List<Integer> idx = new ArrayList<>();
-                for (int i = 0; i < bp.docs().size(); i++) if (a.lowNeeded().contains(bp.docs().get(i).path())) idx.add(i);
-                BizWritingDto redone = rewriteAt(idx, BizDensityService.neededFeedback(a), writing.documents());
-                Map<String, BizDraftDto.DocDraft> before = new java.util.HashMap<>();
-                writing.documents().forEach(d -> before.put(d.path(), d));
-                List<BizDraftDto.DocDraft> docs = new ArrayList<>();
-                for (var d : redone.documents()) docs.add(a.lowNeeded().contains(d.path()) && !missingFacts(d.path(), d.pages()).isEmpty() ? before.get(d.path()) : d);
-                writing = polishStyle(new BizWritingDto(redone.description(), redone.requirements(), docs, redone.taskFollowUp()));
-            }
-            var again = BizDensityService.assess(bp, writing.documents(), FillerService.bizDocs(filler, bp));
-            if (!again.highFillers().isEmpty()) {
-                blueprintFixes.add("관련 적은 문서 숫자 밀도가 지나치게 높아 그 문서만 다시 씀: " + again.highFillers());
-                filler = polishFiller(writeFillers(actualTargets(writing), BizDensityService.fillerFeedback(again), new java.util.LinkedHashSet<>(again.highFillers())));
-            }
         }
 
         /** 지금 단계 결과로 Draft 를 조립하고 검사를 새로 만든다 */
@@ -358,14 +337,32 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             return result;
         }
 
-        private FillerDto lengthenOnce(BizWritingDto written) {
+        /** 지금 글(필요한 문서, CSV, 관련 적은 자료)로 센 자료 전체가 관문(한도 1.5배)에 모자란 글자 수. 0 이하면 닿았다 */
+        private int totalDeficit(BizWritingDto written) {
             int total = 0;
             for (var d : written.documents()) total += attachedText(d.pages()).length();
             for (var f : BizNumbersService.csvFiles(bp)) total += f.content().length();
             for (var d : FillerService.bizDocs(filler, bp)) total += attachedText(d.pages()).length();
             for (var f : FillerService.bizCsvs(filler)) total += f.content().length();
+            return (int) Math.ceil(limits.contextChars() * MaterialGateService.TOTAL_MIN_RATIO) - total;
+        }
+
+        /**
+         * 관련 적은 자료가 막 나온 같은 시도 안에서 자료 전체가 관문에 조금 모자라면 바로 늘린다. 12-03 이후 이 검사로 시도가 12번 떨어졌는데 모두 1~11% 모자란 것이라
+         * (시도 하나 2300~5500초), 다음 시도까지 가지 않고 이미 있는 덧붙이기(lengthenOne)를 먼저 돈다. 한도의 20%를 넘게 모자라면 건드리지 않아 다음 시도가 필러를 다시 쓴다
+         */
+        private void topUpTotal() {
+            if (writing == null || filler == null || nz(bp.fillers()).isEmpty()) return;
+            int deficit = totalDeficit(writing);
+            if (deficit <= 0) return;
+            blueprintFixes.add("자료 전체가 관문보다 " + deficit + "자 모자라 같은 시도 안에서 관련 적은 자료를 덧붙임");
+            FillerDto longer = lengthenOne(writing);
+            if (longer != null) filler = polishFiller(longer);
+        }
+
+        private FillerDto lengthenOnce(BizWritingDto written) {
+            int deficit = totalDeficit(written);
             int min = (int) Math.ceil(limits.contextChars() * MaterialGateService.TOTAL_MIN_RATIO);
-            int deficit = min - total;
             if (deficit <= 0) return null;
             if (deficit > min * BizLengthService.SHORT_FIX_RATIO) {
                 blueprintFixes.add("자료 전체 부족 " + deficit + "자가 한도의 " + Math.round(BizLengthService.SHORT_FIX_RATIO * 100) + "%를 넘어 덧붙이지 않고 필러를 다시 씀");
@@ -538,21 +535,23 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         }
 
         /**
-         * 필요한 문서에 사건 없이 항목만 나열하는 문장(사실 문장 제외)이 문서 검사 기준(3개 이상, 20% 이상)을 넘어 남으면 그 문서만 한 번 다시 쓴다
-         * (9차: 6개 과제 필요한 문서 12개 대부분이 "…를 …항목으로 올림" 나열, 문장 고치기만으로는 모자랐다). 다시 쓴 글이 자기 자리 사실을 잃으면 이전 글을 둔다.
-         * 최대 두 번 하고 그래도 남으면 문서 검사가 경고로 남긴다
+         * 빈 목록 줄('-' 만 있는 줄)은 코드가 지운다. 사건 없는 나열 문장은 문서를 다시 쓰게 하지 않고 걸린 문장만 고친다(polishStyle)
+         * (예전에는 필요한 문서를 최대 세 번 통째로 다시 써서 비용의 대부분이 됐고, 그래도 8개 중 7개에 경고가 남았다)
          */
-        private BizWritingDto emptyNeededGate(BizWritingDto w) {
-            // 10차: 한 번 다시 쓴 뒤에도 남으면(경고로 남기지 않고) 그 문서만 한 번 더 다시 쓴다
-            // 11차: 두 번 뒤에도 20%를 넘으면 한 번 더. 끝내 남은 빈 목록 줄('-' 만 있는 줄)은 지운다
-            BizWritingDto done = emptyNeededOnce(emptyNeededOnce(emptyNeededOnce(w)));
-            List<BizDraftDto.DocDraft> docs = done.documents().stream().map(d -> new BizDraftDto.DocDraft(d.path(), TaskWritingService.withoutEmptyListLines(d.pages()))).toList();
-            return new BizWritingDto(done.description(), done.requirements(), docs, done.taskFollowUp());
+        private BizWritingDto withoutEmptyLines(BizWritingDto w) {
+            List<BizDraftDto.DocDraft> docs = w.documents().stream().map(d -> new BizDraftDto.DocDraft(d.path(), TaskWritingService.withoutEmptyListLines(d.pages()))).toList();
+            return new BizWritingDto(w.description(), w.requirements(), docs, w.taskFollowUp());
+        }
+
+        /** 필요한 문서와 배경 문서 끝에 코드가 만든 중립 숫자 기록 표를 붙인다(이미 있으면 그대로). 관련 적은 문서는 polishFiller 가 붙인다 */
+        private BizWritingDto withRecords(BizWritingDto w) {
+            List<BizDraftDto.DocDraft> docs = w.documents().stream().map(d -> new BizDraftDto.DocDraft(d.path(), BizRecordTableService.appended(d.path(), d.pages()))).toList();
+            return new BizWritingDto(w.description(), w.requirements(), docs, w.taskFollowUp());
         }
 
         /**
-         * 12차: 필요한 문서 나열 비율이 재작성 뒤에도 25%를 넘으면 실패한다(경고로 두면 "그대로 공개"가 3회 연속 0개).
-         * 작성 직후 검사(earlyWritingGate)가 한 번 더 쓰게 하고, 그래도 남으면 이 시도가 실패한다
+         * 필요한 문서의 나열 문장 비율이 25%를 넘으면 경고로 남긴다(검수자가 본다). 예전에는 실패로 두어 작성 전체를 다시 하게 했지만,
+         * 문장 단위 고치기(polishStyle)를 거친 뒤의 문체 문제는 실패가 아니다(기준 문서 4장)
          */
         private GenCheckResultDto neededListCheck() {
             List<String> bad = new ArrayList<>(), samples = new ArrayList<>();
@@ -568,37 +567,6 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             if (bad.isEmpty()) return new GenCheckResultDto(TaskWritingService.NEEDED_LIST_CHECK, true, "필요한 문서가 사건 줄로 쓰여 있습니다.");
             return new GenCheckResultDto(TaskWritingService.NEEDED_LIST_CHECK, false, bad + " 문장의 " + TaskWritingService.NEEDED_LIST_FAIL_PERCENT
                     + "% 넘게가 값 없이 계획, 확인 업무만 나열합니다: " + String.join(" / ", samples.subList(0, Math.min(5, samples.size()))));
-        }
-
-        private BizWritingDto emptyNeededOnce(BizWritingDto w) {
-            List<Integer> idx = new ArrayList<>();
-            List<String> samples = new ArrayList<>();
-            for (int i = 0; i < bp.docs().size(); i++) {
-                String path = bp.docs().get(i).path();
-                if (!bp.neededFiles().contains(path)) continue;
-                var doc = w.documents().stream().filter(d -> path.equals(d.path())).findFirst();
-                if (doc.isEmpty()) continue;
-                String text = doc.get().pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"));
-                String tableText = doc.get().pages().stream().map(PdfMarkdownService::plainKeepTables).collect(java.util.stream.Collectors.joining("\n"));
-                // 14차: 표 행은 칸이 합쳐진 글로는 끝말이 기한 칸 날짜라 못 잡는다. 칸을 나눈 글의 나열 문장도 함께 다시 쓴다
-                List<String> free = java.util.stream.Stream.concat(TaskWritingService.circularHits(text).stream(),
-                        TaskWritingService.neededListHits(tableText, s -> BizSentenceFixService.isFact(s, factsAt(path))).stream())
-                        .distinct().filter(s -> !BizSentenceFixService.isFact(s, factsAt(path))).toList();
-                boolean emptyList = TaskWritingService.hasEmptyListLine(String.join("\n", doc.get().pages()));
-                if (free.isEmpty() && !emptyList) continue;
-                idx.add(i);
-                samples.addAll(free.subList(0, Math.min(3, free.size())));
-                if (emptyList) samples.add("(빈 목록 줄: '-' 만 있고 글이 없는 줄이 있습니다. 모든 목록 줄에 사건 문장을 채웁니다)");
-            }
-            if (idx.isEmpty()) return w;
-            blueprintFixes.add("필요한 문서에 사건 없이 항목만 나열하는 문장이 남아 그 문서만 다시 씀: " + idx.stream().map(i -> bp.docs().get(i).path()).toList());
-            String feedback = TaskWritingService.emptyFeedback(samples);
-            BizWritingDto redone = rewriteAt(idx, feedback, w.documents());
-            Map<String, BizDraftDto.DocDraft> before = new java.util.HashMap<>();
-            w.documents().forEach(d -> before.put(d.path(), d));
-            List<BizDraftDto.DocDraft> docs = new ArrayList<>();
-            for (var d : redone.documents()) docs.add(!missingFacts(d.path(), d.pages()).isEmpty() && before.containsKey(d.path()) ? before.get(d.path()) : d);
-            return polishStyle(new BizWritingDto(redone.description(), redone.requirements(), docs, redone.taskFollowUp()));
         }
 
         /**
@@ -620,7 +588,8 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                     files.add(x);
                     continue;
                 }
-                files.add(new DevDraftDto.FileDraft(x.path(), polishPages(Stage.FILLER, FillerService.kindOf(bp, x.path()), List.of(x.content()), List.of()).getFirst()));
+                String polished = polishPages(Stage.FILLER, FillerService.kindOf(bp, x.path()), List.of(x.content()), List.of()).getFirst();
+                files.add(new DevDraftDto.FileDraft(x.path(), BizRecordTableService.appended(x.path(), List.of(polished)).getFirst()));
             }
             return new FillerDto(files);
         }
@@ -706,7 +675,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             out.add(TaskWritingService.metaCheck(docText));
             out.add(TaskWritingService.fillerCheck(docText));
             out.add(styleWarning(TaskWritingService.circularCheck(writing.documents().stream().map(doc -> doc.pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList())));
-            out.add(neededListCheck());
+            out.add(styleWarning(neededListCheck()));
             out.add(BizNumbersService.documentsCheck(bp, writing.documents()));
             // 5차 검토: 처음엔 경고로만 낸다(믿을 만하면 실패로 올린다)
             out.add(BizFairnessService.leak(writing.documents()));
