@@ -58,7 +58,7 @@ class ConsistencyAgentServiceTest {
         TaskGenProperties.Track dev = new TaskGenProperties.Track(null, null, null, null, null, new TaskGenProperties.Stage("gpt-6.1-sol", "medium", 16000), null);
         TaskGenProperties props = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, new TaskGenProperties.Stages(dev, biz),
                 null, null, null, null, null, null, 0);
-        service = new ConsistencyAgentService(runner, new AgentDefinitionService(JSON), props, new TaskReviewProperties("agent"));
+        service = new ConsistencyAgentService(runner, new AgentDefinitionService(JSON), props, new TaskReviewProperties(new TaskReviewProperties.Consistency("agent", "shadow")));
     }
 
     static ReviewMaterialDto material() {
@@ -156,6 +156,15 @@ class ConsistencyAgentServiceTest {
     }
 
     @Test
+    @DisplayName("에이전트 모델을 따로 지정하면 그 모델을 쓰고, 비어 있으면 review 단계 모델")
+    void agentModelOverride() {
+        var props = new TaskReviewProperties(null, new TaskReviewProperties.AgentModel(" claude-sonnet-5-5 ", " "));
+        assertThat(props.agentModelOr(true, "gpt-6.1-sol")).isEqualTo("claude-sonnet-5-5");
+        assertThat(props.agentModelOr(false, "claude-sonnet-5-5-biz")).isEqualTo("claude-sonnet-5-5-biz");
+        assertThat(new TaskReviewProperties(null).agentModelOr(true, "gpt-6.1-sol")).isEqualTo("gpt-6.1-sol");
+    }
+
+    @Test
     @DisplayName("첫 글에는 파일 목록과 의도한 결함이 있고 본문은 없다")
     void inputHasListNotBodies() {
         String input = ConsistencyAgentService.input(blueprint("근거 문장입니다 근거"), material());
@@ -164,11 +173,17 @@ class ConsistencyAgentServiceTest {
     }
 
     @Test
-    @DisplayName("스위치: 비었거나 모르는 값은 classic, shadow 와 agent 는 그대로")
-    void switchValues() {
-        assertThat(new TaskReviewProperties(null).consistencyMode()).isEqualTo("classic");
-        assertThat(new TaskReviewProperties("nope").consistencyMode()).isEqualTo("classic");
-        assertThat(new TaskReviewProperties(" Shadow ").consistencyMode()).isEqualTo("shadow");
-        assertThat(new TaskReviewProperties("agent").consistencyMode()).isEqualTo("agent");
+    @DisplayName("스위치는 직군별: 비었거나 모르는 값은 classic, shadow 와 agent 는 그대로, 한 직군을 바꿔도 다른 직군은 그대로")
+    void switchValuesPerTrack() {
+        assertThat(new TaskReviewProperties(null).consistencyMode(true)).isEqualTo("classic");
+        assertThat(new TaskReviewProperties(new TaskReviewProperties.Consistency(null, null)).consistencyMode(false)).isEqualTo("classic");
+        var mixed = new TaskReviewProperties(new TaskReviewProperties.Consistency(" Agent ", "nope"));
+        assertThat(mixed.consistencyMode(true)).isEqualTo("agent");
+        assertThat(mixed.consistencyMode(false)).isEqualTo("classic");
+        var other = new TaskReviewProperties(new TaskReviewProperties.Consistency("classic", "shadow"));
+        assertThat(other.consistencyMode(true)).isEqualTo("classic");
+        assertThat(other.consistencyMode(false)).isEqualTo("shadow");
+        assertThat(service.mode(true)).isEqualTo("agent");
+        assertThat(service.mode(false)).isEqualTo("shadow");
     }
 }
