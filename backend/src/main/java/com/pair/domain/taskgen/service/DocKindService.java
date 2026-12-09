@@ -468,7 +468,7 @@ public final class DocKindService {
         if (body.size() < VOICE_MIN_SENTENCES) return null;
         long plain = body.stream().filter(DocKindService::plainEnding).count();
         if (plain * 100 < (long) body.size() * VOICE_BAD_PERCENT) return null;
-        String want = kind.equals("회의록") ? "개조식(명사·\"~함\"으로 끝)" : kind.equals("공문") ? "격식체(\"~합니다/~바랍니다\")" : "존댓말(\"~드립니다/~입니다\")";
+        String want = kind.equals("회의록") ? "개조식(명사·\"~함\"으로 끝)" : kind.equals("공문") ? "격식체(\"~합니다/~안내합니다\")" : "존댓말(\"~드립니다/~입니다\")";
         String sample = body.stream().filter(DocKindService::plainEnding).limit(2).collect(java.util.stream.Collectors.joining(" / "));
         return "본문 문장 " + body.size() + "개 중 " + plain + "개가 평서체 \"~다\"로 끝납니다(" + kind + "은 " + want + "): " + sample;
     }
