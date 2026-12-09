@@ -121,6 +121,49 @@ class ScoringBatchPostgresTest {
         }
     }
 
+    /** 서버 한 대가 하는 일: 열린 작업을 차례로 잠가 본다(잠긴 것은 건너뜀). 잠근 작업 id 를 돌려준다 */
+    private java.util.List<Long> lockAll(java.util.List<Long> candidates) {
+        java.util.List<Long> got = new java.util.ArrayList<>();
+        for (Long id : candidates) jobs.lockOpen(id).ifPresent(b -> got.add(b.getId()));
+        return got;
+    }
+
+    @Test
+    void 두_서버가_동시에_잡아도_같은_작업을_잡지_않는다() throws Exception {
+        java.util.List<Long> mine = new java.util.ArrayList<>();
+        for (int i = 0; i < 4; i++) mine.add(newJob().getId());
+        TransactionTemplate tx = new TransactionTemplate(tm);
+        CountDownLatch held = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            // 서버 A: 앞의 두 작업만 잠근 채 트랜잭션을 연 채로 기다린다
+            Future<java.util.List<Long>> a = pool.submit(() -> tx.execute(s -> {
+                java.util.List<Long> got = lockAll(mine.subList(0, 2));
+                held.countDown();
+                try {
+                    release.await(20, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return got;
+            }));
+            assertThat(held.await(20, TimeUnit.SECONDS)).isTrue();
+            // 서버 B: 같은 네 작업을 모두 노린다. A 가 잠근 것을 기다리지 않고 바로 돌아와야 한다
+            long start = System.nanoTime();
+            java.util.List<Long> b = pool.submit(() -> tx.execute(s -> lockAll(mine))).get(5, TimeUnit.SECONDS);
+            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            release.countDown();
+            java.util.List<Long> aGot = a.get(20, TimeUnit.SECONDS);
+
+            assertThat(elapsedMs).as("잠긴 행을 기다리지 않고 바로 돌아옴").isLessThan(5_000);
+            assertThat(aGot).containsExactlyElementsOf(mine.subList(0, 2));
+            assertThat(b).containsExactlyElementsOf(mine.subList(2, 4));
+            assertThat(aGot).doesNotContainAnyElementsOf(b);
+        } finally {
+            release.countDown();
+        }
+    }
+
     @Test
     void 배치_호출_표시와_JSON_상태가_운영_스키마에_저장된다() {
         ScoringBatch j = newJob();

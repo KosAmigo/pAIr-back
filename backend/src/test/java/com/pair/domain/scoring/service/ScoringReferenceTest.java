@@ -3,6 +3,7 @@ package com.pair.domain.scoring.service;
 import org.junit.jupiter.api.Tag;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.when;
 
@@ -347,6 +348,76 @@ class ScoringReferenceTest {
         @SuppressWarnings("unchecked")
         List<ScoringService.ItemResult> items = (List<ScoringService.ItemResult>) report.get("items");
         assertThat(items.stream().flatMap(i -> i.checks().stream()).flatMap(c -> c.evidence().stream())).contains("#T01").doesNotContain("T1");
+    }
+
+    /** 이 회사(name)의 호출은 모두 예외를 던지고, 나머지 회사는 모든 판정 체크를 근거와 함께 보임으로 답한다. failing 이 null 이면 아무도 실패하지 않는다 */
+    private Map<String, Object> runWithFailing(String failing, List<String> failedModels) {
+        String id = newAttempt(BIG, 60L, Map.of("기획안.md", "# 기획안\n가격은 5,900원이다."));
+        addChat(id, "표를 보고 요약해 줘");
+        ScoringService.Calls calls = (Judge base, int repeat, String system, String prefix, String body) -> {
+            if (base.name().equals(failing) || "all".equals(failing)) {
+                failedModels.add(base.model());
+                throw new IllegalStateException("credit exhausted " + base.name());
+            }
+            List<ScoringService.CheckVerdict> verdicts = AdditiveRubricService.BIZ.stream()
+                    .filter(c -> c.method() == RubricService.Method.JUDGE)
+                    .map(c -> new ScoringService.CheckVerdict(c.code(), !AdditiveRubricService.isPenalty(c.code()), 0, List.of("#T01"), "이유"))
+                    .toList();
+            return new Judge.Result<>(new ScoringService.JudgeResult(verdicts), 0, 0, 0);
+        };
+        return scoring.evaluate(store, id, new ScoringService.Options(version, 1), calls);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> notesOf(Map<String, Object> report) {
+        return (List<String>) report.get("notes");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static int totalOf(Map<String, Object> report) {
+        List<ScoringService.ItemResult> items = (List<ScoringService.ItemResult>) report.get("items");
+        return items.stream().mapToInt(ScoringService.ItemResult::score).sum();
+    }
+
+    @Test
+    void OpenAI_호출이_모두_실패하면_Claude_표만으로_판정하고_빠진_모델을_notes에_남긴다() {
+        List<String> failed = Collections.synchronizedList(new ArrayList<>());
+        Map<String, Object> report = runWithFailing("openai", failed);
+
+        assertThat(failed).isNotEmpty();
+        assertThat(report).containsEntry("scheme", "additive");
+        assertThat(totalOf(report)).isPositive();
+        assertThat(notesOf(report)).anySatisfy(n -> assertThat(n)
+                .contains("채점 모델 한쪽이 실패해 남은 모델로만 판정함")
+                .contains(failed.getFirst() + ": ")
+                .contains("credit exhausted openai"));
+    }
+
+    @Test
+    void Claude_호출이_모두_실패해도_OpenAI_표만으로_판정하고_notes에_남긴다() {
+        List<String> failed = Collections.synchronizedList(new ArrayList<>());
+        Map<String, Object> report = runWithFailing("claude", failed);
+
+        assertThat(failed).isNotEmpty();
+        assertThat(totalOf(report)).isPositive();
+        assertThat(notesOf(report)).anySatisfy(n -> assertThat(n)
+                .contains("채점 모델 한쪽이 실패해 남은 모델로만 판정함")
+                .contains(failed.getFirst() + ": ")
+                .contains("credit exhausted claude"));
+    }
+
+    @Test
+    void 아무도_실패하지_않으면_한쪽_실패_notes가_없다() {
+        Map<String, Object> report = runWithFailing(null, new ArrayList<>());
+        assertThat(notesOf(report)).noneMatch(n -> n.contains("채점 모델 한쪽이 실패해"));
+    }
+
+    @Test
+    void 모든_채점_표가_실패하면_AiUnavailableException을_던진다() {
+        assertThatThrownBy(() -> runWithFailing("all", Collections.synchronizedList(new ArrayList<>())))
+                .isInstanceOf(com.pair.infra.ai.AiUnavailableException.class)
+                .hasMessageContaining("채점 모델 두 개가 모두 실패했습니다")
+                .hasMessageContaining("credit exhausted");
     }
 
     @Test
