@@ -226,6 +226,8 @@ pair:
       BRONZE: 30
     # 과제 추천: 내 MMR 로 이 기대 점수(0~1)쯤 받을 과제를 권한다(조금 어려운 과제)
     recommend-target: 0.6
+    # 과제 목록의 과제 티어: 첫 응시가 이 수 미만이면 티어를 보이지 않는다(배치 중)
+    task-tier-min-rated: 5
   ip-limit:
     window: 1h
     mail: 40     # 인증 메일 요청
