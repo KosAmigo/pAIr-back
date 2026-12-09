@@ -21,8 +21,8 @@ final class BizLengthService {
 
     /** 목표는 종류 상한의 이 비율까지(모델이 목표보다 길게 써도 상한 검사에 걸리지 않게) */
     static final double KIND_CAP_MARGIN = 0.85;
-    /** 첨부 글에 붙는 머리 정보·쪽 머리 어림(문서 하나). M6 는 첨부 글로 센다 */
-    static final int HEAD_CHARS = 200;
+    /** 첨부 글에 붙는 머리 정보·쪽 머리 어림(문서 하나)에 코드가 끝에 붙이는 기록 표를 더한 값. M6 는 첨부 글로 센다 */
+    static final int HEAD_CHARS = 200 + BizRecordTableService.CHARS;
     /** 문서 하나의 최소 목표 */
     static final int MIN_DOC = 1200;
     /** 설계도가 계획한 필요한 묶음이 이 비율(한도 대비)보다 작으면 다시 만든다: 모델이 목표보다 10% 짧게 써도 40% 를 넘게 */
