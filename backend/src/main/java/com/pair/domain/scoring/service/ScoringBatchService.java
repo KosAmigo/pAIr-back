@@ -66,6 +66,7 @@ public class ScoringBatchService {
     private final AttemptStateRepository store;
     private final BatchClient batch;
     private final ObjectMapper json;
+    private final ScoringMetricsService metrics;
     private final TransactionTemplate lockTx;
     private final TransactionTemplate isolatedTx;
     private final Duration wait;
@@ -78,7 +79,7 @@ public class ScoringBatchService {
 
     public ScoringBatchService(ScoringService scoring, ScoringBatchRepository jobs, ScoringResultRepository records,
                                AttemptRepository attempts, ExamParticipantRepository participants, AttemptStateRepository store, BatchClient batch, ObjectMapper json,
-                               PlatformTransactionManager tm,
+                               ScoringMetricsService metrics, PlatformTransactionManager tm,
                                @Value("${pair.scoring.live-batch.wait-minutes:30}") int waitMinutes) {
         this.scoring = scoring;
         this.jobs = jobs;
@@ -88,6 +89,7 @@ public class ScoringBatchService {
         this.store = store;
         this.batch = batch;
         this.json = json;
+        this.metrics = metrics;
         this.lockTx = new TransactionTemplate(tm);
         this.isolatedTx = new TransactionTemplate(tm);
         this.isolatedTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -230,6 +232,7 @@ public class ScoringBatchService {
                     job.isFallback() ? scoring.live() : null);
             scoring.scoreWith(job.getScoringId(), attemptId, calls, mode, isolated());
             job.done(clock.instant());
+            ended(job, job.isFallback() ? "fallback" : "batch");
         } catch (RuntimeException e) {
             if (job.isFallback()) {
                 giveUp(job, e);
@@ -246,6 +249,7 @@ public class ScoringBatchService {
         try {
             scoring.scoreWith(job.getScoringId(), String.valueOf(job.getAttemptId()), scoring.live(), "live", isolated());
             job.done(clock.instant());
+            ended(job, "live");
             job.noteError("배치 대신 바로 채점함: " + cause.getMessage());
         } catch (RuntimeException e) {
             giveUp(job, e);
@@ -256,7 +260,13 @@ public class ScoringBatchService {
         String msg = e.getMessage() == null ? e.toString() : e.getMessage();
         log.error("배치 채점 실패: attempt={} {}", job.getAttemptId(), msg);
         job.fail(msg, clock.instant());
+        ended(job, "failed");
         scoring.markFailed(String.valueOf(job.getAttemptId()), e);
+    }
+
+    /** 작업이 끝난 방식과 접수부터 걸린 시간을 지표로 남긴다 */
+    private void ended(ScoringBatch job, String outcome) {
+        metrics.batchFinished(outcome, Duration.between(job.getAcceptedAt(), clock.instant()));
     }
 
     /** 저장 단계를 바깥(행 잠금) 트랜잭션과 따로 돌린다: 저장이 실패해도 작업 상태 갱신이 롤백되지 않게 */

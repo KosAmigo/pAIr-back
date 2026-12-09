@@ -27,15 +27,34 @@ final class AiMetrics {
                 .record(Duration.ofNanos(nanos));
     }
 
-    /** 사용한 토큰 수. direction: in | out */
+    /** 캐시를 쓰지 않는 호출(대화 스트리밍 등)의 토큰 수 */
     static void tokens(String provider, String model, long in, long out) {
+        tokens(provider, model, in, out, 0, 0);
+    }
+
+    /**
+     * 사용한 토큰 수. direction: in | out | cache_read | cache_write.
+     * in 의 뜻은 호출 경로가 주는 값 그대로다: OpenAI 는 캐시 읽기를 포함한 입력 전체, Claude 는 캐시 읽기·쓰기를 뺀 나머지 입력(Anthropic input_tokens).
+     * 그래서 캐시 적중률은 OpenAI = cache_read / in, Claude = cache_read / (in + cache_read + cache_write).
+     * cache_read 는 캐시에서 읽은 입력(Anthropic cache_read_input_tokens, OpenAI cached_tokens), cache_write 는 캐시에 쓴 입력(Anthropic cache_creation_input_tokens, 할증).
+     */
+    static void tokens(String provider, String model, long in, long out, long cacheRead, long cacheWrite) {
         if (in > 0) counter(provider, model, "in").increment(in);
         if (out > 0) counter(provider, model, "out").increment(out);
+        if (cacheRead > 0) counter(provider, model, "cache_read").increment(cacheRead);
+        if (cacheWrite > 0) counter(provider, model, "cache_write").increment(cacheWrite);
+    }
+
+    /** 배치로 받은 결과 하나의 토큰. 호출 시간은 배치 전체가 걸린 시간이라 개별로 재지 않는다 */
+    static void batchTokens(String provider, String model, BatchClient.Answer a, boolean anthropic) {
+        long read = a.cachedInputTokens();
+        long write = a.cacheWriteTokens();
+        tokens(provider, model, anthropic ? a.inputTokens() - read - write : a.inputTokens(), a.outputTokens(), read, write);
     }
 
     private static Counter counter(String provider, String model, String direction) {
         return Counter.builder("pair_ai_tokens_total")
-                .description("AI 입력·출력 토큰 합계")
+                .description("AI 입력·출력·캐시 토큰 합계")
                 .tag("provider", provider)
                 .tag("model", model)
                 .tag("direction", direction)

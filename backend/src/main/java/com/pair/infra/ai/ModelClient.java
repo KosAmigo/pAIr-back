@@ -421,7 +421,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             try {
                 StepResult r = parse(post(apiKey, body), model);
                 ok = true;
-                AiMetrics.tokens("OpenAI", model, r.inputTokens(), r.outputTokens());
+                AiMetrics.tokens("OpenAI", model, r.inputTokens(), r.outputTokens(), r.cachedInputTokens(), 0);
                 return r;
             } finally {
                 AiMetrics.call("OpenAI", model, ok, System.nanoTime() - t0);

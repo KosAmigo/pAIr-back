@@ -62,3 +62,19 @@ groups:
         for: 30m
         annotations:
           summary: "채점 모델끼리 판정이 엇갈린 체크 비율이 6시간 동안 15%를 넘었습니다 (직군 job 라벨 확인. 채점 프롬프트나 모델 변경을 의심하고 평가 세트를 돌려 보세요: pAIr-docs 평가/채점_평가_세트.md)"
+      - alert: ScoringVendorMissing
+        # vendor=claude|openai 는 한쪽 회사 호출이 실패해 남은 회사 표로만 판정한 채점, all 은 두 회사 모두 실패
+        expr: sum by (vendor) (increase(pair_scoring_vendor_missing_total[15m])) > 0
+        annotations:
+          summary: "최근 15분 안에 한쪽 회사(vendor 라벨) 채점 호출이 실패해 남은 회사 표로만 판정한 채점이 있습니다 (크레딧 소진이나 키 문제, 장애를 확인하세요. 리포트 notes에 '채점 모델 한쪽이 실패해'로 남습니다)"
+      - alert: ScoringBatchFallbackHigh
+        # 최근 1시간에 끝난 배치 채점 작업이 3건 이상일 때만 본다(작업 몇 건으로 흔들리지 않게)
+        expr: |
+          (
+            sum(increase(pair_scoring_batch_total{outcome="fallback"}[1h]))
+              / clamp_min(sum(increase(pair_scoring_batch_total[1h])), 1)
+          ) > 0.3
+          and sum(increase(pair_scoring_batch_total[1h])) >= 3
+        for: 10m
+        annotations:
+          summary: "배치 채점 작업의 30% 넘게가 최근 1시간 동안 마감을 넘겨 바로 호출로 끝났습니다 (배치 대기 마감 live-batch.wait-minutes 이 짧거나 배치 API가 느립니다)"

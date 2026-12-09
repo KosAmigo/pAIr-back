@@ -558,6 +558,103 @@
      "legendFormat": "{{kind}}"
     }
    ]
+  },
+  {
+   "id": 17,
+   "type": "timeseries",
+   "title": "프롬프트 캐시 적중률 (최근 1시간, 모델별)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 46,
+    "w": 8,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "min": 0,
+     "max": 1
+    },
+    "overrides": []
+   },
+   "description": "캐시에서 읽은 입력 / 전체 입력. Claude 의 in 은 캐시를 뺀 입력이라 읽기·쓰기를 더해 나누고, OpenAI 의 in 은 이미 전체 입력이다. 즉시 호출과 배치 결과를 합친 값.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (model) (increase(pair_ai_tokens_total{direction=\"cache_read\", model=~\"claude.*\"}[1h])) / clamp_min(sum by (model) (increase(pair_ai_tokens_total{direction=~\"in|cache_read|cache_write\", model=~\"claude.*\"}[1h])), 1)",
+     "legendFormat": "{{model}}"
+    },
+    {
+     "refId": "B",
+     "expr": "sum by (model) (increase(pair_ai_tokens_total{direction=\"cache_read\", model!~\"claude.*\"}[1h])) / clamp_min(sum by (model) (increase(pair_ai_tokens_total{direction=\"in\", model!~\"claude.*\"}[1h])), 1)",
+     "legendFormat": "{{model}}"
+    }
+   ]
+  },
+  {
+   "id": 18,
+   "type": "timeseries",
+   "title": "배치 채점 폴백 비율 (최근 1시간)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 46,
+    "w": 8,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "min": 0,
+     "max": 1
+    },
+    "overrides": []
+   },
+   "description": "끝난 배치 채점 작업 중 마감을 넘겨 남은 호출을 바로 호출로 채운 작업의 비율. 마감(live-batch.wait-minutes)이 적당한지 보는 값.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(increase(pair_scoring_batch_total{outcome=\"fallback\"}[1h])) / clamp_min(sum(increase(pair_scoring_batch_total[1h])), 1)",
+     "legendFormat": "폴백 비율"
+    }
+   ]
+  },
+  {
+   "id": 19,
+   "type": "timeseries",
+   "title": "한쪽 회사 표 빠진 채점 (최근 1시간, 건수)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 46,
+    "w": 8,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "description": "한 회사 호출이 실패해 남은 회사 표로만 판정한 채점 수(vendor=claude|openai). all 은 두 회사 모두 실패. 없어야 정상.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (vendor) (increase(pair_scoring_vendor_missing_total[1h]))",
+     "legendFormat": "{{vendor}}"
+    }
+   ]
   }
  ]
 }
