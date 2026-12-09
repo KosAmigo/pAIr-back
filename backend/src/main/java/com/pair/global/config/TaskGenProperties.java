@@ -17,7 +17,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * pricing: 모델별 $/1M 토큰. 비우면 코드 기본값(application.yml 의 pair.pricing 과 같은 값).
  * sameFailStop: 다시 만든 뒤에도 같은 검사가 같은 이유로 실패하고 실패 검사가 줄지 않은 시도가 이만큼 연달아 나오면(첫 실패 포함) 남은 시도를 쓰지 않고 멈춘다(기본 2, 0 이면 끔).
  * materialGate: E6·M6(필요한 묶음만 첨부하면 풀리고 자료 전체는 맥락 한도를 넘음)를 단계별 생성에 켠다. 켜면 설계도가 필요한 묶음·관련 적은 자료 목록을 내고,
- * 단계 4'(stages.*.filler, 기본 claude-haiku-5-5)가 관련 적은 자료를 만들며, M6 관문(분량 검사, stages.*.filler-review 가 만든 회사와 다른 회사 모델로 답 노출 검사)이 돈다. 비우면 꺼짐(옛 동작).
+ * 단계 4'(stages.*.filler, 기본 gpt-6.1-terra)가 관련 적은 자료를 만들며, M6 관문(분량 검사, stages.*.filler-review 가 만든 회사와 다른 회사 모델로 답 노출 검사)이 돈다. 비우면 꺼짐(옛 동작).
  * trapPresolve: 비개발 설계도가 나온 직후 설계도의 사실, 숫자표, 문항만으로 한 번 풀어 함정이 통하는지 report blueprintFixes 에 기록한다(기록만, 결과로 다시 만들지 않는다). 기본 꺼짐.
  */
 @ConfigurationProperties(prefix = "pair.taskgen")
@@ -262,21 +262,21 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
         if (sameFailStop == null || sameFailStop < 0 || sameFailStop == 1) sameFailStop = 2; // 1 이면 첫 실패에 바로 멈추므로 받지 않는다
         pricing = pricing == null || pricing.isEmpty() ? DEFAULT_PRICES : pricing;
         Stages s = stages == null ? new Stages(null, null) : stages;
-        final String sonnet = "claude-sonnet-5-5", haiku = "claude-haiku-5-5", sol = "gpt-6.2-sol", terra = "gpt-6.1-terra";
+        final String sonnet = "claude-sonnet-5-5", sol = "gpt-6.2-sol", terra = "gpt-6.1-terra";
         Track d = s.dev() == null ? new Track(null, null, null, null, null, null, null, null, null) : s.dev();
         Track b = s.biz() == null ? new Track(null, null, null, null, null, null, null, null, null) : s.biz();
-        // DEV: Sonnet 이 만들고(필러는 Haiku) OpenAI 가 검사(sol 은 6.1 관문 평가에서 오탐이 적었음, 6.2 기준선은 과제_검수_에이전트.md, 답 노출 2차와 필러 검사는 terra). BIZ: sol 이 만들고 Sonnet 과 terra 가 검사(필러는 Haiku, 그 검사는 terra)
+        // DEV: Sonnet 이 만들고(필러는 terra) OpenAI 가 검사(sol 은 6.1 관문 평가에서 오탐이 적었음, 6.2 기준선은 과제_검수_에이전트.md, 답 노출 2차는 terra, 필러 검사는 만든 회사와 다른 Sonnet). BIZ: sol 이 만들고 Sonnet 과 terra 가 검사(필러는 terra, 그 검사는 Sonnet)
         stages = new Stages(
                 new Track(orEmpty(d.blueprint()).filled(sonnet, "medium", 48000), orEmpty(d.writing()).filled(sonnet, "medium", 16000),
                         orEmpty(d.code()).filled(sonnet, "medium", 24000), orEmpty(d.questions()).filled(sonnet, "medium", 8000),
                         orEmpty(d.answer()).filled(sonnet, "medium", 32000), orEmpty(d.review()).filled(sol, "medium", 16000),
                         orEmpty(d.review2()).filled(terra, "medium", 16000),
-                        orEmpty(d.filler()).filled(haiku, "low", 24000), orEmpty(d.fillerReview()).filled(terra, "low", 6000)),
+                        orEmpty(d.filler()).filled(terra, "low", 24000), orEmpty(d.fillerReview()).filled(sonnet, "low", 6000)),
                 new Track(orEmpty(b.blueprint()).filled(sol, "medium", 24000), orEmpty(b.writing()).filled(sol, "medium", 16000),
                         orEmpty(b.code()).filled(sonnet, "medium", 24000), orEmpty(b.questions()).filled(sol, "medium", 8000),
                         orEmpty(b.answer()).filled(sol, "medium", 32000), orEmpty(b.review()).filled(sonnet, "medium", 16000),
                         orEmpty(b.review2()).filled(terra, "medium", 16000),
-                        orEmpty(b.filler()).filled(haiku, "low", 24000), orEmpty(b.fillerReview()).filled(terra, "low", 6000)));
+                        orEmpty(b.filler()).filled(terra, "low", 24000), orEmpty(b.fillerReview()).filled(sonnet, "low", 6000)));
     }
 
     private static Stage orEmpty(Stage s) {
