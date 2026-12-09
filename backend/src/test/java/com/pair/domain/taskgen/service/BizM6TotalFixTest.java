@@ -180,6 +180,37 @@ class BizM6TotalFixTest {
     }
 
     @Test
+    @DisplayName("#2 비개발 전체 파일 수 범위가 6장 표에 맞춰 하나씩 늘었고 필요한 묶음 수는 그대로다")
+    void bizFileRangeGrewByOne() {
+        assertThat(BlueprintService.materialRange(true, 20)).containsExactly(2, 3, 5, 7);
+        assertThat(BlueprintService.materialRange(true, 40)).containsExactly(3, 3, 7, 8);
+        assertThat(BlueprintService.materialRange(true, 60)).containsExactly(3, 4, 8, 10);
+        assertThat(BlueprintService.materialRange(false, 20)).containsExactly(2, 3, 6, 8); // 개발은 그대로
+    }
+
+    @Test
+    @DisplayName("#2 필러가 계산값에만 닿고 여유가 없으면 하나 더 두라고 하고, 하나 더 두면 통과하며 합계 목표(1.7배)는 그대로다")
+    void sparefillerIsRequired() {
+        String report = "자료/설비팀 보호구 검토 보고서.pdf", mail = "자료/설비팀 장비대장 담당자 메일.pdf", csv = "자료/캠페인 실적.csv";
+        String[] names = {"자료/설비팀 전년도보호구 검토 보고서.pdf", "자료/설비팀 대여장비 담당자 메일.pdf", "자료/구매팀 안전대규격 회의록.pdf", "자료/현장팀 폐보호구 정산 내역.pdf", "자료/안전팀 점검 회의록.pdf"};
+        int spareAt = -1;
+        for (int n = 1; n <= names.length; n++) {
+            var fillers = new java.util.ArrayList<BlueprintDto.Filler>();
+            for (int i = 0; i < n; i++) fillers.add(new BlueprintDto.Filler(names[i], "관련 문서 " + i, i == 0));
+            var plan = BizLengthService.plan(BizLengthServiceTest.bp(List.of(new BlueprintDto.Doc(report, "보고서"), new BlueprintDto.Doc(mail, "메일")), List.of(report, mail, csv), fillers), 40);
+            boolean total = plan.problems().stream().anyMatch(p -> p.contains("여유 있게 닿지 못합니다"));
+            boolean spare = plan.problems().stream().anyMatch(p -> p.contains("하나 더 둡니다"));
+            if (!total && spare) spareAt = n;
+            if (!total && !spare && spareAt > 0) {
+                assertThat(n).isEqualTo(spareAt + 1);
+                assertThat(plan.total()).isGreaterThanOrEqualTo((int) (12000 * BizLengthService.TOTAL_PLAN_MIN_RATIO));
+                return;
+            }
+        }
+        org.junit.jupiter.api.Assertions.fail("계산값에만 닿는 필러 수와 하나 더 둔 필러 수를 찾지 못함");
+    }
+
+    @Test
     @DisplayName("#8 한자 검사 설명에 문서 제목이 들어가 flaggedPaths 가 그 필러 문서를 찾는다")
     void hanCheckNamesTheDocument() {
         var filler = new FillerDto(List.of(new DevDraftDto.FileDraft(PDF, "## 점검\n結論은 이렇다"), new DevDraftDto.FileDraft("자료/공문 B.pdf", "## 나\n정상")));

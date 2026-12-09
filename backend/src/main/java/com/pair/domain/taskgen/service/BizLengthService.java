@@ -86,7 +86,33 @@ final class BizLengthService {
             problems.add("관련 적은 문서를 종류별 분량 상한까지 채워도 자료 전체가 약 " + total + "자라 맥락 한도의 1.5배(" + (int) Math.ceil(ctx * MaterialGateService.TOTAL_MIN_RATIO)
                     + "자)에 여유 있게 닿지 못합니다. 관련 적은 문서(fillers)를 " + more + "개 더 두거나 짧은 종류(메일·공문) 대신 보고서·회의록·정산·대조서로 이름을 지으세요(파일 수 상한 안에서)");
         }
+        if (problems.isEmpty() && !nz(bp.fillers()).isEmpty()) {
+            String extra = extraFillerProblem(bp, minutes, ctx, fixed, avg, planMin);
+            if (extra != null) problems.add(extra);
+        }
         return new Plan(docs, fillers, neededTotal, total, problems);
+    }
+
+    /** 관련 적은 문서를 계산값(종류 상한까지 채워 계획 하한에 닿는 최소 수)보다 몇 개 더 둘지(6장: 필러 모델이 요청 길이의 절반쯤만 써서 하나 더) */
+    static final int EXTRA_FILLERS = 1;
+
+    /**
+     * 필러 수가 계산값 + EXTRA_FILLERS 보다 적으면 문제 문장(전체 파일 수 상한 안에서 더 둘 수 있을 때만). 계산값은 목표 글자를 개당 종류 상한(가장 큰 것)으로 나눠 센다.
+     * 필러가 늘면 개당 목표는 기존 비율 상한 안에서 다시 나뉘어 합계 목표(1.7배)는 그대로다
+     */
+    private static String extraFillerProblem(BlueprintDto bp, int minutes, int ctx, int fixed, int avg, double planMin) {
+        int room = nz(bp.fillers()).stream().mapToInt(f -> fillerKindCap(bp, f.path(), avg)).max().orElse(3000);
+        int calc = (int) Math.ceil((ctx * planMin - fixed) / (double) (room + HEAD_CHARS));
+        int want = Math.max(1, calc) + EXTRA_FILLERS;
+        java.util.Set<String> files = new java.util.LinkedHashSet<>(nz(bp.neededFiles()));
+        nz(bp.docs()).forEach(d -> files.add(d.path()));
+        nz(bp.tables()).forEach(t -> files.add(t.path()));
+        nz(bp.fillers()).forEach(f -> files.add(f.path()));
+        int hi = BlueprintService.materialRange(true, minutes)[3];
+        int more = want - nz(bp.fillers()).size();
+        if (more <= 0 || files.size() + more > hi) return null;
+        return "관련 적은 문서는 계산상 " + Math.max(1, calc) + "개면 한도의 " + planMin + "배에 닿지만 필러 모델이 요청 길이를 다 채우지 못하니 하나 더 둡니다. 관련 적은 문서(fillers)를 "
+                + more + "개 더 두세요(전체 파일 " + hi + "개 이하)";
     }
 
     /**

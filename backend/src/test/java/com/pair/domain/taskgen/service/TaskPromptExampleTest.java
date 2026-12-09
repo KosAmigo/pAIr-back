@@ -103,7 +103,7 @@ class TaskPromptExampleTest {
                 .doesNotContain("파일 2~3개").contains("neededFiles + fillers = 4–8");
         assertThat(dev.indexOf("Checklist")).isGreaterThan(dev.indexOf("Good example"));
         String biz = TaskPromptService.blueprint(true, 20, TaskPromptService.stageDepth(true, 20, true), true);
-        assertThat(biz).doesNotContain("1,500~4,000").contains("docs + tables + fillers = 4–6").contains("No case's expected value appears in another case's choices");
+        assertThat(biz).doesNotContain("1,500~4,000").contains("docs + tables + fillers = 5–7").contains("No case's expected value appears in another case's choices");
         assertThat(TaskPromptService.WRITING_BIZ_DOC).doesNotContain("1,500–4,000").contains("[이 문서의 분량]");
         assertThat(TaskPromptService.code("x", true, 20, TaskPromptService.ASSUMED_NOTES_CHARS)).contains("Do not create NOTES.md").doesNotContain("근거 문장");
         for (String p : List.of(TaskPromptService.WRITING_DEV, TaskPromptService.WRITING_BIZ_DOC, TaskPromptService.WRITING_BIZ_BRIEF, TaskPromptService.QUESTIONS_BIZ, TaskPromptService.answerDev(40),
