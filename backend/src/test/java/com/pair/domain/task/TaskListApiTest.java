@@ -82,6 +82,14 @@ class TaskListApiTest extends ExamIntegrationTest {
                 .andExpect(jsonPath("$[1].variants", hasSize(0)));
     }
 
+    @Test
+    void 목록은_과제마다_tier와_ratedCount를_담고_응시가_없으면_티어는_null이다() throws Exception {
+        mvc.perform(get("/api/tasks"))
+                .andExpect(jsonPath("$[0].ratedCount").value(0))
+                .andExpect(jsonPath("$[0].tier").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$[0]", org.hamcrest.Matchers.hasKey("tier")));
+    }
+
     /** 역량이 든 settings 로 바꾼다. 같은 settings 에 정답 같은 값을 넣어 두고 응답에 새지 않는지 본다 */
     private void setCompetencies(String code, String settingsJson) {
         Task t = records.findByCode(code).orElseThrow();

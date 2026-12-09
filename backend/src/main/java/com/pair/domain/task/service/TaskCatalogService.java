@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.domain.rating.entity.TaskRating;
 import com.pair.domain.rating.repository.TaskRatingRepository;
+import com.pair.domain.rating.service.RankingService;
+import com.pair.domain.rating.service.RatingService;
 
 import com.pair.domain.task.dto.TaskDefDto;
 import com.pair.domain.task.entity.Task;
@@ -37,6 +39,8 @@ public class TaskCatalogService {
 
     private final TaskRatingRepository ratings;
     private final TaskStarService taskStars;
+    private final RatingService ratingService;
+    private final RankingService rankings;
     private final ObjectMapper json;
 
     @Transactional(readOnly = true)
@@ -74,10 +78,13 @@ public class TaskCatalogService {
      * people: 응시하고 채점까지 받은 사람 수(사람마다 첫 응시 하나), averageScore: 그 평균 점수(0~100, 소수 한 자리, 없으면 null).
      * averageStars: 응시자가 준 별점 평균(1~5, 소수 한 자리). 별점이 TaskStarService.MIN_COUNT_FOR_CARD 개 미만이면 null, starCount: 별점 수.
      * 과제 MMR 은 보여 주지 않는다.
+     * ratedCount: 언어판을 합친 기준 과제의 첫 응시 수(people 과 같다). tier: 과제 MMR 을 이번 시즌 사람 기준선에 댄 티어 이름(Tier),
+     * ratedCount 가 pair.rating.task-tier-min-rated 미만이거나 기준선이 없으면 null("배치 중").
      * variants: 언어를 골라 풀 수 있는 과제만 채운다(기준 과제 포함, 응시 가능한 것). 아니면 빈 목록.
      */
     public record Summary(String id, String type, String title, int minutes, Task.Status status, int people, Double averageScore,
-            Double averageStars, int starCount, List<Variant> variants, String origin, List<String> competencies) {}
+            Double averageStars, int starCount, List<Variant> variants, String origin, List<String> competencies,
+            String tier, int ratedCount) {}
 
     /** 언어판 하나. id 는 이 언어로 시작할 때 쓰는 과제 code, language 는 java | python | cpp */
     public record Variant(String id, String language) {}
@@ -101,6 +108,7 @@ public class TaskCatalogService {
         Map<Long, TaskStarService.CardStars> starCards = taskStars.cards();
         Map<Long, Task> parents = records.findAllById(list.stream().map(Task::getParentTaskId).filter(java.util.Objects::nonNull).toList()).stream()
                 .collect(Collectors.toMap(Task::getId, Function.identity()));
+        Map<Long, String> tiers = tiers(list, stats);
         return list.stream().map(t -> {
             TaskRating r = stats.get(t.getId());
             TaskStarService.CardStars stars = starCards.get(t.getId());
@@ -108,8 +116,20 @@ public class TaskCatalogService {
             return new Summary(t.getCode(), t.getTrack().toLowerCase(), t.getTitle(), t.getTimeLimitMin(), t.getStatus(),
                     r == null ? 0 : r.getScoredCount(), avg == null ? null : Math.round(avg * 10) / 10.0,
                     stars == null ? null : stars.average(), stars == null ? 0 : stars.count(),
-                    variants(t, others.getOrDefault(t.getId(), List.of())), originOf(t, parents.get(t.getParentTaskId())), competenciesOf(t));
+                    variants(t, others.getOrDefault(t.getId(), List.of())), originOf(t, parents.get(t.getParentTaskId())), competenciesOf(t),
+                    tiers.get(t.getId()), r == null ? 0 : r.getScoredCount());
         }).toList();
+    }
+
+    /** 첫 응시가 충분한 과제만 과제 MMR(없으면 기본값)을 한 번에 티어로 바꾼다. 기준선 계산은 목록 전체에서 한 번 */
+    private Map<Long, String> tiers(List<Task> list, Map<Long, TaskRating> stats) {
+        int min = ratingService.taskTierMinRated();
+        List<Task> rated = list.stream().filter(t -> stats.containsKey(t.getId()) && stats.get(t.getId()).getScoredCount() >= min).toList();
+        if (rated.isEmpty()) return Map.of();
+        List<String> names = rankings.tiersFor(rated.stream().map(t -> stats.get(t.getId()).getRating()).toList());
+        Map<Long, String> out = new java.util.HashMap<>();
+        for (int i = 0; i < rated.size(); i++) if (names.get(i) != null) out.put(rated.get(i).getId(), names.get(i));
+        return out;
     }
 
     /** settings.competencies(과제 행에 이미 있어 따로 조회하지 않는다). 없거나 읽을 수 없으면 빈 목록 */
