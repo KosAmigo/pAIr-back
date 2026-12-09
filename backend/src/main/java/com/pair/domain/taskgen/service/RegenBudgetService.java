@@ -154,12 +154,22 @@ final class RegenBudgetService {
         est.put("checkUsd", GenReportService.round4(checkCost));
         est.put("spentUsd", GenReportService.round4(spent));
         est.put("estimateUsd", GenReportService.round4(estimate));
+        // 설계도를 다시 돌리지 않는 단계 다시 만들기(필러만 등)는 이미 쓴 설계도 비용(부분 수정 포함)을 세지 않는다: 비싼 설계도가 상한을 먹었다고 싼 필러 재시도까지 막지 않는다
+        double blueprintSpent = !planned.isEmpty() && !planned.contains(Stage.BLUEPRINT.name()) ? blueprintCost(usage) : 0;
+        if (blueprintSpent > 0) est.put("blueprintExcludedUsd", GenReportService.round4(blueprintSpent));
+        double counted = Math.max(0, spent - blueprintSpent);
         costEstimates.add(est);
-        if (spent + estimate <= cap) return false;
+        if (counted + estimate <= cap) return false;
         capStopped = true;
-        capDetail = String.format(java.util.Locale.ROOT, "지금까지 $%.2f, 다음 다시 만들기 예상 $%.2f → 상한 $%.2f 초과. 마지막 실패: %s", spent, estimate, cap,
+        capDetail = String.format(java.util.Locale.ROOT, "지금까지 $%.2f, 다음 다시 만들기 예상 $%.2f → 상한 $%.2f 초과. 마지막 실패: %s", counted, estimate, cap,
                 failed.stream().map(c -> c.name() + ": " + TaskGeneratorService.clip(c.detail())).collect(Collectors.joining(" / ")));
         return true;
+    }
+
+    /** 설계도 호출(BLUEPRINT, BLUEPRINT:PATCH)에 쓴 비용 합($) */
+    private double blueprintCost(List<StageUsageDto> usage) {
+        return usage.stream().filter(u -> u.stage().equals(Stage.BLUEPRINT.name()) || u.stage().startsWith(Stage.BLUEPRINT.name() + ":"))
+                .mapToDouble(u -> StageCallService.cost(props, u)).sum();
     }
 
     /** stage 를 마지막으로 부른 호출 하나의 비용($). 부른 적 없으면 0 */
