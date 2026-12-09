@@ -251,13 +251,42 @@ public class TaskGenJobService {
         return jobs.findByBatchIdOrderByCreatedAtAsc(batchId).stream().map(this::view).toList();
     }
 
-    /** 대기(QUEUED) 작업만 취소한다. 이미 시작했거나 끝났으면 ConflictException(409), 없으면 404 */
+    /**
+     * 대기(QUEUED)·실행(RUNNING) 작업을 취소한다. 상태를 CANCELED 로 바꾸면 돌던 스레드는 다음 모델 호출 전에 멈추고(StageCallService),
+     * 배치 창구는 기다리던 요청을 풀고 남은 요청이 없는 공급사 배치를 취소한다(BatchCallService). 이미 취소된 작업은 그대로(멱등).
+     * 성공·실패로 끝났거나 과제가 이미 저장됐으면 ConflictException(409), 없으면 404
+     */
     public JobStatus cancel(String jobId) {
         TaskGenJob j = jobs.findById(jobId).orElseThrow(() -> new TaskGenJobNotFoundException(jobId));
+        if (TaskGenJob.CANCELED.equals(j.getStatus())) return view(j);
         if (jobs.cancel(jobId, Instant.now()) != 1) {
-            throw new ConflictException("대기 중인 작업만 취소할 수 있습니다(지금 상태: " + j.getStatus() + ").");
+            TaskGenJob now = jobs.findById(jobId).orElseThrow(() -> new TaskGenJobNotFoundException(jobId));
+            if (TaskGenJob.CANCELED.equals(now.getStatus())) return view(now);
+            throw new ConflictException("대기 중이거나 실행 중인 작업만 취소할 수 있습니다(지금 상태: " + now.getStatus() + ").");
+        }
+        try {
+            calls.deletePending(jobId);
+        } catch (RuntimeException e) {
+            log.warn("취소한 작업의 결과 대기 기록을 지우지 못했습니다(작업은 취소됨): {}", e.getMessage());
         }
         return status(jobId);
+    }
+
+    /** 자동 생성 묶음의 대기·실행 중 작업을 모두 취소한다. 취소한 작업 수. 묶음이 없으면 404 */
+    public int cancelBatch(String batchId) {
+        List<TaskGenJob> all = jobs.findByBatchIdOrderByCreatedAtAsc(batchId);
+        if (all.isEmpty()) throw new TaskGenJobNotFoundException(batchId);
+        int n = 0;
+        for (TaskGenJob j : all) {
+            if (!ACTIVE.contains(j.getStatus())) continue;
+            try {
+                cancel(j.getId());
+                n++;
+            } catch (ConflictException e) {
+                log.info("묶음 취소 중 이미 끝난 작업은 그대로 둡니다: {}", j.getId());
+            }
+        }
+        return n;
     }
 
     /** 실패(FAILED)·취소(CANCELED)된 작업을 같은 작업 id 로 다시 대기시킨다. 저장된 호출은 그대로 재사용한다. 다른 상태면 409, 없으면 404 */
@@ -322,6 +351,7 @@ public class TaskGenJobService {
             boolean batch = TaskGenJob.BATCH.equals(job.getMode()) && batchWindow != null;
             recorder = new JobCallService(jobId, calls, json, batch ? batchWindow : null, batch ? job.getDeadlineAt() : null);
             recorder.ownedBy(() -> jobs.existsByIdAndStatusAndWorkerIdAndTaskCodeIsNull(jobId, TaskGenJob.RUNNING, workerId));
+            recorder.canceledWhen(() -> jobs.existsByIdAndStatus(jobId, TaskGenJob.CANCELED));
             recorder.bind();
             TaskGenRequest form = json.readValue(job.getForm(), TaskGenRequest.class);
             TaskGeneratorService<?> generator = "BIZ".equals(form.track()) ? biz : dev;
@@ -335,6 +365,8 @@ public class TaskGenJobService {
             jobs.finish(jobId, workerId, TaskGenJob.DONE, "완료", o.taskCode(), o.passed(), toJson(o.checks()), null, recorder.costUsd(), Instant.now());
         } catch (com.pair.domain.taskgen.exception.JobLostException e) {
             log.warn("과제를 저장하지 않고 끝냅니다(다른 워커가 이어 받음): {}", e.getMessage()); // 상태는 이어 받은 워커가 정한다
+        } catch (com.pair.domain.taskgen.exception.JobCanceledException e) {
+            log.info("작업이 취소돼 생성을 멈춥니다: {}", jobId); // 상태는 취소 API 가 이미 CANCELED 로 바꿨다
         } catch (Exception e) {
             if (stopping) return; // 서버가 꺼지는 중이라 끊긴 것: RUNNING 으로 두면 다음 서버가 heartbeat 규칙으로 이어 간다
             log.warn("과제 생성 실패: {}", e.getMessage());
