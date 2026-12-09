@@ -6,6 +6,8 @@
 M="$PAIR_MARK"
 OUT=/tmp/classes
 mkdir -p "$OUT" /tmp/reports
+# 짧게 돌고 끝나는 컴파일러용 JVM 옵션. 응시자 코드를 실행하는 java 에는 붙이지 않는다(계산이 많은 코드가 느려진다)
+FAST="-J-XX:TieredStopAtLevel=1 -J-XX:+UseSerialGC -J-XX:SharedArchiveFile=/opt/javac.jsa"
 
 compiled() {
   echo "$M COMPILED"
@@ -48,7 +50,7 @@ if [ -d /workspace/src/cases ]; then
   if [ -n "$(find /workspace/src -name '*.java')" ]; then
     find /workspace/src -name '*.java' > /tmp/files.txt
     echo '$ javac'
-    javac -encoding UTF-8 -proc:none -d "$OUT" @/tmp/files.txt 2>&1 || compile_failed
+    javac -encoding UTF-8 -proc:none $FAST -d "$OUT" @/tmp/files.txt 2>&1 || compile_failed
     compiled "$1"
     run_cases timeout -k 1 5 java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -Duser.timezone=UTC -Duser.language=en -Duser.country=US -cp "$OUT" Main
   elif [ -n "$(find /workspace/src -name '*.py')" ]; then
@@ -68,7 +70,7 @@ if [ -d /workspace/src/cases ]; then
 elif [ -n "$(find /workspace/src -name '*.java')" ]; then
   find /workspace/src -name '*.java' > /tmp/files.txt
   echo '$ javac'
-  javac -encoding UTF-8 -proc:none -d "$OUT" -cp /opt/junit.jar @/tmp/files.txt 2>&1 || compile_failed
+  javac -encoding UTF-8 -proc:none $FAST -d "$OUT" -cp /opt/junit.jar @/tmp/files.txt 2>&1 || compile_failed
   compiled "$1"
   echo '$ junit execute --scan-class-path'
   env -u PAIR_MARK java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -Duser.timezone=UTC -Duser.language=en -Duser.country=US \
