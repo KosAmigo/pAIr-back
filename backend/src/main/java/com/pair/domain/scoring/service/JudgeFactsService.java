@@ -26,6 +26,8 @@ public final class JudgeFactsService {
     /** 본문에 자료를 붙여 넣었다고 보는 응시자 글의 줄 수와 글자 수 */
     static final int PASTE_MIN_LINES = 4;
     static final int PASTE_MIN_CHARS = 300;
+    /** 개발 K1을 사실로 정하려면 필요한 최소 요청 수(2개뿐이면 구현 → 수정이라 원인 확인 단계가 있는지 모른다) */
+    private static final int STEPWISE_MIN_TURNS = 3;
 
     /** 숨은 사례 중 못 통과해도 되는 선택 사례의 이름 앞부분(출력 비교형 과제) */
     private static final String OPTIONAL_CASE_PREFIX = "optional";
@@ -46,10 +48,11 @@ public final class JudgeFactsService {
      * @param requiredTotal 최종 제출에 돌린 숨은 필수 사례 수, 컴파일 실패나 결과 없음이면 0(모름)
      * @param requiredFailed 그중 실패한 수
      * @param ownCodeEdits 응시자가 AI 수정 적용이 아닌 방법으로 소스 파일(src/)을 저장한 적이 있는지
+     * @param verifiedFixSteps AI 수정을 적용한 뒤, 다음 요청을 보내기 전에 실행으로 확인한 AI 답변 수(답변마다 한 번)
      */
     public record Facts(int userTurns, Set<String> attachedFiles, int maxAttachedInOneTurn, boolean pastedBody, int applies, int runs,
                         boolean ranAfterApply, int keptAiLines, Set<String> keptAiFiles, int requiredTotal, int requiredFailed,
-                        boolean ownCodeEdits) {
+                        boolean ownCodeEdits, int verifiedFixSteps) {
         boolean codeKnown() {
             return keptAiLines >= 0;
         }
@@ -87,10 +90,14 @@ public final class JudgeFactsService {
         Set<String> appliedKeys = new LinkedHashSet<>();
         Map<String, Integer> pendingAiSave = new HashMap<>(); // 적용 직후 서버가 남기는 저장 기록은 응시자가 고친 것이 아니다
         boolean ownEdits = false;
+        Set<Integer> pendingFixTurns = new LinkedHashSet<>(); // 적용했고 아직 실행하지 않은 AI 답변
+        Set<Integer> verifiedTurns = new LinkedHashSet<>();
         for (JsonNode e : events) {
             String type = e.path("type").asText();
+            if (type.equals("chat")) pendingFixTurns.clear(); // 새 요청 전에 실행하지 않았으면 확인한 단계가 아니다
             if (type.equals("aiEdit") && e.path("action").asText().equals("apply")) {
                 applies++;
+                pendingFixTurns.add(e.path("turn").asInt());
                 appliedKeys.add(e.path("turn").asInt() + ":" + e.path("index").asInt());
                 pendingAiSave.merge(e.path("path").asText(), 1, Integer::sum);
             }
@@ -102,6 +109,8 @@ public final class JudgeFactsService {
             if (type.equals("run")) {
                 runs++;
                 if (applies > 0) ranAfterApply = true;
+                verifiedTurns.addAll(pendingFixTurns);
+                pendingFixTurns.clear();
             }
         }
         Set<String> keptFiles = new LinkedHashSet<>();
@@ -114,7 +123,7 @@ public final class JudgeFactsService {
             requiredTotal = required.size();
             requiredFailed = (int) required.stream().filter(t -> !t.passed()).count();
         }
-        return new Facts(userTurns, files, maxAttached, pasted, applies, runs, ranAfterApply, kept, keptFiles, requiredTotal, requiredFailed, ownEdits);
+        return new Facts(userTurns, files, maxAttached, pasted, applies, runs, ranAfterApply, kept, keptFiles, requiredTotal, requiredFailed, ownEdits, verifiedTurns.size());
     }
 
     /**
@@ -190,8 +199,17 @@ public final class JudgeFactsService {
             else if (f.runs() == 0) out.put("V1", false);
             Boolean s1 = s1Shown(f);
             if (s1 != null) out.put("S1", s1);
+            if (stepwise(f)) out.put("K1", true);
         }
         return out;
+    }
+
+    /**
+     * 개발 K1(단계 없이 한 덩어리로 맡김)이 걸리지 않음이 확실한 경우: 요청이 3개 이상이고, 수정을 적용한 뒤 실행으로 확인한 답변이
+     * 2개 이상이며 요청의 절반 이상이 그런 한 단계일 때. 요청마다 고치고 확인하며 나눠 진행한 것이다. 아니면 모델이 판정한다.
+     */
+    private static boolean stepwise(Facts f) {
+        return f.userTurns() >= STEPWISE_MIN_TURNS && f.verifiedFixSteps() >= 2 && f.verifiedFixSteps() * 2 >= f.userTurns();
     }
 
     /**
@@ -222,7 +240,8 @@ public final class JudgeFactsService {
     public static String reason(String code, boolean shown, Facts f) {
         return switch (code) {
             case "A4" -> "요청이 " + f.userTurns() + "개뿐이라 답을 받은 뒤 이어 묻지 않음";
-            case "K1", "K2" -> "요청이 " + f.userTurns() + "개뿐이라 단계를 나눌 수 없음";
+            case "K1", "K2" -> !shown ? "요청이 " + f.userTurns() + "개뿐이라 단계를 나눌 수 없음"
+                    : "요청 " + f.userTurns() + "개 중 " + f.verifiedFixSteps() + "개가 수정 적용 뒤 실행 확인까지 이어져 단계를 나눠 진행함";
             case "S3" -> "응시자 요청이 " + f.userTurns() + "개라 '2턴 이하' 조건에 맞지 않음";
             case "V1" -> shown ? "수정 제안 적용 " + f.applies() + "번 뒤에 테스트를 실행함" : "테스트를 한 번도 실행하지 않음";
             case "S1" -> s1Reason(shown, f);
