@@ -115,8 +115,10 @@ public class MonitoringService {
                 optionalInt("pair_grading_pending"),
                 optionalInt("pair_sandbox_running"),
                 optionalFlag("pair_scoring_queue_up"));
-        return new MonitoringResponse(clock.instant(), (long) gaugeSum("process.uptime"), current,
-                new Live(gate.live(), gate.serverVision()), exam(), List.copyOf(new ArrayList<>(history)));
+        Live live = new Live(gate.live(), gate.serverVision());
+        Exam exam = exam();
+        return new MonitoringResponse(clock.instant(), (long) gaugeSum("process.uptime"), current, live, exam,
+                MonitoringHealthService.evaluate(current, exam, live), List.copyOf(new ArrayList<>(history)));
     }
 
     private Exam exam() {

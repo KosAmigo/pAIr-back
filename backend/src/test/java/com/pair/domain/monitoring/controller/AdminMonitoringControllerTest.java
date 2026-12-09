@@ -27,7 +27,7 @@ class AdminMonitoringControllerTest {
     @Test
     @DisplayName("관리자는 서비스의 현황을 그대로 받는다")
     void admin() {
-        var response = new MonitoringResponse(Instant.EPOCH, 1, null, null, null, List.of());
+        var response = new MonitoringResponse(Instant.EPOCH, 1, null, null, null, List.of(), List.of());
         when(service.snapshot()).thenReturn(response);
         assertThat(controller.snapshot(new CurrentUser(1L, Role.ADMIN, null))).isSameAs(response);
     }
