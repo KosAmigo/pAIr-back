@@ -160,6 +160,59 @@ public final class JudgeFactsService {
         return line.replaceAll("[\\s{}();,]", "").length() < TRIVIAL_LINE_CHARS;
     }
 
+    /** 응시자 글이 과제 설명과 이만큼(글자 4개 조각 기준) 겹치면 과제 설명을 붙여 넣은 요청으로 본다 */
+    static final double TASK_PASTE_COVERAGE = 0.8;
+    /** 겹침을 따질 최소 글자 수(공백, 기호 뺀 글자). 이보다 짧은 글은 붙여 넣은 것으로 보지 않는다 */
+    static final int TASK_PASTE_MIN_CHARS = 40;
+    private static final int SHINGLE = 4;
+
+    /**
+     * 과제 설명(과제 글과 요구사항)을 그대로 붙여 넣은 응시자 요청의 턴 번호.
+     * 공백, 기호를 지우고 소문자로 맞춘 글을 4글자 조각으로 나눠, 응시자 글의 조각 중 과제 설명에 있는 비율이 {@link #TASK_PASTE_COVERAGE} 이상이면 붙여 넣은 것이다.
+     * 뒤에 "해줘" 같은 말이 붙어도 겹침이 크므로 붙여 넣은 요청으로 본다.
+     */
+    public static Set<Integer> taskPasteTurns(List<ChatTurnStateDto> turns, String taskText) {
+        Set<String> task = shingles(normalize(taskText));
+        Set<Integer> out = new LinkedHashSet<>();
+        if (task.isEmpty()) return out;
+        for (ChatTurnStateDto t : turns) {
+            if (!"user".equals(t.role()) || t.text() == null) continue;
+            String n = normalize(t.text());
+            if (n.length() < TASK_PASTE_MIN_CHARS) continue;
+            Set<String> s = shingles(n);
+            long same = s.stream().filter(task::contains).count();
+            if (!s.isEmpty() && (double) same / s.size() >= TASK_PASTE_COVERAGE) out.add(t.turn());
+        }
+        return out;
+    }
+
+    private static String normalize(String s) {
+        return s == null ? "" : s.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+    }
+
+    private static Set<String> shingles(String n) {
+        Set<String> out = new LinkedHashSet<>();
+        for (int i = 0; i + SHINGLE <= n.length(); i++) out.add(n.substring(i, i + SHINGLE));
+        return out;
+    }
+
+    /**
+     * 비개발 A3(분량, 형식, 포함할 항목을 정함): 응시자 요청이 전부 과제 설명을 붙여 넣은 것이면 따로 범위를 정한 요청이 없으므로 안 보임으로 정한다.
+     * 그 밖에는 모델이 판정한다(붙여 넣은 턴을 근거에서 빼라고 확정값으로 알린다).
+     */
+    public static Map<String, Boolean> decidedPaste(Set<Integer> pasteTurns, int userTurns) {
+        Map<String, Boolean> out = new LinkedHashMap<>();
+        if (userTurns > 0 && pasteTurns.size() >= userTurns) out.put("A3", false);
+        return out;
+    }
+
+    /** 판정 입력의 확정값 한 줄: 과제 설명을 붙여 넣은 요청은 A1, A3 의 근거로 쓰지 않는다 */
+    public static String pasteText(Set<Integer> pasteTurns) {
+        if (pasteTurns.isEmpty()) return "";
+        String names = pasteTurns.stream().map(n -> "#T" + (n < 10 ? "0" + n : String.valueOf(n))).collect(Collectors.joining(", "));
+        return "과제 설명을 그대로 붙여 넣은 요청: " + names + " (이 요청의 글은 A1 의 목표, 독자, 형식과 A3 의 분량, 형식, 포함 항목을 정한 근거로 쓰지 않는다)\n";
+    }
+
     /** 판정 입력에 붙이는 확정값 */
     public static String text(Facts f, int totalFiles, boolean dev) {
         StringBuilder sb = new StringBuilder();
@@ -243,6 +296,7 @@ public final class JudgeFactsService {
             case "K1", "K2" -> !shown ? "요청이 " + f.userTurns() + "개뿐이라 단계를 나눌 수 없음"
                     : "요청 " + f.userTurns() + "개 중 " + f.verifiedFixSteps() + "개가 수정 적용 뒤 실행 확인까지 이어져 단계를 나눠 진행함";
             case "S3" -> "응시자 요청이 " + f.userTurns() + "개라 '2턴 이하' 조건에 맞지 않음";
+            case "A3" -> "응시자 요청이 모두 과제 설명을 그대로 붙여 넣은 글이라 분량, 형식, 포함 항목을 따로 정하지 않음";
             case "V1" -> shown ? "수정 제안 적용 " + f.applies() + "번 뒤에 테스트를 실행함" : "테스트를 한 번도 실행하지 않음";
             case "S1" -> s1Reason(shown, f);
             default -> "코드가 센 사실로 정함";
