@@ -188,7 +188,7 @@ class ConsistencyAgentServiceTest {
     }
 
     @Test
-    @DisplayName("application.yml 기본값: 개발은 shadow, 비개발은 classic, 에이전트 모델은 비워 review 모델(sol, Sonnet)을 따른다")
+    @DisplayName("application.yml 기본값: 개발은 shadow, 비개발은 classic, 에이전트 모델은 개발만 Sonnet, 비개발은 비워 review 모델을 따른다")
     void shippedDefaults() {
         var yaml = new org.springframework.beans.factory.config.YamlPropertiesFactoryBean();
         yaml.setResources(new org.springframework.core.io.ClassPathResource("application.yml"));
@@ -199,7 +199,7 @@ class ConsistencyAgentServiceTest {
                 .bind("pair.taskgen.review", TaskReviewProperties.class).get();
         assertThat(props.consistencyMode(true)).isEqualTo("shadow");
         assertThat(props.consistencyMode(false)).isEqualTo("classic");
-        assertThat(props.agentModelOr(true, "review-dev")).isEqualTo("review-dev");
+        assertThat(props.agentModelOr(true, "review-dev")).isEqualTo("claude-sonnet-5-5");
         assertThat(props.agentModelOr(false, "review-biz")).isEqualTo("review-biz");
     }
 }
