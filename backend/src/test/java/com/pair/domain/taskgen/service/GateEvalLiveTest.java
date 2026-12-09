@@ -198,8 +198,12 @@ class GateEvalLiveTest {
         int parallel = Integer.parseInt(System.getenv().getOrDefault("PAIR_TASKGEN_PARALLEL", "6"));
         String onlyTrack = env("PAIR_EVAL_TRACK", "");
         List<GateEvalSupport.GoldTask> tasks = GateEvalSupport.loadGold(goldDir.resolve("gold-final.json")).stream()
-                .filter(t -> onlyTrack.isBlank() || t.track().equalsIgnoreCase(onlyTrack)).toList();
+                .filter(t -> onlyTrack.isBlank() || t.track().equalsIgnoreCase(onlyTrack))
+                .filter(t -> !"1".equals(env("PAIR_EVAL_NO_PLANTED", "")) || !t.kind().equals("planted")).toList();
         Files.createDirectories(OUT);
+        String rawDirName = env("PAIR_EVAL_RAW_DIR", "");
+        Path rawDir = rawDirName.isBlank() ? null : Path.of(rawDirName).toAbsolutePath();
+        if (rawDir != null) Files.createDirectories(rawDir);
 
         List<GateEvalSupport.TaskScore> scores = Collections.synchronizedList(new ArrayList<>());
         List<String> errors = Collections.synchronizedList(new ArrayList<>());
@@ -214,6 +218,16 @@ class GateEvalLiveTest {
                         TaskReviewService reviewer = new TaskReviewService(calls);
                         Map<GateEvalSupport.EvalGate, List<Violation>> flagged = GateEvalSupport.runGates(loaded, (check, stage, input) -> reviewer.run(check, stage, input).violations(), this::deterministicKey);
                         flagged.forEach((gate, flags) -> scores.add(GateEvalSupport.score(t, gate, flags)));
+                        if (rawDir != null) {
+                            flagged.forEach((gate, flags) -> {
+                                try {
+                                    Files.writeString(rawDir.resolve("raw-" + gate + ".txt"), t.kind() + " " + t.path() + "\n" + flags.stream().map(Object::toString).collect(java.util.stream.Collectors.joining("\n")) + "\n\n",
+                                            StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+                                } catch (java.io.IOException ex) {
+                                    errors.add("raw: " + ex);
+                                }
+                            });
+                        }
                         for (var u : calls.usage()) {
                             double[] sum = totals.computeIfAbsent(u.model(), k -> new double[4]);
                             synchronized (sum) {
