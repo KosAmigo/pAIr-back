@@ -36,6 +36,44 @@ class DevDesignFixTest {
                 com.pair.domain.taskgen.service.TaskPipelineService.Stage.CASES);
     }
 
+    private static BlueprintDto blueprint(List<BlueprintDto.Fact> facts, String flawWhat, String wrong) {
+        var flaw = new BlueprintDto.Flaw(flawWhat, "Policy.cut", "x", "required_1", wrong, "required_2", "", "", "");
+        return new BlueprintDto("t", "s", "c", "k", List.of(), "sc", List.of(), facts, null, List.of(flaw), List.of(), List.of(), null, List.of(), List.of(), List.of(), List.of());
+    }
+
+    @Test
+    @DisplayName("6번: 정각이라는 낱말이 없어도 경계 양쪽 값의 결과가 다른 두 기록이면 통과한다(M2)")
+    void recordsOnBothSidesPassWithoutKeywords() {
+        var bp = blueprint(List.of(fact("17:00 접수 건은 다음 날 처리되었다"), fact("16:59 접수 건은 당일 처리되었다")), "17시부터 다음 날 처리인데 시작 코드는 접수일 그대로", "17시 초과만 이월");
+        assertThat(OutputCaseService.thresholdFactProblems(bp)).isEmpty();
+        // 낱말만 있고 숫자가 한쪽뿐인 규칙 문장은 통과하지 못한다
+        var ruleOnly = blueprint(List.of(fact("17시 정각부터는 다음 날로 처리한다"), fact("정확히 마감 시각의 접수는 다음 날이다")), "17시부터 다음 날 처리인데 시작 코드는 접수일 그대로", "17시 초과만 이월");
+        assertThat(OutputCaseService.thresholdFactProblems(ruleOnly)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("6번: 두 값이 경계의 같은 쪽이거나 결과가 같으면 실패하고, 직전을 말하는 문장은 경계 바로 앞 값으로 본다")
+    void sameSideOrSameResultFails() {
+        String what = "17시부터 다음 날 처리인데 시작 코드는 접수일 그대로";
+        assertThat(OutputCaseService.thresholdFactProblems(blueprint(List.of(fact("17:10 접수 건은 다음 날 처리되었다"), fact("17:30 접수 건은 다음 날 처리되었다")), what, "17시 초과만 이월"))).hasSize(1);
+        assertThat(OutputCaseService.thresholdFactProblems(blueprint(List.of(fact("16:00 접수 건은 당일 처리되었다"), fact("16:30 접수 건은 당일 처리되었다")), what, "17시 초과만 이월"))).hasSize(1);
+        assertThat(OutputCaseService.thresholdFactProblems(blueprint(List.of(fact("17시 접수 건은 다음 날 처리되었다"), fact("17시 직전 접수 건은 당일 처리되었다")), what, "17시 초과만 이월"))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("6번: 숫자 한계(72시간)도 숫자로 읽고, 시간 단위의 시를 시각으로 읽지 않는다")
+    void plainNumberThreshold() {
+        String what = "72시간 이상이면 연체인데 시작 코드는 초과만 연체로 본다";
+        assertThat(OutputCaseService.thresholdFactProblems(blueprint(List.of(fact("72시간째 미반납 건은 연체로 처리되었다"), fact("71시간째 미반납 건은 정상으로 처리되었다")), what, "72시간 초과만 연체"))).isEmpty();
+        assertThat(OutputCaseService.thresholdFactProblems(blueprint(List.of(fact("80시간째 미반납 건은 연체로 처리되었다"), fact("90시간째 미반납 건은 연체로 처리되었다")), what, "72시간 초과만 연체"))).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("6번: 설계도 프롬프트는 경계 값의 결과를 규칙이 아니라 다른 건의 기록으로 쓰게 한다(M2와 M5 함께)")
+    void promptSaysRecordNotRule() {
+        assertThat(OutputPromptService.BP_DEV_OUTPUT).contains("record of another case").contains("never as a rule").contains("M5");
+    }
+
     @Test
     @DisplayName("4번: 결함, api, 사례의 기대 결과, 사례 개수가 달라지면 전부 다시 돈다")
     void otherCellsForceFullRestart() {
