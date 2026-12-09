@@ -187,8 +187,35 @@ final class TaskReviewService {
         samples.forEach(c -> sb.append("- ").append(c.name()).append(" | ").append(c.situation()).append(" → ").append(c.expected()).append('\n'));
         sb.append("[숨은 사례]\n");
         bp.cases().forEach(c -> sb.append("- ").append(c.name()).append(" | ").append(c.situation()).append(" → ").append(c.expected()).append(" | 근거: ").append(c.basis()).append('\n'));
-        return run(Check.BLUEPRINT, Stage.REVIEW, sb.toString()).violations().stream().filter(Violation::mustFix)
-                .map(v -> v.item() + " [" + v.location() + "] " + v.quote() + " → " + v.fix()).toList();
+        EarlySplit split = earlySplit(run(Check.BLUEPRINT, Stage.REVIEW, sb.toString()).violations());
+        earlyWarnings.addAll(split.warnings());
+        return split.problems();
+    }
+
+    /** 조기 점검 결과를 고칠 문제와 경고로 나눈 것 */
+    record EarlySplit(List<String> problems, List<String> warnings) {}
+
+    /**
+     * 설계도 조기 점검의 M2(근거 문장이 정답 규칙과 오답을 가르는가)는 설계도의 어림 기대 값으로 보는 판정이라 실제 출력과 어긋난다(실제 출력으로 하는 근거 점검이 마지막).
+     * 그래서 고칠 문제로 돌려주지 않고 경고로만 남긴다. M5(답 노출)와 M4(판단 지점이 못 박힘)는 그대로 고칠 문제
+     */
+    static EarlySplit earlySplit(List<Violation> violations) {
+        List<String> problems = new java.util.ArrayList<>();
+        List<String> warnings = new java.util.ArrayList<>();
+        for (Violation v : violations) {
+            if (!v.mustFix()) continue;
+            String text = v.item() + " [" + v.location() + "] " + v.quote() + " → " + v.fix();
+            if (v.item() != null && v.item().strip().equalsIgnoreCase("M2")) warnings.add(text);
+            else problems.add(text);
+        }
+        return new EarlySplit(problems, warnings);
+    }
+
+    private final List<String> earlyWarnings = new java.util.ArrayList<>();
+
+    /** 이 점검이 경고로만 낮춘 M2 지적들 */
+    List<String> earlyWarnings() {
+        return List.copyOf(earlyWarnings);
     }
 
     /** ALT 점검: 검수자가 다른 풀이를 쓴다(실행은 호출하는 쪽이 한다) */

@@ -449,14 +449,23 @@ public abstract class TaskGeneratorService<D> {
             java.util.Set<String> kinds = staged ? run.kinds(failed) : java.util.Set.of("test");
             RegenBudgetService.Redo how = budget.decide(staged, natural, kinds);
             if (how == RegenBudgetService.Redo.STOP) break;
-            if (budget.sameFailureAgain(failed)) break; // 남은 시도가 있을 때만 본다(남은 시도가 없으면 원래대로 끝난다)
+            boolean same = budget.sameFailureAgain(failed); // 남은 시도가 있을 때만 본다(남은 시도가 없으면 원래대로 끝난다)
+            // 같은 이유로 2번 연속 실패해도 글 단계 문제면 바로 멈추지 않고 한 번 "올림": 설계도 사실을 부분 수정해 다시 돈다(예산 밖). 그래도 같으면 멈춘다
+            boolean lifted = same && staged && kinds.equals(java.util.Set.of("text")) && budget.lift();
+            if (same && !lifted) {
+                budget.noteFalseAlarm(run.presentInText(StageRouteService.pointedSentences(failed))); // 지목한 문장이 글에 실제 있으면 검사 오탐 의심으로 남긴다
+                break;
+            }
             List<GenCheckResultDto> redoArg = failed;
-            if (how == RegenBudgetService.Redo.RESTART && staged && !natural) {
+            if (lifted) {
+                redoArg = List.of(new GenCheckResultDto(TaskPipelineService.BLUEPRINT_CHECK, false, failed.stream().map(c -> "검사 '" + c.name() + "' 가 같은 이유로 되풀이해 실패했습니다("
+                        + clip(c.detail()) + "). 글 단계만 다시 써서는 고쳐지지 않으니 지적된 문장을 설계도 사실, 근거 칸에서 찾아 글에 그대로 쓰기 쉬운 한 문장으로 고치세요(줄바꿈, 따옴표, 표 줄이 섞이지 않게)").collect(Collectors.joining(" / "))));
+            } else if (how == RegenBudgetService.Redo.RESTART && staged && !natural) {
                 redoArg = List.of(new GenCheckResultDto(RESTART_CHECK, false, failed.stream().map(c -> c.name() + ": " + c.detail()).collect(Collectors.joining(" / "))));
             }
             List<String> planned = staged ? run.plannedStages(redoArg) : List.of();
             if (budget.overCap(attempts, planned, run.usage(), createCost, checkCost, spent(run, reviewCalls), failed)) break;
-            budget.use(how, kinds);
+            if (!lifted) budget.use(how, kinds); // 올림은 예산 밖
             double discardedUsd = spent(run, reviewCalls) - attemptSpent[0];
             long discardedStarted = attemptStarted[0];
             attemptStarted[0] = System.nanoTime();
@@ -475,7 +484,7 @@ public abstract class TaskGeneratorService<D> {
             }
             attempts++;
             sentenceFixTried = false;
-            regenerations.add(discarded(regenerations.size() + 1, how == RegenBudgetService.Redo.RESTART ? "blueprint" : "stages", run.redone(),
+            regenerations.add(discarded(regenerations.size() + 1, how == RegenBudgetService.Redo.RESTART || lifted ? "blueprint" : "stages", run.redone(),
                     failed.stream().map(c -> Map.<String, Object>of("name", c.name(), "detail", clip(c.detail()))).toList(), discardedStarted, discardedUsd));
         }
 

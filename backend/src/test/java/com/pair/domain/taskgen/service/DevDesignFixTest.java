@@ -5,12 +5,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.DevOutputBlueprintDto;
 import com.pair.domain.taskgen.dto.DevOutputBlueprintDto.CasePlan;
+import com.pair.domain.taskgen.dto.GenCheckResultDto;
+import com.pair.domain.taskgen.dto.ReviewResultDto;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /** 개발 생성 설계 점검(12-10) 고치기: 부분 수정 뒤 다시 돌 단계, 임계값 사실 검사, 조기 점검 경고, 같은 실패 올림, 이어 만들기 예산, 캐시 표시 */
 class DevDesignFixTest {
+
+    private static final com.pair.global.config.TaskGenProperties PROPS = new com.pair.global.config.TaskGenProperties(null, null, null, null, null, null, null, null, null,
+            null, null, null, null, null, null, null, null, null, null, null);
 
     private static DevOutputBlueprintDto plan(List<BlueprintDto.Fact> facts, List<BlueprintDto.Flaw> flaws, List<CasePlan> cases, List<String> api) {
         return new DevOutputBlueprintDto("t", "s", "c", "기능 구현", List.of(), "상황", api, facts, flaws, List.of(), List.of(), null, cases, List.of("src/A.java"), List.of(), List.of());
@@ -72,6 +77,90 @@ class DevDesignFixTest {
     @DisplayName("6번: 설계도 프롬프트는 경계 값의 결과를 규칙이 아니라 다른 건의 기록으로 쓰게 한다(M2와 M5 함께)")
     void promptSaysRecordNotRule() {
         assertThat(OutputPromptService.BP_DEV_OUTPUT).contains("record of another case").contains("never as a rule").contains("M5");
+    }
+
+    private static ReviewResultDto.Violation violation(String item, String quote) {
+        return new ReviewResultDto.Violation(item, quote, "case:required_1", "고친다");
+    }
+
+    @Test
+    @DisplayName("7번: 설계도 조기 점검의 M2 지적은 경고로만 두고 M5, M4 는 그대로 고칠 문제로 둔다")
+    void earlyReviewM2IsOnlyWarning() {
+        var split = TaskReviewService.earlySplit(List.of(violation("M2", "근거가 둘을 못 가름"), violation("M5", "규칙 문장"), violation("M4", "못 박힌 선택"),
+                new ReviewResultDto.Violation("Q3", "품질", "fact", "경고")));
+        assertThat(split.warnings()).hasSize(1).first().asString().contains("M2");
+        assertThat(split.problems()).hasSize(2);
+        assertThat(split.problems().get(0)).startsWith("M5");
+        assertThat(split.problems().get(1)).startsWith("M4");
+        assertThat(TaskReviewService.earlySplit(List.of(violation("M2", "x"))).problems()).isEmpty();
+    }
+
+    private static GenCheckResultDto fail(String name, String detail) {
+        return new GenCheckResultDto(name, false, detail);
+    }
+
+    @Test
+    @DisplayName("8번: 같은 이유 2번 연속 실패는 한 번 올림으로 미루고, 올린 뒤에도 같으면 멈춘다")
+    void sameFailureLiftsOnceThenStops() {
+        RegenBudgetService b = new RegenBudgetService(PROPS, 1.0, 1.0, "BATCH");
+        List<GenCheckResultDto> f = List.of(fail("사례 근거 문장 확인", "사례의 근거 문장이 글에 없습니다: required_1: 17:00 접수 건은 다음 날 처리되었다"));
+        assertThat(b.sameFailureAgain(f)).isFalse();
+        assertThat(b.sameFailureAgain(f)).isTrue();
+        assertThat(b.lift()).isTrue();
+        assertThat(b.sameFailDetail()).isNull();
+        assertThat(b.budgetRecord()).containsEntry("lifted", true);
+        assertThat(b.sameFailureAgain(f)).isTrue(); // 올린 뒤에도 같다: 멈춘다
+        assertThat(b.lift()).isFalse(); // 올림은 한 번뿐
+        assertThat(b.sameFailDetail()).contains("연달아");
+    }
+
+    @Test
+    @DisplayName("8번: 올린 뒤 이유가 바뀌면 계속하고, 정답 키 교착 정지는 올리지 않는다")
+    void liftIsNotForKeyGateDeadlock() {
+        RegenBudgetService b = new RegenBudgetService(PROPS, 1.0, 1.0, "BATCH");
+        List<GenCheckResultDto> f = List.of(fail("사례 근거 문장 확인", "사례의 근거 문장이 글에 없습니다: required_1: 17:00 접수 건은 다음 날 처리되었다"));
+        b.sameFailureAgain(f);
+        b.sameFailureAgain(f);
+        b.lift();
+        assertThat(b.sameFailureAgain(List.of(fail("사례 근거 문장 확인", "사례의 근거 문장이 글에 없습니다: required_2: 16:59 접수 건은 당일 처리되었다")))).isFalse();
+
+        RegenBudgetService key = new RegenBudgetService(PROPS, 1.0, 1.0, "BATCH");
+        GenCheckResultDto k = fail(TaskPipelineService.KEY_GATE, "정답 키 문제");
+        key.sameFailureAgain(List.of(k));
+        key.sameFailureAgain(List.of(fail("다른 검사", "a")));
+        key.sameFailureAgain(List.of(k));
+        key.sameFailureAgain(List.of(fail("다른 검사", "b")));
+        assertThat(key.sameFailureAgain(List.of(k))).isTrue(); // 정답 키 점검 3번째 실패
+        assertThat(key.lift()).isFalse();
+    }
+
+    @Test
+    @DisplayName("8번: 검사가 지목한 문장이 글에 정규화하면 실제 있으면 검사 오탐 의심으로 남긴다")
+    void falseAlarmSuspectedWhenSentenceIsInText() {
+        List<GenCheckResultDto> failed = List.of(fail("사실 문장 확인", "글에 그대로 들어가지 않은 사실·예가 있습니다: 17:00 접수 건은 다음 날 처리되었다 / 짧음"));
+        List<String> pointed = StageRouteService.pointedSentences(failed);
+        assertThat(pointed).containsExactly("17:00 접수 건은 다음 날 처리되었다");
+        // 띄어쓰기와 문장부호만 다른 글은 있는 것으로 본다. 정말 없는 문장은 아니다
+        String text = "참고 기록\n17:00 접수 건은  다음 날 처리되었다.\n그 밖의 내용";
+        assertThat(StageRouteService.presentIn(text, pointed)).hasSize(1);
+        assertThat(StageRouteService.presentIn("전혀 다른 글입니다 여러 줄", pointed)).isEmpty();
+
+        RegenBudgetService b = new RegenBudgetService(PROPS, 1.0, 1.0, "BATCH");
+        b.sameFailureAgain(failed);
+        assertThat(b.sameFailureAgain(failed)).isTrue();
+        b.noteFalseAlarm(StageRouteService.presentIn(text, pointed));
+        assertThat(b.sameFailDetail()).contains("검사 오탐 의심");
+        assertThat(b.budgetRecord()).containsKey("checkFalseAlarmSuspected");
+    }
+
+    @Test
+    @DisplayName("9번: 못 읽은 배치 응답의 stop_reason 과 원문 앞 200자만 줄바꿈 없이 남긴다")
+    void unreadableNoteKeepsStopReasonAndFirst200() {
+        String raw = "```json\n" + "가".repeat(300);
+        String note = BatchCallService.unreadableNote(new com.pair.infra.ai.BatchClient.Answer(true, raw, 5, 5, 0, "max_tokens", null), "JSON 아님");
+        assertThat(note).startsWith("stop_reason=max_tokens").contains("이유=JSON 아님").doesNotContain("\n");
+        assertThat(note.substring(note.indexOf("자: ") + 3)).hasSize(200);
+        assertThat(BatchCallService.unreadableNote(new com.pair.infra.ai.BatchClient.Answer(true, null, 0, 0, 0, null, null), null)).contains("stop_reason=none");
     }
 
     @Test

@@ -167,6 +167,36 @@ final class StageRouteService {
         return out;
     }
 
+    private static final java.util.regex.Pattern CASE_PREFIX = java.util.regex.Pattern.compile("^[A-Za-z0-9_]+:\\s+");
+
+    /**
+     * 실패한 검사가 글에 없다고 지목한 문장들. 상세가 "설명: 문장 / 문장" 꼴이면 문장들(사례 이름 접두어 제외), 관문 상세("항목 [위치] 인용 → 방향")면 인용한 글.
+     * 10자 안 되는 짧은 말은 버린다
+     */
+    static List<String> pointedSentences(List<GenCheckResultDto> failed) {
+        List<String> out = new ArrayList<>();
+        for (GenCheckResultDto c : failed) {
+            String d = c.detail() == null ? "" : c.detail();
+            List<String> quoted = rawQuotes(d);
+            if (!quoted.isEmpty()) {
+                out.addAll(quoted);
+                continue;
+            }
+            int colon = d.indexOf(": ");
+            for (String seg : (colon < 0 ? d : d.substring(colon + 2)).split(" / ")) {
+                String s = CASE_PREFIX.matcher(seg.strip()).replaceFirst("");
+                if (GenTextService.norm(s).length() >= MIN_QUOTE && !out.contains(s)) out.add(s);
+            }
+        }
+        return out;
+    }
+
+    /** sentences 중 text 에 정규화(글자와 숫자만 비교)하면 들어 있는 문장들 */
+    static List<String> presentIn(String text, List<String> sentences) {
+        String t = GenTextService.norm(text);
+        return sentences.stream().filter(s -> GenTextService.norm(s).length() >= MIN_QUOTE && t.contains(GenTextService.norm(s))).toList();
+    }
+
     /** 설계도가 응시자 글에 그대로 넣게 하는 문장들(정규화): 사실, 판단 근거·선택지 문장, 예, 사례 근거, 결함 근거 */
     static List<String> blueprintSentences(com.pair.domain.taskgen.dto.BlueprintDto bp) {
         return blueprintSentences(bp, true);

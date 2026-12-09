@@ -211,6 +211,28 @@ final class RegenBudgetService {
         return sameFailDetail;
     }
 
+    private boolean lifted;
+    private List<String> falseAlarms = List.of();
+
+    /**
+     * 같은 실패 반복 정지를 한 번만 미룬다("올림": 글 단계 실패면 설계도 사실을 부분 수정해 다시 돈다, 예산 밖). 정지 이유가 같은 실패 연속이 아니거나(정답 키 교착 등) 이미 한 번 했으면 false.
+     * 미루면 정지 이유를 지우고 연속 횟수를 1로 돌린다: 올린 뒤에도 같은 이유로 실패하면 그때 멈춘다
+     */
+    boolean lift() {
+        if (lifted || sameFailDetail == null || keyGateFails >= KEY_GATE_FAIL_STOP) return false;
+        lifted = true;
+        sameFailDetail = null;
+        sameStreak = 1;
+        return true;
+    }
+
+    /** 같은 실패로 멈추는데 검사가 지목한 문장이 글에 정규화하면 실제 있으면(sentences) 검사 오탐 의심으로 정지 이유에 덧붙이고 report 에 남긴다 */
+    void noteFalseAlarm(List<String> sentences) {
+        if (sentences.isEmpty() || sameFailDetail == null) return;
+        falseAlarms = List.copyOf(sentences);
+        sameFailDetail += " [검사 오탐 의심: 검사가 지목한 문장이 글에 실제 들어 있음: " + String.join(" / ", sentences.stream().map(TaskGeneratorService::clip).toList()) + "]";
+    }
+
     private static final java.util.regex.Pattern CASE_NAME = java.util.regex.Pattern.compile("(?<![A-Za-z0-9])Q\\d+");
 
     /**
@@ -235,6 +257,8 @@ final class RegenBudgetService {
         budget.put("stageRegens", stageRegens);
         budget.put("restarts", restarts);
         budget.put("maxRestarts", MAX_RESTARTS);
+        if (lifted) budget.put("lifted", true);
+        if (!falseAlarms.isEmpty()) budget.put("checkFalseAlarmSuspected", falseAlarms);
         if (sameFailDetail != null) budget.put("sameFailStopped", sameFailDetail);
         return budget;
     }

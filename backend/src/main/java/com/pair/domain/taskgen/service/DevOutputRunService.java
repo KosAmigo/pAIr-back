@@ -370,7 +370,10 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
 
     @Override
     List<String> blueprintReview(BlueprintDto b) {
-        return new TaskReviewService(calls).outputBlueprintProblems(b, samplePlans());
+        TaskReviewService reviewer = new TaskReviewService(calls);
+        List<String> problems = reviewer.outputBlueprintProblems(b, samplePlans());
+        reviewer.earlyWarnings().forEach(w -> blueprintFixes.add("설계도 조기 점검의 M2 지적은 경고로만 둠(실제 출력으로 하는 근거 점검이 마지막): " + TaskGeneratorService.clip(w)));
+        return problems;
     }
 
     private CommandListDto commands() {
@@ -403,6 +406,11 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
     private String modelText() {
         if (writing == null) return "";
         return String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()) + "\n" + writing.notes() + "\n" + writing.artifactText() + "\n" + TicketService.draftText(writing.ticket());
+    }
+
+    @Override
+    public List<String> presentInText(List<String> sentences) {
+        return StageRouteService.presentIn(modelText() + "\n" + String.join("\n", nz(writing == null ? null : writing.requirements())), sentences);
     }
 
     // ---- 3. 시작 코드 ----
