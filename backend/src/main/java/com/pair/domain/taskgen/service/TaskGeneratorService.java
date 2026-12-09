@@ -552,9 +552,13 @@ public abstract class TaskGeneratorService<D> {
         }
         if (TaskReviewProperties.CLASSIC.equals(mode)) return classic;
         ConsistencyAgentService.Result r = consistencyAgent.run(devTrack(), bp, material);
-        recordUsage(new StageUsageDto("REVIEW:CONSISTENCY_AGENT", r.model(), r.effort(), r.inputTokens(), r.outputTokens(), r.millis() / 1000));
+        StageUsageDto usage = new StageUsageDto("REVIEW:CONSISTENCY_AGENT", r.model(), r.effort(), r.inputTokens(), r.outputTokens(), r.millis() / 1000);
+        recordUsage(usage);
         Map<String, Object> log = new LinkedHashMap<>();
         log.put("mode", mode);
+        log.put("model", r.model());
+        log.put("costUsd", StageCallService.cost(props, usage));
+        log.put("classicFound", classic.stream().map(v -> v.item() + " " + v.location() + ": " + clip(v.quote())).toList());
         log.put("decided", r.decided());
         log.put("reason", r.reason());
         log.put("found", r.violations().stream().map(v -> v.item() + " " + v.location() + ": " + clip(v.quote())).toList());
