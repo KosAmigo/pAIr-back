@@ -161,6 +161,17 @@ final class FillerService {
 
     /** 파일 분량을 상한의 이 비율까지만 잡는다(모델이 목표보다 길게 쓰는 만큼의 여유) */
     private static final double FILLER_CAP_MARGIN = 0.9;
+    /** 필러 모델이 요청한 글자 수 중 실제로 쓰는 비율(16a 비개발 배치: 요청 2700~4800자에 결과 1200~2500자). 처음 요청을 이 값으로 나눈다 */
+    static final double FILLER_YIELD = 0.55;
+    /** 기록 줄 하나의 글자 수 어림(기록 줄 개수로도 길이를 준다) */
+    static final int RECORD_LINE_CHARS = 50;
+
+    /** 비개발 필러 문서 하나에 모델에게 요청하는 글자 수: 필요한 글자 수(want)를 수율로 나누되 종류 상한의 0.95배를 넘지 않는다 */
+    static int requestChars(BlueprintDto bp, String path, int want) {
+        DocKindService.Limit limit = path.endsWith(".pdf") ? DocKindService.limitOf(kindOf(bp, path)) : null;
+        int asked = (int) Math.ceil(want / FILLER_YIELD / 100.0) * 100;
+        return limit == null ? asked : Math.max(want, Math.min((int) (limit.chars() * 0.95), asked));
+    }
     /** 파일마다 분량이 다른 입력들(BIZ: BizLengthService) */
     static List<String> inputs(BlueprintDto bp, Map<String, Integer> requested, String feedback) {
         return inputs(bp, requested, feedback, null);
@@ -173,6 +184,15 @@ final class FillerService {
 
     /** small: 이 경로의 코드 파일은 "정확히 N자 안팎, 최대 1.2N자"로만 쓰게 한다("N자 이상"은 큰 파일에만 쓴다: 둘이 섞이면 작은 파일도 길어진다) */
     static List<String> inputs(BlueprintDto bp, Map<String, Integer> requested, String feedback, Set<String> only, Set<String> small) {
+        return inputs(bp, requested, feedback, only, small, true);
+    }
+
+    /** 덧붙이기용: 글자 수를 수율로 나눠 키우지 않고 준 값 그대로 요청한다(지금 글을 늘리는 요청은 이미 지금 길이에 더한 값이다) */
+    static List<String> inputsExact(BlueprintDto bp, Map<String, Integer> requested, String feedback, Set<String> only) {
+        return inputs(bp, requested, feedback, only, Set.of(), false);
+    }
+
+    private static List<String> inputs(BlueprintDto bp, Map<String, Integer> requested, String feedback, Set<String> only, Set<String> small, boolean yieldScaled) {
         Map<String, Integer> charsByPath = capByKind(bp, requested);
         List<String> out = new ArrayList<>();
         for (var f : bp.fillers()) {
@@ -203,8 +223,14 @@ final class FillerService {
                 continue;
             }
             DocKindService.Limit limit = f.path().endsWith(".pdf") ? DocKindService.limitOf(kindOf(bp, f.path())) : null;
-            int target = limit == null ? want + want / 10 : Math.min((int) (limit.chars() * 0.95), want + want / 5);
-            sb.append("\n[파일 하나의 분량] 한글·코드 합쳐 ").append(want).append("자 이상(모델은 보통 20% 짧게 쓴다: ").append(target).append("자를 목표로 쓰고, 이보다 짧으면 다시 쓴다)\n");
+            if (f.path().endsWith(".pdf")) {
+                int target = yieldScaled ? requestChars(bp, f.path(), want) : want;
+                sb.append("\n[파일 하나의 분량] 본문을 ").append(target).append("자 안팎으로 쓴다(최종 ").append(want).append("자 이상이 필요하고 이보다 짧으면 다시 쓴다). 기록 줄(날짜가 든 문장, 표 행) 합쳐 약 ")
+                        .append(Math.max(1, target / RECORD_LINE_CHARS)).append("개, 한 줄 약 ").append(RECORD_LINE_CHARS).append("자\n");
+            } else {
+                int target = want + want / 10;
+                sb.append("\n[파일 하나의 분량] 한글·코드 합쳐 ").append(want).append("자 이상(모델은 보통 20% 짧게 쓴다: ").append(target).append("자를 목표로 쓰고, 이보다 짧으면 다시 쓴다)\n");
+            }
             if (limit != null) {
                 sb.append("[이 파일의 상한: 넘으면 거절되어 모든 파일을 다시 쓴다] 본문 ").append(limit.chars()).append("자 이하, 목록 줄(번호 줄, 가나다 줄, - 줄) ")
                         .append(Math.max(1, limit.items() - 2)).append("줄 이하(상한 ").append(limit.items()).append("줄에 딱 맞추지 말고 두 줄 여유), 문단과 목록 줄 하나는 300자 이하, 표 줄 전체(머리줄 포함) ")
@@ -448,6 +474,40 @@ final class FillerService {
         nz(fresh == null ? null : fresh.files()).forEach(x -> byPath.put(x.path(), x));
         List<DevDraftDto.FileDraft> out = new ArrayList<>();
         bp.fillers().forEach(f -> { if (byPath.containsKey(f.path())) out.add(byPath.get(f.path())); });
+        return new FillerDto(out);
+    }
+
+    /** 이미 덧붙여 길어진 문서(existing 이 기본 요청 asked 보다 큼)를 다시 쓸 때 요청에 넣는 "이 길이 유지" 문장. 그렇지 않으면 빈 글 */
+    static String keepLengthNote(int existing, int asked) {
+        if (existing <= asked) return "";
+        return "\n[이 파일은 지금 약 " + existing + "자다. 다시 쓰되 이 길이(" + existing + "자 이상)를 유지한다. 짧아지면 다시 쓴다]\n";
+    }
+
+    /** 파일 하나의 글자 수(PDF 는 표시 기호를 뺀 본문, 나머지는 글 전체) */
+    static int lengthOf(DevDraftDto.FileDraft f) {
+        if (f == null || f.content() == null) return 0;
+        return f.path().endsWith(".pdf") ? PdfMarkdownService.plain(f.content()).length() : f.content().length();
+    }
+
+    /** 필러 전체의 글자 수 */
+    static int totalLength(FillerDto f) {
+        return devFiles(f).stream().mapToInt(FillerService::lengthOf).sum();
+    }
+
+    /**
+     * 덧붙인 결과(after)를 파일마다 이전(before)보다 길 때만 받는다. 짧아졌거나 없는 파일은 이전 글을 그대로 둔다
+     * (덧붙이려다 합계가 줄던 일: 모델이 늘리라고 한 글을 오히려 짧게 내거나, 다듬기가 줄였다)
+     */
+    static FillerDto longerOnly(FillerDto before, FillerDto after, BlueprintDto bp) {
+        Map<String, DevDraftDto.FileDraft> old = new LinkedHashMap<>();
+        devFiles(before).forEach(x -> old.put(x.path(), x));
+        Map<String, DevDraftDto.FileDraft> kept = new LinkedHashMap<>(old);
+        for (var x : devFiles(after)) {
+            DevDraftDto.FileDraft prev = old.get(x.path());
+            if (prev == null || lengthOf(x) > lengthOf(prev)) kept.put(x.path(), x);
+        }
+        List<DevDraftDto.FileDraft> out = new ArrayList<>();
+        bp.fillers().forEach(f -> { if (kept.containsKey(f.path())) out.add(kept.get(f.path())); });
         return new FillerDto(out);
     }
 

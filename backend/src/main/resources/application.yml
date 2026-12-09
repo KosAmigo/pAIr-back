@@ -379,29 +379,30 @@ pair:
     # 생성 방식: staged = 단계별(설계도 → 작성 → 코드/문항 글 → 정답 쪽 → 관문, pAIr-docs 설계/과제_생성_파이프라인.md), oneshot = 옛 방식(한 번에 과제 전체)
     pipeline: staged
     # staged 단계별 모델·추론 강도·출력 한도(생각 토큰 포함). 모델 이름이 claude-* 면 Anthropic, 아니면 OpenAI. 비우면 model 과 코드 기본값
-    # 직군(dev, biz)마다 따로. 생성과 검사는 다른 회사 모델이 맡는다(DEV: Sonnet 이 만들고 OpenAI 가 검사, BIZ: sol 이 만들고 Sonnet 이 검사).
+    # 직군(dev, biz)마다 따로. DEV: sol 이 만들고 sol 이 1차 검사(같은 모델이라도 호출이 따로라 자기 답에 끌리지 않고, 핵심 검사는 코드), 답 노출 2차와 필러 검사는 Anthropic
+    # (12-05 이전 sol 이 만들던 시기 통과율이 가장 좋았다: 최종 68%, 첫 시도 37%. Sonnet 설계도는 생각 토큰으로 출력이 2~3배인데 통과는 더 낮았다). BIZ: sol 이 만들고 Sonnet 이 검사.
     # 사례(CASES) 단계는 따로 설정이 없고 answer 설정을 쓰므로 만드는 쪽과 같다. 다른 풀이, 답 노출, 일관성 검수는 review 설정을 쓴다
     stages:
       dev:
-        blueprint: {model: claude-sonnet-5-5, effort: medium, max-tokens: 48000}   # Sonnet 5.5 출력 한도는 128K. 60분 설계도가 24000 에서 끊겼다(15차)
-        writing: {model: claude-sonnet-5-5, effort: low, max-tokens: 16000}   # 결함을 모르는 단계. 글로 옮기기만 해서 low(g5 08: medium 이 생각 16000 을 다 써 빈 답)
-        code: {model: claude-sonnet-5-5, effort: medium, max-tokens: 24000}
-        answer: {model: claude-sonnet-5-5, effort: medium, max-tokens: 32000}
+        blueprint: {model: gpt-6.2-sol, effort: medium, max-tokens: 48000}   # 60분 설계도가 24000 에서 끊겼다(15차)
+        writing: {model: gpt-6.2-sol, effort: low, max-tokens: 16000}   # 결함을 모르는 단계. 글로 옮기기만 해서 low(g5 08: medium 이 생각 16000 을 다 써 빈 답)
+        code: {model: gpt-6.2-sol, effort: medium, max-tokens: 24000}
+        answer: {model: gpt-6.2-sol, effort: medium, max-tokens: 32000}
         # 관문 검사(코드 검사를 통과한 과제에만). review 는 다른 풀이 작성도 맡고, review2 는 답 노출을 따로 보는 두 번째 눈
         review: {model: gpt-6.2-sol, effort: medium, max-tokens: 16000}   # 6.1 sol 은 관문 평가에서 오탐이 적었음(1 대 Sonnet 11), 6.2 기준선은 과제_검수_에이전트.md
-        review2: {model: gpt-6.1-terra, effort: medium, max-tokens: 16000}   # 답 노출 2차: 만든 회사(Anthropic)와 다른 회사
-        # 단계 4' 관련 적은 자료(E6·M6): 결함과 상관없으니 싼 모델(Anthropic). filler-review 는 만든 회사와 다른 회사(OpenAI)가 답·결함 근거·판단 근거가 섞였는지 본다
-        filler: {model: claude-haiku-5-5, effort: low, max-tokens: 24000}
-        filler-review: {model: gpt-6.1-terra, effort: low, max-tokens: 6000}
+        review2: {model: claude-sonnet-5-5, effort: medium, max-tokens: 16000}   # 답 노출 2차: 만든 회사(OpenAI)와 다른 회사
+        # 단계 4' 관련 적은 자료(E6·M6): 결함과 상관없으니 싼 모델(OpenAI terra). filler-review 는 만든 회사와 다른 회사(Anthropic Sonnet)가 답·결함 근거·판단 근거가 섞였는지 본다
+        filler: {model: gpt-6.1-terra, effort: low, max-tokens: 24000}
+        filler-review: {model: claude-sonnet-5-5, effort: low, max-tokens: 6000}
       biz:
         blueprint: {model: gpt-6.2-sol, effort: medium, max-tokens: 24000}
         writing: {model: gpt-6.2-sol, effort: low, max-tokens: 16000}   # 결함을 모르는 단계(low: g5 02·08 빈 답)
         questions: {model: gpt-6.2-sol, effort: low, max-tokens: 8000}   # 문항 글(결함을 모르는 단계)
         answer: {model: gpt-6.2-sol, effort: medium, max-tokens: 32000}
         review: {model: claude-sonnet-5-5, effort: medium, max-tokens: 16000}
-        review2: {model: gpt-6.1-terra, effort: medium, max-tokens: 16000}
-        filler: {model: claude-haiku-5-5, effort: low, max-tokens: 24000}   # 필러는 Anthropic(싼 모델), 그 검사는 다른 회사 OpenAI
-        filler-review: {model: gpt-6.1-terra, effort: low, max-tokens: 6000}
+        review2: {model: claude-sonnet-5-5, effort: medium, max-tokens: 16000}   # 답 노출 2차: 만든 회사(OpenAI sol)와 다른 회사
+        filler: {model: gpt-6.1-terra, effort: low, max-tokens: 24000}   # 필러는 OpenAI(싼 모델), 그 검사는 다른 회사 Anthropic Sonnet
+        filler-review: {model: claude-sonnet-5-5, effort: low, max-tokens: 6000}
     # 일관성 검수(C1~C3) 방식을 직군별로. classic: 자료 전체를 한 번에 묻기(기본), shadow: classic 결과를 쓰고 에이전트도 돌려 report 에만 기록, agent: 에이전트 결과를 쓴다
     # 설계: pAIr-docs 설계/과제_검수_에이전트.md (직군마다 평가를 넘기 전에는 classic 을 바꾸지 않는다)
     review:

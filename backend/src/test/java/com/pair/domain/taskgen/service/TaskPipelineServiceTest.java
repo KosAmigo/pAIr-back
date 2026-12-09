@@ -786,10 +786,11 @@ class TaskPipelineServiceTest {
     }
 
     @Test
-    @DisplayName("단계별 모델·추론 강도는 직군마다 설정으로 바꾼다(기본: DEV 생성 Sonnet, BIZ 생성 sol, BIZ 관문 Sonnet, 모두 medium)")
+    @DisplayName("단계별 모델·추론 강도는 직군마다 설정으로 바꾼다(기본: DEV·BIZ 생성 sol, BIZ 관문 Sonnet, DEV 답 노출 2차 Sonnet, 모두 medium)")
     void stageSettings() {
-        assertThat(PROPS.stage(true, "BLUEPRINT").model()).isEqualTo("claude-sonnet-5-5");
-        assertThat(PROPS.stage(true, "WRITING").model()).isEqualTo("claude-sonnet-5-5");
+        assertThat(PROPS.stage(true, "BLUEPRINT").model()).isEqualTo("gpt-6.2-sol");
+        assertThat(PROPS.stage(true, "WRITING").model()).isEqualTo("gpt-6.2-sol");
+        assertThat(PROPS.stage(true, "REVIEW2").model()).isEqualTo("claude-sonnet-5-5");
         assertThat(PROPS.stage(false, "BLUEPRINT").model()).isEqualTo("gpt-6.2-sol");
         assertThat(PROPS.stage(false, "ANSWER").effort()).isEqualTo("medium");
         assertThat(PROPS.staged()).isTrue();
