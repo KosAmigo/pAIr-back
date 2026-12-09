@@ -354,8 +354,10 @@ public class BatchClient {
         JsonNode u = msg.path("usage");
         long read = u.path("cache_read_input_tokens").asLong();
         long write = u.path("cache_creation_input_tokens").asLong();
-        return new Answer(true, text, u.path("input_tokens").asLong() + read + write, u.path("output_tokens").asLong(), read, write,
+        Answer a = new Answer(true, text, u.path("input_tokens").asLong() + read + write, u.path("output_tokens").asLong(), read, write,
                 msg.path("stop_reason").asText("none"), null);
+        AiMetrics.batchTokens("Claude 배치", msg.path("model").asText("unknown"), a, true); // 결과를 받을 때 한 번만 센다
+        return a;
     }
 
     /** OpenAI 결과 줄: response.body 가 Chat Completions 응답과 같다. */
@@ -368,9 +370,11 @@ public class BatchClient {
         JsonNode body = resp.path("body");
         JsonNode choice = body.path("choices").path(0);
         JsonNode u = body.path("usage");
-        return new Answer(true, choice.path("message").path("content").asText(""), u.path("prompt_tokens").asLong(),
+        Answer a = new Answer(true, choice.path("message").path("content").asText(""), u.path("prompt_tokens").asLong(),
                 u.path("completion_tokens").asLong(), u.path("prompt_tokens_details").path("cached_tokens").asLong(),
                 choice.path("finish_reason").asText("none"), null);
+        AiMetrics.batchTokens("OpenAI 배치", body.path("model").asText("unknown"), a, false);
+        return a;
     }
 
     private JsonNode parse(String s) {

@@ -51,7 +51,8 @@ final class SpringAi {
             var meta = res.getMetadata();
             if (meta != null && meta.getModel() != null && !meta.getModel().isBlank()) model = meta.getModel();
             if (meta != null && meta.getUsage() != null) {
-                AiMetrics.tokens(provider, model, n(meta.getUsage().getPromptTokens()), n(meta.getUsage().getCompletionTokens()));
+                TokenUsage cache = ModelClient.usageOf(res);
+                AiMetrics.tokens(provider, model, n(meta.getUsage().getPromptTokens()), n(meta.getUsage().getCompletionTokens()), cache.cachedInput(), cache.cacheWrite());
             }
             ok = true;
             return res;

@@ -34,6 +34,37 @@ class AiMetricsTest {
     }
 
     @Test
+    void tokens_cacheReadAndWrite_areCountedWhenPositive() {
+        AiMetrics.tokens("Claude 채점", "claude-cache", 10, 5, 900, 100);
+        AiMetrics.tokens("Claude 채점", "claude-cache", 10, 5, 0, 0);
+
+        assertThat(registry.get("pair_ai_tokens_total").tag("model", "claude-cache").tag("direction", "cache_read").counter().count()).isEqualTo(900);
+        assertThat(registry.get("pair_ai_tokens_total").tag("model", "claude-cache").tag("direction", "cache_write").counter().count()).isEqualTo(100);
+        assertThat(registry.get("pair_ai_tokens_total").tag("model", "claude-cache").tag("direction", "in").counter().count()).isEqualTo(20);
+    }
+
+    @Test
+    void batchResults_areCountedWithCacheTokens_claudeInExcludesCache() throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        BatchClient.fromAnthropic(mapper.readTree("""
+                {"type":"succeeded","message":{"model":"claude-batch-test","content":[{"type":"text","text":"x"}],
+                 "usage":{"input_tokens":20,"output_tokens":7,"cache_read_input_tokens":800,"cache_creation_input_tokens":50}}}"""));
+        BatchClient.fromOpenai(mapper.readTree("""
+                {"response":{"status_code":200,"body":{"model":"gpt-batch-test","choices":[{"message":{"content":"x"},"finish_reason":"stop"}],
+                 "usage":{"prompt_tokens":1000,"completion_tokens":9,"prompt_tokens_details":{"cached_tokens":600}}}}}"""));
+
+        assertThat(count("claude-batch-test", "in")).isEqualTo(20);
+        assertThat(count("claude-batch-test", "cache_read")).isEqualTo(800);
+        assertThat(count("claude-batch-test", "cache_write")).isEqualTo(50);
+        assertThat(count("gpt-batch-test", "in")).isEqualTo(1000);
+        assertThat(count("gpt-batch-test", "cache_read")).isEqualTo(600);
+    }
+
+    private double count(String model, String direction) {
+        return registry.get("pair_ai_tokens_total").tag("model", model).tag("direction", direction).counter().count();
+    }
+
+    @Test
     void call_recordsOutcomeAsTag() {
         AiMetrics.call("Claude 채점", "claude-test", true, 2_000_000_000L);
         AiMetrics.call("Claude 채점", "claude-test", false, 1_000_000_000L);

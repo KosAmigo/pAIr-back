@@ -52,13 +52,14 @@ class ScoringBatchServiceTest {
     AttemptStateRepository store = mock(AttemptStateRepository.class);
     BatchClient batch = mock(BatchClient.class);
     PlatformTransactionManager tm = mock(PlatformTransactionManager.class);
+    io.micrometer.core.instrument.simple.SimpleMeterRegistry registry = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
     ScoringBatchService svc;
     final ScoringService.Calls liveCalls = (base, repeat, system, prefix, body) -> null;
 
     @BeforeEach
     void setUp() {
         when(tm.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-        svc = new ScoringBatchService(scoring, jobs, records, attempts, participants, store, batch, new ObjectMapper(), tm, 10);
+        svc = new ScoringBatchService(scoring, jobs, records, attempts, participants, store, batch, new ObjectMapper(), new ScoringMetricsService(registry), tm, 10);
         setNow(T0);
         PromptVersionStateDto v = new PromptVersionStateDto("v1", "v1", null, T0, null, "규칙", Map.of());
         ScoringService.Options opt = new ScoringService.Options(v, 1);
@@ -199,6 +200,18 @@ class ScoringBatchServiceTest {
         verify(scoring).scoreWith(eq(5L), eq("7"), any(BatchCallService.class), eq("batch"), any());
         assertThat(j.getStatus()).isEqualTo("DONE");
         assertThat(j.isFallback()).isFalse();
+        assertThat(outcomes()).containsExactly(java.util.Map.entry("batch", 1.0));
+    }
+
+    /** pair_scoring_batch_total 의 outcome 별 개수. 같은 outcome 의 pair_scoring_batch_seconds 도 같은 횟수 쟀는지 함께 본다 */
+    private Map<String, Double> outcomes() {
+        Map<String, Double> out = new java.util.TreeMap<>();
+        registry.find("pair_scoring_batch_total").counters().forEach(c -> {
+            String outcome = c.getId().getTag("outcome");
+            out.put(outcome, c.count());
+            assertThat(registry.get("pair_scoring_batch_seconds").tag("outcome", outcome).timer().count()).isEqualTo((long) c.count());
+        });
+        return out;
     }
 
     @Test
@@ -226,6 +239,8 @@ class ScoringBatchServiceTest {
         verify(scoring).scoreWith(eq(5L), eq("7"), any(BatchCallService.class), eq("batch+fallback"), any());
         assertThat(j.isFallback()).isTrue();
         assertThat(j.getStatus()).isEqualTo("DONE");
+        assertThat(outcomes()).containsExactly(java.util.Map.entry("fallback", 1.0));
+        assertThat(registry.get("pair_scoring_batch_seconds").tag("outcome", "fallback").timer().totalTime(java.util.concurrent.TimeUnit.MINUTES)).isEqualTo(10.0);
     }
 
     @Test
@@ -252,6 +267,7 @@ class ScoringBatchServiceTest {
         svc.advance(j);
         verify(scoring).scoreWith(eq(5L), eq("7"), eq(liveCalls), eq("live"), any());
         assertThat(j.getStatus()).isEqualTo("DONE");
+        assertThat(outcomes()).containsExactly(java.util.Map.entry("live", 1.0));
     }
 
     @Test
@@ -265,6 +281,7 @@ class ScoringBatchServiceTest {
         svc.advance(j);
         assertThat(j.getStatus()).isEqualTo("FAILED");
         verify(scoring).markFailed(eq("7"), any());
+        assertThat(outcomes()).containsExactly(java.util.Map.entry("failed", 1.0));
     }
 
     @Test

@@ -664,6 +664,7 @@ public class ScoringService {
         Map<Judge, Map<String, CheckVerdict>> byJudge = new LinkedHashMap<>();
         List<JudgeUsage> judgeCallList = new ArrayList<>();
         List<String> failures = new ArrayList<>();
+        Set<String> failedVendors = new java.util.TreeSet<>();
         for (var e : judgeCalls.entrySet()) {
             try {
                 Judge.Result<JudgeResult> jr = e.getValue().join();
@@ -677,9 +678,15 @@ public class ScoringService {
                 Throwable cause = ex.getCause() == null ? ex : ex.getCause();
                 log.warn("채점 모델 {} 실패: {}", e.getKey().model(), cause.getMessage());
                 failures.add(e.getKey().model() + ": " + cause.getMessage());
+                failedVendors.add(vendorName(e.getKey()));
             }
         }
-        if (byJudge.isEmpty()) throw new AiUnavailableException("채점 모델 두 개가 모두 실패했습니다. " + String.join(" / ", failures));
+        if (byJudge.isEmpty()) {
+            metrics.vendorMissing("all");
+            throw new AiUnavailableException("채점 모델 두 개가 모두 실패했습니다. " + String.join(" / ", failures));
+        }
+        byJudge.keySet().forEach(j -> failedVendors.remove(vendorName(j))); // 같은 회사의 다른 호출이 성공했으면 그 회사 표는 빠진 게 아니다
+        failedVendors.forEach(metrics::vendorMissing);
         if (!failures.isEmpty()) notes.add("채점 모델 한쪽이 실패해 남은 모델로만 판정함 (" + String.join(" / ", failures) + ")");
         if (dev) {
             int dropped = dropInventedEvidence(byJudge, judgeCorpus(task, turns, files, a));
@@ -780,6 +787,11 @@ public class ScoringService {
         public <T> Result<T> judge(String system, String cachedPrefix, String user, Class<T> type) {
             return base.judge(system, cachedPrefix, user, type);
         }
+    }
+
+    /** 반복 호출(claude#2)도 원래 채점 모델 이름(claude, openai)으로 센다 */
+    private static String vendorName(Judge j) {
+        return j instanceof Repeated rp ? rp.base().name() : j.name();
     }
 
     /** 응시와 관계없이 같은 앞부분(과제, 숨은 정답, 체크 항목). 프롬프트 캐시로 재사용된다. */
