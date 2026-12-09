@@ -396,7 +396,7 @@ final class TaskReviewService {
     }
 
     /** 일관성 경고용: 출제자가 일부러 넣은 것(모순으로 보지 않게 알린다) */
-    private static String intended(BlueprintDto bp) {
+    static String intended(BlueprintDto bp) {
         StringBuilder sb = new StringBuilder("[의도한 결함(모순으로 보지 않음)]\n").append(flawsDetailed(bp)).append("[판단 지점(의도한 모호함)]\n");
         for (var j : bp.judgments()) sb.append("- ").append(j.question()).append('\n');
         return sb.toString();

@@ -10,6 +10,7 @@ import com.pair.domain.taskgen.dto.StageUsageDto;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import com.pair.domain.taskgen.service.TaskPipelineService.Stage;
 import com.pair.global.config.TaskGenProperties;
+import com.pair.global.config.TaskReviewProperties;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -208,6 +209,19 @@ public abstract class TaskGeneratorService<D> {
     /** 관문 검사 점검 하나의 입력. 이 직군에 안 맞으면 null */
     String checkInput(TaskReviewService.Check check, TaskGenRequest form, BlueprintDto bp, D draft) {
         return null;
+    }
+
+    /** 일관성 에이전트가 읽을 글(응시자에게 보이는 것). 이 직군이 에이전트를 안 쓰면 null */
+    protected com.pair.domain.agent.dto.ReviewMaterialDto reviewMaterial(BlueprintDto bp, D draft) {
+        return null;
+    }
+
+    private ConsistencyAgentService consistencyAgent;
+
+    /** 일관성 검수 에이전트(스위치 pair.taskgen.review.consistency). 없으면(테스트가 직접 만든 생성기) 기존 방식만 쓴다 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setConsistencyAgent(ConsistencyAgentService consistencyAgent) {
+        this.consistencyAgent = consistencyAgent;
     }
 
     /** 정답 키 점검 위반에서 버릴 것을 거른다(직군별). 기본은 그대로 */
@@ -511,17 +525,49 @@ public abstract class TaskGeneratorService<D> {
         Map<String, Object> warnLog = new LinkedHashMap<>();
         List<Violation> warnings = new ArrayList<>();
         gates.forEach(g -> warnings.addAll(g.warnings()));
-        try {
-            String input = checkInput(TaskReviewService.Check.CONSISTENCY, form, run.blueprint(), draft);
-            if (input != null) warnings.addAll(TaskReviewService.withoutFlawEvidence(reviewer.run(TaskReviewService.Check.CONSISTENCY, Stage.REVIEW, input).violations(), run.blueprint()));
-        } catch (RuntimeException e) {
-            warnLog.put("consistencyError", String.valueOf(e.getMessage()));
-        }
+        warnings.addAll(consistencyWarnings(reviewer, form, run.blueprint(), draft, warnLog));
         for (var v : warnings) {
             finalChecks.add(new GenCheckResultDto(WARN_CHECK, false, v.item() + " " + v.location() + ": " + clip(v.quote()) + " → " + v.fix(), GenCheckResultDto.WARN));
         }
         warnLog.put("count", warnings.size());
         return warnLog;
+    }
+
+    /**
+     * 일관성 검수 경고. pair.taskgen.review.consistency: classic(자료 전체를 한 번에 묻기, 기본), shadow(classic 결과를 쓰고 에이전트도 돌려 report 에만 기록),
+     * agent(에이전트 결과를 쓴다. 실패나 예산 초과는 경고 하나)
+     */
+    private List<Violation> consistencyWarnings(TaskReviewService reviewer, TaskGenRequest form, BlueprintDto bp, D draft, Map<String, Object> warnLog) {
+        String mode = consistencyAgent == null ? TaskReviewProperties.CLASSIC : consistencyAgent.mode();
+        com.pair.domain.agent.dto.ReviewMaterialDto material = TaskReviewProperties.CLASSIC.equals(mode) ? null : reviewMaterial(bp, draft);
+        if (material == null) mode = TaskReviewProperties.CLASSIC;
+        List<Violation> classic = List.of();
+        if (!TaskReviewProperties.AGENT.equals(mode)) {
+            try {
+                String input = checkInput(TaskReviewService.Check.CONSISTENCY, form, bp, draft);
+                if (input != null) classic = TaskReviewService.withoutFlawEvidence(reviewer.run(TaskReviewService.Check.CONSISTENCY, Stage.REVIEW, input).violations(), bp);
+            } catch (RuntimeException e) {
+                warnLog.put("consistencyError", String.valueOf(e.getMessage()));
+            }
+        }
+        if (TaskReviewProperties.CLASSIC.equals(mode)) return classic;
+        ConsistencyAgentService.Result r = consistencyAgent.run(devTrack(), bp, material);
+        recordUsage(new StageUsageDto("REVIEW:CONSISTENCY_AGENT", r.model(), r.effort(), r.inputTokens(), r.outputTokens(), r.millis() / 1000));
+        Map<String, Object> log = new LinkedHashMap<>();
+        log.put("mode", mode);
+        log.put("decided", r.decided());
+        log.put("reason", r.reason());
+        log.put("found", r.violations().stream().map(v -> v.item() + " " + v.location() + ": " + clip(v.quote())).toList());
+        log.put("dropped", r.dropped());
+        log.put("steps", r.steps());
+        log.put("toolCalls", r.toolCalls());
+        log.put("inputTokens", r.inputTokens());
+        log.put("outputTokens", r.outputTokens());
+        log.put("runId", r.runId());
+        warnLog.put("consistencyAgent", log);
+        if (TaskReviewProperties.SHADOW.equals(mode)) return classic;
+        if (r.decided()) return r.violations();
+        return List.of(new Violation("Q0", "", "일관성 에이전트", "판정하지 못했습니다(" + clip(r.reason()) + ")"));
     }
 
     /** 지금까지 쓴 비용($): 단계 호출 + 관문 호출 + 검사 안의 풀이 호출 */
