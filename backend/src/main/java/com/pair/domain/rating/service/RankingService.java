@@ -86,6 +86,18 @@ public class RankingService {
         return tierOf(mmr, cutoffs(season, rows, placement, false), population);
     }
 
+    /** tierFor 를 여러 MMR 에 한 번의 기준선 계산으로 적용한다(같은 순서, 기준선이 없으면 모두 null) */
+    @Transactional
+    public List<String> tiersFor(List<Double> mmrs) {
+        if (mmrs.isEmpty()) return List.of();
+        int season = ratings.currentSeason();
+        int placement = ratings.placementCount();
+        List<Row> rows = rows(season);
+        int population = (int) rows.stream().filter(r -> inPopulation(r, placement)).count();
+        Map<Tier, Double> cut = cutoffs(season, rows, placement, false);
+        return mmrs.stream().map(m -> tierOf(m, cut, population)).toList();
+    }
+
     /** 관리자 다시 계산 뒤처럼 MMR 이 크게 바뀌었을 때: 경계값을 지금 바로 다시 계산한다 */
     @Transactional
     public void refreshCutoffs() {

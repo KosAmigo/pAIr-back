@@ -204,6 +204,11 @@ public class RatingService {
         return taskRating(0, 0, 0, globalMean());
     }
 
+    /** 과제 티어를 보이는 최소 첫 응시 수 */
+    public int taskTierMinRated() {
+        return props.taskTierMinRated();
+    }
+
     /** 과제 추천 목표 기대 점수(0~1) */
     public double recommendTarget() {
         return props.recommendTarget();

@@ -23,13 +23,14 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param seasonDays         시즌 길이(일)
  * @param tierRewards        시즌이 끝날 때 티어별 보상 크레딧(순위가 있는 사람만). 없는 티어는 0
  * @param recommendTarget    과제 추천의 목표 기대 점수(0~1). 내 MMR 로 이 점수쯤 받을 과제를 권한다(조금 어려운 과제)
+ * @param taskTierMinRated   과제 목록에 과제 티어를 보이는 최소 첫 응시 수(그보다 적으면 티어 없음, "배치 중")
  */
 @ConfigurationProperties(prefix = "pair.rating")
 public record RatingProperties(double initial, double kPlacement, double kMid, double kLate,
                                int placementCount, int midUntil, double seasonBoostK, int seasonBoostCount,
                                double priorWeight, double priorMean, double scoreClamp, double resetFactor,
                                Instant seasonStart, int seasonDays, java.util.Map<String, Integer> tierRewards,
-                               double recommendTarget) {
+                               double recommendTarget, int taskTierMinRated) {
 
     public RatingProperties {
         if (initial <= 0) initial = 1500;
@@ -49,5 +50,6 @@ public record RatingProperties(double initial, double kPlacement, double kMid, d
         if (tierRewards == null) tierRewards = java.util.Map.of("CHALLENGER", 300, "MASTER", 200, "DIAMOND", 150, "PLATINUM", 100,
                 "GOLD", 70, "SILVER", 50, "BRONZE", 30);
         if (recommendTarget <= 0 || recommendTarget >= 1) recommendTarget = 0.6;
+        if (taskTierMinRated <= 0) taskTierMinRated = 5;
     }
 }
