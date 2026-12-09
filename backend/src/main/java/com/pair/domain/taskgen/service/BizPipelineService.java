@@ -263,8 +263,41 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         }
 
         private FillerDto writeFillers(Map<String, Integer> chars, String feedback, Set<String> only) {
-            FillerDto fresh = freshFiller(FillerService.inputs(bp, chars, feedback, only.isEmpty() ? null : only), chars);
+            Map<String, Integer> asked = new java.util.LinkedHashMap<>(chars);
+            List<String> inputs = new ArrayList<>();
+            if (only.isEmpty() || filler == null) {
+                inputs.addAll(FillerService.inputs(bp, asked, feedback, only.isEmpty() ? null : only));
+            } else {
+                // 이미 덧붙여 길어진 문서를 다시 쓸 때는 짧은 기본 길이로 돌아가 합계가 줄지 않게 이 길이를 유지하라고 요청한다(farm 시도 4: 4002자 문서가 2300자대로)
+                for (String p : only) {
+                    var now = filler.files().stream().filter(x -> x.path().equals(p)).findFirst().orElse(null);
+                    int len = FillerService.lengthOf(now);
+                    String keep = FillerService.keepLengthNote(len, asked.getOrDefault(p, 0));
+                    if (!keep.isEmpty()) asked.put(p, len);
+                    inputs.addAll(FillerService.inputs(bp, asked, feedback + keep, Set.of(p)));
+                }
+            }
+            FillerDto fresh = freshFiller(inputs, asked);
+            Set<String> expected = new java.util.LinkedHashSet<>(only.isEmpty() ? bp.fillers().stream().map(BlueprintDto.Filler::path).toList() : only);
+            Set<String> empty = new java.util.LinkedHashSet<>(FillerService.missingPaths(fresh, bp));
+            empty.retainAll(expected);
+            if (!empty.isEmpty()) { // 빈 응답으로 빠진 파일은 다음 시도까지 가지 않고 그 파일만 한 번 더 부른다
+                blueprintFixes.add("필러 빈 응답으로 만들어지지 않은 파일만 한 번 더 부름: " + empty);
+                fresh = FillerService.replaced(fresh, freshFiller(FillerService.inputs(bp, asked, feedback, empty), asked), bp);
+            }
+            recordYield(fresh, asked);
             return only.isEmpty() || filler == null ? fresh : FillerService.replaced(filler, fresh, bp);
+        }
+
+        /** report 에 필러 파일마다 요청 글자 수와 실제 글자 수를 남긴다(다음 차수에서 수율 55% 를 확인한다) */
+        private void recordYield(FillerDto fresh, Map<String, Integer> asked) {
+            List<String> parts = new ArrayList<>();
+            for (var x : fresh.files()) {
+                if (!x.path().endsWith(".pdf") || !asked.containsKey(x.path())) continue;
+                int want = FillerService.capByKind(bp, asked).getOrDefault(x.path(), asked.get(x.path()));
+                parts.add(BizCheckService.titleOf(x.path()) + " 요청 " + FillerService.requestChars(bp, x.path(), want) + "자, 실제 " + FillerService.lengthOf(x) + "자");
+            }
+            if (!parts.isEmpty()) blueprintFixes.add("필러 요청 대 실제 글자 수(수율 확인): " + String.join(" / ", parts));
         }
 
         /** 입력들로 필러를 동시에 불러 받은 문서를 돌려준다. 표 줄이 많거나 CSV 가 크면 다시 쓰지 않고 코드로 줄인다 */
@@ -320,8 +353,8 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         }
 
         /**
-         * 자료 전체가 관문(한도 1.5배)보다 조금(10% 이내) 모자랄 때: 종류 상한까지 여유가 가장 큰 관련 적은 문서 하나만 지금 글에 기록을 덧붙여 늘린다.
-         * 모자람이 크거나 여유 있는 문서가 없으면 null
+         * 자료 전체가 관문(한도 1.5배)보다 한도의 45% 이내로 모자랄 때: 종류 상한까지 여유가 큰 관련 적은 문서부터 나눠 지금 글에 기록을 덧붙여 늘린다.
+         * 모자람이 더 크거나 여유가 부족분에도 못 미치면 null
          */
         private FillerDto lengthenOne(BizWritingDto written) {
             // 모델이 늘린 글이 목표보다 짧게 나와 또 조금 모자라는 일이 있어(2026-12-04 store 4회차 0.9% 부족) 닿을 때까지 최대 3번 늘린다
@@ -330,8 +363,14 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             for (int round = 0; round < LENGTHEN_ROUNDS; round++) {
                 FillerDto next = lengthenOnce(written);
                 if (next == null) break;
-                filler = next;
-                result = next;
+                // 다듬은 뒤 글자 수로 다시 재고, 파일마다 이전보다 긴 글만 받는다(farm 시도 1: 덧붙인 뒤 합계가 2091자 줄었다)
+                FillerDto kept = FillerService.longerOnly(filler, polishFiller(next), bp);
+                if (FillerService.totalLength(kept) <= FillerService.totalLength(filler)) {
+                    blueprintFixes.add("덧붙인 글이 이전보다 길지 않아 덧붙이기를 멈춤");
+                    break;
+                }
+                filler = kept;
+                result = kept;
             }
             // 14차: 아무 이유도 기록하지 못하고 null 이 되는 길(지금 글로 계산한 합계가 이미 관문 이상)이 있어 필러 통째 재생성의 원인을 알 수 없었다
             if (result == null && blueprintFixes.size() == notes) blueprintFixes.add("자료 전체 부족을 덧붙이려 했으나 지금 글로 계산한 합계가 이미 관문 이상이라 덧붙일 것이 없어 필러를 다시 씀");
@@ -350,15 +389,14 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
 
         /**
          * 관련 적은 자료가 막 나온 같은 시도 안에서 자료 전체가 관문에 조금 모자라면 바로 늘린다. 12-03 이후 이 검사로 시도가 12번 떨어졌는데 모두 1~11% 모자란 것이라
-         * (시도 하나 2300~5500초), 다음 시도까지 가지 않고 이미 있는 덧붙이기(lengthenOne)를 먼저 돈다. 한도의 20%를 넘게 모자라면 건드리지 않아 다음 시도가 필러를 다시 쓴다
+         * (시도 하나 2300~5500초), 다음 시도까지 가지 않고 이미 있는 덧붙이기(lengthenOne)를 먼저 돈다. 한도의 45%를 넘게 모자라거나 종류 상한까지 여유가 없으면 건드리지 않아 다음 시도가 필러를 다시 쓴다
          */
         private void topUpTotal() {
             if (writing == null || filler == null || nz(bp.fillers()).isEmpty()) return;
             int deficit = totalDeficit(writing);
             if (deficit <= 0) return;
             blueprintFixes.add("자료 전체가 관문보다 " + deficit + "자 모자라 같은 시도 안에서 관련 적은 자료를 덧붙임");
-            FillerDto longer = lengthenOne(writing);
-            if (longer != null) filler = polishFiller(longer);
+            lengthenOne(writing); // 덧붙이기가 다듬은 글을 filler 에 직접 넣는다(다듬은 뒤 글자 수로 다시 잰다)
         }
 
         private FillerDto lengthenOnce(BizWritingDto written) {
@@ -383,10 +421,11 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 String extend = "[지금 글: 그대로 두고 늘린다]\n" + f.content() + "\n\n위 글의 머리 정보·소제목·문장을 그대로 두고, 같은 종류의 실제 기록(날짜·항목·담당이 있는 줄, 표 행, 짧은 문단)을 더해 본문이 약 "
                         + (now + add) + "자가 되게 글 전체를 다시 낸다(지금 약 " + now + "자, 약 " + add + "자 더). 다른 파일 내용은 지어내지 않는다.";
                 chars.put(f.path(), now + add);
-                inputs.addAll(FillerService.inputs(bp, chars, extend, Set.of(f.path())));
+                inputs.addAll(FillerService.inputsExact(bp, chars, extend, Set.of(f.path())));
                 left -= add;
             }
-            if (left > 0) {
+            // 여유가 부족분 자체(여유분 제외)는 덮으면 나눠 덧붙인다. 그것도 못 덮으면 덧붙여도 닿지 않으니 필러를 다시 쓴다
+            if (left > 0 && want - left < deficit) {
                 blueprintFixes.add("자료 전체 부족 " + deficit + "자를 덧붙이려 했으나 종류 상한까지 남은 여유가 " + (want - left) + "자뿐이라(필요 " + want + "자) 필러를 다시 씀");
                 return null;
             }
@@ -700,6 +739,32 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             writing = polishStyle(shapeOnly ? fixShape(feedback) : write(feedback));
         }
 
+        /**
+         * 글꼴 글자표로 본 PDF 글자 지원 검사: 한자뿐 아니라 원문자, 화살표, 이모지도 글꼴에 없으면 저장 때 PDF 를 못 만든다.
+         * 걸린 문서의 제목을 설명에 넣고(다시 쓸 문서를 찾게) 그 문서를 만든 단계만 다시 돌린다
+         */
+        private GenCheckResultDto pdfGlyphCheck() {
+            List<String> bad = new ArrayList<>();
+            java.util.Set<String> stages = new java.util.LinkedHashSet<>();
+            for (var d : writing.documents()) {
+                var chars = PdfHtmlService.unsupportedChars(String.join("\n", d.pages()));
+                if (chars.isEmpty()) continue;
+                bad.add(BizCheckService.titleOf(d.path()) + ": " + chars);
+                stages.add("WRITING");
+            }
+            if (filler != null) {
+                for (var d : FillerService.bizDocs(filler, bp)) {
+                    var chars = PdfHtmlService.unsupportedChars(String.join("\n", d.pages()));
+                    if (chars.isEmpty()) continue;
+                    bad.add(BizCheckService.titleOf(d.path()) + ": " + chars);
+                    stages.add("FILLER");
+                }
+            }
+            if (bad.isEmpty()) return new GenCheckResultDto(PDF_GLYPH_CHECK, true, "모든 글자가 PDF 글꼴에 있습니다.");
+            return new GenCheckResultDto(PDF_GLYPH_CHECK, false, "PDF 글꼴에 없는 글자가 있어 문서를 PDF 로 만들 수 없습니다(한글, 숫자, 흔한 기호만 쓰세요): " + String.join(" / ", bad))
+                    .withStages(stages.toArray(String[]::new));
+        }
+
         private List<GenCheckResultDto> preChecks(List<BizDraftDto.QuestionDraft> assembled, BizDraftDto draft) {
             List<String> problems = blueprintProblems(bp);
             List<GenCheckResultDto> out = new ArrayList<>();
@@ -731,8 +796,10 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             han.put("[작성]", StageCallService.json(writing));
             han.put("[문항]", StageCallService.json(questions));
             han.put("[정답]", StageCallService.json(answer));
-            if (e6 && filler != null) han.put("[관련 적은 자료]", StageCallService.json(filler));
+            // 관련 적은 자료는 문서마다 따로 넣는다: 검사 설명에 "제목: " 이 붙어 flaggedPaths 가 걸린 문서만 다시 쓰게 찾는다
+            if (e6 && filler != null) for (var f : filler.files()) han.put("[관련 적은 자료] " + BizCheckService.titleOf(f.path()) + ":", f.content());
             out.add(TaskWritingService.hanCheck(han));
+            out.add(pdfGlyphCheck());
             out.add(BizQuestionService.check(bp, questions));
             out.add(BizFairnessService.reportBasis(bp, form.trap(), questions));
             out.add(BizFairnessService.nameWords(bp, String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()), questions));
@@ -769,6 +836,8 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         return new GenCheckResultDto(c.name() + FILLER_SUFFIX, c.ok(), c.detail(), c.level()).withStages("FILLER");
     }
 
+    /** 글꼴 글자표로 PDF 를 만들 수 있는지 보는 검사 이름 */
+    static final String PDF_GLYPH_CHECK = "PDF 글자 지원";
     /** 관련 적은 문서용 검사 이름 꼬리 */
     static final String FILLER_SUFFIX = " (관련 적은 문서)";
 

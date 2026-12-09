@@ -31,8 +31,8 @@ final class BizLengthService {
     static final double TOTAL_PLAN_MIN_RATIO = 1.575;
     /** 60분 과제의 자료 전체 계획 하한(모델이 목표보다 짧게 쓰는 만큼의 여유를 더 둔다) */
     static final double LONG_PLAN_MIN_RATIO = 1.72;
-    /** 생성 뒤 자료 전체가 관문보다 이 비율 이내로 모자라면 관련 적은 문서 하나만 늘린다 */
-    static final double SHORT_FIX_RATIO = 0.20;
+    /** 생성 뒤 자료 전체가 관문(한도 1.5배)보다 한도의 이 비율 이내로 모자라면 필러를 통째 다시 쓰지 않고 여유 있는 문서들에 나눠 덧붙인다(16a 비개발: 부족 24~47% 가 통째 재생성되어 또 짧게 나왔다) */
+    static final double SHORT_FIX_RATIO = 0.45;
     /** 종류를 모르는 문서의 상한(보고서·회의록과 같게) */
     private static final int UNKNOWN_KIND_CAP = 6000;
 

@@ -55,7 +55,7 @@ class BizTopUpTotalTest {
     }
 
     @Test
-    @DisplayName("많이 모자라면(한도의 20% 초과) 덧붙이지 않고 다음 시도가 필러를 다시 쓴다")
+    @DisplayName("아주 많이 모자라면(한도의 45% 초과) 덧붙이지 않고 다음 시도가 필러를 다시 쓴다")
     void bigDeficitIsLeftForNextAttempt() {
         var tiny = filler(40, 100);
         var run = new BizPipelineService(ai(tiny), E6).start(BIZ_FORM);
