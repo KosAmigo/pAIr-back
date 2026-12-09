@@ -119,7 +119,10 @@ public class BatchClient {
             ObjectNode p = json.createObjectNode();
             p.put("model", model);
             p.put("max_tokens", maxTokens);
-            if (sys != null && !sys.isBlank()) cachedSystem(p, sys);
+            if (sys != null && !sys.isBlank()) {
+                if (ModelClient.CacheHint.OFF_KEY.equals(cacheKey)) p.put("system", sys); // 캐시 표시 없이(1회 호출은 캐시 쓰기 값만 더 든다)
+                else cachedSystem(p, sys);
+            }
             ObjectNode msg = p.putArray("messages").addObject();
             msg.put("role", "user");
             msg.put("content", user);
@@ -139,7 +142,7 @@ public class BatchClient {
         if (system != null && !system.isBlank()) msgs.addObject().put("role", "system").put("content", system);
         msgs.addObject().put("role", "user").put("content", user);
         putOpenAiOptions(b, maxTokens, effort, schema);
-        if (cacheKey != null && !cacheKey.isBlank()) b.put("prompt_cache_key", cacheKey);
+        if (cacheKey != null && !cacheKey.isBlank() && !ModelClient.CacheHint.OFF_KEY.equals(cacheKey)) b.put("prompt_cache_key", cacheKey);
         return new Req(customId, b);
     }
 

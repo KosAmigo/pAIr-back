@@ -42,6 +42,20 @@ class BatchClientGenerateReqTest {
     }
 
     @Test
+    @DisplayName("Anthropic 본문: 캐시 끔 표시면 system 에 cache_control 을 달지 않고 글 그대로 넣는다. 표시가 없으면 그대로 단다")
+    void anthropicCacheOff() {
+        JsonNode off = client.generateReq("c3", "claude-sonnet-5-5", "SYS", "USER", ReviewResultDto.class, 16000, "medium", ModelClient.CacheHint.OFF_KEY).body();
+        assertThat(off.path("system").isTextual()).isTrue();
+        assertThat(off.path("system").asText()).contains("SYS");
+        assertThat(off.toString()).doesNotContain("cache_control");
+        JsonNode on = client.generateReq("c3", "claude-sonnet-5-5", "SYS", "USER", ReviewResultDto.class, 16000, "medium", "job-1").body();
+        assertThat(on.path("system").path(0).path("cache_control").path("type").asText()).isEqualTo("ephemeral");
+        assertThat(ModelClient.CacheHint.key(ModelClient.CacheHint.OFF_KEY)).isEqualTo(ModelClient.CacheHint.OFF);
+        JsonNode openai = client.generateReq("c4", "gpt-6.2-sol", "SYS", "USER", ReviewResultDto.class, 16000, "medium", ModelClient.CacheHint.OFF_KEY).body();
+        assertThat(openai.has("prompt_cache_key")).isFalse();
+    }
+
+    @Test
     @DisplayName("Anthropic 본문(작은 스키마): 엄격 모드 스키마 output_config.format, effort 소문자, max_tokens")
     void anthropicStrictBody() throws Exception {
         String schema = new BeanOutputConverter<>(ReviewResultDto.class).getJsonSchema();

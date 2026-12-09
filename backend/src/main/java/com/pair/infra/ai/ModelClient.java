@@ -135,7 +135,11 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
 
         public static final CacheHint OFF = new CacheHint(null, true);
 
+        /** 캐시 키 자리에 넣으면 OFF 로 읽히는 표시(키 글만 넘기는 길에서 Anthropic 캐시 표시를 끌 때) */
+        public static final String OFF_KEY = "@cache-off";
+
         public static CacheHint key(String key) {
+            if (OFF_KEY.equals(key)) return OFF;
             return has(key) ? new CacheHint(key, false) : null;
         }
     }

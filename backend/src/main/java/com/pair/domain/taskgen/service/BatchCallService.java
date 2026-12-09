@@ -59,10 +59,25 @@ public class BatchCallService {
     }
 
     /** 결과: fallback 이 null 이면 value 가 답. 아니면 바로 호출로 바꿔야 하는 이유(토큰은 버려진 배치 호출 몫) */
-    public record Reply(Object value, long inputTokens, long outputTokens, long cachedInputTokens, long cacheWriteTokens, long waitedMs, String fallback) {
+    public record Reply(Object value, long inputTokens, long outputTokens, long cachedInputTokens, long cacheWriteTokens, long waitedMs, String fallback, String note) {
+
+        /** 원인 글 없이 만든다 */
+        public Reply(Object value, long inputTokens, long outputTokens, long cachedInputTokens, long cacheWriteTokens, long waitedMs, String fallback) {
+            this(value, inputTokens, outputTokens, cachedInputTokens, cacheWriteTokens, waitedMs, fallback, "");
+        }
+
         public boolean answered() {
             return fallback == null;
         }
+    }
+
+    private static final int NOTE_RAW_CHARS = 200;
+
+    /** 못 읽은 배치 응답의 원인 글: stop_reason 과 원문 앞 200자(줄바꿈은 공백으로). 호출 기록에 남겨 나중에 원인을 본다 */
+    static String unreadableNote(BatchClient.Answer a, String why) {
+        String raw = a.text() == null ? "" : a.text().replaceAll("\\s+", " ").strip();
+        String head = raw.length() > NOTE_RAW_CHARS ? raw.substring(0, NOTE_RAW_CHARS) : raw;
+        return "stop_reason=" + (a.finishReason() == null ? "none" : a.finishReason()) + (why == null || why.isBlank() ? "" : ", 이유=" + why) + ", 원문 앞 " + NOTE_RAW_CHARS + "자: " + head;
     }
 
     private static final class Entry {
@@ -280,7 +295,8 @@ public class BatchCallService {
             for (Entry e : g) {
                 try {
                     Request r = e.req;
-                    reqs.add(client.generateReq(e.id, r.model(), r.system(), r.user(), r.type(), r.maxTokens(), r.effort(), props.promptCacheKey() ? r.cacheKey() : null));
+                    reqs.add(client.generateReq(e.id, r.model(), r.system(), r.user(), r.type(), r.maxTokens(), r.effort(),
+                            props.promptCacheKey() || com.pair.infra.ai.ModelClient.CacheHint.OFF_KEY.equals(r.cacheKey()) ? r.cacheKey() : null));
                     ok.add(e);
                 } catch (RuntimeException ex) {
                     log.warn("배치 요청 본문을 만들지 못해 바로 호출로 바꿉니다: {}", ex.getMessage());
@@ -338,7 +354,7 @@ public class BatchCallService {
             return;
         }
         if (a == null || !a.ok()) {
-            e.future.complete(new Reply(null, 0, 0, 0, 0, waited, FAILED));
+            e.future.complete(new Reply(null, 0, 0, 0, 0, waited, FAILED, a == null ? "배치 결과 없음" : unreadableNote(a, a.error())));
             return;
         }
         String finish = a.finishReason() == null ? "" : a.finishReason();
@@ -351,8 +367,9 @@ public class BatchCallService {
             Object value = BatchClient.read(e.req.type(), a.text());
             e.future.complete(new Reply(value, a.inputTokens(), a.outputTokens(), a.cachedInputTokens(), a.cacheWriteTokens(), waited, null));
         } catch (RuntimeException ex) {
-            log.warn("배치 답을 읽지 못해 바로 호출로 바꿉니다: {}", ex.getMessage());
-            e.future.complete(new Reply(null, a.inputTokens(), a.outputTokens(), a.cachedInputTokens(), a.cacheWriteTokens(), waited, FAILED));
+            String note = unreadableNote(a, ex.getMessage());
+            log.warn("배치 답을 읽지 못해 바로 호출로 바꿉니다: {}", note);
+            e.future.complete(new Reply(null, a.inputTokens(), a.outputTokens(), a.cachedInputTokens(), a.cacheWriteTokens(), waited, FAILED, note));
         }
     }
 
