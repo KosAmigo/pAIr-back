@@ -112,8 +112,16 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         boolean restart = restarts(p);
         if (st.contains(Stage.BLUEPRINT)) {
             onStep.accept(GenStepDto.of(GenStep.BLUEPRINT, TaskPipelineService.STEP_BLUEPRINT));
+            DevOutputBlueprintDto before = plan;
             bp = blueprint(p == null ? "" : StageRouteService.feedback(p.all()));
-            filler = null; // 설계도가 바뀌었으니 앞 시도의 필러는 낡았다(근거 점검에 걸려 필러를 건너뛰어도 낡은 필러가 저장되거나 총량 검사에 쓰이지 않게)
+            if (p != null && StageRouteService.textCellsOnly(before, plan)) {
+                // 부분 수정이 사실, 판단, 사례 근거 문장만 바꿨다: 시작 코드와 정답은 그대로 맞으니 작성과 사례만 다시 돌고 필러는 검사만 다시 본다
+                st = EnumSet.copyOf(StageRouteService.TEXT_CELL_STAGES);
+                redone = st.stream().map(Enum::name).toList();
+                blueprintFixes.add("설계도 사실, 판단, 사례 근거 문장만 바뀌어 작성과 사례만 다시 돌림(시작 코드, 정답, 필러는 그대로)");
+            } else {
+                filler = null; // 설계도가 바뀌었으니 앞 시도의 필러는 낡았다(근거 점검에 걸려 필러를 건너뛰어도 낡은 필러가 저장되거나 총량 검사에 쓰이지 않게)
+            }
         }
         if (st.contains(Stage.WRITING)) {
             onStep.accept(GenStepDto.of(GenStep.WRITING, TaskPipelineService.STEP_WRITING));

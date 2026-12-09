@@ -1,5 +1,6 @@
 package com.pair.domain.taskgen.service;
 
+import com.pair.domain.taskgen.dto.DevOutputBlueprintDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.service.TaskPipelineService.Stage;
 import java.util.ArrayList;
@@ -44,6 +45,28 @@ final class StageRouteService {
         }
         return new Plan(stages, by, failed);
     }
+
+    /**
+     * 설계도 부분 수정이 글 칸(사실, 판단, 사례 근거 문장)만 바꿨는가. 결함(flaws), 명령 목록, api, 필요한 파일, 사례의 기대 결과 같은 나머지 칸이 하나라도 달라졌으면 false.
+     * 글 칸만 바뀌었으면 시작 코드와 정답은 그대로 맞으므로 작성과 사례만 다시 돌면 된다
+     */
+    static boolean textCellsOnly(DevOutputBlueprintDto before, DevOutputBlueprintDto after) {
+        if (before == null || after == null) return false;
+        List<DevOutputBlueprintDto.CasePlan> bc = before.cases() == null ? List.of() : before.cases();
+        List<DevOutputBlueprintDto.CasePlan> ac = after.cases() == null ? List.of() : after.cases();
+        if (bc.size() != ac.size()) return false;
+        List<DevOutputBlueprintDto.CasePlan> cases = new ArrayList<>();
+        for (int i = 0; i < ac.size(); i++) {
+            DevOutputBlueprintDto.CasePlan a = ac.get(i), b = bc.get(i);
+            cases.add(new DevOutputBlueprintDto.CasePlan(a.name(), a.situation(), a.expected(), b.basis(), a.targetsFlaw()));
+        }
+        DevOutputBlueprintDto same = new DevOutputBlueprintDto(after.title(), after.summary(), after.code(), after.category(), after.competencies(), after.scenario(), after.api(),
+                before.facts(), after.flaws(), before.judgments(), after.trapKeywords(), after.commandList(), cases, after.neededFiles(), after.fillers(), after.artifacts());
+        return same.equals(before);
+    }
+
+    /** 글 칸만 바뀐 설계도 부분 수정 뒤에 다시 돌 단계: 작성과 사례. 필러는 다시 만들지 않고 검사만 다시 본다 */
+    static final Set<Stage> TEXT_CELL_STAGES = java.util.Collections.unmodifiableSet(EnumSet.of(Stage.WRITING, Stage.CASES));
 
     /** 출력 한도 끊김으로 stage 에서 멈춘 뒤 이어 만들기: stage 와 그 뒤 단계를 모두 다시 돈다(앞 단계 결과는 그대로, 고칠 안내 없음) */
     static Plan from(Stage stage, Set<Stage> all) {
