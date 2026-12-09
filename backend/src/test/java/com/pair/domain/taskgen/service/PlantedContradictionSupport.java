@@ -20,8 +20,11 @@ import java.util.regex.Pattern;
  */
 final class PlantedContradictionSupport {
 
-    private static final Pattern DATE = Pattern.compile("(?<![\\d-])\\d{4}-\\d{2}-\\d{2}(?![\\d-])");
-    private static final Pattern NUMBER = Pattern.compile("(?<![\\d,.-])(?:\\d{1,3}(?:,\\d{3})+|\\d+\\.\\d+|\\d{2,})(?![\\d,]|\\.\\d)");
+    /** 값 앞뒤 경계. 후보를 고르는 규칙과 바꾸는 규칙이 같이 쓴다. 쉼표와 점은 숫자 사이에 끼어 있을 때만 값의 일부로 보고, 문장부호로 붙은 값은 인정한다 */
+    private static final String BEFORE = "(?<![\\d-])(?<!\\d[,.])";
+    private static final String AFTER = "(?!\\d|[,.]\\d|-\\d)";
+    private static final Pattern DATE = Pattern.compile(BEFORE + "\\d{4}-\\d{2}-\\d{2}" + AFTER);
+    private static final Pattern NUMBER = Pattern.compile(BEFORE + "(?:\\d{1,3}(?:,\\d{3})+|\\d+\\.\\d+|\\d{2,})" + AFTER);
     private static final Pattern YEAR = Pattern.compile("(19|20)\\d{2}");
 
     private PlantedContradictionSupport() {}
@@ -39,8 +42,11 @@ final class PlantedContradictionSupport {
         for (Candidate c : candidates) {
             String changed = change(c.token());
             if (changed == null || mentions(material, changed)) continue;
+            GateEvalSupport.Loaded planted = replace(base, c.path(), c.token(), changed);
+            // 실제로 바뀌지 않은 후보는 세지 않고 다음 후보로 넘어간다
+            if (!mentions(material(planted), changed)) continue;
             if (n++ < variant) continue;
-            return Optional.of(new Planted(replace(base, c.path(), c.token(), changed), new Spot(c.path(), c.token(), changed, c.other())));
+            return Optional.of(new Planted(planted, new Spot(c.path(), c.token(), changed, c.other())));
         }
         return Optional.empty();
     }
@@ -120,7 +126,7 @@ final class PlantedContradictionSupport {
     }
 
     private static Pattern exact(String token) {
-        return Pattern.compile("(?<![\\d,.-])" + Pattern.quote(token) + "(?![\\d,]|-\\d|\\.\\d)");
+        return Pattern.compile(BEFORE + Pattern.quote(token) + AFTER);
     }
 
     private static int count(String text, String token) {
