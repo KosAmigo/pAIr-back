@@ -38,7 +38,8 @@ public final class EditProposalService {
      * 블록은 시작 줄(```edit path=)부터 다음 시작 줄 전까지이고, 그 안의 SEARCH/REPLACE 쌍을 모두 읽는다.
      * 그래서 새 내용에 ``` 코드블록이 들어 있어도, 끝 펜스가 없어도 읽힌다. 쌍이 하나도 없으면 첫 ``` 줄까지를 깨진 블록으로 센다.
      */
-    static final Pattern START = Pattern.compile("```edit[ \\t]+path=(\\S+)[ \\t]*\\r?\\n");
+    // 경로에 공백이 있어도 된다("의사결정 메모.md"). 줄 끝까지가 경로다.
+    static final Pattern START = Pattern.compile("```edit[ \\t]+path=([^\\r\\n]+?)[ \\t]*\\r?\\n");
     static final Pattern HUNK = Pattern.compile(
             "<<<<<<< SEARCH\\r?\\n(.*?)(?:\\r?\\n)?=======\\r?\\n(.*?)(?:\\r?\\n)?>>>>>>> REPLACE", Pattern.DOTALL);
     private static final Pattern FENCE = Pattern.compile("\\r?\\n```");

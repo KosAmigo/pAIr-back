@@ -64,6 +64,13 @@ class EditProposalServiceTest {
     }
 
     @Test
+    void parse_acceptsSpaceInPath() {
+        var ps = EditProposalService.parse("```edit path=의사결정 메모.md\n<<<<<<< SEARCH\n| a |\n=======\n| b |\n>>>>>>> REPLACE\n```");
+        assertEquals(1, ps.size());
+        assertEquals("의사결정 메모.md", ps.getFirst().path());
+    }
+
+    @Test
     void apply_replacesExactAndKeepsCrlf() {
         var p = EditProposalService.parse(REPLY).getFirst();
         String file = "class A {\r\n    for (Item i : items) {\r\n        lock(i);\r\n    }\r\n}\r\n";
