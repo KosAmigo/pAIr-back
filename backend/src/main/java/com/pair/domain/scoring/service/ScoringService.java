@@ -509,6 +509,7 @@ public class ScoringService {
         double resultRatio = 0;      // 가산식의 결과 R (0~1)
         boolean resultKnown = false; // 결과를 객관적으로 잴 수 없으면(문항 없음, 숨은 사례 없음) false: 결과 점수 0, g(R)은 1
         String hiddenSummary = null; // 가산식 개발: 판정 모델에 보여 줄 숨은 사례 결과(S1 판단용)
+        List<CodeRunner.TestCase> hiddenTests = null; // 가산식 개발: 최종 제출에 돌린 숨은 사례 결과, 돌리지 못했으면 null
 
         if (dev) {
             Map<String, String> hiddenFiles = tasks.hiddenFiles(task.id());
@@ -542,6 +543,7 @@ public class ScoringService {
                     : "숨은 " + unit + " " + passed + "/" + total + " 통과 (시작 코드 그대로일 때 통과하는 " + startPassed + "개는 뺌)"
                     : "숨은 사례가 없어 결과를 잴 수 없음"));
             hiddenSummary = hiddenSummary(ran, hr.tests(), unit);
+            if (ran) hiddenTests = hr.tests();
             results.put("V2", !usedAi ? skippedAdditive(check(checks, "V2"))
                     : gainOutcome(check(checks, "V2"), verified, verifiedReason));
             List<Map<String, Object>> hidden = new ArrayList<>();
@@ -588,7 +590,7 @@ public class ScoringService {
                 .filter(c -> !emptyAnswer || !AdditiveRubricService.EMPTY_ANSWER_SKIPPED.contains(c.code()))
                 .toList();
         // 가산식: 코드가 센 사실만으로 답이 정해지는 체크는 모델을 부르지 않고 코드가 정하고, 나머지 판정에는 그 사실을 확정값으로 준다
-        JudgeFactsService.Facts facts = usedAi ? JudgeFactsService.of(turns, events) : null;
+        JudgeFactsService.Facts facts = usedAi ? JudgeFactsService.of(turns, events, dev ? files : null, hiddenTests) : null;
         int totalFiles = facts == null ? 0 : dev ? tasks.visibleFiles(task.id()).size() : tasks.materialFiles(task.id()).size();
         Map<String, Boolean> decided = facts == null ? Map.of() : JudgeFactsService.decided(facts, dev);
         List<Check> judgeChecks = judgeCandidates.stream().filter(c -> !decided.containsKey(c.code())).toList();
