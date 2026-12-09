@@ -16,6 +16,7 @@ public record MonitoringResponse(
         Current current,
         Live live,
         Exam exam,
+        Ai ai,
         List<Health> health,
         List<Point> history) {
 
@@ -48,6 +49,47 @@ public record MonitoringResponse(
     /** 감독 사진 중계: 추론 서버로 넘긴 사진 수와 넘기는 시간, 다음 사진에 덮여 버려진 수 */
     public record Frames(long sent, long failed, long dropped, double droppedPercent, double sendAvgMs, double sendMaxMs) {}
 
+    /**
+     * 그래프 조회 구간. 10분·30분·1시간은 10초 간격 그대로, 24시간은 1분 기록을 5분 평균으로 묶어 준다(점 288개).
+     * 알 수 없는 값은 허용하지 않는다(null 이면 10분)
+     */
+    public enum Range {
+        M10("10m", 60, 0), M30("30m", 180, 0), H1("1h", 360, 0), H24("24h", 0, 5);
+
+        private final String code;
+        private final int rawPoints;
+        private final int bucketMinutes;
+
+        Range(String code, int rawPoints, int bucketMinutes) {
+            this.code = code;
+            this.rawPoints = rawPoints;
+            this.bucketMinutes = bucketMinutes;
+        }
+
+        /** 10초 기록에서 가져올 최근 점 수. 0 이면 1분 기록을 쓴다 */
+        public int rawPoints() {
+            return rawPoints;
+        }
+
+        /** 1분 기록을 몇 분씩 묶을지. 10초 기록을 쓰는 구간은 0 */
+        public int bucketMinutes() {
+            return bucketMinutes;
+        }
+
+        public static Range of(String code) {
+            if (code == null || code.isBlank()) return M10;
+            for (Range r : values()) if (r.code.equals(code)) return r;
+            return null;
+        }
+    }
+
+    /** AI 사용량. 서버를 켠 뒤 누적. costUsd 는 단가가 있는 모델만 센 추정값, 단가가 하나도 없으면 null */
+    public record Ai(long calls, long errors, long tokensIn, long tokensOut, double avgMs, @Nullable Double costUsd, long unpricedTokens,
+            List<AiUse> byProvider) {}
+
+    /** 용도(provider)별 호출 수와 토큰 합계 */
+    public record AiUse(String provider, long calls, long tokens) {}
+
     /** 항목별 상태. 콘솔 상태 카드와 관리자 앱 알림이 같은 판단을 쓴다 */
     public record Health(String label, Level level, String detail) {
         public enum Level { OK, WARN, ALERT }
@@ -62,5 +104,6 @@ public record MonitoringResponse(
             double heapUsedMb,
             double cpuPercent,
             int dbActive,
-            double framesPerSec) {}
+            double framesPerSec,
+            double aiTokensPerMin) {}
 }
