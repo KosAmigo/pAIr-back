@@ -164,6 +164,23 @@ class DevDesignFixTest {
     }
 
     @Test
+    @DisplayName("12번: 설계도가 끊겨 이어 만드는 것은 재시작 예산과 따로 최대 1번 센다")
+    void blueprintResumeIsSeparateFromRestarts() {
+        RegenBudgetService b = new RegenBudgetService(PROPS, 1.0, 1.0, "BATCH");
+        assertThat(b.canResume(TaskPipelineService.Stage.BLUEPRINT)).isTrue();
+        b.useResume(TaskPipelineService.Stage.BLUEPRINT);
+        assertThat(b.canResume(TaskPipelineService.Stage.BLUEPRINT)).isFalse(); // 이어 만들기는 1번뿐
+        // 재시작 예산은 그대로라 설계도 문제가 오면 설계도부터 다시 할 수 있다
+        assertThat(b.decide(true, true, java.util.Set.of("test"))).isEqualTo(RegenBudgetService.Redo.RESTART);
+        b.use(RegenBudgetService.Redo.RESTART, java.util.Set.of("test"));
+        assertThat(b.decide(true, true, java.util.Set.of("test"))).isEqualTo(RegenBudgetService.Redo.STOP);
+        // 글, 테스트 이어 만들기 예산은 건드리지 않는다
+        assertThat(b.canResume(TaskPipelineService.Stage.WRITING)).isTrue();
+        assertThat(b.canResume(TaskPipelineService.Stage.CODE)).isTrue();
+        assertThat(b.budgetRecord()).containsEntry("blueprintResumes", 1).containsEntry("restarts", 1);
+    }
+
+    @Test
     @DisplayName("4번: 결함, api, 사례의 기대 결과, 사례 개수가 달라지면 전부 다시 돈다")
     void otherCellsForceFullRestart() {
         var before = plan(List.of(fact("접수 마감은 17시이다")), FLAWS, cases("근거"), List.of("기존: A.cut(): int"));

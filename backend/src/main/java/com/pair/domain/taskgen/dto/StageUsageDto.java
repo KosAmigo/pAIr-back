@@ -12,7 +12,8 @@ import com.pair.infra.ai.TokenUsage;
  * note: failed 일 때 배치 응답의 stop_reason 과 원문 앞 200자(왜 못 읽었는지 나중에 보려고). 아니면 ""
  */
 public record StageUsageDto(String stage, String model, String effort, long inputTokens, long outputTokens, long seconds, String outputLimit,
-        String via, long waitedMs, String directReason, long cachedInputTokens, long cacheWriteTokens, String note) {
+        String via, long waitedMs, String directReason, long cachedInputTokens, long cacheWriteTokens,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY) String note) {
 
     public static final String DIRECT = "DIRECT";
     public static final String BATCH = "BATCH";

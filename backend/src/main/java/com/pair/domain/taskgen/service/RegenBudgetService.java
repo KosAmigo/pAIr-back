@@ -23,6 +23,8 @@ final class RegenBudgetService {
     static final int MAX_RESTARTS = 1;
     /** 설계도 형식 조기 재시작(코드 검사 전)은 일반 재시작과 따로 센다(13차 welfare: 조기 재시작이 예산을 먼저 써 사례 단계 실패에서 멈춤) */
     static final int MAX_EARLY_RESTARTS = 1;
+    /** 설계도가 출력 한도에서 끊겨 이어 만들기: 재시작 예산과 따로 최대 1번 */
+    static final int MAX_BLUEPRINT_RESUMES = 1;
 
     /** 다음 다시 만들기 방법 */
     enum Redo {
@@ -38,7 +40,7 @@ final class RegenBudgetService {
     private final double cap;
     private final double baseCap;
     private final String capMode;
-    private int textRegens, testRegens, restarts, stageRegens, earlyRestarts;
+    private int textRegens, testRegens, restarts, stageRegens, earlyRestarts, blueprintResumes;
     private final List<Map<String, Object>> costEstimates = new ArrayList<>();
     private boolean capStopped;
     private String capDetail = "";
@@ -110,7 +112,7 @@ final class RegenBudgetService {
         return switch (kindOf(stage)) {
             case 0 -> textRegens < MAX_TEXT_REGENS;
             case 1 -> testRegens < MAX_TEST_REGENS;
-            default -> restarts < MAX_RESTARTS;
+            default -> blueprintResumes < MAX_BLUEPRINT_RESUMES; // 설계도가 끊겨 이어 만드는 것은 설계도부터 새로 하는 예산(재시작)을 쓰지 않는다
         };
     }
 
@@ -119,7 +121,7 @@ final class RegenBudgetService {
         switch (kindOf(stage)) {
             case 0 -> textRegens++;
             case 1 -> testRegens++;
-            default -> restarts++;
+            default -> blueprintResumes++;
         }
     }
 
@@ -257,6 +259,7 @@ final class RegenBudgetService {
         budget.put("stageRegens", stageRegens);
         budget.put("restarts", restarts);
         budget.put("maxRestarts", MAX_RESTARTS);
+        if (blueprintResumes > 0) budget.put("blueprintResumes", blueprintResumes);
         if (lifted) budget.put("lifted", true);
         if (!falseAlarms.isEmpty()) budget.put("checkFalseAlarmSuspected", falseAlarms);
         if (sameFailDetail != null) budget.put("sameFailStopped", sameFailDetail);
