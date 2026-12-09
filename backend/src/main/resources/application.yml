@@ -365,7 +365,7 @@ pair:
       model: claude-sonnet-5-5
       effort: medium
       max-tokens: 48000
-      max-retries: 2            # 언어마다 다시 번역하는 최대 횟수. 넘으면 그 언어는 빼고 저장
+      max-retries: 2            # 언어마다 다시 번역하는 최대 횟수. 넘으면 생성 실패, 세 언어가 다 안 되면 아무것도 저장하지 않음
       attempt-usd: 0.15         # 첫 번역 1번의 비용 어림($). 출력 비교형은 시작 코드·정답만 옮겨 한 번에 약 $0.10~0.14 로 줄 것으로 보고 그대로 둔다(첫 어림일 뿐, 다음부터는 앞 번역의 실제 비용). 번역 비용은 과제 비용 상한(cost-caps)에 들어가 번역 전마다 남은 예산을 본다. 모자라면 그 언어 실패(세 언어 필수)
       default-enabled: false
     # 개발 과제 형식: output-mode=true(기본) 면 출력 비교형(cases/*.in → Main 실행 → 출력 비교, pAIr-docs 설계/출력_비교형_개발_과제.md).
