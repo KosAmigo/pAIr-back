@@ -79,7 +79,7 @@ public class ScoringBatchService {
     public ScoringBatchService(ScoringService scoring, ScoringBatchRepository jobs, ScoringResultRepository records,
                                AttemptRepository attempts, ExamParticipantRepository participants, AttemptStateRepository store, BatchClient batch, ObjectMapper json,
                                PlatformTransactionManager tm,
-                               @Value("${pair.scoring.live-batch.wait-minutes:10}") int waitMinutes) {
+                               @Value("${pair.scoring.live-batch.wait-minutes:30}") int waitMinutes) {
         this.scoring = scoring;
         this.jobs = jobs;
         this.records = records;
