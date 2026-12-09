@@ -102,13 +102,13 @@ class TaskGenQueueApiTest extends ExamIntegrationTest {
     }
 
     @Test
-    @DisplayName("POST /{jobId}/cancel: 대기 작업은 CANCELED, 이미 취소·종료됐으면 409, 없으면 404")
+    @DisplayName("POST /{jobId}/cancel: 대기 작업은 CANCELED, 이미 취소됐으면 그대로 200, 없으면 404")
     void cancel() throws Exception {
         JsonNode r = body(post("/api/admin/task-gen/auto").contentType(MediaType.APPLICATION_JSON).content(TOPICS), 202);
         String first = r.get("jobIds").get(0).asText();
 
         assertThat(body(post("/api/admin/task-gen/" + first + "/cancel"), 200).get("status").asText()).isEqualTo("CANCELED");
-        body(post("/api/admin/task-gen/" + first + "/cancel"), 409);
+        assertThat(body(post("/api/admin/task-gen/" + first + "/cancel"), 200).get("status").asText()).isEqualTo("CANCELED"); // 이미 취소됨: 그대로 200
         body(post("/api/admin/task-gen/none/cancel"), 404);
         assertThat(body(get("/api/admin/task-gen/" + r.get("jobIds").get(1).asText()), 200).get("queuePosition").asInt()).isEqualTo(1);
     }

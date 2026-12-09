@@ -3,6 +3,8 @@ package com.pair.domain.taskgen.service;
 import static com.pair.domain.taskgen.service.BatchTestKit.EMPTY_REVIEW;
 import static com.pair.domain.taskgen.service.BatchTestKit.await;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
 import com.pair.domain.taskgen.dto.ReviewResultDto;
 import com.pair.domain.taskgen.entity.TaskGenCall;
@@ -29,11 +31,63 @@ class BatchCallServiceTest {
     private final Calls calls = new Calls();
     private final AtomicInteger running = new AtomicInteger(1);
     private BatchCallService svc;
+    private com.pair.domain.taskgen.repository.TaskGenJobRepository jobs;
     private final java.util.concurrent.ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
 
     @BeforeEach
     void setUp() {
-        svc = new BatchCallService(batch, calls.repo, BatchTestKit.jobsRunning(running), TaskGenBatchProperties.defaults(), clock, "test");
+        jobs = BatchTestKit.jobsRunning(running);
+        svc = new BatchCallService(batch, calls.repo, jobs, TaskGenBatchProperties.defaults(), clock, "test");
+    }
+
+    @Test
+    @DisplayName("취소: 보내기 전 대기 중인 요청은 바로 풀리고, 보내지 않는다")
+    void canceledWhileQueuedIsReleased() {
+        running.set(2);
+        var f = submit("job-1", "gpt-6.1-sol", false, "a");
+        await(() -> svc.queuedCount() == 1);
+        when(jobs.findCanceledIds(any())).thenReturn(java.util.List.of("job-1"));
+        svc.tick();
+        assertThat(f.join().fallback()).isEqualTo(BatchCallService.CANCELED);
+        assertThat(batch.created).isEmpty();
+        assertThat(svc.queuedCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("취소: 배치를 보낸 뒤 기다리는 요청은 풀리고, 그 배치에 남은 요청이 없으면 공급사 배치를 취소한다. 다른 작업 요청이 남은 배치는 취소하지 않는다")
+    void canceledWhileSentCancelsProviderBatchOnlyWhenEmpty() {
+        running.set(1);
+        var a = submit("job-1", "gpt-6.1-sol", false, "a");
+        var b = submit("job-2", "gpt-6.1-sol", false, "b");
+        await(() -> svc.queuedCount() == 2);
+        svc.tick();
+        assertThat(batch.created).hasSize(1);
+
+        when(jobs.findCanceledIds(any())).thenReturn(java.util.List.of("job-1"));
+        svc.tick();
+        assertThat(a.join().fallback()).isEqualTo(BatchCallService.CANCELED);
+        assertThat(b.isDone()).isFalse();
+        assertThat(batch.cancelled).isEmpty();
+
+        when(jobs.findCanceledIds(any())).thenReturn(java.util.List.of("job-1", "job-2"));
+        svc.tick();
+        assertThat(b.join().fallback()).isEqualTo(BatchCallService.CANCELED);
+        assertThat(batch.cancelled).containsExactly("batch-1");
+        assertThat(svc.sentBatchCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("취소: 공급사 배치 취소가 실패해도 기다림은 끝나고 창구는 정리된다")
+    void providerCancelFailureStillReleases() {
+        running.set(1);
+        var f = submit("job-1", "gpt-6.1-sol", false, "a");
+        await(() -> svc.queuedCount() == 1);
+        svc.tick();
+        batch.failCancel = true;
+        when(jobs.findCanceledIds(any())).thenReturn(java.util.List.of("job-1"));
+        svc.tick();
+        assertThat(f.join().fallback()).isEqualTo(BatchCallService.CANCELED);
+        assertThat(svc.sentBatchCount()).isZero();
     }
 
     private CompletableFuture<BatchCallService.Reply> submit(String job, String model, boolean review, String user) {

@@ -55,6 +55,7 @@ final class StageCallService {
         String hash = null;
         int nth = 0;
         String cacheKey = cacheKey(stage);
+        if (saved != null) saved.throwIfCanceled(); // 단계 사이와 재시도 직전: 취소됐으면 다음 AI 호출을 보내지 않는다
         if (saved != null) {
             hash = JobCallService.hash(cfg.model(), cfg.effort(), cfg.maxTokens(), system, user, type.getName());
             nth = saved.nextNth(hash);
@@ -90,6 +91,7 @@ final class StageCallService {
                     saved.save(hash, nth, stage.name(), label, cfg.model(), value, reply.inputTokens(), reply.outputTokens(), reply.cachedInputTokens(), reply.cacheWriteTokens(), StageUsageDto.BATCH, reply.waitedMs());
                     return value;
                 }
+                if (BatchCallService.CANCELED.equals(reply.fallback())) throw new com.pair.domain.taskgen.exception.JobCanceledException(saved.jobId());
                 directReason = reply.fallback();
                 waitedMs = reply.waitedMs();
                 if (reply.inputTokens() + reply.outputTokens() > 0) { // 끊기거나 못 읽은 배치 호출도 돈이 들었다

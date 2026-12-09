@@ -26,6 +26,12 @@ public interface TaskGenCallRepository extends JpaRepository<TaskGenCall, String
     @Query("update TaskGenCall c set c.providerBatchId = :batchId where c.id in :ids and c.status = 'PENDING'")
     void attachBatch(@Param("ids") Collection<String> ids, @Param("batchId") String batchId);
 
+    /** 취소한 작업의 결과 대기 기록을 지운다(다시 시도할 때 취소된 배치에 다시 붙지 않게) */
+    @Transactional
+    @Modifying
+    @Query("delete from TaskGenCall c where c.jobId = :jobId and c.status = 'PENDING'")
+    void deletePending(@Param("jobId") String jobId);
+
     /** 관리자 통계: 과제 생성 모델 호출 합계 */
     interface TokenSum {
         long getCalls();

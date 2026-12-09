@@ -45,6 +45,9 @@ public class BatchCallService {
     /** 바로 호출로 바꾸는 이유(report 의 directReason) */
     public static final String WAIT = "wait", DEADLINE = "deadline", LENGTH = "length", FAILED = "failed";
 
+    /** 작업이 취소돼 기다림을 끝낸다는 답(바로 호출로 바꾸지 않고 작업을 멈춘다) */
+    public static final String CANCELED = "canceled";
+
     /** 맡길 호출 하나. review: 관문·점검 단계(대기 상한이 짧다) */
     public record Request(String jobId, String stage, String label, String hash, int nth, String model, String system, String user,
             Class<?> type, int maxTokens, String effort, boolean review, String cacheKey) {
@@ -206,7 +209,28 @@ public class BatchCallService {
         }
     }
 
+    /** 취소된 작업이 맡긴 요청을 풀어 준다. 그 배치에 남은 요청이 없으면 아래 반복에서 공급사 배치도 취소한다 */
+    private void releaseCanceled(Instant now) {
+        Set<String> ids = new HashSet<>();
+        queue.stream().filter(e -> !e.finished).forEach(e -> ids.add(e.req.jobId()));
+        sent.values().forEach(s -> s.entries.stream().filter(e -> !e.finished).forEach(e -> ids.add(e.req.jobId())));
+        if (ids.isEmpty()) return;
+        Set<String> canceled;
+        try {
+            canceled = new HashSet<>(jobs.findCanceledIds(ids));
+        } catch (RuntimeException ex) {
+            log.warn("취소된 작업을 확인하지 못했습니다(다음에 다시): {}", ex.getMessage());
+            return;
+        }
+        if (canceled.isEmpty()) return;
+        for (Entry e : queue) {
+            if (!e.finished && canceled.contains(e.req.jobId())) complete(e, null, CANCELED, now);
+        }
+        sent.values().forEach(s -> s.entries.stream().filter(e -> !e.finished && canceled.contains(e.req.jobId())).forEach(e -> complete(e, null, CANCELED, now)));
+    }
+
     private void expire(Instant now) {
+        releaseCanceled(now);
         for (Entry e : queue) {
             if (e.finished || !now.isBefore(e.enqueuedAt.plus(e.limit))) {
                 queue.remove(e);
