@@ -40,7 +40,6 @@ public class TaskCatalogService {
     private final TaskRatingRepository ratings;
     private final TaskStarService taskStars;
     private final RatingService ratingService;
-    private final RankingService rankings;
     private final ObjectMapper json;
 
     @Transactional(readOnly = true)
@@ -121,14 +120,14 @@ public class TaskCatalogService {
         }).toList();
     }
 
-    /** 첫 응시가 충분한 과제만 과제 MMR(없으면 기본값)을 한 번에 티어로 바꾼다. 기준선 계산은 목록 전체에서 한 번 */
+    /** 첫 응시가 충분한 과제만 골라 과제 MMR 로 서로 줄 세워 티어를 정한다(과제끼리의 상대 난이도) */
     private Map<Long, String> tiers(List<Task> list, Map<Long, TaskRating> stats) {
         int min = ratingService.taskTierMinRated();
         List<Task> rated = list.stream().filter(t -> stats.containsKey(t.getId()) && stats.get(t.getId()).getScoredCount() >= min).toList();
         if (rated.isEmpty()) return Map.of();
-        List<String> names = rankings.tiersFor(rated.stream().map(t -> stats.get(t.getId()).getRating()).toList());
+        List<String> names = RankingService.tiersAmong(rated.stream().map(t -> stats.get(t.getId()).getRating()).toList());
         Map<Long, String> out = new java.util.HashMap<>();
-        for (int i = 0; i < rated.size(); i++) if (names.get(i) != null) out.put(rated.get(i).getId(), names.get(i));
+        for (int i = 0; i < rated.size(); i++) out.put(rated.get(i).getId(), names.get(i));
         return out;
     }
 
