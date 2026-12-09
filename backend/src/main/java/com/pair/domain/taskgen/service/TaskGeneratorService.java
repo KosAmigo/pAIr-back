@@ -538,7 +538,7 @@ public abstract class TaskGeneratorService<D> {
      * agent(에이전트 결과를 쓴다. 실패나 예산 초과는 경고 하나)
      */
     private List<Violation> consistencyWarnings(TaskReviewService reviewer, TaskGenRequest form, BlueprintDto bp, D draft, Map<String, Object> warnLog) {
-        String mode = consistencyAgent == null ? TaskReviewProperties.CLASSIC : consistencyAgent.mode();
+        String mode = consistencyAgent == null ? TaskReviewProperties.CLASSIC : consistencyAgent.mode(devTrack());
         com.pair.domain.agent.dto.ReviewMaterialDto material = TaskReviewProperties.CLASSIC.equals(mode) ? null : reviewMaterial(bp, draft);
         if (material == null) mode = TaskReviewProperties.CLASSIC;
         List<Violation> classic = List.of();

@@ -84,12 +84,15 @@ class GateEvalLiveTest {
         int parallel = Integer.parseInt(env("PAIR_TASKGEN_PARALLEL", "4"));
         Files.createDirectories(OUT);
 
+        int violationLimit = Integer.parseInt(env("PAIR_EVAL_VIOLATIONS", "99"));
+        int cleanLimit = Integer.parseInt(env("PAIR_EVAL_CLEAN", "99"));
         List<Item> items = new ArrayList<>();
-        int planted = 0;
+        int planted = 0, violations = 0, cleans = 0;
         for (var t : GateEvalSupport.loadGold(goldDir.resolve("gold-final.json"))) {
             if (!t.track().equals(track)) continue;
             boolean violation = t.violations().stream().anyMatch(v -> v.gate().equals("CONSISTENCY"));
             if (!violation && !t.kind().equals("clean")) continue;
+            if (violation ? violations++ >= violationLimit : cleans++ >= cleanLimit) continue; // 비용 상한에 맞춰 과제 수를 줄인다
             var loaded = GateEvalSupport.loadTask(t.path());
             String id = t.path().getParent().getFileName() + "/" + t.path().getFileName();
             items.add(new Item(id, violation ? "violation" : "clean", t, loaded, null));

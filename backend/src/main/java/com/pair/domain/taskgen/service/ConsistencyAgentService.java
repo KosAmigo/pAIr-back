@@ -42,8 +42,8 @@ public class ConsistencyAgentService {
     private final TaskGenProperties props;
     private final TaskReviewProperties review;
 
-    public String mode() {
-        return review.consistencyMode();
+    public String mode(boolean dev) {
+        return review.consistencyMode(dev);
     }
 
     public Result run(boolean dev, BlueprintDto bp, ReviewMaterialDto material) {
