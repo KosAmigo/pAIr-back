@@ -384,6 +384,15 @@ final class FillerService {
         return out;
     }
 
+    /** 설계도에 있는데 만들어지지 않은(빈 응답으로 버려진) 관련 적은 파일. 다시 쓸 때 걸린 문서와 함께 꼭 다시 부른다 */
+    static Set<String> missingPaths(FillerDto filler, BlueprintDto bp) {
+        Set<String> have = new LinkedHashSet<>();
+        nz(filler == null ? null : filler.files()).forEach(x -> have.add(x.path()));
+        Set<String> out = new LinkedHashSet<>();
+        nz(bp.fillers()).forEach(f -> { if (!have.contains(f.path())) out.add(f.path()); });
+        return out;
+    }
+
     /** 다시 쓴 파일(fresh)로 바꾸고 나머지는 이전(before) 것을 그대로 둔다. 순서는 설계도 순서 */
     static FillerDto replaced(FillerDto before, FillerDto fresh, BlueprintDto bp) {
         Map<String, DevDraftDto.FileDraft> byPath = new LinkedHashMap<>();

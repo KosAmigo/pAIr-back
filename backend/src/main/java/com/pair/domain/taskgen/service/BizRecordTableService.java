@@ -42,6 +42,25 @@ final class BizRecordTableService {
         return at < 0 ? page : page.substring(0, at);
     }
 
+    /**
+     * 기록 표를 뺀 쪽 글들(문체, 나열, 군더더기, 표 줄 수, 쪽 모양 검사용). 코드가 붙인 표는 모델이 쓴 글이 아니므로 이 검사들이 세지 않는다.
+     * 숫자 밀도 지표만 이 표를 세어 필요한 문서와 관련 적은 문서에 같은 틀의 숫자를 준다
+     */
+    static List<String> strippedPages(List<String> pages) {
+        List<String> in = nz(pages);
+        if (!contains(in)) return in;
+        List<String> out = new ArrayList<>();
+        for (String p : in) out.add(p == null || !p.contains(MARK) ? p : stripped(p).stripTrailing());
+        return out;
+    }
+
+    /** 문서마다 기록 표를 뺀 문서들(표가 없으면 그대로) */
+    static List<com.pair.domain.taskgen.dto.BizDraftDto.DocDraft> strippedDocs(List<com.pair.domain.taskgen.dto.BizDraftDto.DocDraft> docs) {
+        List<com.pair.domain.taskgen.dto.BizDraftDto.DocDraft> out = new ArrayList<>();
+        for (var d : nz(docs)) out.add(d == null ? null : new com.pair.domain.taskgen.dto.BizDraftDto.DocDraft(d.path(), strippedPages(d.pages())));
+        return out;
+    }
+
     static boolean contains(List<String> pages) {
         return nz(pages).stream().anyMatch(p -> p != null && p.contains(MARK));
     }

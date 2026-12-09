@@ -257,7 +257,8 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 }
             }
             // 다시 쓸 때는 걸린 문서만 쓰고 나머지는 이전 것을 그대로 둔다(걸린 문서를 못 찾으면 전부)
-            Set<String> only = filler == null || failed.isEmpty() ? Set.of() : FillerService.flaggedPaths(filler, failed);
+            Set<String> only = filler == null || failed.isEmpty() ? Set.of() : new java.util.LinkedHashSet<>(FillerService.flaggedPaths(filler, failed));
+            if (filler != null && !failed.isEmpty()) only.addAll(FillerService.missingPaths(filler, bp)); // 빈 응답으로 빠진 파일은 걸린 문서와 상관없이 다시 만든다
             return writeFillers(chars, feedback, only);
         }
 
@@ -557,7 +558,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             List<String> bad = new ArrayList<>(), samples = new ArrayList<>();
             for (var d : writing.documents()) {
                 if (!bp.neededFiles().contains(d.path())) continue;
-                String text = d.pages().stream().map(PdfMarkdownService::plainKeepTables).collect(java.util.stream.Collectors.joining("\n"));
+                String text = BizRecordTableService.strippedPages(d.pages()).stream().map(PdfMarkdownService::plainKeepTables).collect(java.util.stream.Collectors.joining("\n"));
                 List<String> facts = factsAt(d.path());
                 List<String> hits = TaskWritingService.neededListHits(text, s -> BizSentenceFixService.isFact(s, facts));
                 if (hits.isEmpty()) continue;
@@ -653,7 +654,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
 
         private String documentText() {
             StringBuilder docText = new StringBuilder();
-            writing.documents().forEach(d -> d.pages().forEach(p -> docText.append(PdfMarkdownService.plain(p)).append('\n')));
+            writing.documents().forEach(d -> BizRecordTableService.strippedPages(d.pages()).forEach(p -> docText.append(PdfMarkdownService.plain(p)).append('\n')));
             return docText.toString();
         }
 
@@ -674,7 +675,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             String docText = documentText();
             out.add(TaskWritingService.metaCheck(docText));
             out.add(TaskWritingService.fillerCheck(docText));
-            out.add(styleWarning(TaskWritingService.circularCheck(writing.documents().stream().map(doc -> doc.pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList())));
+            out.add(styleWarning(TaskWritingService.circularCheck(writing.documents().stream().map(doc -> BizRecordTableService.strippedPages(doc.pages()).stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList())));
             out.add(styleWarning(neededListCheck()));
             out.add(BizNumbersService.documentsCheck(bp, writing.documents()));
             // 5차 검토: 처음엔 경고로만 낸다(믿을 만하면 실패로 올린다)
@@ -708,7 +709,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             String docText = documentText();
             if (filler != null) {
                 List<String> fillerTexts = FillerService.bizDocs(filler, bp).stream()
-                        .map(doc -> doc.pages().stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList();
+                        .map(doc -> BizRecordTableService.strippedPages(doc.pages()).stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList();
                 var fillerDocs = FillerService.bizDocs(filler, bp);
                 if (!fillerDocs.isEmpty()) out.add(forFiller(BizCheckService.shapeCheck(fillerDocs, p -> FillerService.kindOf(bp, p))));
                 if (!fillerTexts.isEmpty()) {
