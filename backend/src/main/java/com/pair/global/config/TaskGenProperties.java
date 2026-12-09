@@ -96,6 +96,11 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
 
     /** 이 과제의 비용 상한: costCaps 의 dev 또는 biz-20·biz-40·biz-60(30분 이하 20, 50분 이하 40, 그 위 60). 키가 없으면 costCap */
     public double costCap(boolean dev, int minutes) {
+        if (dev && minutes > 50) {
+            // 개발 60분은 설계도 출력이 커서 dev 상한으로는 다시 만들 여유가 없다. dev-60 키가 있으면 그것을 쓰고 없으면 dev
+            Double v60 = costCaps == null ? null : costCaps.get("dev-60");
+            if (v60 != null && v60 > 0) return v60;
+        }
         String key = dev ? "dev" : "biz-" + (minutes <= 30 ? 20 : minutes <= 50 ? 40 : 60);
         Double v = costCaps == null ? null : costCaps.get(key);
         return v == null || v <= 0 ? costCap : v;
@@ -262,7 +267,7 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
         Track b = s.biz() == null ? new Track(null, null, null, null, null, null, null, null, null) : s.biz();
         // DEV: Sonnet 이 만들고(필러는 Haiku) OpenAI 가 검사(sol 은 6.1 관문 평가에서 오탐이 적었음, 6.2 기준선은 과제_검수_에이전트.md, 답 노출 2차와 필러 검사는 terra). BIZ: sol 이 만들고 Sonnet 과 terra 가 검사(필러는 Haiku, 그 검사는 terra)
         stages = new Stages(
-                new Track(orEmpty(d.blueprint()).filled(sonnet, "medium", 24000), orEmpty(d.writing()).filled(sonnet, "medium", 16000),
+                new Track(orEmpty(d.blueprint()).filled(sonnet, "medium", 48000), orEmpty(d.writing()).filled(sonnet, "medium", 16000),
                         orEmpty(d.code()).filled(sonnet, "medium", 24000), orEmpty(d.questions()).filled(sonnet, "medium", 8000),
                         orEmpty(d.answer()).filled(sonnet, "medium", 32000), orEmpty(d.review()).filled(sol, "medium", 16000),
                         orEmpty(d.review2()).filled(terra, "medium", 16000),

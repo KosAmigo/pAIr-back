@@ -29,6 +29,10 @@ class TaskGenPropertiesYmlTest {
         var caps = java.util.Map.of("dev", 0.8, "biz-20", 0.6, "biz-40", 0.8, "biz-60", 1.0, "translate", 0.5);
         var p = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.5, null, null, caps);
         assertThat(p.maxJobCost(true, 60, false)).isCloseTo(1.3, org.assertj.core.data.Offset.offset(1e-9));
+        var withDev60 = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.5, null, null,
+                java.util.Map.of("dev", 0.8, "dev-60", 1.1, "translate", 0.5));
+        assertThat(withDev60.costCap(true, 60)).isEqualTo(1.1);
+        assertThat(withDev60.costCap(true, 40)).isEqualTo(0.8);
         assertThat(p.maxJobCost(true, 20, true)).isEqualTo(0.8 * 2 + 0.5);
         assertThat(p.maxJobCost(false, 20, false)).isEqualTo(0.6);
         assertThat(p.maxJobCost(false, 40, false)).isEqualTo(0.8);
@@ -55,10 +59,12 @@ class TaskGenPropertiesYmlTest {
         }
         assertThat(p.stage(true, "REVIEW").maxTokens()).isEqualTo(16000);
         assertThat(p.stage(false, "QUESTIONS").maxTokens()).isEqualTo(8000);
-        assertThat(p.stage(true, "BLUEPRINT").maxTokens()).isEqualTo(24000);
+        assertThat(p.stage(true, "BLUEPRINT").maxTokens()).isEqualTo(48000);
+        assertThat(p.stage(false, "BLUEPRINT").maxTokens()).isEqualTo(24000);
         assertThat(p.stage(true, "ANSWER").maxTokens()).isEqualTo(32000);
         assertThat(p.costCap()).isEqualTo(0.6);
         assertThat(p.costCap(true, 40)).isEqualTo(0.8);
+        assertThat(p.costCap(true, 60)).isEqualTo(1.0);
         assertThat(p.costCap(false, 20)).isEqualTo(0.6);
         assertThat(p.costCap(false, 40)).isEqualTo(0.8);
         assertThat(p.costCap(false, 60)).isEqualTo(1.0);
