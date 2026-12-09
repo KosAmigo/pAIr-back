@@ -86,16 +86,13 @@ public class RankingService {
         return tierOf(mmr, cutoffs(season, rows, placement, false), population);
     }
 
-    /** tierFor 를 여러 MMR 에 한 번의 기준선 계산으로 적용한다(같은 순서, 기준선이 없으면 모두 null) */
-    @Transactional
-    public List<String> tiersFor(List<Double> mmrs) {
-        if (mmrs.isEmpty()) return List.of();
-        int season = ratings.currentSeason();
-        int placement = ratings.placementCount();
-        List<Row> rows = rows(season);
-        int population = (int) rows.stream().filter(r -> inPopulation(r, placement)).count();
-        Map<Tier, Double> cut = cutoffs(season, rows, placement, false);
-        return mmrs.stream().map(m -> tierOf(m, cut, population)).toList();
+    /**
+     * 과제끼리의 상대 난이도 티어: 주어진 과제 MMR 을 서로 줄 세워 사용자 티어와 같은 상위 비율표로 나눈다(같은 순서로 돌려준다).
+     * 사용자 MMR 기준선과 무관하다. 과제 MMR 은 평균 점수가 50점보다 높으면 응시자 평균보다 낮게 나와, 사용자 기준선에 대면 전부 브론즈가 된다.
+     */
+    public static List<String> tiersAmong(List<Double> taskRatings) {
+        Map<Tier, Double> cut = computeCutoffs(taskRatings.stream().sorted(Comparator.reverseOrder()).toList());
+        return taskRatings.stream().map(r -> tierOf(r, cut, taskRatings.size())).toList();
     }
 
     /** 관리자 다시 계산 뒤처럼 MMR 이 크게 바뀌었을 때: 경계값을 지금 바로 다시 계산한다 */
