@@ -80,24 +80,27 @@ final class TaskWritingService {
         return sb.toString();
     }
 
-    /** BIZ 작성 ② 문서 하나의 입력: 이 문서 경로·역할, 다른 자료 이름, CSV 표, 이 문서 자리의 사실만. mark 는 문서 호출 표시(가짜 AI 가 가른다) */
+    /**
+     * BIZ 작성 ② 문서 하나의 입력: 작업 안의 모든 문서 호출이 같은 앞부분(상황, 자료 이름 전체, CSV 표)을 먼저 두고(프롬프트 캐시가 맞도록),
+     * 문서마다 다른 이 문서 경로·역할, 종류 안내, 분량, 이 문서 자리의 사실을 뒤에 둔다. mark 는 문서 호출 표시(가짜 AI 가 가른다)
+     */
     @SuppressWarnings("SameParameterValue")
     static String bizDocInput(BlueprintDto b, BlueprintDto.Doc doc, int minutes, String feedback, String mark) {
         StringBuilder sb = new StringBuilder(mark).append("\n제한 시간: ").append(minutes).append("분\n상황: ").append(b.scenario()).append('\n');
+        List<String> names = new ArrayList<>();
+        b.docs().forEach(d -> names.add(d.path()));
+        b.tables().forEach(t -> names.add(t.path()));
+        sb.append("이 과제의 자료 전체(내용을 지어내지 않는다, 아래 \"이 문서\"도 들어 있다):\n").append(lines(names));
+        for (var t : b.tables()) {
+            sb.append("CSV ").append(t.path()).append(":\n").append(String.join(",", t.columns())).append('\n');
+            t.rows().forEach(r -> sb.append(String.join(",", r)).append('\n'));
+        }
         sb.append("이 문서: ").append(doc.path()).append(" (").append(doc.role()).append(")\n");
         String kind = DocKindService.assign(b.docs()).get(doc.path());
         sb.append(DocKindService.promptFor(kind, DocKindService.cast(b), doc.path()));
         Integer target = BizLengthService.plan(b, minutes).docs().get(doc.path());
         if (target != null) sb.append(lengthLine(target, kind));
         sb.append(BizSentenceFixService.factOpeningsLine(b, doc.path()));
-        List<String> others = new ArrayList<>();
-        b.docs().stream().filter(d -> !d.path().equals(doc.path())).forEach(d -> others.add(d.path()));
-        b.tables().forEach(t -> others.add(t.path()));
-        if (!others.isEmpty()) sb.append("함께 있는 다른 자료(내용을 지어내지 않는다):\n").append(lines(others));
-        for (var t : b.tables()) {
-            sb.append("CSV ").append(t.path()).append(":\n").append(String.join(",", t.columns())).append('\n');
-            t.rows().forEach(r -> sb.append(String.join(",", r)).append('\n'));
-        }
         appendFacts(sb, b, doc.path());
         if (feedback != null && !feedback.isBlank()) sb.append('\n').append(feedback);
         return sb.toString();

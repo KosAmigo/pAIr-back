@@ -151,13 +151,19 @@ final class StageCallService {
     }
 
     /**
-     * OpenAI prompt_cache_key. 설계도는 모든 작업이 같은 시스템 앞부분을 쓰므로 직군별로 하나, 나머지는 같은 작업의 호출끼리 같은 서버로 가도록 작업마다 하나.
+     * OpenAI prompt_cache_key. 설계도는 모든 작업이 같은 시스템 앞부분을 쓰므로 직군별로 하나. BIZ 의 작성·문항·정답도 시스템 앞부분(작성은 약 4.3k 토큰)이
+     * 입력의 대부분이라 단계별로 하나씩 나눠 쓴다(작업마다 키를 달면 다음 작업의 첫 호출이 못 맞춘다). 나머지는 같은 작업의 호출끼리 같은 서버로 가도록 작업마다 하나.
      * 작업 정보가 없으면(저장 안 하는 호출) 키를 달지 않는다
      */
-    private String cacheKey(TaskPipelineService.Stage stage) {
+    String cacheKey(TaskPipelineService.Stage stage) {
         if (stage == TaskPipelineService.Stage.BLUEPRINT) return dev ? "bp-dev" : "bp-biz";
+        if (!dev && BIZ_SHARED_KEY_STAGES.contains(stage)) return "biz-" + stage.name().toLowerCase(java.util.Locale.ROOT);
         return saved == null ? null : saved.jobId();
     }
+
+    /** 시스템 앞부분이 모든 작업에서 같아 키를 나눠 쓰는 BIZ 단계 */
+    private static final java.util.Set<TaskPipelineService.Stage> BIZ_SHARED_KEY_STAGES = java.util.EnumSet.of(TaskPipelineService.Stage.WRITING,
+            TaskPipelineService.Stage.QUESTIONS, TaskPipelineService.Stage.ANSWER);
 
     static double cost(TaskGenProperties props, List<StageUsageDto> usage) {
         return usage.stream().mapToDouble(u -> cost(props, u)).sum();

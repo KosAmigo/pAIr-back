@@ -67,6 +67,20 @@ class TaskPromptExampleTest {
     }
 
     @Test
+    @DisplayName("BIZ 문서 입력은 상황, 자료 이름 전체, CSV 까지가 문서마다 같아(캐시), 그 문서 경로는 그 뒤에 온다")
+    void bizDocInputsShareSameLeadingPart() throws Exception {
+        BlueprintDto biz = parse(TaskPromptService.BIZ_EXAMPLE, true);
+        assertThat(biz.docs().size()).isGreaterThanOrEqualTo(2);
+        String a = TaskWritingService.bizDocInput(biz, biz.docs().get(0), 40, "", BizPipelineService.DOC_CALL_MARK);
+        String b = TaskWritingService.bizDocInput(biz, biz.docs().get(1), 40, "", BizPipelineService.DOC_CALL_MARK);
+        int head = a.indexOf("이 문서: ");
+        assertThat(head).isGreaterThan(a.indexOf("CSV "));
+        assertThat(b.indexOf("이 문서: ")).isEqualTo(head);
+        assertThat(b.substring(0, head)).isEqualTo(a.substring(0, head));
+        assertThat(a.substring(head)).isNotEqualTo(b.substring(head));
+    }
+
+    @Test
     @DisplayName("점검 #12·13: 설계도 프롬프트의 좋은 예는 형식 검사와 E6·M6 목록 검사를 모두 통과한다(DEV 20분, BIZ 40분)")
     void examplesPassTheBlueprintChecks() throws Exception {
         BlueprintDto dev = parse(TaskPromptService.DEV_EXAMPLE, false);
