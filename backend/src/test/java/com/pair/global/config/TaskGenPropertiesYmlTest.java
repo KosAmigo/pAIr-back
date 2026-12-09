@@ -40,7 +40,7 @@ class TaskGenPropertiesYmlTest {
     @DisplayName("직군마다 단계 모델: DEV 는 Sonnet 이 생성(필러 Haiku), 관문 sol·답 노출 2차와 필러 검사 terra. BIZ 는 sol 이 생성, 관문 Sonnet·2차 terra. 결함을 모르는 글 단계(작성·문항 글)는 low, 나머지는 medium. BIZ 직접 풀이는 Sonnet")
     void stagesAndSolverFromYml() throws Exception {
         TaskGenProperties p = load();
-        String sonnet = "claude-sonnet-5-5", sol = "gpt-6.1-sol", terra = "gpt-6.1-terra";
+        String sonnet = "claude-sonnet-5-5", sol = "gpt-6.2-sol", terra = "gpt-6.1-terra";
         Object[][] dev = {{"BLUEPRINT", sonnet}, {"WRITING", sonnet}, {"CODE", sonnet}, {"ANSWER", sonnet}, {"REVIEW", sol}, {"REVIEW2", terra},
                 {"FILLER", "claude-haiku-5-5"}, {"FILLER_REVIEW", terra}};
         Object[][] biz = {{"BLUEPRINT", sol}, {"WRITING", sol}, {"QUESTIONS", sol}, {"ANSWER", sol}, {"REVIEW", sonnet}, {"REVIEW2", terra},
@@ -63,7 +63,7 @@ class TaskGenPropertiesYmlTest {
         assertThat(p.costCap(false, 40)).isEqualTo(0.8);
         assertThat(p.costCap(false, 60)).isEqualTo(1.0);
         assertThat(p.translationAllowance()).isEqualTo(0.6);
-        assertThat(p.cost("gpt-6.1-sol", 1_000_000, 1_000_000)).isEqualTo(12.0);
+        assertThat(p.cost("gpt-6.2-sol", 1_000_000, 1_000_000)).isEqualTo(12.0);
         assertThat(p.solverModel()).isEqualTo(sonnet);
         assertThat(p.solverEffort()).isEqualTo("medium");
         assertThat(p.staged()).isTrue();

@@ -41,19 +41,19 @@ class ModelClientOutputLimitTest {
     @DisplayName("medium 이 끊기면 low 로 한 번 더 부르고, 토큰은 두 호출의 합이며 낮췄다고 표시한다")
     void lowersEffortOnce() {
         var b = new Cutting(Set.of("medium"));
-        var r = new ModelClient(PROPS, b, b).json("gpt-6.1-sol", "s", "u", String.class, 16000, "medium");
+        var r = new ModelClient(PROPS, b, b).json("gpt-6.2-sol", "s", "u", String.class, 16000, "medium");
         assertThat(b.efforts).containsExactly("medium", "low");
         assertThat(r.effortLowered()).isTrue();
         assertThat(r.inputTokens()).isEqualTo(107);
         assertThat(r.outputTokens()).isEqualTo(16009);
-        assertThat(new ModelClient(PROPS, b, b).generate("gpt-6.1-sol", "s", "u", String.class, 16000, "medium").effortLowered()).isTrue();
+        assertThat(new ModelClient(PROPS, b, b).generate("gpt-6.2-sol", "s", "u", String.class, 16000, "medium").effortLowered()).isTrue();
     }
 
     @Test
     @DisplayName("낮춰도 끊기면 두 호출의 토큰을 담은 OutputLimitException, low 는 더 낮추지 않는다, 다른 오류는 다시 부르지 않는다")
     void givesUpAfterOneRetry() {
         var b = new Cutting(Set.of("medium", "low"));
-        assertThatThrownBy(() -> new ModelClient(PROPS, b, b).json("gpt-6.1-sol", "s", "u", String.class, 16000, "medium"))
+        assertThatThrownBy(() -> new ModelClient(PROPS, b, b).json("gpt-6.2-sol", "s", "u", String.class, 16000, "medium"))
                 .isInstanceOfSatisfying(OutputLimitException.class, e -> {
                     assertThat(e.effortLowered()).isTrue();
                     assertThat(e.outputTokens()).isEqualTo(32000);

@@ -55,7 +55,7 @@ class ConsistencyAgentServiceTest {
         when(steps.save(any())).thenAnswer(i -> i.getArgument(0));
         AgentRunnerService runner = new AgentRunnerService(new AgentDefinitionService(JSON), List.of(), model, new AgentSchemaService(), runs, steps, JSON);
         TaskGenProperties.Track biz = new TaskGenProperties.Track(null, null, null, null, null, new TaskGenProperties.Stage("claude-sonnet-5-5", "medium", 16000), null);
-        TaskGenProperties.Track dev = new TaskGenProperties.Track(null, null, null, null, null, new TaskGenProperties.Stage("gpt-6.1-sol", "medium", 16000), null);
+        TaskGenProperties.Track dev = new TaskGenProperties.Track(null, null, null, null, null, new TaskGenProperties.Stage("gpt-6.2-sol", "medium", 16000), null);
         TaskGenProperties props = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, new TaskGenProperties.Stages(dev, biz),
                 null, null, null, null, null, null, 0);
         service = new ConsistencyAgentService(runner, new AgentDefinitionService(JSON), props, new TaskReviewProperties(new TaskReviewProperties.Consistency("agent", "shadow")));
@@ -150,18 +150,18 @@ class ConsistencyAgentServiceTest {
     void followsReviewStage() {
         script.add(tool("c1", "submit_verdict", "{\"violations\":[]}"));
         var r = service.run(true, null, material());
-        assertThat(r.model()).isEqualTo("gpt-6.1-sol");
+        assertThat(r.model()).isEqualTo("gpt-6.2-sol");
         assertThat(r.effort()).isEqualTo("medium");
-        verify(model).step(eq("gpt-6.1-sol"), any(), any(), any(), eq(16000), eq("medium"));
+        verify(model).step(eq("gpt-6.2-sol"), any(), any(), any(), eq(16000), eq("medium"));
     }
 
     @Test
     @DisplayName("에이전트 모델을 따로 지정하면 그 모델을 쓰고, 비어 있으면 review 단계 모델")
     void agentModelOverride() {
         var props = new TaskReviewProperties(null, new TaskReviewProperties.AgentModel(" claude-sonnet-5-5 ", " "));
-        assertThat(props.agentModelOr(true, "gpt-6.1-sol")).isEqualTo("claude-sonnet-5-5");
+        assertThat(props.agentModelOr(true, "gpt-6.2-sol")).isEqualTo("claude-sonnet-5-5");
         assertThat(props.agentModelOr(false, "claude-sonnet-5-5-biz")).isEqualTo("claude-sonnet-5-5-biz");
-        assertThat(new TaskReviewProperties(null).agentModelOr(true, "gpt-6.1-sol")).isEqualTo("gpt-6.1-sol");
+        assertThat(new TaskReviewProperties(null).agentModelOr(true, "gpt-6.2-sol")).isEqualTo("gpt-6.2-sol");
     }
 
     @Test

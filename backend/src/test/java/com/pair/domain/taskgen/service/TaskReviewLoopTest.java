@@ -227,9 +227,9 @@ class TaskReviewLoopTest {
         var stages = (List<StageUsageDto>) h.report.details().get("stages");
         assertThat(stages).extracting(StageUsageDto::stage).containsExactly("BLUEPRINT", "REVIEW:LEAK", "REVIEW2:LEAK", "REVIEW:BACKING", "REVIEW:ALT", "REVIEW:CONSISTENCY");
         assertThat(stages).filteredOn(u -> u.stage().equals("REVIEW2:LEAK")).extracting(StageUsageDto::model).containsExactly("gpt-6.1-terra");
-        assertThat(stages).filteredOn(u -> u.stage().startsWith("REVIEW:")).extracting(StageUsageDto::model).containsOnly("gpt-6.1-sol");
+        assertThat(stages).filteredOn(u -> u.stage().startsWith("REVIEW:")).extracting(StageUsageDto::model).containsOnly("gpt-6.2-sol");
         assertThat(ai.efforts).containsOnly("medium");
-        assertThat(h.report.model()).isEqualTo("gpt-6.1-terra, gpt-6.1-sol");
+        assertThat(h.report.model()).isEqualTo("gpt-6.1-terra, gpt-6.2-sol");
         assertThat(h.report.checks()).extracting(GenCheckResultDto::name).contains(TaskPipelineService.LEAK_A_GATE, TaskPipelineService.LEAK_B_GATE,
                 TaskPipelineService.BACKING_GATE, TaskPipelineService.ALT_GATE);
         assertThat(gatesReport(h)).containsEntry("passed", true);

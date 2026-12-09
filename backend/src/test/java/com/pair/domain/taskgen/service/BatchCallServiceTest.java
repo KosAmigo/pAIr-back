@@ -44,7 +44,7 @@ class BatchCallServiceTest {
     @DisplayName("취소: 보내기 전 대기 중인 요청은 바로 풀리고, 보내지 않는다")
     void canceledWhileQueuedIsReleased() {
         running.set(2);
-        var f = submit("job-1", "gpt-6.1-sol", false, "a");
+        var f = submit("job-1", "gpt-6.2-sol", false, "a");
         await(() -> svc.queuedCount() == 1);
         when(jobs.findCanceledIds(any())).thenReturn(java.util.List.of("job-1"));
         svc.tick();
@@ -57,8 +57,8 @@ class BatchCallServiceTest {
     @DisplayName("취소: 배치를 보낸 뒤 기다리는 요청은 풀리고, 그 배치에 남은 요청이 없으면 공급사 배치를 취소한다. 다른 작업 요청이 남은 배치는 취소하지 않는다")
     void canceledWhileSentCancelsProviderBatchOnlyWhenEmpty() {
         running.set(1);
-        var a = submit("job-1", "gpt-6.1-sol", false, "a");
-        var b = submit("job-2", "gpt-6.1-sol", false, "b");
+        var a = submit("job-1", "gpt-6.2-sol", false, "a");
+        var b = submit("job-2", "gpt-6.2-sol", false, "b");
         await(() -> svc.queuedCount() == 2);
         svc.tick();
         assertThat(batch.created).hasSize(1);
@@ -80,7 +80,7 @@ class BatchCallServiceTest {
     @DisplayName("취소: 공급사 배치 취소가 실패해도 기다림은 끝나고 창구는 정리된다")
     void providerCancelFailureStillReleases() {
         running.set(1);
-        var f = submit("job-1", "gpt-6.1-sol", false, "a");
+        var f = submit("job-1", "gpt-6.2-sol", false, "a");
         await(() -> svc.queuedCount() == 1);
         svc.tick();
         batch.failCancel = true;
@@ -99,11 +99,11 @@ class BatchCallServiceTest {
     @DisplayName("묶기 (a): 배치로 도는 작업이 모두 창구에서 기다리면 바로 보낸다(그 전에는 보내지 않는다)")
     void sendsWhenAllRunningJobsWait() {
         running.set(2);
-        var f1 = submit("job-1", "gpt-6.1-sol", false, "a");
+        var f1 = submit("job-1", "gpt-6.2-sol", false, "a");
         await(() -> svc.queuedCount() == 1);
         svc.tick();
         assertThat(batch.created).isEmpty();
-        var f2 = submit("job-2", "gpt-6.1-sol", false, "b");
+        var f2 = submit("job-2", "gpt-6.2-sol", false, "b");
         await(() -> svc.queuedCount() == 2);
         svc.tick();
         assertThat(batch.created).hasSize(1);
@@ -116,7 +116,7 @@ class BatchCallServiceTest {
     @DisplayName("묶기 (b): 가장 오래 기다린 요청이 60초가 되면 다른 작업이 안 와도 보낸다")
     void sendsAfterSixtySeconds() {
         running.set(3);
-        submit("job-1", "gpt-6.1-sol", false, "a");
+        submit("job-1", "gpt-6.2-sol", false, "a");
         await(() -> svc.queuedCount() == 1);
         clock.advance(Duration.ofSeconds(59));
         svc.tick();
@@ -130,9 +130,9 @@ class BatchCallServiceTest {
     @DisplayName("회사별로 나눠 보낸다: Anthropic 한 배치, OpenAI 한 배치")
     void splitsByVendor() {
         running.set(1);
-        submit("job-1", "gpt-6.1-sol", false, "a");
+        submit("job-1", "gpt-6.2-sol", false, "a");
         submit("job-1", "claude-sonnet-5-5", true, "b");
-        submit("job-1", "gpt-6.1-sol", false, "c");
+        submit("job-1", "gpt-6.2-sol", false, "c");
         await(() -> svc.queuedCount() == 3);
         svc.tick();
         assertThat(batch.created).hasSize(2);
@@ -150,8 +150,8 @@ class BatchCallServiceTest {
     @DisplayName("확인: 30초마다만 상태를 보고, 끝나면 결과를 호출마다 나눠 기다리던 스레드를 깨운다")
     void pollsAndDistributesResults() {
         running.set(1);
-        var f1 = submit("job-1", "gpt-6.1-sol", false, "a");
-        var f2 = submit("job-1", "gpt-6.1-sol", false, "b");
+        var f1 = submit("job-1", "gpt-6.2-sol", false, "a");
+        var f2 = submit("job-1", "gpt-6.2-sol", false, "b");
         await(() -> svc.queuedCount() == 2);
         svc.tick();
         String id = "batch-1";
@@ -178,8 +178,8 @@ class BatchCallServiceTest {
     @DisplayName("대기 상한: 관문은 10분, 생성은 20분이 넘으면 그 요청만 빼고 바로 호출로 바꾼다. 배치는 남은 요청이 모두 빠졌을 때만 취소한다")
     void waitLimitDropsOnlyThatRequest() {
         running.set(1);
-        var gate = submit("job-1", "gpt-6.1-sol", true, "gate");
-        var gen = submit("job-1", "gpt-6.1-sol", false, "gen");
+        var gate = submit("job-1", "gpt-6.2-sol", true, "gate");
+        var gen = submit("job-1", "gpt-6.2-sol", false, "gen");
         await(() -> svc.queuedCount() == 2);
         svc.tick();
         clock.advance(Duration.ofMinutes(10));
@@ -197,8 +197,8 @@ class BatchCallServiceTest {
     @DisplayName("대기 상한을 넘겨 빠진 요청의 늦은 배치 결과는 버린다")
     void lateResultIsDiscarded() {
         running.set(1);
-        var gate = submit("job-1", "gpt-6.1-sol", true, "gate");
-        var gen = submit("job-1", "gpt-6.1-sol", false, "gen");
+        var gate = submit("job-1", "gpt-6.2-sol", true, "gate");
+        var gen = submit("job-1", "gpt-6.2-sol", false, "gen");
         await(() -> svc.queuedCount() == 2);
         svc.tick();
         clock.advance(Duration.ofMinutes(10));
@@ -232,7 +232,7 @@ class BatchCallServiceTest {
     void failuresGoDirect() {
         running.set(1);
         batch.answerFor = id -> id.equals("x") ? null : new BatchClient.Answer(false, "", 0, 0, 0, "none", "expired");
-        var failed = submit("job-1", "gpt-6.1-sol", false, "a");
+        var failed = submit("job-1", "gpt-6.2-sol", false, "a");
         await(() -> svc.queuedCount() == 1);
         svc.tick();
         batch.finish("batch-1");
@@ -241,7 +241,7 @@ class BatchCallServiceTest {
         assertThat(failed.join().fallback()).isEqualTo(BatchCallService.FAILED);
 
         batch.answerFor = id -> new BatchClient.Answer(true, "이건 JSON 이 아님", 10, 10, 0, "stop", null);
-        var garbage = submit("job-1", "gpt-6.1-sol", false, "b");
+        var garbage = submit("job-1", "gpt-6.2-sol", false, "b");
         await(() -> svc.queuedCount() == 1);
         svc.tick();
         batch.finish("batch-2");
@@ -250,7 +250,7 @@ class BatchCallServiceTest {
         assertThat(garbage.join().fallback()).isEqualTo(BatchCallService.FAILED);
 
         batch.failCreate = true;
-        var noBatch = submit("job-1", "gpt-6.1-sol", false, "c");
+        var noBatch = submit("job-1", "gpt-6.2-sol", false, "c");
         await(() -> svc.queuedCount() == 1);
         svc.tick();
         assertThat(noBatch.join().fallback()).isEqualTo(BatchCallService.FAILED);
@@ -261,7 +261,7 @@ class BatchCallServiceTest {
     void restartRechecksPendingBatch() {
         running.set(1);
         calls.repo.save(TaskGenCall.pendingBatch("row-1", "job-1", "h-job-1-a", 0, "REVIEW", null, "openai", "batch-old", Instant.parse("2026-11-25T23:00:00Z")));
-        var f = submit("job-1", "gpt-6.1-sol", false, "a");
+        var f = submit("job-1", "gpt-6.2-sol", false, "a");
         await(() -> svc.reattachedCount() == 1); // submit 이 기록을 보고 다시 확인할 배치로 넘길 때까지
         svc.tick();
         assertThat(batch.created).isEmpty();

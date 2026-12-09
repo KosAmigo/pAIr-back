@@ -24,9 +24,9 @@ class StageCallServiceTest {
     @DisplayName("직군마다 단계 모델 설정을 따른다: DEV 는 Sonnet 이 만들고 sol 이 관문, 답 노출 2차는 terra. BIZ 는 sol 이 만들고 Sonnet 이 관문, 2차는 terra")
     void routesModelsPerTrack() {
         assertThat(modelsFor(true, Stage.BLUEPRINT, Stage.WRITING, Stage.CODE, Stage.ANSWER, Stage.REVIEW, Stage.REVIEW2))
-                .containsExactly("claude-sonnet-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5", "gpt-6.1-sol", "gpt-6.1-terra");
+                .containsExactly("claude-sonnet-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5", "gpt-6.2-sol", "gpt-6.1-terra");
         assertThat(modelsFor(false, Stage.BLUEPRINT, Stage.WRITING, Stage.QUESTIONS, Stage.ANSWER, Stage.REVIEW, Stage.REVIEW2))
-                .containsExactly("gpt-6.1-sol", "gpt-6.1-sol", "gpt-6.1-sol", "gpt-6.1-sol", "claude-sonnet-5-5", "gpt-6.1-terra");
+                .containsExactly("gpt-6.2-sol", "gpt-6.2-sol", "gpt-6.2-sol", "gpt-6.2-sol", "claude-sonnet-5-5", "gpt-6.1-terra");
     }
 
     @Test
@@ -44,8 +44,8 @@ class StageCallServiceTest {
         var offset = org.assertj.core.data.Offset.offset(1e-12);
         assertThat(PROPS.cost("claude-sonnet-5-5", 1000, 200, 800)).isCloseTo((200 * 2.0 + 800 * 0.10 + 200 * 10.0) / 1_000_000, offset);
         assertThat(PROPS.cost("claude-haiku-5-5", 1000, 0, 1000)).isCloseTo(1000 * 0.01 / 1_000_000, offset);
-        assertThat(PROPS.cost("gpt-6.1-sol", 1000, 200, 500)).isCloseTo((500 * 2.0 + 500 * 0.2 + 200 * 10.0) / 1_000_000, offset);
-        assertThat(PROPS.cost("gpt-6.1-sol", 1000, 200, 0)).isCloseTo((1000 * 2.0 + 200 * 10.0) / 1_000_000, offset);
+        assertThat(PROPS.cost("gpt-6.2-sol", 1000, 200, 500)).isCloseTo((500 * 2.0 + 500 * 0.2 + 200 * 10.0) / 1_000_000, offset);
+        assertThat(PROPS.cost("gpt-6.2-sol", 1000, 200, 0)).isCloseTo((1000 * 2.0 + 200 * 10.0) / 1_000_000, offset);
         var u = new com.pair.domain.taskgen.dto.StageUsageDto("REVIEW", "claude-sonnet-5-5", "low", 1000, 200, 1, "", "BATCH", 0, "", 800);
         assertThat(StageCallService.cost(PROPS, u)).isCloseTo((200 * 2.0 + 800 * 0.10 + 200 * 10.0) / 1_000_000 / 2, offset);
     }
