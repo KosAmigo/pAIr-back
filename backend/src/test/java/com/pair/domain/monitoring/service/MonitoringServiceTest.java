@@ -21,6 +21,7 @@ import com.pair.domain.exam.service.LiveSessionGateService;
 import com.pair.domain.exam.service.VisionRelayService;
 import com.pair.domain.exam.service.VisionServerService;
 import com.pair.domain.monitoring.dto.MonitoringResponse;
+import com.pair.domain.monitoring.dto.MonitoringResponse.Range;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
@@ -81,13 +82,80 @@ class MonitoringServiceTest {
     }
 
     @Test
-    @DisplayName("기록은 90점까지만 두고 오래된 것부터 버린다")
-    void keepsLast90() {
-        for (int i = 0; i < 100; i++) {
+    @DisplayName("10초 기록은 1시간(360점)까지만 두고, 구간별로 최근 점만 돌려준다")
+    void keepsLastHourAndSlicesByRange() {
+        sampleTimes(400);
+        assertThat(service.snapshot(Range.H1).history()).hasSize(MonitoringService.MAX_RAW);
+        assertThat(service.snapshot(Range.M30).history()).hasSize(180);
+        assertThat(service.snapshot(Range.M10).history()).hasSize(60);
+        assertThat(service.snapshot().history()).hasSize(60);
+    }
+
+    @Test
+    @DisplayName("24시간 구간은 1분 평균을 5분씩 묶는다: 10초 기록 6개가 1분, 1분 5개가 한 점")
+    void dayRangeAveragesFiveMinutes() {
+        sampleTimes(6 * 12);   // 12분 -> 1분 기록 12개 -> 5분 묶음 3개(5,5,2)
+        assertThat(service.snapshot(Range.H24).history()).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("알 수 없는 구간 코드는 null, 비어 있으면 10분")
+    void rangeParsing() {
+        assertThat(Range.of(null)).isEqualTo(Range.M10);
+        assertThat(Range.of("")).isEqualTo(Range.M10);
+        assertThat(Range.of("30m")).isEqualTo(Range.M30);
+        assertThat(Range.of("1h")).isEqualTo(Range.H1);
+        assertThat(Range.of("24h")).isEqualTo(Range.H24);
+        assertThat(Range.of("7d")).isNull();
+    }
+
+    @Test
+    @DisplayName("AI 사용량: 호출·오류·토큰·평균 시간·용도별, 단가가 있는 모델만 비용")
+    void aiUsage() {
+        Timer.builder("pair_ai_call_seconds").tag("provider", "chat").tag("model", "m1").tag("outcome", "ok").register(meters).record(Duration.ofMillis(200));
+        Timer.builder("pair_ai_call_seconds").tag("provider", "chat").tag("model", "m1").tag("outcome", "error").register(meters).record(Duration.ofMillis(400));
+        Counter.builder("pair_ai_tokens_total").tag("provider", "chat").tag("model", "m1").tag("direction", "in").register(meters).increment(1_000_000);
+        Counter.builder("pair_ai_tokens_total").tag("provider", "chat").tag("model", "m1").tag("direction", "out").register(meters).increment(500_000);
+        Counter.builder("pair_ai_tokens_total").tag("provider", "grade").tag("model", "nop").tag("direction", "in").register(meters).increment(10);
+        Gauge.builder("pair_ai_price_usd_per_million_tokens", () -> 2.0).tag("model", "m1").tag("direction", "in").register(meters);
+        Gauge.builder("pair_ai_price_usd_per_million_tokens", () -> 10.0).tag("model", "m1").tag("direction", "out").register(meters);
+
+        var ai = service.snapshot().ai();
+        assertThat(ai.calls()).isEqualTo(2);
+        assertThat(ai.errors()).isEqualTo(1);
+        assertThat(ai.tokensIn()).isEqualTo(1_000_010);
+        assertThat(ai.tokensOut()).isEqualTo(500_000);
+        assertThat(ai.avgMs()).isEqualTo(300.0);
+        assertThat(ai.costUsd()).isEqualTo(7.0);
+        assertThat(ai.unpricedTokens()).isEqualTo(10);
+        assertThat(ai.byProvider()).extracting(u -> u.provider()).containsExactly("chat", "grade");
+    }
+
+    @Test
+    @DisplayName("AI 지표가 없으면 0, 비용은 null")
+    void aiEmpty() {
+        var ai = service.snapshot().ai();
+        assertThat(ai.calls()).isZero();
+        assertThat(ai.costUsd()).isNull();
+        assertThat(ai.byProvider()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("분당 AI 토큰은 직전 점 이후 늘어난 만큼")
+    void aiTokensPerMinute() {
+        var c = Counter.builder("pair_ai_tokens_total").tag("provider", "chat").tag("model", "m1").tag("direction", "in").register(meters);
+        service.sample();
+        now.set(now.get().plusSeconds(10));
+        c.increment(100);
+        service.sample();
+        assertThat(service.snapshot().history().get(1).aiTokensPerMin()).isEqualTo(600.0);
+    }
+
+    private void sampleTimes(int n) {
+        for (int i = 0; i < n; i++) {
             service.sample();
             now.set(now.get().plusSeconds(10));
         }
-        assertThat(service.snapshot().history()).hasSize(MonitoringService.MAX_POINTS);
     }
 
     @Test

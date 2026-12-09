@@ -70,6 +70,13 @@ class ScoringReferenceTest {
     @Autowired TaskFileRepository taskFiles;
     @Autowired TaskQuestionRepository taskQuestions;
     @Autowired DocumentPageRepository pages;
+    @Autowired io.micrometer.core.instrument.MeterRegistry meters;
+
+    /** pair_scoring_vendor_missing_total{vendor}. 컨텍스트를 다른 테스트와 같이 쓰므로 실행 전후 차이로 본다 */
+    private double missing(String vendor) {
+        var c = meters.find("pair_scoring_vendor_missing_total").tag("vendor", vendor).counter();
+        return c == null ? 0 : c.count();
+    }
     @Autowired com.pair.domain.task.repository.QuestionSourceRepository sourceRecords;
     @Autowired com.pair.domain.attempt.service.AttemptRegistryService registry;
 
@@ -382,8 +389,12 @@ class ScoringReferenceTest {
     @Test
     void OpenAI_호출이_모두_실패하면_Claude_표만으로_판정하고_빠진_모델을_notes에_남긴다() {
         List<String> failed = Collections.synchronizedList(new ArrayList<>());
+        double openai = missing("openai"), claude = missing("claude"), all = missing("all");
         Map<String, Object> report = runWithFailing("openai", failed);
 
+        assertThat(missing("openai")).isEqualTo(openai + 1);
+        assertThat(missing("claude")).isEqualTo(claude);
+        assertThat(missing("all")).isEqualTo(all);
         assertThat(failed).isNotEmpty();
         assertThat(report).containsEntry("scheme", "additive");
         assertThat(totalOf(report)).isPositive();
@@ -396,8 +407,11 @@ class ScoringReferenceTest {
     @Test
     void Claude_호출이_모두_실패해도_OpenAI_표만으로_판정하고_notes에_남긴다() {
         List<String> failed = Collections.synchronizedList(new ArrayList<>());
+        double claude = missing("claude"), openai = missing("openai");
         Map<String, Object> report = runWithFailing("claude", failed);
 
+        assertThat(missing("claude")).isEqualTo(claude + 1);
+        assertThat(missing("openai")).isEqualTo(openai);
         assertThat(failed).isNotEmpty();
         assertThat(totalOf(report)).isPositive();
         assertThat(notesOf(report)).anySatisfy(n -> assertThat(n)
@@ -408,16 +422,21 @@ class ScoringReferenceTest {
 
     @Test
     void 아무도_실패하지_않으면_한쪽_실패_notes가_없다() {
+        double before = missing("claude") + missing("openai") + missing("all");
         Map<String, Object> report = runWithFailing(null, new ArrayList<>());
         assertThat(notesOf(report)).noneMatch(n -> n.contains("채점 모델 한쪽이 실패해"));
+        assertThat(missing("claude") + missing("openai") + missing("all")).isEqualTo(before);
     }
 
     @Test
     void 모든_채점_표가_실패하면_AiUnavailableException을_던진다() {
+        double all = missing("all"), openai = missing("openai");
         assertThatThrownBy(() -> runWithFailing("all", Collections.synchronizedList(new ArrayList<>())))
                 .isInstanceOf(com.pair.infra.ai.AiUnavailableException.class)
                 .hasMessageContaining("채점 모델 두 개가 모두 실패했습니다")
                 .hasMessageContaining("credit exhausted");
+        assertThat(missing("all")).isEqualTo(all + 1);
+        assertThat(missing("openai")).isEqualTo(openai);
     }
 
     @Test
