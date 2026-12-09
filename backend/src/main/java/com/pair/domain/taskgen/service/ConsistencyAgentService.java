@@ -47,7 +47,8 @@ public class ConsistencyAgentService {
     }
 
     public Result run(boolean dev, BlueprintDto bp, ReviewMaterialDto material) {
-        TaskGenProperties.Stage cfg = props.stage(dev, "REVIEW");
+        TaskGenProperties.Stage stage = props.stage(dev, "REVIEW");
+        TaskGenProperties.Stage cfg = new TaskGenProperties.Stage(review.agentModelOr(dev, stage.model()), stage.effort(), stage.maxTokens());
         try {
             AgentDefinitionDto base = definitions.get(AGENT);
             AgentDefinitionDto def = new AgentDefinitionDto(base.name(), cfg.model(), cfg.effort(), cfg.maxTokens(), base.tools(), base.budget(), base.verdictSchema(), base.systemPrompt());

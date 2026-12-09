@@ -156,6 +156,15 @@ class ConsistencyAgentServiceTest {
     }
 
     @Test
+    @DisplayName("에이전트 모델을 따로 지정하면 그 모델을 쓰고, 비어 있으면 review 단계 모델")
+    void agentModelOverride() {
+        var props = new TaskReviewProperties(null, new TaskReviewProperties.AgentModel(" claude-sonnet-5-5 ", " "));
+        assertThat(props.agentModelOr(true, "gpt-6.1-sol")).isEqualTo("claude-sonnet-5-5");
+        assertThat(props.agentModelOr(false, "claude-sonnet-5-5-biz")).isEqualTo("claude-sonnet-5-5-biz");
+        assertThat(new TaskReviewProperties(null).agentModelOr(true, "gpt-6.1-sol")).isEqualTo("gpt-6.1-sol");
+    }
+
+    @Test
     @DisplayName("첫 글에는 파일 목록과 의도한 결함이 있고 본문은 없다")
     void inputHasListNotBodies() {
         String input = ConsistencyAgentService.input(blueprint("근거 문장입니다 근거"), material());
