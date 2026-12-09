@@ -6,6 +6,7 @@ import com.pair.domain.rating.entity.Tier;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /** 티어 경계값·티어·동점 순위 (기획안 §5.1) */
@@ -57,5 +58,22 @@ class RankingServiceTest {
 
     private static RankingService.Row row(long id, double mmr) {
         return new RankingService.Row(id, "n" + id, true, mmr, 6, 1);
+    }
+
+    @Test
+    void tiersAmongSplitsTasksByRelativeRankEvenWhenAllBelowUsers() {
+        // 과제 30개가 전부 1500 보다 한참 낮아도(사용자 기준선에 대면 전부 브론즈) 과제끼리는 비율대로 나뉜다
+        List<String> tiers = RankingService.tiersAmong(descending(30, 1392, 2));
+
+        Map<String, Long> count = tiers.stream().collect(Collectors.groupingBy(t -> t, Collectors.counting()));
+        assertThat(count).containsEntry("DIAMOND", 1L).containsEntry("PLATINUM", 7L).containsEntry("GOLD", 9L)
+                .containsEntry("SILVER", 7L).containsEntry("BRONZE", 6L);
+        assertThat(tiers.getFirst()).isEqualTo("DIAMOND");
+        assertThat(tiers.getLast()).isEqualTo("BRONZE");
+    }
+
+    @Test
+    void tiersAmongKeepsInputOrderAndTiesShareTier() {
+        assertThat(RankingService.tiersAmong(List.of(1300.0, 1400.0, 1400.0))).containsExactly("BRONZE", "GOLD", "GOLD");
     }
 }
