@@ -14,5 +14,9 @@ COPY run.sh /opt/run.sh
 COPY pycheck.py /opt/pycheck.py
 COPY versions.sh /opt/versions.sh
 RUN chmod 644 /opt/junit.jar /opt/pycheck.py && chmod 755 /opt/run.sh /opt/versions.sh && useradd -u 10001 -m runner
+# javac 가 뜨는 시간을 줄이는 클래스 데이터 공유(CDS) 파일. run.sh 의 javac 가 읽는다
+RUN echo 'public class Main { public static void main(String[] a) { System.out.println(new java.util.Scanner(System.in).nextInt()); } }' > /tmp/Main.java \
+    && javac -J-XX:+UseSerialGC -J-XX:ArchiveClassesAtExit=/opt/javac.jsa -d /tmp/warm /tmp/Main.java \
+    && chmod 644 /opt/javac.jsa && rm -rf /tmp/Main.java /tmp/warm
 USER runner
 WORKDIR /tmp

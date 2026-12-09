@@ -5,12 +5,12 @@ import com.pair.domain.company.dto.InviteAcceptRequest;
 import com.pair.domain.company.dto.InviteInfoResponse;
 import com.pair.domain.company.entity.Company;
 import com.pair.domain.company.entity.CompanyInvite;
+import com.pair.domain.company.exception.CompanyNotFoundException;
 import com.pair.domain.company.repository.CompanyInviteRepository;
 import com.pair.domain.company.repository.CompanyRepository;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
-import java.util.NoSuchElementException;
 import java.util.Objects;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -79,7 +79,7 @@ public class CompanyInviteService {
         String email = rawEmail.trim().toLowerCase(Locale.ROOT);
         if (accounts.existsByEmailIgnoreCase(email)) throw new ConflictException("이미 가입된 이메일입니다.");
         Company company = companies.findById(manager.companyId())
-                .orElseThrow(() -> new NoSuchElementException("회사를 찾을 수 없습니다."));
+                .orElseThrow(CompanyNotFoundException::new);
         Instant now = Instant.now();
         for (CompanyInvite old : invites.lockPendingByEmail(email)) {
             if (old.getExpiresAt().isAfter(now) && !old.getCompanyId().equals(manager.companyId())) {
@@ -103,7 +103,7 @@ public class CompanyInviteService {
     public InviteInfoResponse inspect(String token) {
         CompanyInvite invite = findUsable(token);
         String companyName = companies.findById(invite.getCompanyId())
-                .orElseThrow(() -> new NoSuchElementException("회사를 찾을 수 없습니다.")).getName();
+                .orElseThrow(CompanyNotFoundException::new).getName();
         return new InviteInfoResponse(invite.getEmail(), invite.getRole().name(), companyName, invite.getExpiresAt());
     }
 

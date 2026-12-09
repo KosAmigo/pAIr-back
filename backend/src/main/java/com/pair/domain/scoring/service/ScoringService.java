@@ -40,7 +40,6 @@ import com.pair.domain.attempt.repository.AttemptStateRepository;
 import com.pair.domain.attempt.dto.ChatTurnStateDto;
 import com.pair.domain.question.service.QuestionService;
 import com.pair.global.config.PairProperties;
-import com.pair.domain.scoring.dto.AgentShadowDto;
 import com.pair.domain.grader.repository.PromptVersionStateRepository;
 import com.pair.domain.grader.dto.PromptVersionStateDto;
 import com.pair.infra.sandbox.CodeRunner;
@@ -57,48 +56,12 @@ import jakarta.annotation.PreDestroy;
 import com.fasterxml.jackson.databind.JsonNode;
 
 /**
- * 감점식 채점 (pAIr-docs 평가/채점_기준표.md).
+ * 가산식 채점 (pAIr-docs 평가/채점_개편_설계.md, AdditiveRubricService).
  * 자동 체크는 기록(숨은 테스트, 이벤트)으로, 판정 체크는 채점 모델이 근거와 함께 판정한다.
  */
 @Service
 @Slf4j
 public class ScoringService {
-
-    /**
-     * 숨은 테스트 집계(개발 과제 D1, D2).
-     * 이름에 required_ 또는 optional_ 표시가 하나라도 있는 과제는 표시 규칙대로 센다: required_ 실패 1개당 D1 감점, optional_ 실패는 D2.
-     * 표시가 하나도 없는 과제(AI 가 만든 과제)는 모든 숨은 테스트를 필수로 보고 비율로 감점한다(proportional):
-     * D1 은 4칸 기준 round(4 × 실패 수 / 전체 수)칸(최대 4칸), D2 는 해당 없음(통과).
-     * 컴파일하지 못했거나 숨은 테스트가 하나도 없으면 비율 규칙을 쓰지 않는다(컴파일 실패는 4/4 실패로, 0개는 감점 없음으로 기존과 같다).
-     *
-     * @param total 필수로 센 테스트 수, failed 그중 실패 수
-     */
-    record HiddenCount(int total, int failed, boolean optionalFailed, boolean proportional) {
-        /** 비율 규칙의 D1 칸 수(0~4). 반올림은 0.5 에서 올림 */
-        int d1Cells() {
-            return total == 0 ? 0 : (int) Math.round(4.0 * failed / total);
-        }
-    }
-
-    static HiddenCount countHidden(boolean compiled, List<CodeRunner.TestCase> tests) {
-        if (!compiled) return new HiddenCount(4, 4, true, false);
-        boolean marked = tests.stream().anyMatch(t -> t.name().contains("required_") || t.name().contains("optional_"));
-        if (!marked) {
-            int failed = (int) tests.stream().filter(t -> !t.passed()).count();
-            return new HiddenCount(tests.size(), failed, false, !tests.isEmpty());
-        }
-        int total = 0, failed = 0;
-        boolean optFail = false;
-        for (CodeRunner.TestCase tc : tests) {
-            if (tc.name().contains("required_")) {
-                total++;
-                if (!tc.passed()) failed++;
-            } else if (tc.name().contains("optional_") && !tc.passed()) {
-                optFail = true;
-            }
-        }
-        return new HiddenCount(total, failed, optFail, false);
-    }
 
     /** 과제 제한시간을 읽지 못할 때(0 이하) 쓰는 기본값 */
     static final int D5_DEFAULT_LIMIT_MINUTES = 60;
@@ -150,12 +113,6 @@ public class ScoringService {
      * 예전처럼 8개로 고정하면 동시 채점 수를 늘려도 호출이 이 풀에서 줄을 서서 처리량이 늘지 않았다(부하 테스트 2026-11-26).
      */
     private final ExecutorService judgePool;
-    /** 가산식에서 claude 를 부르는 횟수(pair.scoring.additive.claude-calls, 기본 2) */
-    private final int additiveClaudeCalls;
-    /** 채점 에이전트(그림자) 실행. 에이전트는 오래 걸려 채점 모델 호출 풀(judgePool)과 섞지 않는다 */
-    private final ExecutorService agentPool = Executors.newVirtualThreadPerTaskExecutor();
-    @Autowired
-    private ObjectProvider<GradeAgentService> gradeAgents;
     /** 실패해도 채점은 계속된다. */
     @Autowired
     private ReportSummaryService summaries;
@@ -171,9 +128,7 @@ public class ScoringService {
                           ObjectProvider<com.pair.domain.rating.service.RatingService> ratings,
                           ReportNarrativeService narratives, ScoringMetricsService metrics,
                           @Value("${pair.scoring.shutdown-wait:90s}") Duration shutdownWait,
-                          @Value("${pair.env-name:local}") String env,
-                          @Value("${pair.scoring.additive.claude-calls:2}") int additiveClaudeCalls) {
-        this.additiveClaudeCalls = Math.max(1, additiveClaudeCalls);
+                          @Value("${pair.env-name:local}") String env) {
         this.workerId = env + ":" + UUID.randomUUID().toString().substring(0, 8);
         this.narratives = narratives;
         this.metrics = metrics;
@@ -190,7 +145,7 @@ public class ScoringService {
         this.records = records;
         this.questions = questions;
         int parallel = props.grader() == null || props.grader().parallel() < 1 ? 4 : props.grader().parallel();
-        int judgeThreads = judgeThreads(parallel, judges, this.additiveClaudeCalls);
+        int judgeThreads = judgeThreads(parallel, judges);
         this.judgePool = Executors.newFixedThreadPool(judgeThreads, r -> {
             Thread t = new Thread(r, "judge");
             t.setDaemon(true);
@@ -226,28 +181,12 @@ public class ScoringService {
 
     /** 동시 채점 수 × 채점 1건의 모델 호출 수(모델별 calls 합). 최소 8 */
     static int judgeThreads(int parallel, List<Judge> judges) {
-        return judgeThreads(parallel, judges, 1);
+        return Math.max(8, parallel * Math.max(1, judges.stream().mapToInt(Judge::calls).sum()));
     }
 
-    /** 가산식은 claude 를 additiveClaudeCalls 번 부르므로, 감점식 호출 수와 가산식 호출 수 중 큰 쪽으로 잡는다 */
-    static int judgeThreads(int parallel, List<Judge> judges, int additiveClaudeCalls) {
-        int deduct = judges.stream().mapToInt(Judge::calls).sum();
-        int additive = judges.stream().mapToInt(j -> callsFor(j, true, additiveClaudeCalls)).sum();
-        return Math.max(8, parallel * Math.max(1, Math.max(deduct, additive)));
-    }
-
-    /** 채점 모델 한 개를 한 번의 채점에 부르는 횟수(반복 배수 전). 가산식은 claude 를 additiveClaudeCalls 번 부른다(claude 2 + openai 2 = 4표) */
-    static int callsFor(Judge base, boolean additive, int additiveClaudeCalls) {
-        return additive && "claude".equals(base.name()) ? Math.max(1, additiveClaudeCalls) : base.calls();
-    }
-
-    public int callsFor(Judge base, boolean additive) {
-        return callsFor(base, additive, additiveClaudeCalls);
-    }
-
-    /** 채점 방식에 따른 채점 모델별 호출 수 합 (비용 추정용) */
-    public int callsFor(String modelName, boolean additive) {
-        return judges.stream().filter(j -> j.name().equals(modelName)).mapToInt(j -> callsFor(j, additive)).sum();
+    /** 채점 모델별 한 번의 채점에 부르는 횟수(pair.judge.*.calls. claude 2 + openai 2 = 4표). 비용 추정용 */
+    public int callsFor(String modelName) {
+        return judges.stream().filter(j -> j.name().equals(modelName)).mapToInt(Judge::calls).sum();
     }
 
     /**
@@ -261,7 +200,6 @@ public class ScoringService {
         if (dropped > 0) log.info("시작하지 않은 채점 {}건은 채점 복구가 다시 맡깁니다", dropped);
         heartbeats.shutdownNow();
         judgePool.shutdownNow();
-        agentPool.shutdownNow();
     }
 
     /**
@@ -287,31 +225,12 @@ public class ScoringService {
     /**
      * @param version 프롬프트 버전 (판정 기준, 공통 규칙)
      * @param judgeRepeat 채점 툴 실험용 배수. 모델마다 calls × judgeRepeat 번 부른다
-     * @param agent 채점 툴 실험용: 설정(pair.agent.grade-shadow.enabled)과 상관없이 채점 에이전트를 그림자로 돌린다
-     * @param agentModel 채점 툴 실험용: 에이전트 모델(비면 설정, 정의 파일 값 순)
-     * @param scheme 채점 방식: deduct(감점식, 기본) 또는 additive(가산식, AdditiveRubricService). 가산식은 프롬프트 버전의 체크 기준을 쓰지 않고 채점 에이전트와 함께 쓸 수 없다
      */
-    public record Options(PromptVersionStateDto version, int judgeRepeat, boolean agent, String agentModel, String scheme) {
-        public Options(PromptVersionStateDto version, int judgeRepeat, boolean agent, String agentModel) {
-            this(version, judgeRepeat, agent, agentModel, AdditiveRubricService.DEDUCT);
-        }
+    public record Options(PromptVersionStateDto version, int judgeRepeat) {}
 
-        public Options(PromptVersionStateDto version, int judgeRepeat) {
-            this(version, judgeRepeat, false, null);
-        }
-
-        boolean additive() {
-            return AdditiveRubricService.isAdditive(scheme);
-        }
-    }
-
-    /** 실제 응시 채점의 방식(설정 pair.scoring.scheme: deduct 또는 additive). 기본 additive */
-    @Value("${pair.scoring.scheme:additive}")
-    private String scheme = AdditiveRubricService.DEDUCT;
-
-    /** 활성 프롬프트 버전, 채점 모델 1번씩, 설정한 채점 방식. */
+    /** 활성 프롬프트 버전, 채점 모델 1번씩. */
     public Options defaultOptions() {
-        return new Options(prompts.active(), 1, false, null, AdditiveRubricService.normalize(scheme));
+        return new Options(prompts.active(), 1);
     }
 
     public void submit(Runnable task) {
@@ -514,14 +433,14 @@ public class ScoringService {
             narratives.attach(report, Long.parseLong(a.id()));
             store.writeReport(a.id(), report);
             questions.grade(scoringId, Long.parseLong(a.id())); // 문항 채점: 코드로만, 6개 역량 점수와 따로
-            records.finish(scoringId, tasks.get(a.taskId()).isDev(), AdditiveRubricService.isAdditive((String) report.get("scheme")), items,
+            records.finish(scoringId, tasks.get(a.taskId()).isDev(), items,
                     (List<JudgeUsage>) report.get("judgeCalls"));
             store.save(store.load(a.id()).withStatus(AttemptStateDto.Status.DONE));
         } catch (RuntimeException | Error e) {
             records.fail(scoringId, e.getMessage() == null ? e.toString() : e.getMessage());
             throw e;
         }
-        recordSplitMetrics((String) report.get("scheme"), tasks.get(a.taskId()).isDev(), items);
+        recordSplitMetrics(tasks.get(a.taskId()).isDev(), items);
         applyRating(a.id());
         logSummary(a, tasks.get(a.taskId()), (int) report.get("total"), items);
     }
@@ -558,11 +477,6 @@ public class ScoringService {
     public interface Calls {
         Judge.Result<JudgeResult> judge(Judge base, int repeat, String system, String prefix, String body);
 
-        /** 이 호출 방식이 채점 에이전트(그림자)를 돌려도 되는지. 배치 채점의 요청 모으는 단계처럼 아직 최종 리포트가 아니면 false */
-        default boolean agentAllowed() {
-            return true;
-        }
-
         /** 이 호출의 결과가 배치(할인 가격)로 받은 것인지. 비용 통계가 배치 할인을 반영하려고 쓴다 */
         default boolean batched(Judge base, int repeat) {
             return false;
@@ -577,8 +491,7 @@ public class ScoringService {
         AttemptStateDto a = src.load(attemptId);
         TaskDefDto task = tasks.get(a.taskId());
         boolean dev = task.isDev();
-        boolean additive = opt.additive();
-        List<Check> checks = additive ? AdditiveRubricService.checksFor(dev) : opt.version().apply(RubricService.checksFor(dev));
+        List<Check> checks = AdditiveRubricService.checksFor(dev);
         List<ChatTurnStateDto> turns = src.turns(attemptId);
         Map<String, String> files = src.readFiles(attemptId);
         List<JsonNode> events = src.events(attemptId);
@@ -593,13 +506,6 @@ public class ScoringService {
         if (emptyAi > 0) notes.add("시스템 오류로 비어 있는 AI 답변 " + emptyAi + "건은 응시자 책임으로 보지 않음");
         boolean usedAi = !aiTurns.isEmpty();
 
-        if (!additive) {
-            results.put("U0", auto(checks, "U0", usedAi ? 0 : check(checks, "U0").points(), usedAi ? null : "AI 대화 기록이 없습니다."));
-            // AI를 안 쓰면 통제력, 문제 분해력, 위임 판단력도 볼 수 없으므로 0점 (AI를 안 쓴 응시가 이 항목들을 공짜로 만점 받는 것을 막는다)
-            for (String code : List.of("C0", "K0", "J0")) {
-                results.put(code, auto(checks, code, usedAi ? 0 : check(checks, code).points(), usedAi ? null : "AI를 쓰지 않았습니다."));
-            }
-        }
         double resultRatio = 0;      // 가산식의 결과 R (0~1)
         boolean resultKnown = false; // 결과를 객관적으로 잴 수 없으면(문항 없음, 숨은 사례 없음) false: 결과 점수 0, g(R)은 1
         String hiddenSummary = null; // 가산식 개발: 판정 모델에 보여 줄 숨은 사례 결과(S1 판단용)
@@ -610,7 +516,7 @@ public class ScoringService {
             // 출력 비교형(숨은 cases/*.in)은 숨은 파일에 코드가 없어 공개 파일에서 언어를 고른다
             boolean outputTask = OutputCases.isOutputTask(hiddenFiles.keySet());
             CodeRunner.RunResult hr = runHidden(files, hiddenFiles, visibleFiles);
-            // 리포트 없이 죽으면(세그폴트, 시간 초과) 테스트 목록이 비는데, 그대로 세면 감점이 없어진다
+            // 리포트 없이 죽으면(세그폴트, 시간 초과) 테스트 목록이 비는데, 그대로 세면 결과를 잰 것처럼 된다
             boolean noReport = hr.tests().isEmpty() && hr.failed() > 0;
             String unit = outputTask ? "입력" : "테스트";
             boolean verified;
@@ -625,38 +531,19 @@ public class ScoringService {
                 verified = nowTests > originalTests;
                 verifiedReason = "테스트 " + originalTests + "개 → " + nowTests + "개";
             }
-            if (additive) {
-                boolean ran = hr.compiled() && !noReport;
-                int total = hr.tests().size();
-                int passed = (int) hr.tests().stream().filter(CodeRunner.TestCase::passed).count();
-                int startPassed = startPassed(task.id(), hiddenFiles, visibleFiles);
-                resultKnown = total > 0;
-                resultRatio = AdditiveRubricService.devResult(ran, passed, total, startPassed);
-                int result = (int) Math.round(AdditiveRubricService.RESULT_POINTS * resultRatio);
-                results.put("R", resultOutcome(checks, result, resultKnown ? !ran ? "제출 코드를 컴파일하지 못했거나 실행 결과가 없습니다."
-                        : "숨은 " + unit + " " + passed + "/" + total + " 통과 (시작 코드 그대로일 때 통과하는 " + startPassed + "개는 뺌)"
-                        : "숨은 사례가 없어 결과를 잴 수 없음"));
-                hiddenSummary = hiddenSummary(ran, hr.tests(), unit);
-                results.put("V2", !usedAi ? skippedAdditive(check(checks, "V2"))
-                        : gainOutcome(check(checks, "V2"), verified, verifiedReason));
-            } else {
-                HiddenCount hc = countHidden(hr.compiled() && !noReport, hr.tests());
-                int reqTotal = hc.total();
-                int reqFail = hc.failed();
-                boolean optFail = hc.optionalFailed();
-                results.put("D0", auto(checks, "D0", hr.compiled() ? 0 : 30,
-                        hr.compiled() ? null : outputTask ? "제출 코드를 컴파일하지 못했습니다." : "숨은 테스트를 붙여 컴파일하지 못했습니다."));
-                int d1 = check(checks, "D1").points();
-                int d1Deducted = hc.proportional() ? d1 * hc.d1Cells() : Math.min(4 * d1, reqFail * d1);
-                String d1Reason = hc.proportional()
-                        ? "숨은 " + unit + " " + reqTotal + "개 중 " + reqFail + "개 실패(표시 없는 과제: 비율로 감점)"
-                                + (d1Deducted > 0 ? " → 4칸 중 " + hc.d1Cells() + "칸 × " + d1 + "점" : "")
-                        : "숨은 필수 " + unit + " " + (reqTotal - reqFail) + "/" + reqTotal + " 통과" + (reqFail > 0 ? " (실패 " + reqFail + "개 × " + d1 + "점)" : "");
-                results.put("D1", auto(checks, "D1", d1Deducted, d1Reason));
-                String optionalFailed = outputTask ? "숨은 선택 입력의 출력 불일치" : "숨은 선택 테스트(여러 스레드 동시 주문) 실패";
-                results.put("D2", auto(checks, "D2", optFail ? check(checks, "D2").points() : 0, optFail ? optionalFailed : "숨은 선택 " + unit + " 통과"));
-                results.put("D3", auto(checks, "D3", verified ? 0 : check(checks, "D3").points(), verifiedReason));
-            }
+            boolean ran = hr.compiled() && !noReport;
+            int total = hr.tests().size();
+            int passed = (int) hr.tests().stream().filter(CodeRunner.TestCase::passed).count();
+            int startPassed = startPassed(task.id(), hiddenFiles, visibleFiles);
+            resultKnown = total > 0;
+            resultRatio = AdditiveRubricService.devResult(ran, passed, total, startPassed);
+            int result = (int) Math.round(AdditiveRubricService.RESULT_POINTS * resultRatio);
+            results.put("R", resultOutcome(checks, result, resultKnown ? !ran ? "제출 코드를 컴파일하지 못했거나 실행 결과가 없습니다."
+                    : "숨은 " + unit + " " + passed + "/" + total + " 통과 (시작 코드 그대로일 때 통과하는 " + startPassed + "개는 뺌)"
+                    : "숨은 사례가 없어 결과를 잴 수 없음"));
+            hiddenSummary = hiddenSummary(ran, hr.tests(), unit);
+            results.put("V2", !usedAi ? skippedAdditive(check(checks, "V2"))
+                    : gainOutcome(check(checks, "V2"), verified, verifiedReason));
             List<Map<String, Object>> hidden = new ArrayList<>();
             for (CodeRunner.TestCase tc : hr.tests()) {
                 String raw = tc.name().replaceFirst("^shop\\.HiddenOrderTest\\.", "");
@@ -664,7 +551,7 @@ public class ScoringService {
                 hidden.add(Map.of("name", outputTask ? caseLabel(raw, hiddenFiles.get("cases/" + raw + ".in")) : raw, "case", raw, "passed", tc.passed()));
             }
             extras.put("hiddenTests", hidden);
-        } else if (additive) {
+        } else {
             QuestionService.Rating rating = questionRating(src, a, task);
             resultKnown = rating.max() > 0;
             resultRatio = rating.ratio();
@@ -676,7 +563,7 @@ public class ScoringService {
         Instant firstValidAt = dev ? firstValidFromEvents(events) : a.firstValidAt();
         Double firstValidMin = firstValidAt == null ? null
                 : Duration.between(a.startedAt(), firstValidAt).toSeconds() / 60.0;
-        String d5Code = additive ? "S2" : "D5";
+        String d5Code = "S2";
         int d5Points = check(checks, d5Code).points();
         int timeLimitMin = effectiveTimeLimit(task.minutes());
         if (timeLimitMin != task.minutes()) {
@@ -691,19 +578,17 @@ public class ScoringService {
 
         // 가산식: AI에게 보낸 메시지가 거의 없고 결과 R 이 0 이면 빈 답안이라 F1, F3(결과 없는 말뿐인 점수)을 판정하지 않는다
         int aiMessages = (int) turns.stream().filter(t -> "ai".equals(t.role()) && t.request() != null).count();
-        boolean emptyAnswer = additive && AdditiveRubricService.isEmptyAnswer(resultKnown, resultRatio, aiMessages);
-        // 티켓에 "PR 설명에 적는다"류 완료 조건이 없는 개발 과제는 F4 를 적용하지 않고, NOTES.md 가 없는 개발 과제는 감점식 D4 를 적용하지 않는다
+        boolean emptyAnswer = AdditiveRubricService.isEmptyAnswer(resultKnown, resultRatio, aiMessages);
+        // 티켓에 "PR 설명에 적는다"류 완료 조건이 없는 개발 과제는 F4 를 적용하지 않는다
         boolean prNote = dev && AdditiveRubricService.needsPrNote(task.ticket());
-        boolean notesTask = dev && tasks.visibleFiles(task.id()).containsKey("NOTES.md");
         List<Check> judgeCandidates = checks.stream()
                 .filter(c -> c.method() == Method.JUDGE)
-                .filter(c -> !additive || !c.code().equals(AdditiveRubricService.PR_NOTE) || prNote)
-                .filter(c -> additive || !dev || !c.code().equals("D4") || notesTask)
+                .filter(c -> !c.code().equals(AdditiveRubricService.PR_NOTE) || prNote)
                 .filter(c -> usedAi || !NEEDS_AI.contains(c.item()))
                 .filter(c -> !emptyAnswer || !AdditiveRubricService.EMPTY_ANSWER_SKIPPED.contains(c.code()))
                 .toList();
         // 가산식: 코드가 센 사실만으로 답이 정해지는 체크는 모델을 부르지 않고 코드가 정하고, 나머지 판정에는 그 사실을 확정값으로 준다
-        JudgeFactsService.Facts facts = additive && usedAi ? JudgeFactsService.of(turns, events) : null;
+        JudgeFactsService.Facts facts = usedAi ? JudgeFactsService.of(turns, events) : null;
         int totalFiles = facts == null ? 0 : dev ? tasks.visibleFiles(task.id()).size() : tasks.materialFiles(task.id()).size();
         Map<String, Boolean> decided = facts == null ? Map.of() : JudgeFactsService.decided(facts, dev);
         List<Check> judgeChecks = judgeCandidates.stream().filter(c -> !decided.containsKey(c.code())).toList();
@@ -715,13 +600,9 @@ public class ScoringService {
             checks.stream().filter(c -> AdditiveRubricService.EMPTY_ANSWER_SKIPPED.contains(c.code()))
                     .forEach(c -> results.put(c.code(), skippedAdditive(c, "결과 없음, 작업 흔적 거의 없음")));
         }
-        if (!additive && dev && !notesTask) {
-            results.put("D4", new CheckOutcome("D4", check(checks, "D4").label(), "JUDGE", check(checks, "D4").points(), 0, "SKIPPED", List.of(),
-                    "이 과제에는 NOTES.md 가 없어 적용하지 않음"));
-        }
         if (!usedAi) {
             checks.stream().filter(c -> NEEDS_AI.contains(c.item()) && c.method() == Method.JUDGE)
-                    .forEach(c -> results.put(c.code(), additive ? skippedAdditive(c) : skipped(checks, c.code())));
+                    .forEach(c -> results.put(c.code(), skippedAdditive(c)));
         }
         String prefixReference = null; // full: 자료를 앞부분(캐시)에
         String reference = null;       // rag: 자료를 뒷부분에
@@ -761,19 +642,17 @@ public class ScoringService {
         String prefix = judgePrefix(task, judgeChecks, prefixReference);
         String body = judgeBody(task, judgeChecks, transcript(turns, a.startedAt()), files, reference,
                 a.followUpQuestions() != null && !a.followUpQuestions().isEmpty() ? a.followUpQuestions() : task.followUps(),
-                a.followUpAnswers(), eventSummary(events, a.startedAt()), additive, hiddenSummary,
+                a.followUpAnswers(), eventSummary(events, a.startedAt()), hiddenSummary,
                 facts == null ? null : JudgeFactsService.text(facts, totalFiles, dev));
-        // 그림자 에이전트: 기존 판정과 나란히 돌리고 점수에는 쓰지 않는다. 가산식은 에이전트의 판정 방향이 달라 돌리지 않는다.
-        ShadowRun shadowRun = additive ? null : startShadow(src, attemptId, opt, calls, a, task, judgeChecks, turns, events, files);
         // 두 채점 모델을 동시에 부른다. 한쪽이 실패하면 남은 한쪽으로만 판정한다.
-        // 채점 모델마다 calls(설정) × judgeRepeat(채점 툴 실험) 번 부른다. 모든 호출의 판정을 합친다(combine: 홀수면 다수결).
+        // 채점 모델마다 calls(설정) × judgeRepeat(채점 툴 실험) 번 부른다. 모든 호출의 판정을 합친다(combineAdditive: 표 가중 비율).
         Map<Judge, CompletableFuture<Judge.Result<JudgeResult>>> judgeCalls = new LinkedHashMap<>();
         Map<Judge, Boolean> batchedCalls = new HashMap<>();
-        String judgeSystem = additive ? ScoringPromptService.ADDITIVE_JUDGE_SYSTEM : opt.version().judgeSystem();
+        String judgeSystem = ScoringPromptService.ADDITIVE_JUDGE_SYSTEM;
         int repeat = Math.max(1, opt.judgeRepeat());
         Map<String, Integer> callCounts = new LinkedHashMap<>();
         for (Judge base : judges) {
-            int n = callsFor(base, additive) * repeat;
+            int n = base.calls() * repeat;
             callCounts.put(base.model(), n);
             for (int r = 1; r <= n; r++) {
                 Judge j = n == 1 ? base : new Repeated(base, r);
@@ -810,12 +689,12 @@ public class ScoringService {
         int unknownRefs = dropUnknownReferences(byJudge, turns.stream().map(ChatTurnStateDto::turn).collect(java.util.stream.Collectors.toSet()), followUpAsked.size());
         if (unknownRefs > 0) {
             notes.add("근거로 든 대화 턴(#T번호)이나 후속 질문(후속 Q번호)이 실제로 없는 판정 " + unknownRefs + "건은 그 근거를 무효로 보고, 근거가 남지 않으면 "
-                    + (additive ? "점수를 주지 않음(근거 없음)" : "감점하지 않음(근거 없음)") + "으로 처리함");
+                    + "점수를 주지 않음(근거 없음)으로 처리함");
         }
         for (Check c : judgeChecks) {
-            results.put(c.code(), additive ? combineAdditive(c, byJudge, ScoringService::voteWeight) : combine(c, byJudge));
+            results.put(c.code(), combineAdditive(c, byJudge, ScoringService::voteWeight));
         }
-        if (additive && dev && !prNote) {
+        if (dev && !prNote) {
             // F4 를 적용하지 않는 과제: 같은 항목의 다른 체크에서 받은 비율로 F4 배점을 환산해 항목 배점 합(15)을 지킨다
             Check f4 = check(checks, AdditiveRubricService.PR_NOTE);
             int gained = 0;
@@ -831,33 +710,22 @@ public class ScoringService {
             results.put(f4.code(), new CheckOutcome(f4.code(), f4.label(), "JUDGE", f4.points(), f4.points() - share, "SKIPPED", List.of(),
                     "티켓 완료 조건에 PR 설명 같은 곳에 적으라는 줄이 없어 판정하지 않음 (배점은 같은 항목의 다른 체크 비율로 환산: " + share + "점)"));
         }
-        AgentShadowDto shadow = finishShadow(shadowRun, results);
-        if (shadow != null) notes.add("채점 에이전트 그림자 실행(" + shadow.model() + "): 점수에 반영하지 않고 리포트 agentShadow 에 기존 판정과 비교해 남김");
-
         List<ItemResult> items = new ArrayList<>();
         int total = 0;
         double g = resultKnown ? AdditiveRubricService.g(resultRatio) : 1;
         for (RubricService.Item item : RubricService.ITEMS) {
-            ItemResult ir = additive ? additiveItem(item, checks, results, g) : deductItem(item, checks, results);
+            ItemResult ir = additiveItem(item, checks, results, g);
             total += ir.score();
             items.add(ir);
         }
 
-        if (additive) {
-            notes.add("채점 기준: pAIr-docs 평가/채점_개편_설계.md (가산식, 총점 " + RubricService.total() + "점). 결과 30 + (과정 55 + 설명 15) x g(R) - 큰 감점, g(R) = 0.5 + 0.5 x R. "
-                    + (resultKnown ? "R = " + round1(resultRatio) + ", g = " + round1(g) : "결과를 객관적으로 잴 수 없어(문항이나 숨은 사례 없음) 결과 0점, g = 1")
-                    + ". 항목 점수는 g(R)을 곱한 값이고 큰 감점(S)은 해당 항목에서 뺀 값(0 미만이면 0)이라 총점은 항목 점수의 합");
-            notes.add("이중 채점: 판정 체크는 두 채점 모델(" + String.join(", ", judges.stream().map(Judge::model).toList())
-                    + ")을 여러 번 불러(Haiku 2번 + terra 2번 = 4표) 호출마다 '보임'을 정한 뒤, 보인다고 한 표의 비율만큼 점수를 줌(OpenAI 표는 Claude 표의 " + (int) AdditiveRubricService.OPENAI_VOTE_WEIGHT
-                    + "배로 셈, 큰 감점은 가중 과반일 때만 깎음). 요청 수, 첨부, 적용 뒤 실행처럼 코드가 센 사실만으로 정해지는 체크는 모델을 부르지 않고 코드가 정함"
-                    + (repeat > 1 ? "(모델마다 " + repeat + "배로 호출)" : "") + ". 일부만 보인다고 하면 '판정 엇갈림'으로 표시하고 점수를 주지 않음");
-        } else {
-            notes.add("채점 기준: pAIr-docs 평가/채점_기준표.md (감점식, 총점 " + RubricService.total() + "점)");
-            notes.add("이중 채점: 판정 체크는 두 채점 모델(" + String.join(", ", judges.stream().map(Judge::model).toList())
-                    + ")을 여러 번 불러(Haiku 1번 + terra 2번 등) 호출마다 감점을 정한 뒤 합침" + (repeat > 1 ? "(모델마다 " + repeat + "배로 호출)" : "")
-                    + ". 남은 호출이 홀수면 다수결(가운데 값), 2개만 남으면 평균(소수점 버림), 1개만 남으면 그 판정을 씀. 근거(대화 턴, 파일) 없이 걸렸다고 한 판정은 감점하지 않음. 일부만 걸렸다고 하면 '판정 엇갈림'으로 표시");
-            notes.add("프롬프트 버전: " + opt.version().id() + " (" + opt.version().name() + ")");
-        }
+        notes.add("채점 기준: pAIr-docs 평가/채점_개편_설계.md (가산식, 총점 " + RubricService.total() + "점). 결과 30 + (과정 55 + 설명 15) x g(R) - 큰 감점, g(R) = 0.5 + 0.5 x R. "
+                + (resultKnown ? "R = " + round1(resultRatio) + ", g = " + round1(g) : "결과를 객관적으로 잴 수 없어(문항이나 숨은 사례 없음) 결과 0점, g = 1")
+                + ". 항목 점수는 g(R)을 곱한 값이고 큰 감점(S)은 해당 항목에서 뺀 값(0 미만이면 0)이라 총점은 항목 점수의 합");
+        notes.add("이중 채점: 판정 체크는 두 채점 모델(" + String.join(", ", judges.stream().map(Judge::model).toList())
+                + ")을 여러 번 불러(Haiku 2번 + terra 2번 = 4표) 호출마다 '보임'을 정한 뒤, 보인다고 한 표의 비율만큼 점수를 줌(OpenAI 표는 Claude 표의 " + (int) AdditiveRubricService.OPENAI_VOTE_WEIGHT
+                + "배로 셈, 큰 감점은 가중 과반일 때만 깎음). 요청 수, 첨부, 적용 뒤 실행처럼 코드가 센 사실만으로 정해지는 체크는 모델을 부르지 않고 코드가 정함"
+                + (repeat > 1 ? "(모델마다 " + repeat + "배로 호출)" : "") + ". 일부만 보인다고 하면 '판정 엇갈림'으로 표시하고 점수를 주지 않음");
 
         Map<String, Object> report = new LinkedHashMap<>();
         report.put("version", 2);
@@ -868,12 +736,10 @@ public class ScoringService {
         report.put("assistant", a.provider() + " / " + a.model());
         report.put("judgeModel", String.join(" + ", judges.stream().map(Judge::model).toList()));
         report.put("promptVersion", opt.version().id());
-        report.put("scheme", additive ? AdditiveRubricService.ADDITIVE : AdditiveRubricService.DEDUCT);
-        if (additive) {
-            int resultPoints = results.containsKey("R") ? results.get("R").earned() : 0;
-            report.put("result", Map.of("known", resultKnown, "ratio", round2(resultRatio), "g", round2(g),
-                    "points", resultPoints, "max", AdditiveRubricService.RESULT_POINTS));
-        }
+        report.put("scheme", AdditiveRubricService.ADDITIVE);
+        int resultPoints = results.containsKey("R") ? results.get("R").earned() : 0;
+        report.put("result", Map.of("known", resultKnown, "ratio", round2(resultRatio), "g", round2(g),
+                "points", resultPoints, "max", AdditiveRubricService.RESULT_POINTS));
         report.put("settings", Map.of("judgeRepeat", repeat, "judgeCalls", callCounts));
         report.put("startedAt", a.startedAt());
         report.put("submittedAt", a.submittedAt());
@@ -896,66 +762,9 @@ public class ScoringService {
         }
         report.put("tokens", tokens);
         report.put("judgeCalls", judgeCallList);
-        if (shadow != null) report.put("agentShadow", shadow);
         report.put("transcript", turns.stream().map(t -> Map.of(
                 "turn", t.turn(), "role", t.role(), "time", clock(a.startedAt(), t.at()), "text", t.text())).toList());
         return report;
-    }
-
-    private record ShadowRun(java.util.concurrent.Future<AgentShadowDto> future, GradeAgentService agent, String model) {}
-
-    /** 에이전트가 이 시간(초) 안에 끝나지 않으면 기다리지 않고 채점을 마친다 (정의 파일의 예산 시간보다 넉넉히) */
-    private static final int AGENT_WAIT_SECONDS = 360;
-
-    /**
-     * 그림자 에이전트를 시작한다. 꺼져 있거나(설정도 실험 옵션도 아님), 배치의 중간 단계이거나, 판정할 항목이 없으면 null.
-     * 시작하는 중에 무엇이 틀려도 채점은 계속한다.
-     */
-    private ShadowRun startShadow(AttemptStateRepository src, String attemptId, Options opt, Calls calls, AttemptStateDto a, TaskDefDto task,
-            List<Check> judgeChecks, List<ChatTurnStateDto> turns, List<JsonNode> events, Map<String, String> files) {
-        GradeAgentService agent = gradeAgents == null ? null : gradeAgents.getIfAvailable();
-        if (agent == null || !calls.agentAllowed() || !(opt.agent() || agent.enabledByConfig())) return null;
-        try {
-            List<String> codes = agent.checkCodes();
-            List<Check> agentChecks = judgeChecks.stream().filter(c -> codes.contains(c.code())).toList();
-            if (agentChecks.isEmpty()) return null;
-            String ref = src instanceof com.pair.domain.attempt.repository.FileAttemptStateRepository ? "sample:" + attemptId : attemptId;
-            // 제공 자료는 프롬프트에 넣지 않고 에이전트가 도구로 찾아 읽게 한다. 과제 설명, 숨은 정답, 체크 항목과 판정 기준만 준다
-            String prefix = judgePrefix(task, agentChecks, null);
-            List<String> questions = a.followUpQuestions() != null && !a.followUpQuestions().isEmpty() ? a.followUpQuestions() : task.followUps();
-            GradeAgentService.EvidenceContext ctx = GradeAgentService.context(turns.stream().map(ChatTurnStateDto::turn).toList(), events.size(),
-                    files.keySet(), questions == null ? 0 : questions.size());
-            String judgeSystem = opt.version().judgeSystem();
-            String model = opt.agentModel();
-            java.util.concurrent.Future<AgentShadowDto> f = agentPool.submit(() -> agent.run(ref, prefix, judgeSystem, agentChecks, ctx, model));
-            return new ShadowRun(f, agent, model);
-        } catch (RuntimeException e) {
-            log.warn("채점 에이전트를 시작하지 못함(채점은 계속): {} {}", attemptId, e.toString());
-            return null;
-        }
-    }
-
-    /** 에이전트 결과를 기다려 기존 판정과 비교한다. 실패해도 예외를 던지지 않는다. 그림자를 안 돌렸으면 null */
-    private AgentShadowDto finishShadow(ShadowRun run, Map<String, CheckOutcome> results) {
-        if (run == null) return null;
-        AgentShadowDto shadow;
-        try {
-            shadow = run.future().get(AGENT_WAIT_SECONDS, TimeUnit.SECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            shadow = run.agent().failed(run.model(), null, e);
-        } catch (Exception e) {
-            run.future().cancel(true);
-            Throwable cause = e instanceof java.util.concurrent.ExecutionException && e.getCause() != null ? e.getCause() : e;
-            log.warn("채점 에이전트 결과를 받지 못함(채점은 계속): {}", cause.toString());
-            shadow = run.agent().failed(run.model(), null, cause);
-        }
-        try {
-            return run.agent().compare(shadow, results);
-        } catch (RuntimeException e) {
-            log.warn("채점 에이전트 결과 비교 실패(채점은 계속): {}", e.toString());
-            return shadow;
-        }
     }
 
     /** 같은 채점 모델을 여러 번 부를 때 호출마다 다른 이름(claude#2)을 붙인다. 토큰은 원래 모델 이름으로 모은다. */
@@ -1010,7 +819,7 @@ public class ScoringService {
     /** 응시마다 다른 뒷부분(대화, 이벤트, 파일, 후속 답변). */
     private String judgeBody(TaskDefDto task, List<Check> checks, String transcript, Map<String, String> files, String reference,
                              List<String> questions, List<String> answers,
-                             String events, boolean additive, String hiddenSummary, String codeFacts) {
+                             String events, String hiddenSummary, String codeFacts) {
         StringBuilder sb = new StringBuilder();
         if (codeFacts != null) sb.append("\n# 코드가 센 사실 (확정값)\n").append(codeFacts);
         sb.append("\n# 대화 기록 (응시자는 AI가 대화창에 붙여 넣은 내용만 볼 수 있다는 것을 안내받았음)\n").append(transcript).append("\n");
@@ -1032,7 +841,7 @@ public class ScoringService {
         }
         sb.append("\n체크 항목마다(").append(String.join(", ", checks.stream().map(Check::code).toList()))
           .append(") code, violated, count, evidence, reason 을 채워 verdicts 배열로 답하세요.");
-        if (additive) sb.append(" violated 는 그 행동이 보이면 true 입니다(S 로 시작하는 체크는 해당하면 true). 근거를 대지 못하면 false 입니다.");
+        sb.append(" violated 는 그 행동이 보이면 true 입니다(S 로 시작하는 체크는 해당하면 true). 근거를 대지 못하면 false 입니다.");
         return sb.toString();
     }
 
@@ -1072,7 +881,7 @@ public class ScoringService {
 
     /**
      * 개발 과제의 첫 유효 결과: src/ 파일을 처음 저장한 뒤, 컴파일되고 테스트가 전부 통과한 첫 실행 시각.
-     * 테스트를 추가했는지와는 따로 본다(테스트 추가는 D3 에서만 감점).
+     * 테스트를 추가했는지와는 따로 본다(테스트 추가는 V2 에서만 본다).
      */
     static Instant firstValidFromEvents(List<JsonNode> events) {
         boolean srcChanged = false;
@@ -1091,55 +900,8 @@ public class ScoringService {
         return null;
     }
 
-    /** AI를 써야 판정할 수 있는 항목. AI를 안 쓰면 판정 체크를 하지 않고 U0, C0, K0, J0 으로 0점 처리한다. */
+    /** AI를 써야 판정할 수 있는 항목. AI를 안 쓰면 이 항목의 판정 체크는 하지 않고 점수 없음(SKIPPED)으로 둔다. */
     static final Set<String> NEEDS_AI = Set.of("usage", "control", "decomposition", "delegation");
-
-    /**
-     * 채점 호출들의 판정을 합친다. 호출마다 감점을 정하고(근거를 대고 걸렸다고 하면 배점, D1은 개수 × 배점)
-     * 호출 수가 홀수면 가운데 값(다수결), 짝수면 평균(소수점 버림)을 쓴다.
-     * 예: Haiku 1번 + terra 2번이면 셋 중 둘 이상이 걸렸다고 할 때만 감점. 두 번이면 한쪽만 걸렸다고 할 때 절반 감점.
-     * 호출이 실패해 빠지면 남은 호출만으로 같은 규칙을 쓴다.
-     * 판정이 빠진 모델은 "안 걸림"(감점 0)으로 본다.
-     */
-    static CheckOutcome combine(Check c, Map<? extends Judge, Map<String, CheckVerdict>> byJudge) {
-        List<JudgeView> views = new ArrayList<>();
-        for (var e : byJudge.entrySet()) {
-            CheckVerdict v = e.getValue().get(c.code());
-            if (v == null) continue;
-            views.add(new JudgeView(e.getKey().name(), e.getKey().model(), v.violated(), v.count(),
-                    v.evidence() == null ? List.of() : v.evidence(), v.reason()));
-        }
-        if (views.isEmpty()) {
-            return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), 0, "SKIPPED", List.of(), "채점 모델이 판정하지 않음", views);
-        }
-        List<JudgeView> withEvidence = views.stream().filter(v -> v.violated() && !v.evidence().isEmpty()).toList();
-        List<Integer> each = new ArrayList<>();
-        for (int i = 0; i < byJudge.size(); i++) each.add(0);
-        for (int i = 0; i < withEvidence.size(); i++) {
-            JudgeView v = withEvidence.get(i);
-            each.set(i, c.code().equals("D1") ? Math.min(4 * c.points(), Math.max(1, v.count()) * c.points()) : c.points());
-        }
-        boolean majority = each.size() % 2 == 1;
-        int deducted = majority ? each.stream().sorted().toList().get(each.size() / 2)
-                : each.stream().mapToInt(Integer::intValue).sum() / each.size();
-        List<String> ev = withEvidence.stream().flatMap(v -> v.evidence().stream()).distinct().toList();
-        if (withEvidence.size() == byJudge.size()) {
-            return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), deducted, "DEDUCTED", ev, withEvidence.getFirst().reason(), views);
-        }
-        if (!withEvidence.isEmpty()) {
-            JudgeView v = withEvidence.getFirst();
-            return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), deducted, "SPLIT", ev,
-                    "판정 엇갈림: " + withEvidence.size() + "/" + byJudge.size() + " 판정만 걸렸다고 봐서 "
-                            + (majority ? "다수결로 " + deducted + "점 감점. " : "평균(" + deducted + "점) 감점. ") + v.reason(), views);
-        }
-        var noEvidence = views.stream().filter(JudgeView::violated).findFirst();
-        if (noEvidence.isPresent()) {
-            return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), 0, "NO_EVIDENCE", List.of(),
-                    "근거가 없어 감점하지 않음: " + noEvidence.get().reason(), views);
-        }
-        List<String> pev = views.stream().flatMap(v -> v.evidence().stream()).distinct().toList();
-        return new CheckOutcome(c.code(), c.label(), "JUDGE", c.points(), 0, "PASSED", pev, views.getFirst().reason(), views);
-    }
 
     /** 표 한 장의 가중치: OpenAI 표는 두 표가 거의 늘 같아 안정적이라 Claude 표보다 무겁게 센다 */
     static double voteWeight(Judge j) {
@@ -1161,12 +923,6 @@ public class ScoringService {
     private static CheckOutcome auto(List<Check> checks, String code, int deducted, String reason) {
         Check c = check(checks, code);
         return new CheckOutcome(code, c.label(), "AUTO", c.points(), deducted, deducted > 0 ? "DEDUCTED" : "PASSED", List.of(), reason);
-    }
-
-    private static CheckOutcome skipped(List<Check> checks, String code) {
-        String reason = "AI를 쓰지 않아 판정하지 않음 (U0, C0, K0, J0)";
-        Check c = check(checks, code);
-        return new CheckOutcome(code, c.label(), c.method().name(), c.points(), 0, "SKIPPED", List.of(), reason);
     }
 
     /**
@@ -1209,19 +965,6 @@ public class ScoringService {
             return List.copyOf(names);
         }
         return List.of();
-    }
-
-    private static ItemResult deductItem(RubricService.Item item, List<Check> checks, Map<String, CheckOutcome> results) {
-        List<CheckOutcome> list = new ArrayList<>();
-        int deducted = 0;
-        for (Check c : checks) {
-            if (!c.item().equals(item.key())) continue;
-            CheckOutcome r = results.get(c.code());
-            if (r == null) continue;
-            list.add(r);
-            deducted += r.deducted();
-        }
-        return new ItemResult(item.key(), item.name(), item.max(), Math.max(0, item.max() - deducted), list);
     }
 
     /**
@@ -1414,12 +1157,12 @@ public class ScoringService {
      * 판정 체크 중 호출들의 판정이 엇갈린 체크(SPLIT)의 비율을 지표로 남긴다. 판정하지 않은 체크(SKIPPED)는 분모에서 뺀다.
      * 실제 운영 채점에서만 부른다(채점 툴의 실험 채점은 evaluate 만 부르므로 해당 없음).
      */
-    private void recordSplitMetrics(String scheme, boolean dev, List<ItemResult> items) {
+    private void recordSplitMetrics(boolean dev, List<ItemResult> items) {
         List<CheckOutcome> judgedChecks = items.stream().flatMap(i -> i.checks().stream())
                 .filter(o -> "JUDGE".equals(o.method()) && !"SKIPPED".equals(o.status())).toList();
         long split = judgedChecks.stream().filter(o -> "SPLIT".equals(o.status())).count();
         try {
-            metrics.record(scheme, dev ? "dev" : "biz", judgedChecks.size(), split);
+            metrics.record(dev ? "dev" : "biz", judgedChecks.size(), split);
         } catch (RuntimeException e) {
             log.warn("채점 엇갈림 지표를 남기지 못했습니다: {}", e.getMessage());
         }
@@ -1519,10 +1262,6 @@ public class ScoringService {
             n += SourceLanguage.of(List.of(e.getKey())).countTests(e.getValue());
         }
         return n;
-    }
-
-    static boolean notesFilled(String notes) {
-        return notes.lines().map(String::trim).anyMatch(l -> !l.isEmpty() && !l.startsWith("#"));
     }
 
     private static double round1(double v) {

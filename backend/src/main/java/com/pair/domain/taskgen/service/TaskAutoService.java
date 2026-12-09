@@ -1,6 +1,7 @@
 package com.pair.domain.taskgen.service;
 
 import com.pair.domain.taskgen.dto.AutoTopicDto;
+import com.pair.global.error.BadRequestException;
 import com.pair.domain.taskgen.dto.TaskGenAutoRequest;
 import com.pair.domain.taskgen.dto.TaskGenPreviewRequest;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
@@ -26,19 +27,19 @@ public class TaskAutoService {
     private final TrapTypeService trapTypes;
     private final TaskGenJobService jobs;
 
-    /** 주제 count 개를 미리 보여 준다. 잘못된 입력은 IllegalArgumentException(400) */
+    /** 주제 count 개를 미리 보여 준다. 잘못된 입력은 BadRequestException(400) */
     public List<AutoTopicDto> preview(TaskGenPreviewRequest req, long adminId) {
-        if (req == null) throw new IllegalArgumentException("요청 내용이 없습니다.");
+        if (req == null) throw new BadRequestException("요청 내용이 없습니다.");
         return topics(req.track(), req.minutes(), req.minutesMix(), req.count(), req.exclude(), adminId);
     }
 
     /** 자동 생성 시작: topics 가 있으면 그대로, 없으면 미리보기와 같은 방법으로 골라 작업을 만든다 */
     public TaskGenJobService.Batch start(TaskGenAutoRequest req, long adminId) {
-        if (req == null) throw new IllegalArgumentException("요청 내용이 없습니다.");
+        if (req == null) throw new BadRequestException("요청 내용이 없습니다.");
         String track = TaskGenRequest.cleanTrack(req.track());
         List<AutoTopicDto> topics = req.topics() == null || req.topics().isEmpty()
                 ? topics(track, req.minutes(), req.minutesMix(), req.count(), List.of(), adminId) : req.topics();
-        if (topics.size() > TaskSuggestionService.MAX_MANY) throw new IllegalArgumentException("주제는 " + TaskSuggestionService.MAX_MANY + "개까지입니다.");
+        if (topics.size() > TaskSuggestionService.MAX_MANY) throw new BadRequestException("주제는 " + TaskSuggestionService.MAX_MANY + "개까지입니다.");
         List<TaskGenRequest> forms = new ArrayList<>();
         for (AutoTopicDto t : topics) forms.add(form(track, t.minutes() != null ? t.minutes() : req.minutes(), req.usage(), t));
         return jobs.startAll(forms, adminId, req.mode(), req.batchDeadlineHours());
@@ -47,12 +48,12 @@ public class TaskAutoService {
     private List<AutoTopicDto> topics(String track, Integer minutes, Boolean mix, Integer count, List<String> exclude, long adminId) {
         String t = TaskGenRequest.cleanTrack(track);
         int n = count == null ? DEFAULT_COUNT : count;
-        if (n < 1 || n > TaskSuggestionService.MAX_MANY) throw new IllegalArgumentException("count 는 1~" + TaskSuggestionService.MAX_MANY + " 이어야 합니다.");
+        if (n < 1 || n > TaskSuggestionService.MAX_MANY) throw new BadRequestException("count 는 1~" + TaskSuggestionService.MAX_MANY + " 이어야 합니다.");
         Map<Integer, Integer> plan = new LinkedHashMap<>();
         if (Boolean.TRUE.equals(mix)) plan.putAll(mixCounts(n));
         else {
             int m = minutes == null ? 60 : minutes;
-            if (!TaskGenRequest.MINUTES.contains(m)) throw new IllegalArgumentException("제한 시간(minutes)은 20, 40, 60 중 하나여야 합니다.");
+            if (!TaskGenRequest.MINUTES.contains(m)) throw new BadRequestException("제한 시간(minutes)은 20, 40, 60 중 하나여야 합니다.");
             plan.put(m, n);
         }
         var assigned = trapTypes.assign(t, n);
@@ -86,7 +87,7 @@ public class TaskAutoService {
 
     /** 주제 하나 → 생성 폼. 함정 앞에 "[R4 적용 순서]"를 붙인다(TrapTypeService 가 나중에 이 표시로 유형별 기록을 센다) */
     static TaskGenRequest form(String track, Integer minutes, String usage, AutoTopicDto t) {
-        if (t == null) throw new IllegalArgumentException("주제(topics)에 빈 항목이 있습니다.");
+        if (t == null) throw new BadRequestException("주제(topics)에 빈 항목이 있습니다.");
         String type = t.trapType() == null ? "" : t.trapType().strip();
         String trap = (type.isEmpty() ? "" : "[" + type + "] ") + (t.trap() == null ? "" : t.trap().strip());
         return new TaskGenRequest(track, t.situation(), trap, usage, minutes, t.competencies()).validated();

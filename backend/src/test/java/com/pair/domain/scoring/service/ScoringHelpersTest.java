@@ -1,7 +1,6 @@
 package com.pair.domain.scoring.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
@@ -61,12 +60,6 @@ class ScoringHelpersTest {
         assertEquals(2, ScoringService.countTests(Map.of(
                 "test/shop/A.java", "@Test void a(){} @Test void b(){}",
                 "src/shop/B.java", "@Test")));
-    }
-
-    @Test
-    void notesFilled_ignoresTemplateHeadings() {
-        assertFalse(ScoringService.notesFilled("# 원인\n\n# 판단 근거\n"));
-        assertTrue(ScoringService.notesFilled("# 원인\n잠금 순서\n"));
     }
 
     @Test

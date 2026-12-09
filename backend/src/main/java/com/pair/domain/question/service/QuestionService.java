@@ -14,7 +14,8 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import com.pair.domain.attempt.exception.AttemptNotFoundException;
+import com.pair.domain.task.exception.TaskNotFoundException;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -28,6 +29,7 @@ import com.pair.domain.attempt.entity.Attempt;
 import com.pair.domain.attempt.repository.AttemptRepository;
 import com.pair.domain.attempt.repository.AttemptStateRepository;
 import com.pair.domain.scoring.repository.ScoringRepository;
+import com.pair.global.error.BadRequestException;
 import com.pair.domain.task.entity.QuestionChoice;
 import com.pair.domain.task.repository.QuestionChoiceRepository;
 import com.pair.domain.task.entity.ShortAnswerKey;
@@ -118,27 +120,27 @@ public class QuestionService {
         }
         TaskQuestion q = questions.findById(questionId)
                 .filter(x -> x.getTaskId().equals(a.getTaskId()) && TASK.equals(x.getStage()) && x.isActive())
-                .orElseThrow(() -> new IllegalArgumentException("이 과제의 문항이 아닙니다: " + questionId));
-        if (req == null) throw new IllegalArgumentException("답이 비어 있습니다.");
+                .orElseThrow(() -> new BadRequestException("이 과제의 문항이 아닙니다: " + questionId));
+        if (req == null) throw new BadRequestException("답이 비어 있습니다.");
         Instant now = Instant.now();
         AnswerView saved;
         Map<String, Object> event = new LinkedHashMap<>();
         event.put("questionId", questionId);
         if (isChoice(q.getQuestionType())) {
-            if (req.text() != null) throw new IllegalArgumentException("객관식 문항은 choiceIds 로 답해야 합니다.");
+            if (req.text() != null) throw new BadRequestException("객관식 문항은 choiceIds 로 답해야 합니다.");
             List<Long> ids = req.choiceIds() == null ? List.of() : req.choiceIds().stream().distinct().toList();
-            if (ids.stream().anyMatch(java.util.Objects::isNull)) throw new IllegalArgumentException("보기 번호가 올바르지 않습니다.");
-            if (q.getQuestionType().equals("SINGLE") && ids.size() > 1) throw new IllegalArgumentException("한 개만 고를 수 있는 문항입니다.");
+            if (ids.stream().anyMatch(java.util.Objects::isNull)) throw new BadRequestException("보기 번호가 올바르지 않습니다.");
+            if (q.getQuestionType().equals("SINGLE") && ids.size() > 1) throw new BadRequestException("한 개만 고를 수 있는 문항입니다.");
             Set<Long> valid = choices.findByQuestionIdOrderByIdAsc(q.getId()).stream().map(QuestionChoice::getId).collect(Collectors.toSet());
-            if (!valid.containsAll(ids)) throw new IllegalArgumentException("이 문항의 보기가 아닙니다.");
+            if (!valid.containsAll(ids)) throw new BadRequestException("이 문항의 보기가 아닙니다.");
             choiceAnswers.deleteByAttemptAndQuestion(attemptId, questionId);
             for (Long id : ids) choiceAnswers.save(new ChoiceAnswer(attemptId, id, questionId, q.getQuestionType(), now));
             saved = ids.isEmpty() ? null : new AnswerView(ids, null);
             event.put("choiceIds", ids);
         } else if (q.getQuestionType().equals("SHORT")) {
-            if (req.choiceIds() != null && !req.choiceIds().isEmpty()) throw new IllegalArgumentException("단답형 문항은 text 로 답해야 합니다.");
+            if (req.choiceIds() != null && !req.choiceIds().isEmpty()) throw new BadRequestException("단답형 문항은 text 로 답해야 합니다.");
             String text = req.text() == null ? "" : req.text().strip();
-            if (text.length() > SHORT_MAX_CHARS) throw new IllegalArgumentException("답은 " + SHORT_MAX_CHARS + "자 이하로 입력하세요.");
+            if (text.length() > SHORT_MAX_CHARS) throw new BadRequestException("답은 " + SHORT_MAX_CHARS + "자 이하로 입력하세요.");
             TextAnswer row = textAnswers.findByAttemptIdAndQuestionId(attemptId, questionId).orElse(null);
             if (text.isEmpty()) {
                 if (row != null) textAnswers.delete(row);
@@ -222,7 +224,7 @@ public class QuestionService {
     @Transactional(readOnly = true)
     public Rating rateAnswers(String taskCode, Map<Integer, String> answers) {
         Long taskId = tasks.findByCode(taskCode).map(Task::getId)
-                .orElseThrow(() -> new NoSuchElementException("없는 과제입니다: " + taskCode));
+                .orElseThrow(() -> new TaskNotFoundException(taskCode));
         List<TaskQuestion> qs = questions.findByTaskIdAndStageAndActiveTrueOrderBySeqAsc(taskId, TASK);
         List<Long> ids = qs.stream().map(TaskQuestion::getId).toList();
         Map<Long, List<QuestionChoice>> choicesByQ = choicesByQuestion(ids);
@@ -370,6 +372,6 @@ public class QuestionService {
     }
 
     private Attempt attempt(long attemptId) {
-        return attempts.findById(attemptId).orElseThrow(() -> new NoSuchElementException("없는 응시입니다: " + attemptId));
+        return attempts.findById(attemptId).orElseThrow(() -> new AttemptNotFoundException("없는 응시입니다: " + attemptId));
     }
 }

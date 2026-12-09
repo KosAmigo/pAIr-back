@@ -19,7 +19,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
-import java.util.NoSuchElementException;
+import com.pair.domain.task.exception.TaskNotFoundException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -281,9 +281,9 @@ class TaskGenFlowTest {
         assertThat(TaskGenFixtures.form().withCompetencies(List.of("Usage", "usage", "potential")).validated().competencies())
                 .containsExactly("usage", "potential");
         assertThatThrownBy(() -> TaskGenFixtures.form().withCompetencies(List.of("nope")).validated())
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(com.pair.global.error.BadRequestException.class);
         assertThatThrownBy(() -> TaskGenFixtures.form().withCompetencies(List.of("usage", "control", "delivery")).validated())
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(com.pair.global.error.BadRequestException.class);
 
         mvc.perform(as(post("/api/admin/task-gen"), "ADMIN").contentType(MediaType.APPLICATION_JSON)
                 .content(FORM.replace("}", ",\"competencies\":[\"nope\"]}"))).andExpect(status().isBadRequest());
@@ -490,7 +490,7 @@ class TaskGenFlowTest {
     @Test
     @DisplayName("gen-report 는 AI 로 만들지 않은 과제나 없는 과제면 404")
     void reportNotFound() {
-        assertThatThrownBy(() -> writer.report("no-such-task")).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> writer.report("no-such-task")).isInstanceOf(TaskNotFoundException.class);
     }
 
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder b, String role) {

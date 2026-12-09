@@ -25,7 +25,7 @@ import com.pair.domain.agent.exception.AgentDefinitionException;
  * 파일 모양: 첫 줄 ---, 머리말(YAML), ---, 그 아래가 시스템 글.
  * <pre>
  * ---
- * name: grade-judge          # 없으면 파일 이름
+ * name: solo-solver-dev      # 없으면 파일 이름
  * model: claude-haiku-5-5     # 모델 이름(회사는 이름으로 고른다)
  * effort: low                 # 선택. 추론 강도 (OpenAI 모델은 도구와 같이 못 써서 무시된다)
  * maxOutputTokens: 4000       # 선택. 모델 호출 한 번의 출력 한도

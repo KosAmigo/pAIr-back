@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.domain.exam.dto.ExamAuditLogResponse;
 import com.pair.domain.exam.entity.ExamAuditLog;
 import com.pair.domain.exam.repository.ExamAuditLogRepository;
+import com.pair.global.error.BadRequestException;
 import com.pair.global.security.CurrentUser;
 
 import lombok.RequiredArgsConstructor;
@@ -50,7 +51,7 @@ public class ExamAuditService {
     }
 
     private static PageRequest pageOf(int page, int size) {
-        if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) throw new IllegalArgumentException("페이지 또는 크기가 올바르지 않습니다.");
+        if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) throw new BadRequestException("페이지 또는 크기가 올바르지 않습니다.");
         return PageRequest.of(page, size);
     }
 

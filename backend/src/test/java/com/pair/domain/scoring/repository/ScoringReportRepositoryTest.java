@@ -56,9 +56,9 @@ class ScoringReportRepositoryTest extends ExamIntegrationTest {
                 new JudgeView("claude", "haiku", true, 0, List.of("#T01"), "목표 없음"),
                 new JudgeView("openai#1", "terra", true, 0, List.of("#T01"), "목표 없음"),
                 new JudgeView("openai#2", "terra", false, 0, List.of(), "괜찮음"));
-        CheckOutcome u1 = new CheckOutcome("U1", "라벨", "JUDGE", 4, 4, "DEDUCTED", List.of("#T01"), "목표 없음", views);
-        CheckOutcome d1 = new CheckOutcome("D1", "라벨", "AUTO", 5, 10, "DEDUCTED", List.of(), "테스트 2개 실패");
-        records.finish(sid, true, false, List.of(
+        CheckOutcome u1 = new CheckOutcome("A1", "라벨", "JUDGE", 4, 4, "NOT_SHOWN", List.of("#T01"), "목표 없음", views);
+        CheckOutcome d1 = new CheckOutcome("R", "라벨", "AUTO", 30, 10, "PARTIAL", List.of(), "테스트 2개 실패");
+        records.finish(sid, true, List.of(
                 new ItemResult("usage", "AI 활용력", 20, 16, List.of(u1)),
                 new ItemResult("delivery", "AI 결과 도출력", 30, 20, List.of(d1))), List.of(
                 new JudgeUsage("claude", "haiku", 100, 10, 50),
@@ -76,8 +76,8 @@ class ScoringReportRepositoryTest extends ExamIntegrationTest {
         assertThat(usage.path("key").asText()).isEqualTo("usage");
         assertThat(usage.path("score").asInt()).isEqualTo(16);
         JsonNode c = usage.path("checks").get(0);
-        assertThat(c.path("code").asText()).isEqualTo("U1");
-        assertThat(c.path("status").asText()).isEqualTo("DEDUCTED");
+        assertThat(c.path("code").asText()).isEqualTo("A1");
+        assertThat(c.path("status").asText()).isEqualTo("NOT_SHOWN");
         assertThat(c.path("evidence")).hasSize(1);
         assertThat(c.path("judges")).hasSize(3);
         assertThat(c.path("judges").get(0).path("judge").asText()).isEqualTo("haiku");
@@ -86,7 +86,7 @@ class ScoringReportRepositoryTest extends ExamIntegrationTest {
         JsonNode delivery = rep.path("items").get(4);
         assertThat(delivery.path("key").asText()).isEqualTo("delivery");
         assertThat(delivery.path("score").asInt()).isEqualTo(20);
-        assertThat(delivery.path("checks").get(0).path("code").asText()).isEqualTo("D1");
+        assertThat(delivery.path("checks").get(0).path("code").asText()).isEqualTo("R");
         assertThat(rep.path("judgeCalls")).hasSize(3);
         assertThat(rep.path("judgeCalls").get(0).path("cached").asInt()).isEqualTo(50);
     }
@@ -118,8 +118,8 @@ class ScoringReportRepositoryTest extends ExamIntegrationTest {
     }
 
     private void finish(long attempt, int deducted) {
-        CheckOutcome u1 = new CheckOutcome("U1", "라벨", "JUDGE", 4, deducted, "DEDUCTED", List.of(), "이유");
-        records.finish(records.start(attempt, version), true, false,
+        CheckOutcome u1 = new CheckOutcome("A1", "라벨", "JUDGE", 4, deducted, "NOT_SHOWN", List.of(), "이유");
+        records.finish(records.start(attempt, version), true,
                 List.of(new ItemResult("usage", "AI 활용력", 20, 20 - deducted, List.of(u1))), List.of());
     }
 

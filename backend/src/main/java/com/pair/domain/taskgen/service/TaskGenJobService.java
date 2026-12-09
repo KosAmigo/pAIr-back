@@ -3,6 +3,7 @@ package com.pair.domain.taskgen.service;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.domain.exam.service.LiveSessionGateService;
+import com.pair.global.error.BadRequestException;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.GenStepDto;
 import com.pair.domain.taskgen.dto.StepPlanDto;
@@ -18,7 +19,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.NoSuchElementException;
+import com.pair.domain.taskgen.exception.TaskGenJobNotFoundException;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -200,7 +201,7 @@ public class TaskGenJobService {
         Instant deadline = null;
         if (TaskGenJob.BATCH.equals(m)) {
             int h = deadlineHours == null ? 3 : deadlineHours;
-            if (!DEADLINE_HOURS.contains(h)) throw new IllegalArgumentException("batchDeadlineHours 는 3, 6, 12, 24 중 하나여야 합니다.");
+            if (!DEADLINE_HOURS.contains(h)) throw new BadRequestException("batchDeadlineHours 는 3, 6, 12, 24 중 하나여야 합니다.");
             deadline = now.plus(Duration.ofHours(h));
         }
         String id = UUID.randomUUID().toString();
@@ -225,7 +226,7 @@ public class TaskGenJobService {
     }
 
     public JobStatus status(String jobId) {
-        return view(jobs.findById(jobId).orElseThrow(() -> new NoSuchElementException("없는 작업입니다: " + jobId)));
+        return view(jobs.findById(jobId).orElseThrow(() -> new TaskGenJobNotFoundException(jobId)));
     }
 
     /** 내 env 의 대기·실행 중 작업과, 최근 7일 안에 끝났는데 아직 확인하지 않은 작업 */
@@ -235,7 +236,7 @@ public class TaskGenJobService {
 
     /** 끝난 작업을 확인으로(목록에서 빠진다). 이미 확인했으면 그대로(멱등). 아직 안 끝났으면 ConflictException(409), 없으면 404 */
     public JobStatus markSeen(String jobId) {
-        TaskGenJob j = jobs.findById(jobId).orElseThrow(() -> new NoSuchElementException("없는 작업입니다: " + jobId));
+        TaskGenJob j = jobs.findById(jobId).orElseThrow(() -> new TaskGenJobNotFoundException(jobId));
         if (!ENDED.contains(j.getStatus())) throw new ConflictException("끝난 작업만 확인할 수 있습니다(지금 상태: " + j.getStatus() + ").");
         jobs.markSeen(jobId, ENDED, Instant.now());
         return status(jobId);
@@ -250,9 +251,9 @@ public class TaskGenJobService {
         return jobs.findByBatchIdOrderByCreatedAtAsc(batchId).stream().map(this::view).toList();
     }
 
-    /** 대기(QUEUED) 작업만 취소한다. 이미 시작했거나 끝났으면 ConflictException(409), 없으면 NoSuchElementException(404) */
+    /** 대기(QUEUED) 작업만 취소한다. 이미 시작했거나 끝났으면 ConflictException(409), 없으면 404 */
     public JobStatus cancel(String jobId) {
-        TaskGenJob j = jobs.findById(jobId).orElseThrow(() -> new NoSuchElementException("없는 작업입니다: " + jobId));
+        TaskGenJob j = jobs.findById(jobId).orElseThrow(() -> new TaskGenJobNotFoundException(jobId));
         if (jobs.cancel(jobId, Instant.now()) != 1) {
             throw new ConflictException("대기 중인 작업만 취소할 수 있습니다(지금 상태: " + j.getStatus() + ").");
         }
@@ -261,7 +262,7 @@ public class TaskGenJobService {
 
     /** 실패(FAILED)·취소(CANCELED)된 작업을 같은 작업 id 로 다시 대기시킨다. 저장된 호출은 그대로 재사용한다. 다른 상태면 409, 없으면 404 */
     public JobStatus retry(String jobId) {
-        TaskGenJob j = jobs.findById(jobId).orElseThrow(() -> new NoSuchElementException("없는 작업입니다: " + jobId));
+        TaskGenJob j = jobs.findById(jobId).orElseThrow(() -> new TaskGenJobNotFoundException(jobId));
         if (jobs.retry(jobId) != 1) {
             throw new ConflictException("실패하거나 취소된 작업만 다시 시도할 수 있습니다(지금 상태: " + j.getStatus() + ").");
         }
@@ -270,7 +271,7 @@ public class TaskGenJobService {
 
     private static String checkedMode(String mode) {
         String m = mode == null || mode.isBlank() ? TaskGenJob.NOW : mode.strip().toUpperCase();
-        if (!m.equals(TaskGenJob.NOW) && !m.equals(TaskGenJob.BATCH)) throw new IllegalArgumentException("mode 는 NOW 또는 BATCH 여야 합니다.");
+        if (!m.equals(TaskGenJob.NOW) && !m.equals(TaskGenJob.BATCH)) throw new BadRequestException("mode 는 NOW 또는 BATCH 여야 합니다.");
         return m;
     }
 

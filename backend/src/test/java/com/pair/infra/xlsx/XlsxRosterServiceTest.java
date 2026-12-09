@@ -58,7 +58,7 @@ class XlsxRosterServiceTest {
         try (XSSFWorkbook wb = new XSSFWorkbook()) {
             wb.createSheet().createRow(0).createCell(0).setCellValue("아무 글");
             byte[] b = XlsxRosterService.toBytes(wb);
-            assertThatThrownBy(() -> read(b, 10)).isInstanceOf(IllegalArgumentException.class)
+            assertThatThrownBy(() -> read(b, 10)).isInstanceOf(XlsxFormatException.class)
                     .hasMessageContaining("열을 찾지 못했습니다");
         }
     }
@@ -67,14 +67,14 @@ class XlsxRosterServiceTest {
     void tooManyRowsIsRejected() throws IOException {
         byte[] b = book(0, new String[][] {{"가", "a@x.com"}, {"나", "b@x.com"}, {"다", "c@x.com"}});
         assertThat(read(b, 3)).hasSize(3);
-        assertThatThrownBy(() -> read(b, 2)).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> read(b, 2)).isInstanceOf(XlsxFormatException.class)
                 .hasMessage("한 번에 2명까지 올릴 수 있습니다.");
     }
 
     @Test
     void unreadableFileBecomesFriendlyError() {
         byte[] junk = "PK-not-really-xlsx".getBytes();
-        assertThatThrownBy(() -> read(junk, 10)).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> read(junk, 10)).isInstanceOf(XlsxFormatException.class)
                 .hasMessage("엑셀 파일을 읽지 못했습니다. 양식을 내려받아 써 주세요.");
     }
 
@@ -104,7 +104,7 @@ class XlsxRosterServiceTest {
     @Test
     void sheetThatInflatesPastTheLimitIsRejected() throws IOException {
         byte[] b = inflatedBook();
-        assertThatThrownBy(() -> read(b, 10)).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> read(b, 10)).isInstanceOf(XlsxFormatException.class)
                 .hasMessage("엑셀 파일을 읽지 못했습니다. 양식을 내려받아 써 주세요.");
     }
 

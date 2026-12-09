@@ -2,6 +2,8 @@ package com.pair.domain.company.entity;
 
 import java.time.Instant;
 
+import com.pair.domain.company.exception.CompanyInquiryStateException;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -94,7 +96,7 @@ public class CompanyInquiry {
 
     /** 처리된 문의를 콘솔 목록에서 숨긴다. 대기 중 문의는 처리해야 하므로 숨길 수 없다 */
     public void dismiss(Instant now) {
-        if (status == Status.PENDING) throw new IllegalStateException("대기 중인 문의는 숨길 수 없습니다. 먼저 승인하거나 거절해 주세요.");
+        if (status == Status.PENDING) throw new CompanyInquiryStateException("대기 중인 문의는 숨길 수 없습니다. 먼저 승인하거나 거절해 주세요.");
         this.dismissedAt = now;
     }
 
@@ -103,7 +105,7 @@ public class CompanyInquiry {
     }
 
     private void requirePending() {
-        if (status != Status.PENDING) throw new IllegalStateException("이미 처리된 기업 문의입니다.");
+        if (status != Status.PENDING) throw new CompanyInquiryStateException("이미 처리된 기업 문의입니다.");
     }
 
 }

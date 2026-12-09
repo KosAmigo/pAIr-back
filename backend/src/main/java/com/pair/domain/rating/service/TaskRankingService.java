@@ -13,7 +13,8 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import com.pair.domain.rating.exception.SeasonNotFoundException;
+import com.pair.global.error.NotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,10 +50,10 @@ public class TaskRankingService {
         Task task = tasks.findByCode(taskCode)
                 .map(t -> t.getBaseTaskId() == null ? t : tasks.findById(t.getBaseTaskId()).orElseThrow())
                 .filter(t -> t.getUsage() == Task.Usage.SELF && t.getStatus() != Task.Status.HIDDEN)
-                .orElseThrow(() -> new NoSuchElementException("없는 과제입니다."));
+                .orElseThrow(() -> new NotFoundException("TASK_NOT_FOUND", "없는 과제입니다."));
         int current = ratings.currentSeason();
         int season = seasonParam == null ? current : seasonParam;
-        if (season < 0 || season > current) throw new NoSuchElementException("없는 시즌입니다.");
+        if (season < 0 || season > current) throw new SeasonNotFoundException("없는 시즌입니다.");
         Instant from = season == 0 ? Instant.EPOCH : ratings.seasonStartsAt(season);
         Instant to = ratings.seasonEndsAt(season);
 

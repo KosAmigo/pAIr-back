@@ -10,7 +10,6 @@ import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -18,6 +17,7 @@ import org.springframework.stereotype.Service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.pair.domain.agent.dto.AgentToolDto;
 import com.pair.domain.agent.exception.AgentToolException;
+import com.pair.domain.task.exception.TaskNotFoundException;
 import com.pair.domain.task.repository.TaskDefRepository;
 import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.service.BizTableService;
@@ -114,7 +114,7 @@ public class CalcToolService implements AgentToolService {
     private Map<String, String> materials(String code) {
         try {
             return defs.materials(code);
-        } catch (NoSuchElementException e) {
+        } catch (TaskNotFoundException e) {
             throw new AgentToolException("Task not found: " + code + " (use the original task code)");
         }
     }

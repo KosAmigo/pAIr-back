@@ -14,12 +14,12 @@ import com.pair.domain.attempt.service.ReplayTreeService;
 import com.pair.domain.attempt.service.RollbackService;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import com.pair.domain.attempt.exception.CheckpointNotFoundException;
 
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.TreeMap;
 import java.util.UUID;
 
@@ -138,7 +138,7 @@ class CheckpointRollbackPostgresTest {
 
         // 남의 체크포인트는 못 쓴다
         Long other = accounts.save(new AuthAccount(UUID.randomUUID() + "@pair.test", "다른 사람", "x")).getId();
-        assertThatThrownBy(() -> rollbacks.rollback(other, cp3)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> rollbacks.rollback(other, cp3)).isInstanceOf(CheckpointNotFoundException.class);
     }
 
     static ChatTurnStateDto turn(int no, String role) {

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.pair.domain.company.dto.InquiryResponse;
+import com.pair.domain.company.exception.CompanyInquiryStateException;
 import com.pair.domain.company.service.CompanyInquiryService;
 import com.pair.global.config.BearerIntegrationTest;
 import com.pair.domain.auth.AuthTestSupport;
@@ -20,7 +21,7 @@ class InquiryDismissIntegrationTest extends BearerIntegrationTest {
     @Test
     void onlyHandledInquiriesCanBeDismissedAndRestored() {
         InquiryResponse pending = submit();
-        assertThatThrownBy(() -> inquiries.dismiss(pending.id(), true)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> inquiries.dismiss(pending.id(), true)).isInstanceOf(CompanyInquiryStateException.class);
         assertThat(find(pending.id()).dismissed()).isFalse();
 
         inquiries.reject(pending.id(), 1L);

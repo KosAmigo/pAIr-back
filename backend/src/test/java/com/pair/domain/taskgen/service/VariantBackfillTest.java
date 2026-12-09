@@ -163,8 +163,8 @@ class VariantBackfillTest extends ExamIntegrationTest {
         TaskGenTranslateProperties strict = new TaskGenTranslateProperties("test-model", "low", 2000, 0, true);
         var localMode = new VariantBackfillService(restore, new LanguageVariantService(new TranslationService(goodAi(), strict),
                 new TaskGenRunService(runner, 2), strict), writer, tasks);
-        assertThatThrownBy(() -> localMode.start(List.of("x"), 1L)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("docker");
-        assertThatThrownBy(() -> backfill(goodAi(), 0, true).start(List.of(), 1L)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> localMode.start(List.of("x"), 1L)).isInstanceOf(com.pair.global.error.BadRequestException.class).hasMessageContaining("docker");
+        assertThatThrownBy(() -> backfill(goodAi(), 0, true).start(List.of(), 1L)).isInstanceOf(com.pair.global.error.BadRequestException.class);
 
         String code = saveBase("bf-busy");
         CountDownLatch release = new CountDownLatch(1);

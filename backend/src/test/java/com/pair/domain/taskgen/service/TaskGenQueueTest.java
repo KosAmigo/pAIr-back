@@ -22,7 +22,7 @@ import com.pair.global.config.TaskGenProperties;
 import com.pair.global.error.ConflictException;
 import com.pair.infra.storage.TaskFileStorageGuard;
 import java.util.List;
-import java.util.NoSuchElementException;
+import com.pair.domain.taskgen.exception.TaskGenJobNotFoundException;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -378,7 +378,7 @@ class TaskGenQueueTest extends ExamIntegrationTest {
         assertThat(s.cancel(waiting).status()).isEqualTo(State.CANCELED);
         assertThatThrownBy(() -> s.cancel(waiting)).isInstanceOf(ConflictException.class);
         assertThatThrownBy(() -> s.cancel(running)).isInstanceOf(ConflictException.class);
-        assertThatThrownBy(() -> s.cancel("none")).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> s.cancel("none")).isInstanceOf(TaskGenJobNotFoundException.class);
 
         s.tick();
         assertThat(s.status(waiting).status()).isEqualTo(State.CANCELED);
@@ -389,7 +389,7 @@ class TaskGenQueueTest extends ExamIntegrationTest {
         assertThat(s.retry(waiting).status()).isEqualTo(State.QUEUED);
         assertThatThrownBy(() -> s.retry(waiting)).isInstanceOf(ConflictException.class);
         assertThatThrownBy(() -> s.retry(running)).isInstanceOf(ConflictException.class);
-        assertThatThrownBy(() -> s.retry("none")).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> s.retry("none")).isInstanceOf(TaskGenJobNotFoundException.class);
     }
 
     @Test
@@ -432,7 +432,7 @@ class TaskGenQueueTest extends ExamIntegrationTest {
         assertThat(s.status(solo).error()).contains("모델이 죽었어요");
         assertThat(s.active()).hasSize(3);
         assertThat(s.batch(batch.batchId())).hasSize(2);
-        assertThatThrownBy(() -> s.start(form("x"), 1L, "BATCH", 2, null)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> s.start(form("x"), 1L, "SOON", null, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> s.start(form("x"), 1L, "BATCH", 2, null)).isInstanceOf(com.pair.global.error.BadRequestException.class);
+        assertThatThrownBy(() -> s.start(form("x"), 1L, "SOON", null, null)).isInstanceOf(com.pair.global.error.BadRequestException.class);
     }
 }

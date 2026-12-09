@@ -64,7 +64,7 @@ class TaskgenAgentMeasureLiveTest {
     private SoloAgentService soloAgent() {
         var defs = new AgentDefinitionService(JSON);
         var run = new AgentRunnerService(defs, List.of(), model, new AgentSchemaService(), repo(AgentRunRepository.class), repo(AgentStepRepository.class), JSON);
-        return new SoloAgentService(run, defs, new AgentProperties(null, new AgentProperties.Flag(true)), pair);
+        return new SoloAgentService(run, defs, new AgentProperties(new AgentProperties.Flag(true)), pair);
     }
 
     private static double lunaCost(long in, long out) {

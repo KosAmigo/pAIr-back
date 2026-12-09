@@ -149,11 +149,11 @@ class TaskAutoServiceTest {
     @DisplayName("모델이 한 개도 못 주면 AiUnavailable, 입력이 잘못되면 IllegalArgument")
     void previewErrors() {
         assertThatThrownBy(() -> auto.preview(new TaskGenPreviewRequest("DEV", 60, 3, null), 1L)).isInstanceOf(AiUnavailableException.class);
-        assertThatThrownBy(() -> auto.preview(new TaskGenPreviewRequest("DEV", 60, 0, null), 1L)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> auto.preview(new TaskGenPreviewRequest("DEV", 60, 21, null), 1L)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> auto.preview(new TaskGenPreviewRequest("DEV", 30, 3, null), 1L)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> auto.preview(new TaskGenPreviewRequest("XYZ", 60, 3, null), 1L)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> auto.preview(null, 1L)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> auto.preview(new TaskGenPreviewRequest("DEV", 60, 0, null), 1L)).isInstanceOf(com.pair.global.error.BadRequestException.class);
+        assertThatThrownBy(() -> auto.preview(new TaskGenPreviewRequest("DEV", 60, 21, null), 1L)).isInstanceOf(com.pair.global.error.BadRequestException.class);
+        assertThatThrownBy(() -> auto.preview(new TaskGenPreviewRequest("DEV", 30, 3, null), 1L)).isInstanceOf(com.pair.global.error.BadRequestException.class);
+        assertThatThrownBy(() -> auto.preview(new TaskGenPreviewRequest("XYZ", 60, 3, null), 1L)).isInstanceOf(com.pair.global.error.BadRequestException.class);
+        assertThatThrownBy(() -> auto.preview(null, 1L)).isInstanceOf(com.pair.global.error.BadRequestException.class);
     }
 
     @Test

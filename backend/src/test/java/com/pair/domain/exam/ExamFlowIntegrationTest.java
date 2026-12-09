@@ -20,7 +20,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
-import java.util.NoSuchElementException;
+import com.pair.domain.exam.exception.ExamParticipantStateException;
+import com.pair.domain.exam.exception.ExamSessionStateException;
+import com.pair.global.error.BadRequestException;
+import com.pair.global.error.NotFoundException;
 
 import jakarta.mail.Address;
 import jakarta.mail.Message;
@@ -165,8 +168,9 @@ class ExamFlowIntegrationTest {
         SessionSummaryResponse s = createSession(102L, true);
         clock.set(s.startsAt().plusSeconds(1));
 
-        assertThatThrownBy(() -> sessions.cancel(s.id())).isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> sessions.update(s.id(), request(102L, true))).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> sessions.cancel(s.id())).isInstanceOf(ExamSessionStateException.class)
+                .satisfies(e -> assertThat(((ExamSessionStateException) e).code()).isEqualTo("EXAM_SESSION_STATE_INVALID"));
+        assertThatThrownBy(() -> sessions.update(s.id(), request(102L, true))).isInstanceOf(ExamSessionStateException.class);
     }
 
     @Test
@@ -245,7 +249,8 @@ class ExamFlowIntegrationTest {
         Long out = participant(s.id(), "out@test.dev").getId();
         Long in = participant(s.id(), "in@test.dev").getId();
 
-        assertThatThrownBy(() -> sessions.removeParticipant(s.id() + 999, out)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> sessions.removeParticipant(s.id() + 999, out)).isInstanceOf(NotFoundException.class)
+                .satisfies(e -> assertThat(((NotFoundException) e).code()).isEqualTo("EXAM_PARTICIPANT_NOT_FOUND"));
         assertThatThrownBy(() -> sessions.removeParticipant(s.id(), in)).hasMessageContaining("입장한");
         sessions.removeParticipant(s.id(), out);
 
@@ -256,7 +261,7 @@ class ExamFlowIntegrationTest {
     @DisplayName("없는 과제로는 회차를 만들 수 없다")
     void rejectsUnknownTask() {
         ExamSessionRequest req = new ExamSessionRequest(103L, "t", T0.plusSeconds(60), T0.plusSeconds(3600), true, List.of("no-such-task"));
-        assertThatThrownBy(() -> sessions.create(req, 1L)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> sessions.create(req, 1L)).isInstanceOf(com.pair.domain.task.exception.TaskNotFoundException.class);
     }
 
     // ── 대상자 ──
@@ -343,7 +348,7 @@ class ExamFlowIntegrationTest {
 
         assertThat(second).isNotEqualTo(first);
         assertThat(entry.info(second).email()).isEqualTo("token@test.dev");
-        assertThatThrownBy(() -> entry.info(first)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> entry.info(first)).isInstanceOf(NotFoundException.class);
         assertThat(participant(s.id(), "token@test.dev").getInvitedAt()).isEqualTo(T0.plus(Duration.ofMinutes(1)));
     }
 
@@ -484,7 +489,7 @@ class ExamFlowIntegrationTest {
     void serverOnlyEventTypes() {
         String token = startedParticipant(121L, "forge@test.dev");
         assertThatThrownBy(() -> proctor.record(token, new ProctorEventRequest(ProctorEvent.Type.LINK_EXPIRED, ProctorEvent.Source.BROWSER,
-                clock.instant(), 0, null, null, null))).isInstanceOf(IllegalArgumentException.class);
+                clock.instant(), 0, null, null, null))).isInstanceOf(BadRequestException.class);
     }
 
     @Test
@@ -541,8 +546,8 @@ class ExamFlowIntegrationTest {
         Long sessionId = sessionIdOf(token);
         Long id = participant(sessionId, "norestore@test.dev").getId();
 
-        assertThatThrownBy(() -> grace.restore(sessionId, id, 7L)).isInstanceOf(IllegalStateException.class).hasMessageContaining("만료되지 않은");
-        assertThatThrownBy(() -> grace.restore(sessionId + 999, id, 7L)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> grace.restore(sessionId, id, 7L)).isInstanceOf(ExamParticipantStateException.class).hasMessageContaining("만료되지 않은");
+        assertThatThrownBy(() -> grace.restore(sessionId + 999, id, 7L)).isInstanceOf(NotFoundException.class);
 
         clock.advance(java.time.Duration.ofMinutes(6));
         grace.expireAbsent();
@@ -560,7 +565,7 @@ class ExamFlowIntegrationTest {
     void restoredEventIsServerOnly() {
         String token = startedParticipant(124L, "forge2@test.dev");
         assertThatThrownBy(() -> proctor.record(token, new ProctorEventRequest(ProctorEvent.Type.LINK_RESTORED, ProctorEvent.Source.BROWSER,
-                clock.instant(), 0, null, null, null))).isInstanceOf(IllegalArgumentException.class);
+                clock.instant(), 0, null, null, null))).isInstanceOf(BadRequestException.class);
     }
 
     @Test
@@ -663,9 +668,9 @@ class ExamFlowIntegrationTest {
     void restoreAllRejectedOutsideLive() {
         SessionSummaryResponse s = createSession(130L, true);
         invite(s.id(), "all-before@test.dev");
-        assertThatThrownBy(() -> grace.restoreAllExpired(s.id(), 7L)).isInstanceOf(IllegalStateException.class).hasMessageContaining("진행 중인 시험");
+        assertThatThrownBy(() -> grace.restoreAllExpired(s.id(), 7L)).isInstanceOf(ExamSessionStateException.class).hasMessageContaining("진행 중인 시험");
         clock.set(s.endsAt());
-        assertThatThrownBy(() -> grace.restoreAllExpired(s.id(), 7L)).isInstanceOf(IllegalStateException.class).hasMessageContaining("진행 중인 시험");
+        assertThatThrownBy(() -> grace.restoreAllExpired(s.id(), 7L)).isInstanceOf(ExamSessionStateException.class).hasMessageContaining("진행 중인 시험");
     }
 
     private String startedParticipant(Long company, String email) {
@@ -707,14 +712,14 @@ class ExamFlowIntegrationTest {
         EntryInfoResponse afterAll = entry.submitTask(token, TASK2);
 
         assertThat(afterAll.submittedAt()).isEqualTo(s.startsAt());
-        assertThatThrownBy(() -> entry.submitTask(token, "not-in-session")).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> entry.submitTask(token, "not-in-session")).isInstanceOf(NotFoundException.class);
     }
 
     @Test
     @DisplayName("형식이 틀리거나 없는 토큰은 404")
     void badToken() {
-        assertThatThrownBy(() -> entry.info("short")).isInstanceOf(NoSuchElementException.class);
-        assertThatThrownBy(() -> entry.info("A".repeat(43))).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> entry.info("short")).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> entry.info("A".repeat(43))).isInstanceOf(NotFoundException.class);
     }
 
     // ── 종료·자동 제출 ──
@@ -885,7 +890,7 @@ class ExamFlowIntegrationTest {
         invite(s.id(), "early@test.dev");
 
         assertThatThrownBy(() -> autoSubmit.rescue(s.id())).hasMessageContaining("종료");
-        assertThatThrownBy(() -> autoSubmit.rescue(999_999L)).isInstanceOf(java.util.NoSuchElementException.class);
+        assertThatThrownBy(() -> autoSubmit.rescue(999_999L)).isInstanceOf(NotFoundException.class);
     }
 
     @Test
@@ -1111,7 +1116,7 @@ class ExamFlowIntegrationTest {
         assertThat(clips.frameImage(s.id(), ev.id(), clip.frames().getFirst().id())).isEqualTo(JPEG);
         assertThat(clips.countsOfSession(s.id())).containsEntry(ev.id(), 3L);
 
-        assertThatThrownBy(() -> clips.clipOf(s.id() + 999, ev.id())).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> clips.clipOf(s.id() + 999, ev.id())).isInstanceOf(NotFoundException.class);
     }
 
     @Test
@@ -1130,7 +1135,7 @@ class ExamFlowIntegrationTest {
         assertThatThrownBy(() -> clips.upload(token, "clip-evt-0002", new com.pair.domain.exam.dto.ClipUploadRequest(many)))
                 .hasMessageContaining("24");
         assertThatThrownBy(() -> clips.upload(token, "no-such-event", new com.pair.domain.exam.dto.ClipUploadRequest(
-                List.of(frame(ProctorEvent.Source.PC_CAM, 0))))).isInstanceOf(NoSuchElementException.class);
+                List.of(frame(ProctorEvent.Source.PC_CAM, 0))))).isInstanceOf(NotFoundException.class);
     }
 
     @Test
@@ -1268,7 +1273,7 @@ class ExamFlowIntegrationTest {
         assertThatThrownBy(() -> proctor.review(s.id(), ev.id(), ProctorEvent.Review.OK, null, null))
                 .hasMessageContaining("판정한 사람");
         assertThatThrownBy(() -> proctor.review(s.id() + 999, ev.id(), ProctorEvent.Review.OK, null, 7L))
-                .isInstanceOf(NoSuchElementException.class);
+                .isInstanceOf(NotFoundException.class);
     }
 
     @Test
@@ -1279,7 +1284,7 @@ class ExamFlowIntegrationTest {
         var browser = proctor.record(token, new ProctorEventRequest(ProctorEvent.Type.TAB_HIDDEN, ProctorEvent.Source.BROWSER,
                 s.startsAt().plusSeconds(30), 2000, null, null, null, "brw-evt-0001"));
         assertThatThrownBy(() -> proctor.review(s.id(), browser.id(), ProctorEvent.Review.SUSPECT, null, 7L))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("판정하지 않고");
+                .isInstanceOf(BadRequestException.class).hasMessageContaining("판정하지 않고");
 
         var open = eventRepo.countUnreviewedBySessionIds(List.of(s.id()));
         assertThat(open).isEmpty(); // 브라우저 이벤트만 있으면 미확인 0건
@@ -1295,7 +1300,7 @@ class ExamFlowIntegrationTest {
         startWithConsent(s, "own@test.dev");
         var view = seedCam(s, "own@test.dev", ProctorEvent.Type.NO_FACE, s.startsAt(), null, true);
 
-        assertThatThrownBy(() -> proctor.snapshot(s.id() + 999, view.id())).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> proctor.snapshot(s.id() + 999, view.id())).isInstanceOf(NotFoundException.class);
     }
 
     // ── 결과 ──

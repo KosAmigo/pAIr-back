@@ -2,6 +2,7 @@ package com.pair.domain.taskgen.service;
 
 import com.pair.domain.taskgen.dto.AutoTopicDto;
 import com.pair.domain.taskgen.exception.TooManyJobsException;
+import com.pair.global.error.BadRequestException;
 import com.pair.global.config.TaskGenProperties;
 import java.time.Clock;
 import java.time.Duration;
@@ -93,19 +94,19 @@ public class TaskSuggestionService {
     private final Clock clock;
     private final Map<Long, Deque<Instant>> calls = new HashMap<>();
 
-    /** 요청 검사. 잘못되면 IllegalArgumentException(400). track 은 대문자로 맞춘 새 요청을 돌려준다 */
+    /** 요청 검사. 잘못되면 BadRequestException(400). track 은 대문자로 맞춘 새 요청을 돌려준다 */
     static Request validated(Request r) {
-        if (r == null) throw new IllegalArgumentException("요청 내용이 없습니다.");
+        if (r == null) throw new BadRequestException("요청 내용이 없습니다.");
         String t = clean(r.track()).toUpperCase();
-        if (!t.equals("DEV") && !t.equals("BIZ")) throw new IllegalArgumentException("track 은 DEV 또는 BIZ 여야 합니다.");
+        if (!t.equals("DEV") && !t.equals("BIZ")) throw new BadRequestException("track 은 DEV 또는 BIZ 여야 합니다.");
         String topic = clean(r.topic());
-        if (topic.length() > MAX_TOPIC) throw new IllegalArgumentException("주제(topic)는 " + MAX_TOPIC + "자 이하여야 합니다.");
+        if (topic.length() > MAX_TOPIC) throw new BadRequestException("주제(topic)는 " + MAX_TOPIC + "자 이하여야 합니다.");
         List<String> ex = new ArrayList<>();
         if (r.exclude() != null) {
-            if (r.exclude().size() > MAX_EXCLUDE) throw new IllegalArgumentException("exclude 는 " + MAX_EXCLUDE + "개까지 보낼 수 있습니다.");
+            if (r.exclude().size() > MAX_EXCLUDE) throw new BadRequestException("exclude 는 " + MAX_EXCLUDE + "개까지 보낼 수 있습니다.");
             for (String s : r.exclude()) {
                 String v = clean(s);
-                if (v.length() > 200) throw new IllegalArgumentException("exclude 항목은 200자 이하여야 합니다.");
+                if (v.length() > 200) throw new BadRequestException("exclude 항목은 200자 이하여야 합니다.");
                 if (!v.isEmpty()) ex.add(v);
             }
         }
@@ -148,7 +149,7 @@ public class TaskSuggestionService {
     @Transactional(readOnly = true)
     public List<AutoTopicDto> suggestMany(Request raw, int minutes, int count, List<TrapTypeService.TrapType> types, long adminId) {
         Request req = validated(raw);
-        if (count < 1 || count > MAX_MANY) throw new IllegalArgumentException("count 는 1~" + MAX_MANY + " 이어야 합니다.");
+        if (count < 1 || count > MAX_MANY) throw new BadRequestException("count 는 1~" + MAX_MANY + " 이어야 합니다.");
         if (types.size() != count) throw new IllegalArgumentException("함정 유형은 주제마다 하나씩 필요합니다.");
         checkRate(adminId);
         List<String> seen = new ArrayList<>();

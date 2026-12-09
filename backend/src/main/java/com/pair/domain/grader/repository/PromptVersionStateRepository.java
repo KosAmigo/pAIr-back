@@ -9,7 +9,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import com.pair.domain.grader.exception.PromptVersionNotFoundException;
 
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -18,6 +18,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.pair.domain.scoring.service.RubricService;
+import com.pair.global.error.BadRequestException;
 import com.pair.domain.scoring.service.RubricService.Check;
 import com.pair.domain.scoring.service.ScoringCatalogService;
 import com.pair.domain.scoring.service.ScoringPromptService;
@@ -96,15 +97,15 @@ public class PromptVersionStateRepository {
 
     public PromptVersionStateDto get(String id) {
         PromptVersion r = versions.findFirstByNameOrderByIdAsc(id == null ? "" : id)
-                .orElseThrow(() -> new NoSuchElementException("없는 프롬프트 버전입니다: " + id));
+                .orElseThrow(() -> new PromptVersionNotFoundException(id));
         return toVersion(r);
     }
 
     /** id 는 "날짜-시각_이름", 같은 이름이 있으면 뒤에 -2, -3 을 붙인다. */
     public synchronized PromptVersionStateDto create(PromptVersionStateDto draft) {
         String name = clean(draft.name());
-        if (name.isEmpty()) throw new IllegalArgumentException("버전 이름을 입력하세요.");
-        if (draft.judgeSystem() == null || draft.judgeSystem().isBlank()) throw new IllegalArgumentException("공통 채점 규칙이 비어 있습니다.");
+        if (name.isEmpty()) throw new BadRequestException("버전 이름을 입력하세요.");
+        if (draft.judgeSystem() == null || draft.judgeSystem().isBlank()) throw new BadRequestException("공통 채점 규칙이 비어 있습니다.");
         Instant now = Instant.now();
         String base = STAMP.format(now) + "_" + name;
         String id = base;
@@ -135,7 +136,7 @@ public class PromptVersionStateRepository {
         if (!active.isEmpty()) return toVersion(active.getFirst());
         try {
             return get(DEFAULT_ID);
-        } catch (NoSuchElementException e) {
+        } catch (PromptVersionNotFoundException e) {
             return builtin();
         }
     }
@@ -144,7 +145,7 @@ public class PromptVersionStateRepository {
     public synchronized void setActive(String id) {
         tx.executeWithoutResult(s -> {
             PromptVersion rec = versions.findFirstByNameOrderByIdAsc(id == null ? "" : id)
-                    .orElseThrow(() -> new NoSuchElementException("없는 프롬프트 버전입니다: " + id));
+                    .orElseThrow(() -> new PromptVersionNotFoundException(id));
             for (PromptVersion other : versions.findByActiveTrue()) {
                 if (!other.getId().equals(rec.getId())) other.setActive(false);
             }

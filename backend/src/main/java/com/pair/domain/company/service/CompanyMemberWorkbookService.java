@@ -17,6 +17,8 @@ import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 import com.pair.domain.company.dto.InquiryMemberInputDto;
+import com.pair.domain.company.exception.MemberRosterException;
+import com.pair.infra.xlsx.XlsxFormatException;
 import com.pair.infra.xlsx.XlsxRosterService;
 import com.pair.infra.xlsx.XlsxStyleService;
 import com.pair.global.security.CurrentUser;
@@ -157,6 +159,14 @@ public final class CompanyMemberWorkbookService {
 
     /** 엑셀 명단 읽기. 줄 번호는 엑셀 행 번호로 알려 준다 */
     public static List<InquiryMemberInputDto> read(byte[] bytes) {
+        try {
+            return parse(bytes);
+        } catch (XlsxFormatException e) {
+            throw new MemberRosterException(e.getMessage());
+        }
+    }
+
+    private static List<InquiryMemberInputDto> parse(byte[] bytes) {
         return XlsxRosterService.readRows(bytes, HEADER_SEARCH_ROWS,
                 cells -> {
                     int n = -1, e = -1, ro = -1;
@@ -177,7 +187,7 @@ public final class CompanyMemberWorkbookService {
                         parsed = null;
                     }
                     if (parsed != CurrentUser.Role.MANAGER && parsed != CurrentUser.Role.PROCTOR) {
-                        throw new IllegalArgumentException("엑셀 %d번째 행의 역할은 MANAGER 또는 PROCTOR여야 합니다.".formatted(row));
+                        throw new MemberRosterException("엑셀 %d번째 행의 역할은 MANAGER 또는 PROCTOR여야 합니다.".formatted(row));
                     }
                     return new InquiryMemberInputDto(v.get(0), v.get(1), parsed);
                 });

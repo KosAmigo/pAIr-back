@@ -25,7 +25,12 @@ public record ModelJudge(String label, PairProperties.Model cfg, ModelClient cli
 
     @Override
     public <T> Result<T> judge(String system, String cachedPrefix, String user, Class<T> type) {
-        ModelClient.Result<T> r = client.json(cfg.model(), system, cachedPrefix, user, type, (int) cfg.maxTokens(), cfg.effort());
+        ModelClient.Result<T> r = client.json(cfg.model(), system, cachedPrefix, user, type, (int) cfg.maxTokens(), cfg.effort(), cacheHint(cfg.model()));
         return new Result<>(r.value(), r.usage());
+    }
+
+    /** Claude 는 같은 채점에서 동시에 2번 불러 서로의 캐시를 못 읽고 쓰기 할증(1.25배)만 내므로 캐시 표시를 끈다. OpenAI 는 지금 그대로(null). */
+    static ModelClient.CacheHint cacheHint(String model) {
+        return "anthropic".equals(ModelClient.vendorOf(model)) ? ModelClient.CacheHint.OFF : null;
     }
 }

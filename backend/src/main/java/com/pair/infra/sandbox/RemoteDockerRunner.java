@@ -7,13 +7,20 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.Collections;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.TreeMap;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pair.global.config.PairProperties;
@@ -32,6 +39,19 @@ public class RemoteDockerRunner implements CodeRunner {
 
     /** 컨테이너 시작·컴파일·네트워크에 더 기다려 주는 시간(초). 서버 쪽 대기·실행 시간 위에 더한다 */
     private static final int MARGIN_SECONDS = 30;
+
+    /** 같은 소스의 빌드 결과를 다시 쓰는 시간과 개수. 샌드박스 이미지를 바꿔도 이 시간이 지나면 새 결과가 나온다 */
+    private static final Duration BUILD_CACHE_TTL = Duration.ofMinutes(5);
+    private static final int BUILD_CACHE_SIZE = 200;
+
+    private record CachedBuild(BuildResult result, long at) {}
+
+    private final Map<String, CachedBuild> builds = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, CachedBuild> eldest) {
+            return size() > BUILD_CACHE_SIZE;
+        }
+    });
 
     private final ObjectMapper mapper = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
@@ -61,7 +81,22 @@ public class RemoteDockerRunner implements CodeRunner {
 
     @Override
     public BuildResult build(Map<String, String> sources) {
-        return post("/internal/build", sources, BuildResult.class);
+        String key = sha256(sources);
+        CachedBuild cached = builds.get(key);
+        if (cached != null && System.nanoTime() - cached.at() < BUILD_CACHE_TTL.toNanos()) return cached.result();
+        BuildResult r = post("/internal/build", sources, BuildResult.class);
+        // 진단 없이 실패한 것(시간 초과 등)은 코드 탓이 아닐 수 있어 남기지 않는다
+        if (r.compiled() || !r.diagnostics().isEmpty()) builds.put(key, new CachedBuild(r, System.nanoTime()));
+        return r;
+    }
+
+    private String sha256(Map<String, String> sources) {
+        try {
+            byte[] bytes = mapper.writeValueAsBytes(new TreeMap<>(sources));
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (JsonProcessingException | NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Override

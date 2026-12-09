@@ -12,7 +12,9 @@ import com.pair.infra.payment.TossPaymentClient;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.NoSuchElementException;
+import com.pair.domain.credit.exception.OrderAmountMismatchException;
+import com.pair.global.error.BadRequestException;
+import com.pair.global.error.NotFoundException;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -51,7 +53,7 @@ public class CreditPurchaseService {
     @Transactional
     public PurchaseResponse create(Long userId, int creditAmount) {
         ProductResponse product = PRODUCTS.stream().filter(p -> p.credits() == creditAmount).findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("없는 크레딧 상품입니다."));
+                .orElseThrow(() -> new BadRequestException("CREDIT_PRODUCT_NOT_FOUND", "없는 크레딧 상품입니다."));
         return PurchaseResponse.from(purchases.save(new CreditPurchase(userId, product.credits(), product.amountKrw(), uuid())));
     }
 
@@ -73,7 +75,7 @@ public class CreditPurchaseService {
         toss.requireKey();
         ConfirmationDto info = inTx(status -> {
             CreditPurchase p = owned(userId, orderId);
-            if (p.getAmountKrw() != amount) throw new IllegalArgumentException("주문 금액이 일치하지 않습니다.");
+            if (p.getAmountKrw() != amount) throw new OrderAmountMismatchException();
             if (p.getStatus() == CreditPurchase.Status.PAID && paymentKey.equals(p.getPaymentKey())) {
                 return new ConfirmationDto(orderId, paymentKey, amount, p.getConfirmationKey(), p.getConfirmationStartedAt(), true);
             }
@@ -243,7 +245,7 @@ public class CreditPurchaseService {
     }
 
     private CreditPurchase owned(Long userId, String orderId) {
-        return purchases.lockOwned(orderId, userId).orElseThrow(() -> new NoSuchElementException("없는 구매 내역입니다."));
+        return purchases.lockOwned(orderId, userId).orElseThrow(() -> new NotFoundException("PURCHASE_NOT_FOUND", "없는 구매 내역입니다."));
     }
 
     private static void verify(TossPaymentClient.Payment payment, String orderId, String paymentKey, int amount, String expected) {

@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.pair.domain.sandbox.dto.SandboxSourcesRequest;
 import com.pair.global.config.PairProperties;
+import com.pair.global.error.BadRequestException;
 import com.pair.global.error.UnauthorizedException;
 import com.pair.infra.sandbox.CodeRunner;
 
@@ -82,7 +83,7 @@ public class SandboxRunController {
     }
 
     private static java.util.Map<String, String> sources(SandboxSourcesRequest req) {
-        if (req.sources() == null) throw new IllegalArgumentException("sources 가 없습니다.");
+        if (req.sources() == null) throw new BadRequestException("sources 가 없습니다.");
         return req.sources();
     }
 }

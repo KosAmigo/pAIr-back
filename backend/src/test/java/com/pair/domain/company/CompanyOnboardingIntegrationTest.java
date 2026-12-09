@@ -13,8 +13,11 @@ import com.pair.domain.company.service.CorporateCredentialService;
 import com.pair.domain.auth.AuthTestSupport;
 import com.pair.domain.auth.dto.LoginRequest;
 import com.pair.domain.auth.dto.WithdrawalRequest;
+import com.pair.global.error.BadRequestException;
 import com.pair.global.error.UnauthorizedException;
 import com.pair.domain.auth.exception.EmailVerificationException;
+import com.pair.domain.auth.exception.PasswordTooLongException;
+import com.pair.domain.company.exception.MemberRosterException;
 import com.pair.infra.mail.MailDeliveryException;
 import org.springframework.mail.MailSendException;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -105,7 +108,7 @@ class CompanyOnboardingIntegrationTest {
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> inquiries.submit("회사", "사업자", "담당자",
                 "bad-" + suffix + "@test.dev", null, AuthTestSupport.LEGAL_VERSION, csv("proctor-" + suffix + "@test.dev,PROCTOR")))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(MemberRosterException.class)
                 .hasMessageContaining("MANAGER가 정확히 1명");
     }
 
@@ -114,7 +117,7 @@ class CompanyOnboardingIntegrationTest {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         assertThatThrownBy(() -> inquiries.submit("회사 " + suffix, "사업자" + suffix, "담당자", "contact-" + suffix + "@test.dev",
                 null, " ", csv("manager-" + suffix + "@test.dev,MANAGER")))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("개인정보 처리방침에 동의해 주세요.");
+                .isInstanceOf(BadRequestException.class).hasMessage("개인정보 처리방침에 동의해 주세요.");
     }
 
     @Test
@@ -149,7 +152,7 @@ class CompanyOnboardingIntegrationTest {
         // 코드는 맞지만 비밀번호가 72바이트를 넘어 실패하면, 코드를 다시 쓸 수 있어야 한다
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> invites.accept(
                 new InviteAcceptRequest(token, "감독관", "가".repeat(25), code, AuthTestSupport.LEGAL_VERSION, AuthTestSupport.LEGAL_VERSION)))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("72바이트");
+                .isInstanceOf(PasswordTooLongException.class).hasMessageContaining("72바이트");
 
         var session = invites.accept(new InviteAcceptRequest(token, "감독관", "new-password-123", code, AuthTestSupport.LEGAL_VERSION, AuthTestSupport.LEGAL_VERSION));
         assertThat(session.user().role()).isEqualTo(CurrentUser.Role.PROCTOR);
@@ -191,13 +194,13 @@ class CompanyOnboardingIntegrationTest {
         CurrentUser asAdmin = new CurrentUser(admin.getId(), CurrentUser.Role.ADMIN, null);
         var plain = AuthTestSupport.signup(auth, mail, "회원", "plain-" + suffix + "@test.dev");
         assertThatThrownBy(() -> members.reissue(plain.user().id(), asAdmin))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("기업 계정이 아닙니다");
+                .isInstanceOf(BadRequestException.class).hasMessageContaining("기업 계정이 아닙니다");
 
         AuthAccount manager = approvedManager(suffix, admin);
         AuthAccount proctor = corporateAccounts.signupProctor("gone-" + suffix + "@test.dev", "감독관", "password123", manager.getCompanyId());
         auth.withdraw(auth.login(new LoginRequest(proctor.getEmail(), "password123")).token(), new WithdrawalRequest("password123"));
         assertThatThrownBy(() -> members.reissue(proctor.getId(), asAdmin))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(BadRequestException.class);
     }
 
     @Test

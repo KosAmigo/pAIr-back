@@ -8,6 +8,8 @@ import com.pair.domain.rating.repository.TaskRatingRepository;
 
 import com.pair.domain.task.dto.TaskDefDto;
 import com.pair.domain.task.entity.Task;
+import com.pair.domain.task.exception.TaskLanguageNotFoundException;
+import com.pair.domain.task.exception.TaskNotFoundException;
 import com.pair.domain.task.repository.TaskRepository;
 import com.pair.domain.taskstar.service.TaskStarService;
 import com.pair.domain.task.repository.TaskDefRepository;
@@ -17,7 +19,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -40,12 +41,12 @@ public class TaskCatalogService {
 
     @Transactional(readOnly = true)
     public Task require(String code) {
-        return records.findByCode(code).orElseThrow(() -> new NoSuchElementException("없는 과제입니다: " + code));
+        return records.findByCode(code).orElseThrow(() -> new TaskNotFoundException(code));
     }
 
     @Transactional(readOnly = true)
     public Task require(Long id) {
-        return records.findById(id).orElseThrow(() -> new NoSuchElementException("없는 과제입니다: " + id));
+        return records.findById(id).orElseThrow(() -> new TaskNotFoundException(String.valueOf(id)));
     }
 
     /** 복사본이면 원본 code */
@@ -55,13 +56,13 @@ public class TaskCatalogService {
         return require(t.getParentTaskId()).getCode();
     }
 
-    /** language 가 있으면 그 언어판의 내용 code(묶음에 없으면 IllegalArgumentException). null 이면 definitionCode 와 같다 */
+    /** language 가 있으면 그 언어판의 내용 code(묶음에 없으면 TaskLanguageNotFoundException). null 이면 definitionCode 와 같다 */
     @Transactional(readOnly = true)
     public String definitionCode(Task t, String language) {
         String code = definitionCode(t);
         if (language == null) return code;
         return allVariants(code).stream().filter(v -> v.language().equals(language)).map(Variant::id).findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("이 과제에는 " + language + " 판이 없습니다."));
+                .orElseThrow(() -> new TaskLanguageNotFoundException(language));
     }
 
     @Transactional(readOnly = true)
@@ -165,14 +166,14 @@ public class TaskCatalogService {
     public TaskDefDto publicSelfDefinition(String code) {
         Task t = require(code);
         if (t.getUsage() != Task.Usage.SELF || t.getStatus() == Task.Status.HIDDEN) {
-            throw new NoSuchElementException("없는 과제입니다: " + code);
+            throw new TaskNotFoundException(code);
         }
         Task parent = t.getParentTaskId() == null ? null : require(t.getParentTaskId());
         String origin = originOf(t, parent);
         return origin == null ? definition(code) : definition(code).forCopy(code, origin);
     }
 
-    /** 순서 유지. 없는 code 면 NoSuchElementException */
+    /** 순서 유지. 없는 code 면 TaskNotFoundException */
     @Transactional(readOnly = true)
     public List<Task> requireAll(List<String> codes) {
         Map<String, Task> byCode = records.findByCodeIn(codes).stream()
@@ -180,7 +181,7 @@ public class TaskCatalogService {
         List<Task> out = new ArrayList<>();
         for (String c : codes) {
             Task t = byCode.get(c);
-            if (t == null) throw new NoSuchElementException("없는 과제입니다: " + c);
+            if (t == null) throw new TaskNotFoundException(c);
             out.add(t);
         }
         return out;

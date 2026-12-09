@@ -8,13 +8,13 @@ import com.pair.domain.attempt.repository.AttemptStateRepository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.pair.domain.attempt.entity.Checkpoint;
+import com.pair.domain.attempt.exception.CheckpointNotFoundException;
 import com.pair.domain.attempt.repository.CheckpointRepository;
 import com.pair.domain.credit.service.CreditService;
 
@@ -40,12 +40,12 @@ public class RollbackService {
     @Transactional
     public Result rollback(Long userId, Long checkpointId) {
         Checkpoint cp = checkpoints.findById(checkpointId)
-                .orElseThrow(() -> new NoSuchElementException("없는 체크포인트입니다."));
+                .orElseThrow(() -> new CheckpointNotFoundException("없는 체크포인트입니다."));
         Attempt source = records.findById(cp.getAttemptId())
-                .orElseThrow(() -> new NoSuchElementException("없는 체크포인트입니다."));
+                .orElseThrow(() -> new CheckpointNotFoundException("없는 체크포인트입니다."));
         // 남의 응시와 실전 응시는 있는지도 알려 주지 않는다
         if (source.isDeleted() || source.getMode() != Attempt.Mode.SELF || !userId.equals(source.getUserId())) {
-            throw new NoSuchElementException("없는 체크포인트입니다.");
+            throw new CheckpointNotFoundException("없는 체크포인트입니다.");
         }
         credits.checkRollback(userId);
         String sourceId = String.valueOf(source.getId());

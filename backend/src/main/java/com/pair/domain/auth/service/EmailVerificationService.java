@@ -1,6 +1,7 @@
 package com.pair.domain.auth.service;
 
 import com.pair.domain.auth.entity.EmailVerification;
+import com.pair.domain.auth.exception.VerificationResendTooSoonException;
 import com.pair.domain.auth.repository.EmailVerificationRepository;
 import com.pair.infra.mail.MailDeliveryException;
 import java.security.SecureRandom;
@@ -75,8 +76,7 @@ public class EmailVerificationService {
         tx.executeWithoutResult(status -> {
             EmailVerification verification = verifications.findByEmailForUpdate(email).orElse(null);
             if (verification != null && now.isBefore(verification.getCreatedAt().plus(resendInterval))) {
-                throw new IllegalStateException("인증 코드는 %d분 후 다시 요청할 수 있습니다."
-                        .formatted(Math.max(1, resendInterval.toMinutes())));
+                throw new VerificationResendTooSoonException(Math.max(1, resendInterval.toMinutes()));
             }
             Instant expiresAt = noExpiry ? null : now.plus(codeLifetime);
             if (verification == null) {

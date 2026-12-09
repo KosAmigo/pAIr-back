@@ -1,6 +1,8 @@
 package com.pair.domain.exam.service;
 
-import java.util.NoSuchElementException;
+import com.pair.domain.exam.exception.ExamSessionNotFoundException;
+import com.pair.global.error.BadRequestException;
+import com.pair.global.error.NotFoundException;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -41,17 +43,17 @@ public class ConsoleAccessService {
     /** 이 회차가 내 회사 것인지 (관리자는 통과) */
     public void requireSession(CurrentUser user, Long sessionId) {
         requireConsole(user);
-        Long company = sessions.findCompanyIdById(sessionId).orElseThrow(() -> new NoSuchElementException("없는 회차입니다: " + sessionId));
-        if (!user.belongsTo(company)) throw new NoSuchElementException("없는 회차입니다: " + sessionId);
+        Long company = sessions.findCompanyIdById(sessionId).orElseThrow(() -> new ExamSessionNotFoundException(sessionId));
+        if (!user.belongsTo(company)) throw new ExamSessionNotFoundException(sessionId);
     }
 
     /** 요청에 적힌 회사 대신 로그인한 회사로. 관리자만 회사를 골라 넣을 수 있다 */
     public Long companyFor(CurrentUser user, Long requested) {
         if (user.isAdmin()) {
-            if (requested == null) throw new IllegalArgumentException("관리자는 companyId 를 넣어야 합니다.");
+            if (requested == null) throw new BadRequestException("관리자는 companyId 를 넣어야 합니다.");
             // 삭제한 회사에는 회차를 새로 만들거나 옮기지 않는다
             if (companies.findById(requested).filter(c -> !c.isDeleted()).isEmpty()) {
-                throw new NoSuchElementException("회사를 찾을 수 없습니다: " + requested);
+                throw new NotFoundException("COMPANY_NOT_FOUND", "회사를 찾을 수 없습니다: " + requested);
             }
             return requested;
         }

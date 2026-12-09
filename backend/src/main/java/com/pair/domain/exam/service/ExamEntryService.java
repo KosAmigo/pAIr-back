@@ -5,7 +5,11 @@ import com.pair.domain.exam.exception.LinkExpiredException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.NoSuchElementException;
+import com.pair.domain.exam.exception.ExamParticipantStateException;
+import com.pair.domain.exam.exception.ExamSessionStateException;
+import com.pair.domain.exam.exception.InviteLinkInvalidException;
+import com.pair.global.error.BadRequestException;
+import com.pair.global.error.NotFoundException;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -78,9 +82,9 @@ public class ExamEntryService {
         try {
             env = json.writeValueAsString(req.envCheck());
         } catch (JsonProcessingException e) {
-            throw new IllegalArgumentException("환경 점검 결과를 읽지 못했습니다.");
+            throw new BadRequestException("환경 점검 결과를 읽지 못했습니다.");
         }
-        if (env.length() > MAX_ENV_CHECK_CHARS) throw new IllegalArgumentException("환경 점검 결과가 너무 깁니다.");
+        if (env.length() > MAX_ENV_CHECK_CHARS) throw new BadRequestException("환경 점검 결과가 너무 깁니다.");
         // 다시 점검하면 최신 결과로 바꾼다
         consents.save(new ProctorConsent(p.getId(), req.consentVersion(), env, now));
         // 서버 추론 회차: 휴대폰 점검을 통과하지 못한 채 저장하면 마지막 휴대폰 사진을 감독관용 점검 사진으로 남긴다 (입장은 막지 않는다)
@@ -113,14 +117,14 @@ public class ExamEntryService {
         ParticipantProgressService.Progress pr = progress.of(p);
         if (!pr.started()) vision.requireReadyToEnter(s); // 서버 추론 회차는 추론 서버가 준비돼야 시작한다 (이미 시작한 응시자의 재입장은 막지 않는다)
         switch (s.phase(now)) {
-            case UPCOMING -> throw new IllegalStateException("아직 시작 시각이 아닙니다.");
-            case ENDED -> throw new IllegalStateException("이미 끝난 시험입니다.");
-            case CANCELED -> throw new IllegalStateException("취소된 시험입니다.");
+            case UPCOMING -> throw new ExamSessionStateException("아직 시작 시각이 아닙니다.");
+            case ENDED -> throw new ExamSessionStateException("이미 끝난 시험입니다.");
+            case CANCELED -> throw new ExamSessionStateException("취소된 시험입니다.");
             case LIVE -> { }
         }
-        if (pr.finished()) throw new IllegalStateException("이미 제출했습니다.");
+        if (pr.finished()) throw new ExamParticipantStateException("이미 제출했습니다.");
         if (s.isProctoring() && !consents.existsById(p.getId())) {
-            throw new IllegalStateException("감독 동의와 환경 점검을 먼저 마쳐 주세요.");
+            throw new ExamParticipantStateException("감독 동의와 환경 점검을 먼저 마쳐 주세요.");
         }
         if (pr.started()) grace.touch(p, now); // 다시 들어온 경우: 유예 안이면 이어 가고, 넘으면 만료
         else p.markSeen(now);
@@ -169,7 +173,7 @@ public class ExamEntryService {
         ParticipantProgressService.Progress pr = progress.of(p);
         requireSubmittable(p, pr, now);
         String attemptId = pr.attempts().get(taskId);
-        if (attemptId == null) throw new NoSuchElementException("이 시험의 과제가 아닙니다.");
+        if (attemptId == null) throw new NotFoundException("EXAM_TASK_NOT_FOUND", "이 시험의 과제가 아닙니다.");
         if (!pr.finished()) {
             attempts.submitOne(attemptId);
             registry.markSubmitted(attemptId, now);
@@ -197,20 +201,20 @@ public class ExamEntryService {
     }
 
     private static void requireSubmittable(ExamParticipant p, ParticipantProgressService.Progress pr, Instant now) {
-        if (!pr.started()) throw new IllegalStateException("시작하지 않은 시험입니다.");
+        if (!pr.started()) throw new ExamParticipantStateException("시작하지 않은 시험입니다.");
         if (!pr.finished() && p.getSession().phase(now) == ExamSession.Phase.ENDED) {
-            throw new IllegalStateException("종료 시각이 지나 자동 제출을 기다리는 중입니다.");
+            throw new ExamParticipantStateException("종료 시각이 지나 자동 제출을 기다리는 중입니다.");
         }
     }
 
     private ExamParticipant lock(String token) {
-        if (!InviteTokenService.looksValid(token)) throw new NoSuchElementException("입장 링크가 올바르지 않습니다.");
-        return participants.lockByInviteTokenHash(InviteTokenService.hash(token)).orElseThrow(() -> new NoSuchElementException("입장 링크가 올바르지 않습니다."));
+        if (!InviteTokenService.looksValid(token)) throw new InviteLinkInvalidException();
+        return participants.lockByInviteTokenHash(InviteTokenService.hash(token)).orElseThrow(InviteLinkInvalidException::new);
     }
 
     private static void requireNotEnded(ExamSession s, Instant now) {
-        if (s.phase(now) == ExamSession.Phase.CANCELED) throw new IllegalStateException("취소된 시험입니다.");
-        if (s.phase(now) == ExamSession.Phase.ENDED) throw new IllegalStateException("이미 끝난 시험입니다.");
+        if (s.phase(now) == ExamSession.Phase.CANCELED) throw new ExamSessionStateException("취소된 시험입니다.");
+        if (s.phase(now) == ExamSession.Phase.ENDED) throw new ExamSessionStateException("이미 끝난 시험입니다.");
     }
 
     /** 취소됐거나, 종료 시각 + 유예(마지막 저장을 보내는 시간)가 지났다. 이 뒤의 입장 정보에는 이름·이메일·회사명을 싣지 않는다 */

@@ -123,6 +123,35 @@ class RemoteDockerRunnerProtocolTest {
     }
 
     @Test
+    void build_reusesResultForSameSourcesOnly() throws Exception {
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        HttpServer fake = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        fake.createContext("/internal/build", ex -> {
+            calls.incrementAndGet();
+            // 소스에 "slow" 가 있으면 진단 없는 실패(시간 초과 모양)
+            boolean ok = !new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8).contains("slow");
+            byte[] b = ("{\"compiled\":" + ok + ",\"lines\":[],\"diagnostics\":[],\"millis\":1}").getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        fake.start();
+        try {
+            var runner = new RemoteDockerRunner(SandboxServerTestSupport.props("http://localhost:" + fake.getAddress().getPort(), "t"));
+            runner.build(Map.of("A.java", "a"));
+            runner.build(Map.of("A.java", "a"));
+            assertEquals(1, calls.get());
+            runner.build(Map.of("A.java", "b"));
+            assertEquals(2, calls.get());
+            runner.build(Map.of("A.java", "slow"));
+            runner.build(Map.of("A.java", "slow"));
+            assertEquals(4, calls.get());
+        } finally {
+            fake.stop(0);
+        }
+    }
+
+    @Test
     void serverDown_becomesBusyException() throws IOException {
         int freePort;
         try (ServerSocket s = new ServerSocket(0)) {

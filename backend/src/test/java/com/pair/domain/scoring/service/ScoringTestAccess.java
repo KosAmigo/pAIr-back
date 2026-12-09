@@ -10,7 +10,7 @@ public final class ScoringTestAccess {
     private ScoringTestAccess() {}
 
     public static void saveFakeResult(ScoringService scoring, long scoringId, String attemptId) {
-        var u0 = new ScoringService.CheckOutcome("U0", "라벨", "AUTO", 20, 0, "PASSED", List.of(), null);
+        var u0 = new ScoringService.CheckOutcome("A1", "라벨", "JUDGE", 4, 0, "AWARDED", List.of(), null);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("version", 2);
         m.put("total", 100);

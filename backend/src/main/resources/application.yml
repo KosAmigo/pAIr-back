@@ -456,13 +456,14 @@ pair:
     timeout-ms: 8000
 
   # 채점: 서로 다른 회사 모델로 채점한다. calls 는 채점 1건에 그 모델을 부르는 횟수.
-  # 가산식(기본)은 Haiku 2번(pair.scoring.additive.claude-calls) + terra 2번 = 4표. 보인다고 한 표의 비율만큼 점수를 주고,
-  # OpenAI 표는 Claude 표의 3배로 센다(AdditiveRubricService.OPENAI_VOTE_WEIGHT). 감점식(deduct)은 Haiku 1번 + terra 2번의 다수결이다.
+  # 가산식 채점은 Haiku 2번(claude.calls) + terra 2번(openai.calls) = 4표. 보인다고 한 표의 비율만큼 점수를 주고,
+  # OpenAI 표는 Claude 표의 3배로 센다(AdditiveRubricService.OPENAI_VOTE_WEIGHT).
   judge:
     claude:
       model: claude-haiku-5-5      # 비용 우선. 더 정확하게 보려면 claude-sonnet-5-5
       effort: medium               # Spring AI 1.1 에 옵션이 없어 요청에 직접 넣음 (AnthropicEffortInterceptor)
       max-tokens: 16000
+      calls: ${PAIR_SCORING_ADDITIVE_CLAUDE_CALLS:2}
     openai:
       model: gpt-6.1-terra
       effort: medium
@@ -474,6 +475,11 @@ pair:
     #   rag  = 제출물 문장으로 검색한 조각만(CSV 표는 통째로). 제출물마다 조각이 달라 캐시가 안 맞아 뒷부분에 넣는다
     reference-docs: ${PAIR_REFERENCE_DOCS:auto}
     reference-docs-full-max-chars: ${PAIR_REFERENCE_DOCS_FULL_MAX_CHARS:12000}
+
+  # rag 자료 조각과 검색 문장의 임베딩 모델(OpenAI). DB 열이 VECTOR(1536)이라 1536차원 모델만 쓸 수 있다.
+  # 바꾸면 저장된 조각은 다음 채점 때 새 모델로 다시 채운다(document_chunks.embedding_model 비교).
+  embedding:
+    model: ${PAIR_EMBEDDING_MODEL:text-embedding-3-small}
 
   # (예비) Claude 를 어시스턴트로 쓸 때의 모델. 이번 파일럿에서는 쓰지 않는다.
   claude-assistant-model: claude-haiku-5-5
@@ -513,11 +519,6 @@ pair:
     recovery-enabled: ${PAIR_SCORING_RECOVERY_ENABLED:${PAIR_SCORING_RECOVER_ON_STARTUP:true}}
     # 서버를 끌 때 하던 채점이 끝나기를 기다리는 최대 시간 (채점 1건은 보통 1분 안팎). 시작하지 않은 채점은 다음 시작 때 다시 맡긴다
     shutdown-wait: ${PAIR_SCORING_SHUTDOWN_WAIT:90s}
-    # 가산식 채점에서 claude 를 부르는 횟수. openai(pair.judge.openai.calls)와 합쳐 판정 표 수가 정해진다(기본 claude 2 + openai 2 = 4표)
-    additive:
-      claude-calls: ${PAIR_SCORING_ADDITIVE_CLAUDE_CALLS:2}
-    # 실제 채점 방식: additive(가산식, 기본) 또는 deduct(감점식). 감점식으로 되돌리려면 환경변수 PAIR_SCORING_SCHEME=deduct
-    scheme: ${PAIR_SCORING_SCHEME:additive}
     # 실전 시험(LIVE) 채점은 기본으로 Batch API(50% 할인)로 보낸다. 처음 접수한 때부터 wait-minutes 안에 결과가 다 오지 않으면
     # 끝나지 않은 배치는 취소하고 남은 호출은 바로 호출로 채점한다. 자가진단(SELF)·다시 채점은 그대로 바로 호출. 끄려면 PAIR_SCORING_LIVE_BATCH=false
     live-batch:
@@ -526,13 +527,6 @@ pair:
 
   # AI 에이전트(설계: pAIr-docs 설계/AI_에이전트_설계.md). 에이전트 정의(프롬프트, 도구, 예산)는 resources/agent/*.md
   agent:
-    # 채점 에이전트 그림자 실행: 켜면 실제 채점 때 에이전트(grade-judge)도 돌려 리포트 agentShadow 에 판정, 토큰, 비용, 실행 ID,
-    # 기존 판정과의 일치를 남긴다. 점수에는 쓰지 않고, 에이전트가 실패해도 채점은 계속된다. 켜면 채점 1건마다 모델 호출이 늘어(약 $0.04) 기본은 꺼 둔다
-    grade-shadow:
-      enabled: ${PAIR_AGENT_GRADE_SHADOW:false}
-      model: claude-sonnet-5-5   # 비우면 정의 파일(grade-judge.md)의 모델. OpenAI 모델은 도구와 추론 강도를 함께 못 써서 Claude 로 둔다
-      effort: medium
-      checks: [C1, C2, J3, P3]
     # 과제 생성 에이전트(4단계). 2026-11-30 측정 뒤 기본 켜짐(과제당 몇 센트). 끄면 기존 한 번 호출 그대로
     # solo-solver: "AI 단독 풀이"를 응시자 흉내 에이전트로(응시 화면 모델·같은 AI 제한)
     solo-solver:

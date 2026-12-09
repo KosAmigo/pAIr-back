@@ -20,6 +20,7 @@ import com.pair.domain.task.repository.TaskFileRepository;
 import com.pair.domain.taskgen.repository.GeneratedTaskRepository;
 import com.pair.global.error.ConflictException;
 import com.pair.domain.task.entity.Task;
+import com.pair.domain.task.exception.TaskNotRoundEligibleException;
 import com.pair.domain.task.repository.TaskRepository;
 
 /**
@@ -120,10 +121,10 @@ public class TaskConsoleService {
         List<Task> rows = catalog.requireAll(codes);
         for (Task t : rows) {
             if (t.getUsage() != Task.Usage.LIVE) {
-                throw new IllegalArgumentException("기업 실전용(LIVE) 과제만 회차에 넣을 수 있습니다: " + t.getCode());
+                throw new TaskNotRoundEligibleException("기업 실전용(LIVE) 과제만 회차에 넣을 수 있습니다: " + t.getCode());
             }
             if (t.getStatus() != Task.Status.OPEN) {
-                throw new IllegalArgumentException("공개(OPEN)하지 않은 과제는 회차에 넣을 수 없습니다: " + t.getCode());
+                throw new TaskNotRoundEligibleException("공개(OPEN)하지 않은 과제는 회차에 넣을 수 없습니다: " + t.getCode());
             }
         }
         return rows;

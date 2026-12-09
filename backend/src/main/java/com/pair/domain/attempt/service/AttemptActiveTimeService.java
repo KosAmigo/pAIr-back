@@ -1,11 +1,11 @@
 package com.pair.domain.attempt.service;
 
 import com.pair.domain.attempt.entity.Attempt;
+import com.pair.domain.attempt.exception.AttemptNotFoundException;
 import com.pair.domain.attempt.repository.AttemptRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.NoSuchElementException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,7 +28,7 @@ public class AttemptActiveTimeService {
     /** 화면 신호를 받고 지금까지 푼 시간을 돌려준다. 풀고 있는 자가진단 응시가 아니면 세지 않고 지금 값만 돌려준다 */
     @Transactional
     public long touch(long attemptId) {
-        Attempt a = attempts.findById(attemptId).orElseThrow(() -> new NoSuchElementException("없는 응시입니다."));
+        Attempt a = attempts.findById(attemptId).orElseThrow(() -> new AttemptNotFoundException("없는 응시입니다."));
         Instant now = clock.instant();
         if (counts(a)) a.touchActive(now, MAX_GAP);
         return elapsed(a, now);
@@ -37,7 +37,7 @@ public class AttemptActiveTimeService {
     /** 응시 화면에 보여 줄 지금까지 푼 시간(초) */
     @Transactional(readOnly = true)
     public long elapsed(long attemptId) {
-        Attempt a = attempts.findById(attemptId).orElseThrow(() -> new NoSuchElementException("없는 응시입니다."));
+        Attempt a = attempts.findById(attemptId).orElseThrow(() -> new AttemptNotFoundException("없는 응시입니다."));
         return elapsed(a, clock.instant());
     }
 

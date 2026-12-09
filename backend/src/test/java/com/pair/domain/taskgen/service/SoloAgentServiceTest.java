@@ -122,7 +122,7 @@ class SoloAgentServiceTest {
     private SoloAgentService agent(boolean enabled) {
         AgentRunnerService runner = new AgentRunnerService(new AgentDefinitionService(JSON), List.of(), model, new AgentSchemaService(),
                 repo(AgentRunRepository.class), repo(AgentStepRepository.class), JSON);
-        return new SoloAgentService(runner, new AgentDefinitionService(JSON), new AgentProperties(null, new AgentProperties.Flag(enabled)), pair());
+        return new SoloAgentService(runner, new AgentDefinitionService(JSON), new AgentProperties(new AgentProperties.Flag(enabled)), pair());
     }
 
     static class FakeAi implements TaskGenAiService {

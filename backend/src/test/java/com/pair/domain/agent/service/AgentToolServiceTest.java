@@ -10,7 +10,7 @@ import static org.mockito.Mockito.when;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import com.pair.domain.task.exception.TaskNotFoundException;
 import java.util.Optional;
 import java.util.TreeMap;
 
@@ -24,6 +24,7 @@ import com.pair.domain.agent.dto.AgentToolDto;
 import com.pair.domain.agent.exception.AgentToolException;
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.dto.ChatTurnStateDto;
+import com.pair.domain.attempt.exception.AttemptNotFoundException;
 import com.pair.domain.attempt.repository.DbAttemptStateRepository;
 import com.pair.domain.task.entity.DocumentPage;
 import com.pair.domain.task.entity.QuestionChoice;
@@ -83,7 +84,7 @@ class AgentToolServiceTest {
                 event("run", "2026-11-30T09:11:00Z", "\"passed\":true")));
         when(attempts.readFiles("7")).thenReturn(new TreeMap<>(Map.of("src/A.java", "class A {\n int y;\n int z;\n}\n", "README.md", "# 읽기")));
         when(defs.visibleFiles("order-deadlock")).thenReturn(Map.of("src/A.java", "class A {\n int w;\n}\n"));
-        when(attempts.turns("404")).thenThrow(new NoSuchElementException("없는 응시입니다: 404"));
+        when(attempts.turns("404")).thenThrow(new AttemptNotFoundException("없는 응시입니다: 404"));
     }
 
     @Test
@@ -247,7 +248,7 @@ class AgentToolServiceTest {
     void queryCsv() {
         TaskDefRepository d = mock(TaskDefRepository.class);
         when(d.materials("pricing-plan")).thenReturn(Map.of("자료/sales.csv", "product,month,amount\nA,2026-10,\"1,000\"\nA,2026-11,500\nB,2026-10,200\n"));
-        when(d.materials("none")).thenThrow(new NoSuchElementException("없는 과제입니다"));
+        when(d.materials("none")).thenThrow(new TaskNotFoundException("none"));
         var calc = new CalcToolService(d);
 
         String out = call(calc, "query_csv", "{\"taskCode\":\"pricing-plan\",\"path\":\"자료/sales.csv\",\"where\":\"product=A\",\"column\":\"amount\"}");

@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -18,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.pair.domain.attempt.entity.Checkpoint;
+import com.pair.domain.attempt.exception.AttemptNotFoundException;
 import com.pair.domain.attempt.repository.CheckpointRepository;
 
 /**
@@ -50,7 +50,7 @@ public class ReplayTreeService {
         Attempt current = find(attemptId);
         // 남의 응시와 실전 응시는 있는지도 알려 주지 않는다
         if (current.getMode() != Attempt.Mode.SELF || !userId.equals(current.getUserId())) {
-            throw new NoSuchElementException("없는 응시입니다: " + attemptId);
+            throw new AttemptNotFoundException("없는 응시입니다: " + attemptId);
         }
         Attempt root = current;
         while (root.getForkedFromCheckpointId() != null) {
@@ -97,6 +97,6 @@ public class ReplayTreeService {
     private Attempt find(String attemptId) {
         Long id = AttemptRegistryService.parse(attemptId);
         return (id == null ? java.util.Optional.<Attempt>empty() : records.findById(id))
-                .orElseThrow(() -> new NoSuchElementException("없는 응시입니다: " + attemptId));
+                .orElseThrow(() -> new AttemptNotFoundException("없는 응시입니다: " + attemptId));
     }
 }

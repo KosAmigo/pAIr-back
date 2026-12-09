@@ -5,7 +5,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.NoSuchElementException;
+import com.pair.domain.exam.exception.ExamParticipantNotFoundException;
+import com.pair.domain.exam.exception.ExamSessionStateException;
+import com.pair.domain.exam.exception.PhotoUploadInProgressException;
+import com.pair.domain.exam.exception.ProctorPhotoDeletedException;
+import com.pair.domain.exam.exception.ProctorPhotoNotFoundException;
+import com.pair.global.error.BadRequestException;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
@@ -48,11 +53,11 @@ public class EnvCheckPhotoService {
         Instant now = clock.instant();
         ExamParticipant p = participants.requireByInviteToken(token);
         ExamSession s = p.getSession();
-        if (!s.isProctoring()) throw new IllegalStateException("감독을 쓰지 않는 회차입니다.");
-        if (s.getCanceledAt() != null) throw new IllegalStateException("취소된 회차입니다.");
-        if (now.isAfter(s.getEndsAt().plus(LATE_GRACE))) throw new IllegalStateException("끝난 시험의 점검 사진은 받지 않습니다.");
+        if (!s.isProctoring()) throw new ExamSessionStateException("감독을 쓰지 않는 회차입니다.");
+        if (s.getCanceledAt() != null) throw new ExamSessionStateException("취소된 회차입니다.");
+        if (now.isAfter(s.getEndsAt().plus(LATE_GRACE))) throw new ExamSessionStateException("끝난 시험의 점검 사진은 받지 않습니다.");
 
-        if (req.stage() == EnvCheckPhoto.Stage.PHONE_SETUP) throw new IllegalArgumentException("휴대폰 점검 사진은 서버가 남깁니다.");
+        if (req.stage() == EnvCheckPhoto.Stage.PHONE_SETUP) throw new BadRequestException("휴대폰 점검 사진은 서버가 남깁니다.");
         return store(p, req.stage(), validator.decode(req.image()), now);
     }
 
@@ -71,7 +76,7 @@ public class EnvCheckPhotoService {
             if (f == null) f = photos.saveAndFlush(new EnvCheckPhoto(p.getId(), stage, now));
             else f.replace(jpeg.length, now);
         } catch (org.springframework.dao.DataIntegrityViolationException raced) {
-            throw new IllegalStateException("같은 점검 사진을 다른 요청이 올리는 중입니다. 잠시 뒤 다시 시도해 주세요.");
+            throw new PhotoUploadInProgressException("같은 점검 사진을 다른 요청이 올리는 중입니다. 잠시 뒤 다시 시도해 주세요.");
         }
         // 파일 올리기가 실패하면 예외 → 기록도 롤백되어 주인 없는 기록이 남지 않는다
         String key = SnapshotStorage.envCheckKeyOf(p.getSession().getId(), f.getId());
@@ -85,18 +90,18 @@ public class EnvCheckPhotoService {
     public List<EnvCheckPhotoResponse> photosOf(Long sessionId, Long participantId) {
         ExamParticipant p = participants.findById(participantId)
                 .filter(x -> x.getSession().getId().equals(sessionId))
-                .orElseThrow(() -> new NoSuchElementException("없는 대상자입니다."));
+                .orElseThrow(ExamParticipantNotFoundException::new);
         return photos.findByParticipantIdOrderByIdAsc(p.getId()).stream().map(EnvCheckPhotoResponse::from).toList();
     }
 
-    /** 콘솔: 사진 보기. 다른 회차 번호로는 볼 수 없고, 보관 기간이 지나 지운 사진은 IllegalStateException */
+    /** 콘솔: 사진 보기. 다른 회차 번호로는 볼 수 없고, 보관 기간이 지나 지운 사진은 ProctorPhotoDeletedException */
     @Transactional(readOnly = true)
     public byte[] image(Long sessionId, Long photoId) {
-        EnvCheckPhoto f = photos.findById(photoId).orElseThrow(() -> new NoSuchElementException("없는 사진입니다."));
-        ExamParticipant p = participants.findById(f.getParticipantId()).orElseThrow();
-        if (!p.getSession().getId().equals(sessionId)) throw new NoSuchElementException("없는 사진입니다.");
-        if (f.getDeletedAt() != null) throw new IllegalStateException("보관 기간이 지나 삭제된 사진입니다.");
-        return storage.get(f.getStorageKey()).orElseThrow(() -> new NoSuchElementException("사진 파일이 없습니다."));
+        EnvCheckPhoto f = photos.findById(photoId).orElseThrow(() -> new ProctorPhotoNotFoundException("없는 사진입니다."));
+        ExamParticipant p = participants.findById(f.getParticipantId()).orElseThrow(ExamParticipantNotFoundException::new);
+        if (!p.getSession().getId().equals(sessionId)) throw new ProctorPhotoNotFoundException("없는 사진입니다.");
+        if (f.getDeletedAt() != null) throw new ProctorPhotoDeletedException();
+        return storage.get(f.getStorageKey()).orElseThrow(() -> new ProctorPhotoNotFoundException("사진 파일이 없습니다."));
     }
 
     /** 회차 종료 뒤 보관 기간(회차별 기본 일수, 연장 반영)이 지난 점검 사진 파일을 지우고 기록만 남긴다. @return 지운 장수 */

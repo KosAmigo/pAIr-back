@@ -7,6 +7,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
+import com.pair.global.error.BadRequestException;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -58,8 +60,8 @@ public class AdminMemberService {
 
     @Transactional(readOnly = true)
     public AdminMemberPageResponse members(RoleFilter role, String query, int page, int size) {
-        if (page < 0) throw new IllegalArgumentException("page 는 0 이상이어야 합니다.");
-        if (size < 1 || size > MAX_SIZE) throw new IllegalArgumentException("size 는 1~" + MAX_SIZE + " 사이여야 합니다.");
+        if (page < 0) throw new BadRequestException("page 는 0 이상이어야 합니다.");
+        if (size < 1 || size > MAX_SIZE) throw new BadRequestException("size 는 1~" + MAX_SIZE + " 사이여야 합니다.");
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         String pattern = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
         Page<AuthAccount> found = accounts.searchMembers((role == null ? RoleFilter.ALL : role).roles, pattern, PageRequest.of(page, size));

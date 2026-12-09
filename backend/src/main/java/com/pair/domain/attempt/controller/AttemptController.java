@@ -206,14 +206,14 @@ public class AttemptController {
     @GetMapping("/attempts/{id}/file")
     public Map<String, String> file(@PathVariable String id, @RequestParam String path) {
         String content = store.readFiles(id).get(path);
-        if (content == null) throw new java.util.NoSuchElementException("없는 파일입니다: " + path);
+        if (content == null) throw new com.pair.global.error.NotFoundException("FILE_NOT_FOUND", "없는 파일입니다: " + path);
         return Map.of("path", path, "content", content);
     }
 
     @Operation(summary = "작업 파일 저장")
     @PutMapping("/attempts/{id}/file")
     public Map<String, Object> save(@PathVariable String id, @RequestParam String path, @Valid @RequestBody SaveFileRequest req) {
-        attempts.saveFile(id, path, req.content() == null ? "" : req.content());
+        attempts.saveFile(id, path, req.content());
         return Map.of("saved", true);
     }
 

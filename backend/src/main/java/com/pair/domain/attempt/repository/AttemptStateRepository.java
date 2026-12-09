@@ -20,7 +20,7 @@ public interface AttemptStateRepository {
 
     void save(AttemptStateDto a);
 
-    /** 없는 응시면 NoSuchElementException */
+    /** 없는 응시면 AttemptNotFoundException */
     AttemptStateDto load(String id);
 
     List<String> ids();

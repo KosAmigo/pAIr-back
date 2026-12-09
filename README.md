@@ -1,5 +1,10 @@
 # pAIr-back
 
+<a href="https://github.com/KosAmigo"><img src="https://raw.githubusercontent.com/KosAmigo/.github/main/profile/buttons/home.svg" alt="프로젝트 소개"></a>
+<a href="https://kosamigo.github.io/.github/"><img src="https://raw.githubusercontent.com/KosAmigo/.github/main/profile/buttons/preview.svg" alt="서버 없이 보기"></a>
+
+[![Backend CI](https://github.com/KosAmigo/pAIr-back/actions/workflows/backend-ci.yml/badge.svg?branch=develop)](https://github.com/KosAmigo/pAIr-back/actions/workflows/backend-ci.yml?query=branch%3Adevelop)
+
 AI 활용 역량 진단 플랫폼 pAIr의 백엔드입니다. 자가진단과 기업 실전 시험에서 응시자가 AI와 함께 과제를 푸는 과정을 기록하고, AI로 채점하고, 카메라 감독 결과와 함께 리포트로 만듭니다.
 
 ## 이 저장소가 맡는 것

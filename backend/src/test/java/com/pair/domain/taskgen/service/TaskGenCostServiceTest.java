@@ -61,8 +61,8 @@ class TaskGenCostServiceTest {
 
     @Test
     void 잘못된_값은_거절한다() {
-        assertThatThrownBy(() -> service.estimate("PM", 40, "NOW", 1)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.estimate("BIZ", 40, "LATER", 1)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.estimate("BIZ", 40, "NOW", 0)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.estimate("PM", 40, "NOW", 1)).isInstanceOf(com.pair.global.error.BadRequestException.class);
+        assertThatThrownBy(() -> service.estimate("BIZ", 40, "LATER", 1)).isInstanceOf(com.pair.global.error.BadRequestException.class);
+        assertThatThrownBy(() -> service.estimate("BIZ", 40, "NOW", 0)).isInstanceOf(com.pair.global.error.BadRequestException.class);
     }
 }

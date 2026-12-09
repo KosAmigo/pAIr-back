@@ -90,9 +90,9 @@ class ScoringResultRepositoryTest extends ExamIntegrationTest {
         List<JudgeView> views = List.of(
                 new JudgeView("claude", "haiku", true, 0, List.of("#T01", longRef), "목표 없음"),
                 new JudgeView("openai#1", "terra", false, 0, List.of(), "괜찮음"));
-        CheckOutcome u1 = new CheckOutcome("U1", "라벨", "JUDGE", 4, 4, "DEDUCTED", List.of("#T01"), "목표 없음", views);
-        CheckOutcome u0 = new CheckOutcome("U0", "라벨", "AUTO", 20, 0, "PASSED", List.of(), null);
-        CheckOutcome d1 = new CheckOutcome("D1", "라벨", "AUTO", 5, 10, "DEDUCTED", List.of(), "테스트 2개 실패");
+        CheckOutcome u1 = new CheckOutcome("A1", "라벨", "JUDGE", 4, 4, "NOT_SHOWN", List.of("#T01"), "목표 없음", views);
+        CheckOutcome u0 = new CheckOutcome("Gu", "라벨", "AUTO", 0, 0, "PASSED", List.of(), null);
+        CheckOutcome d1 = new CheckOutcome("R", "라벨", "AUTO", 30, 10, "PARTIAL", List.of(), "테스트 2개 실패");
         List<ItemResult> list = List.of(
                 new ItemResult("usage", "AI 활용력", 20, 16, List.of(u0, u1)),
                 new ItemResult("delivery", "AI 결과 도출력", 30, 20, List.of(d1)));
@@ -100,7 +100,7 @@ class ScoringResultRepositoryTest extends ExamIntegrationTest {
                 new JudgeUsage("claude", "haiku", 100, 10, 50),
                 new JudgeUsage("openai#1", "terra", 200, 20, 0));
 
-        records.finish(sid, true, false, list, judgeCalls);
+        records.finish(sid, true, list, judgeCalls);
 
         Scoring s = scorings.findById(sid).orElseThrow();
         assertThat(s.getStatus()).isEqualTo("DONE");
@@ -108,14 +108,14 @@ class ScoringResultRepositoryTest extends ExamIntegrationTest {
 
         List<CheckResult> rs = results.findByScoringId(sid);
         assertThat(rs).hasSize(3);
-        long d1Dev = checks.findByCodeAndTrack("D1", "DEV").orElseThrow().getId();
+        long d1Dev = checks.findByCodeAndTrack("R", "DEV").orElseThrow().getId();
         assertThat(rs).anySatisfy(r -> {
             assertThat(r.getCheckId()).isEqualTo(d1Dev);
             assertThat(r.getDeducted()).isEqualTo(10);
-            assertThat(r.getStatus()).isEqualTo("DEDUCTED");
+            assertThat(r.getStatus()).isEqualTo("PARTIAL");
             assertThat(r.getReason()).isEqualTo("테스트 2개 실패");
         });
-        long u1Id = checks.findByCodeAndTrack("U1", "ALL").orElseThrow().getId();
+        long u1Id = checks.findByCodeAndTrack("A1", "DEV").orElseThrow().getId();
         CheckResult u1Rec = rs.stream().filter(r -> r.getCheckId() == u1Id).findFirst().orElseThrow();
         assertThat(u1Rec.getDeducted()).isEqualTo(4);
 
