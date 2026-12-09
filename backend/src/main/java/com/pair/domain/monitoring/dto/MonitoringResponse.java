@@ -16,6 +16,7 @@ public record MonitoringResponse(
         Current current,
         Live live,
         Exam exam,
+        List<Health> health,
         List<Point> history) {
 
     /** 지금 값 */
@@ -46,6 +47,11 @@ public record MonitoringResponse(
 
     /** 감독 사진 중계: 추론 서버로 넘긴 사진 수와 넘기는 시간, 다음 사진에 덮여 버려진 수 */
     public record Frames(long sent, long failed, long dropped, double droppedPercent, double sendAvgMs, double sendMaxMs) {}
+
+    /** 항목별 상태. 콘솔 상태 카드와 관리자 앱 알림이 같은 판단을 쓴다 */
+    public record Health(String label, Level level, String detail) {
+        public enum Level { OK, WARN, ALERT }
+    }
 
     /** 10초 간격 한 점. 요청 수는 직전 점 이후 늘어난 만큼을 초당으로 바꾼 값 */
     public record Point(
