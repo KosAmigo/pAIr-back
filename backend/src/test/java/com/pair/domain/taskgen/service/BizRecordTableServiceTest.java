@@ -47,6 +47,45 @@ class BizRecordTableServiceTest {
         assertThat(BizNumbersService.documentsCheck(bp, List.of(new BizDraftDto.DocDraft(PATH, bad))).ok()).isFalse();
     }
 
+    /** 15차 culture-instructor-month-end 관련 적은 문서와 같은 꼴: 모델이 쓴 표 16줄(머리줄 포함)에 코드 표 5줄이 붙어 21줄이 된다 */
+    private static String reportWithRows(int dataRows) {
+        StringBuilder sb = new StringBuilder("## 1. 회차별 출연비 점검\n\n| 회차 | 출연자 | 금액 |\n|---|---|---|");
+        for (int i = 1; i <= dataRows; i++) sb.append("\n| ").append(i).append("회차 | 출연자").append(i).append(" | ").append(10000 + i * 500).append(" |");
+        return sb.toString();
+    }
+
+    @Test
+    @DisplayName("코드 기록 표 때문에 표 줄이 20줄을 넘어도 모양 검사는 실패하지 않고, 모델이 쓴 표가 넘으면 여전히 실패한다")
+    void shapeCheckIgnoresRecordTableRows() {
+        List<String> ok = BizRecordTableService.appended(PATH, List.of(reportWithRows(15)));
+        assertThat(ok.getFirst().lines().filter(l -> l.startsWith("|") && !l.contains("---")).count()).isEqualTo(21);
+        var docs = List.of(new BizDraftDto.DocDraft(PATH, ok));
+        assertThat(BizCheckService.shapeCheck(docs, p -> "보고서").ok()).isTrue();
+        List<String> over = BizRecordTableService.appended(PATH, List.of(reportWithRows(21)));
+        var bad = BizCheckService.shapeCheck(List.of(new BizDraftDto.DocDraft(PATH, over)), p -> "보고서");
+        assertThat(bad.ok()).isFalse();
+        assertThat(bad.detail()).contains("표 줄이 22개");
+    }
+
+    @Test
+    @DisplayName("기록 표를 뺀 쪽 글에는 표 머리와 건수 줄이 없고, 표가 없으면 그대로다")
+    void strippedPagesDropsTable() {
+        List<String> with = BizRecordTableService.appended(PATH, List.of("본문 줄이다."));
+        assertThat(BizRecordTableService.strippedPages(with)).containsExactly("본문 줄이다.");
+        List<String> none = List.of("본문 줄이다.");
+        assertThat(BizRecordTableService.strippedPages(none)).isSameAs(none);
+    }
+
+    @Test
+    @DisplayName("만들어지지 않은 관련 적은 파일 경로를 찾는다")
+    void missingFillerPaths() {
+        var bp = TaskPipelineServiceTest.bizBlueprint();
+        var have = new com.pair.domain.taskgen.dto.FillerDto(List.of());
+        assertThat(FillerService.missingPaths(have, bp)).containsExactlyInAnyOrderElementsOf(bp.fillers().stream().map(f -> f.path()).toList());
+        var all = new com.pair.domain.taskgen.dto.FillerDto(bp.fillers().stream().map(f -> new com.pair.domain.taskgen.dto.DevDraftDto.FileDraft(f.path(), "글")).toList());
+        assertThat(FillerService.missingPaths(all, bp)).isEmpty();
+    }
+
     @Test
     @DisplayName("기록 표가 붙으면 숫자 밀도가 오른다(필요한 문서와 관련 적은 문서에 같은 틀)")
     void tableRaisesDensity() {
