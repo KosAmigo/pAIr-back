@@ -15,6 +15,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
+import io.micrometer.core.instrument.Metrics;
+import io.micrometer.core.instrument.Timer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.lang.NonNull;
@@ -53,6 +55,12 @@ import jakarta.annotation.PreDestroy;
 @Slf4j
 @RequiredArgsConstructor
 public class VisionRelayService extends AbstractWebSocketHandler implements InferenceClient.Listener {
+
+    /** 지표 이름(서버 현황 화면이 읽는다). result = sent(넘김), failed(넘기지 못함), dropped(다음 사진에 덮여 버림) */
+    public static final String FRAMES_METRIC = "pair_vision_frames_total";
+    /** 사진 한 장을 추론 서버로 넘기는 데 걸린 시간 */
+    public static final String SEND_METRIC = "pair_vision_frame_send_seconds";
+
     private static final Pattern PAIR_CODE = Pattern.compile("[A-Za-z0-9_-]{16,64}");
     private static final Pattern HINT = Pattern.compile("[A-Z_]{1,32}");
     private static final Pattern ITEM = Pattern.compile("[A-Za-z_]{1,24}");
@@ -330,7 +338,10 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
         if (!room.started || !health.isUp()) return;
         LatestFrameMailboxService box = phone ? room.phoneBox : room.webcamBox;
         byte[] payload = ByteBuffer.allocate(8 + image.length).putLong(recvMs).put(image).array();
-        if (box.offer(payload)) {
+        long droppedBefore = box.dropped();
+        boolean start = box.offer(payload);
+        if (box.dropped() > droppedBefore) Metrics.counter(FRAMES_METRIC, "result", "dropped").increment();
+        if (start) {
             try {
                 worker.execute(() -> drain(room, phone));
             } catch (RuntimeException rejected) {
@@ -348,12 +359,17 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
             long recvMs = in.getLong();
             byte[] image = new byte[in.remaining()];
             in.get(image);
+            long sendStart = System.nanoTime();
             try {
                 inference.sendFrame(room.visionKey, phone ? InferenceClient.Channel.PHONE : InferenceClient.Channel.WEBCAM,
                         (phone ? room.phoneSeq : room.webcamSeq).incrementAndGet(), recvMs, image);
                 health.recordSend(true);
+                Metrics.counter(FRAMES_METRIC, "result", "sent").increment();
+                Timer.builder(SEND_METRIC).description("사진 한 장을 추론 서버로 넘기는 시간").register(Metrics.globalRegistry)
+                        .record(System.nanoTime() - sendStart, java.util.concurrent.TimeUnit.NANOSECONDS);
             } catch (RuntimeException e) {
                 health.recordSend(false);
+                Metrics.counter(FRAMES_METRIC, "result", "failed").increment();
                 log.debug("추론 서버로 프레임 전달 실패: {}", e.getClass().getSimpleName());
             }
         }

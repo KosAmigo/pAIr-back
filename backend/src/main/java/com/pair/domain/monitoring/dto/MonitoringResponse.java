@@ -15,6 +15,7 @@ public record MonitoringResponse(
         long uptimeSeconds,
         Current current,
         Live live,
+        Exam exam,
         List<Point> history) {
 
     /** 지금 값 */
@@ -32,6 +33,20 @@ public record MonitoringResponse(
     /** 진행 중인 시험 */
     public record Live(long sessions, long serverVisionSessions) {}
 
+    /**
+     * 실전 시험 지표. 추론 서버 상태를 읽지 못하면 vision 이 null.
+     * 사진·자동 제출 값은 서버를 켠 뒤 쌓인 누적이다(재시작하면 0부터)
+     */
+    public record Exam(@Nullable Vision vision, AutoSubmit autoSubmit, Frames frames) {}
+
+    public record Vision(String state, @Nullable String gpuName, long uptimeSeconds, @Nullable Double costUsd, long activeParticipants) {}
+
+    /** 자동 제출. 지연은 유예(10초)가 끝난 때부터 회차를 닫기까지 */
+    public record AutoSubmit(long closedSessions, long submitted, long failed, int retryingSessions, double avgLagMs, double maxLagMs) {}
+
+    /** 감독 사진 중계: 추론 서버로 넘긴 사진 수와 넘기는 시간, 다음 사진에 덮여 버려진 수 */
+    public record Frames(long sent, long failed, long dropped, double droppedPercent, double sendAvgMs, double sendMaxMs) {}
+
     /** 10초 간격 한 점. 요청 수는 직전 점 이후 늘어난 만큼을 초당으로 바꾼 값 */
     public record Point(
             Instant at,
@@ -40,5 +55,6 @@ public record MonitoringResponse(
             double avgResponseMs,
             double heapUsedMb,
             double cpuPercent,
-            int dbActive) {}
+            int dbActive,
+            double framesPerSec) {}
 }

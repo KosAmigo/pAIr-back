@@ -12,6 +12,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
+import io.micrometer.core.instrument.Metrics;
+import io.micrometer.core.instrument.Timer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,6 +36,10 @@ import com.pair.domain.exam.repository.ExamSessionRepository;
 public class AutoSubmitService {
     /** 응시를 채점으로 넘기지 못한 채 회차를 다시 시도하는 최대 횟수 (이 횟수째 실패하면 포기하고 닫는다) */
     public static final int MAX_FAILED_ROUNDS = 5;
+    /** 지표 이름(서버 현황 화면이 읽는다). 유예(10초)가 끝난 때부터 회차를 닫기까지 걸린 시간 */
+    public static final String LAG_METRIC = "pair_exam_auto_submit_lag_seconds";
+    /** 자동 제출한 응시자 수(result=submitted)와 못 넘긴 응시 수(result=failed) */
+    public static final String COUNT_METRIC = "pair_exam_auto_submit_total";
     static final Duration BASE_BACKOFF = Duration.ofSeconds(2);
     public static final Duration MAX_BACKOFF = Duration.ofSeconds(30);
 
@@ -52,6 +58,11 @@ public class AutoSubmitService {
     private final ParticipantProgressService progress;
     private final Clock clock;
     private final ApplicationEventPublisher events;
+
+    /** 못 넘긴 응시가 있어 다시 시도를 기다리는 회차 수 */
+    public int retryingSessions() {
+        return retries.size();
+    }
 
     @Transactional(readOnly = true)
     public List<Long> dueSessionIds() {
@@ -88,6 +99,8 @@ public class AutoSubmitService {
                 log.error("회차 {} 종료: 대상자 {} 처리 실패", sessionId, participantId, e);
             }
         }
+        Metrics.counter(COUNT_METRIC, "result", "submitted").increment(submitted);
+        if (failed > 0) Metrics.counter(COUNT_METRIC, "result", "failed").increment(failed);
         if (failed > 0) {
             int rounds = retries.containsKey(sessionId) ? retries.get(sessionId).failedRounds() + 1 : 1;
             if (rounds < MAX_FAILED_ROUNDS) {
@@ -104,6 +117,9 @@ public class AutoSubmitService {
         steps.closeSession(sessionId, now);
         events.publishEvent(new ExamSessionClosedDto(sessionId));
         long lagMs = Duration.between(s.getEndsAt(), now).toMillis();
+        Duration afterGrace = Duration.between(s.getEndsAt().plus(AttemptDeadlineService.GRACE), clock.instant());
+        Timer.builder(LAG_METRIC).description("자동 제출: 유예가 끝난 때부터 회차를 닫기까지").register(Metrics.globalRegistry)
+                .record(afterGrace.isNegative() ? Duration.ZERO : afterGrace);
         log.info("회차 {} 종료: 자동 제출 {}명, 종료 시각 대비 {}ms 뒤 처리", sessionId, submitted, lagMs);
         return submitted;
     }
