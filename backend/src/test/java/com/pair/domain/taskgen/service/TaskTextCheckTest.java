@@ -496,7 +496,7 @@ class TaskTextCheckTest {
     @Test
     @DisplayName("g1-3: 설계도 프롬프트는 여러 조건 기준의 결합 방식을 사실로 적게 하고, 정답 키 관문은 자료(문서·CSV)를 받아 결합 방식이 적혀 있는지 본다")
     void g1_combinationWording() {
-        assertThat(TaskPromptService.blueprint(true, 40, "깊이", false)).contains("모두 충족해야 통과한다").contains("how they combine");
+        assertThat(TaskPromptService.blueprint(true, 40, "깊이", false)).contains("두 조건을 모두 충족한 건만 표시되어 있다").contains("how they combine");
         assertThat(TaskPromptService.check("answer-key")).contains("여러 조건 기준의 결합 방식이 자료에 없음").contains("모두 충족해야");
         var d = BizFixtures.good("g1");
         String in = TaskReviewService.bizInput(TaskReviewService.Check.ANSWER_KEY, TaskGenFixtures.form(), TaskPipelineServiceTest.bizBlueprint(), d);
@@ -525,6 +525,6 @@ class TaskTextCheckTest {
         assertThat(warn.level()).isEqualTo(com.pair.domain.taskgen.dto.GenCheckResultDto.WARN);
         assertThat(warn.needsRegeneration()).isFalse();
         assertThat(warn.detail()).contains("4개").contains("펼쳤다").doesNotContain("수수료는 10퍼센트");
-        assertThat(TaskPromptService.WRITING_BIZ_DOC).contains("carries a fact, number, judgment or request").contains("서류를 펼쳤다");
+        assertThat(TaskPromptService.WRITING_BIZ_DOC).contains("carries a fact, a date, a named item, a judgment or a request").contains("서류를 펼쳤다");
     }
 }
