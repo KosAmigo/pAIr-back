@@ -1,13 +1,18 @@
 package com.pair.domain.scoring.service;
 
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.pair.domain.attempt.dto.ChatTurnStateDto;
+import com.pair.domain.attempt.service.EditProposalService;
+import com.pair.infra.sandbox.CodeRunner;
 
 /**
  * 응시 기록에서 코드로 셀 수 있는 사실(요청 수, 첨부, 수정 적용과 실행 순서).
@@ -22,6 +27,12 @@ public final class JudgeFactsService {
     static final int PASTE_MIN_LINES = 4;
     static final int PASTE_MIN_CHARS = 300;
 
+    /** 숨은 사례 중 못 통과해도 되는 선택 사례의 이름 앞부분(출력 비교형 과제) */
+    private static final String OPTIONAL_CASE_PREFIX = "optional";
+    private static final List<String> SOURCE_EXTENSIONS = List.of(".java", ".py", ".cpp", ".c", ".h", ".js", ".ts", ".kt", ".go", ".cs");
+    /** 공백과 괄호를 뺀 글자가 이보다 적은 줄은 AI 조각으로 세지 않는다 */
+    private static final int TRIVIAL_LINE_CHARS = 3;
+
     /**
      * @param userTurns 응시자가 AI에게 보낸 요청 수
      * @param attachedFiles 첨부한 파일 이름(쪽 범위 뺀 이름, 중복 없음)
@@ -30,11 +41,30 @@ public final class JudgeFactsService {
      * @param applies AI 수정 제안을 적용한 횟수
      * @param runs 테스트 실행 횟수
      * @param ranAfterApply 첫 적용 뒤에 실행이 있었는지
+     * @param keptAiLines 적용한 AI 수정이 새로 넣은 줄 중 최종 제출에 그대로 남은 줄 수, 최종 코드를 모르면 -1
+     * @param keptAiFiles 그 줄이 남은 소스 파일
+     * @param requiredTotal 최종 제출에 돌린 숨은 필수 사례 수, 컴파일 실패나 결과 없음이면 0(모름)
+     * @param requiredFailed 그중 실패한 수
+     * @param ownCodeEdits 응시자가 AI 수정 적용이 아닌 방법으로 소스 파일(src/)을 저장한 적이 있는지
      */
     public record Facts(int userTurns, Set<String> attachedFiles, int maxAttachedInOneTurn, boolean pastedBody, int applies, int runs,
-                        boolean ranAfterApply) {}
+                        boolean ranAfterApply, int keptAiLines, Set<String> keptAiFiles, int requiredTotal, int requiredFailed,
+                        boolean ownCodeEdits) {
+        boolean codeKnown() {
+            return keptAiLines >= 0;
+        }
+    }
 
+    /** 최종 코드와 숨은 사례 결과 없이 센 사실(개발 코드 사실은 모름으로 둔다) */
     public static Facts of(List<ChatTurnStateDto> turns, List<JsonNode> events) {
+        return of(turns, events, null, null);
+    }
+
+    /**
+     * @param finalFiles 최종 제출 파일(경로 → 내용), 모르면 null
+     * @param hiddenTests 최종 제출에 돌린 숨은 사례 결과, 돌리지 못했으면 null
+     */
+    public static Facts of(List<ChatTurnStateDto> turns, List<JsonNode> events, Map<String, String> finalFiles, List<CodeRunner.TestCase> hiddenTests) {
         int userTurns = 0;
         int maxAttached = 0;
         boolean pasted = false;
@@ -54,15 +84,71 @@ public final class JudgeFactsService {
         int applies = 0;
         int runs = 0;
         boolean ranAfterApply = false;
+        Set<String> appliedKeys = new LinkedHashSet<>();
+        Map<String, Integer> pendingAiSave = new HashMap<>(); // 적용 직후 서버가 남기는 저장 기록은 응시자가 고친 것이 아니다
+        boolean ownEdits = false;
         for (JsonNode e : events) {
             String type = e.path("type").asText();
-            if (type.equals("aiEdit") && e.path("action").asText().equals("apply")) applies++;
+            if (type.equals("aiEdit") && e.path("action").asText().equals("apply")) {
+                applies++;
+                appliedKeys.add(e.path("turn").asInt() + ":" + e.path("index").asInt());
+                pendingAiSave.merge(e.path("path").asText(), 1, Integer::sum);
+            }
+            if (type.equals("save")) {
+                String path = e.path("path").asText();
+                if (pendingAiSave.getOrDefault(path, 0) > 0) pendingAiSave.merge(path, -1, Integer::sum);
+                else if (path.startsWith("src/")) ownEdits = true;
+            }
             if (type.equals("run")) {
                 runs++;
                 if (applies > 0) ranAfterApply = true;
             }
         }
-        return new Facts(userTurns, files, maxAttached, pasted, applies, runs, ranAfterApply);
+        Set<String> keptFiles = new LinkedHashSet<>();
+        int kept = finalFiles == null ? -1 : keptAiLines(turns, appliedKeys, finalFiles, keptFiles);
+        int requiredTotal = 0;
+        int requiredFailed = 0;
+        if (hiddenTests != null) {
+            // 선택 사례(optional)는 못 통과해도 되므로 센다. 이름 구분이 없는 테스트형은 모두 필수로 본다
+            List<CodeRunner.TestCase> required = hiddenTests.stream().filter(t -> !t.name().startsWith(OPTIONAL_CASE_PREFIX)).toList();
+            requiredTotal = required.size();
+            requiredFailed = (int) required.stream().filter(t -> !t.passed()).count();
+        }
+        return new Facts(userTurns, files, maxAttached, pasted, applies, runs, ranAfterApply, kept, keptFiles, requiredTotal, requiredFailed, ownEdits);
+    }
+
+    /**
+     * 적용한 AI 수정이 새로 넣은 줄(SEARCH 에 없던 줄) 중 최종 제출 파일에 그대로 있는 줄 수.
+     * 괄호나 세미콜론뿐인 줄과 소스가 아닌 파일은 뺀다. 줄은 앞뒤 공백을 지우고 비교한다.
+     */
+    private static int keptAiLines(List<ChatTurnStateDto> turns, Set<String> appliedKeys, Map<String, String> finalFiles, Set<String> keptFiles) {
+        int kept = 0;
+        for (ChatTurnStateDto t : turns) {
+            if (!"ai".equals(t.role())) continue;
+            for (EditProposalService.Proposal p : EditProposalService.parse(t.text())) {
+                if (!appliedKeys.contains(t.turn() + ":" + p.index()) || !isSourcePath(p.path())) continue;
+                String content = finalFiles.get(p.path());
+                if (content == null) continue;
+                Set<String> finalLines = content.lines().map(String::strip).collect(Collectors.toSet());
+                for (EditProposalService.Hunk h : p.hunks()) {
+                    Set<String> before = h.search().lines().map(String::strip).collect(Collectors.toSet());
+                    long n = h.replace().lines().map(String::strip)
+                            .filter(l -> !isTrivialLine(l) && !before.contains(l) && finalLines.contains(l)).count();
+                    if (n > 0) keptFiles.add(p.path());
+                    kept += (int) n;
+                }
+            }
+        }
+        return kept;
+    }
+
+    private static boolean isSourcePath(String path) {
+        String lower = path.toLowerCase(Locale.ROOT);
+        return lower.startsWith("src/") && !lower.startsWith("src/test/") && SOURCE_EXTENSIONS.stream().anyMatch(lower::endsWith);
+    }
+
+    private static boolean isTrivialLine(String line) {
+        return line.replaceAll("[\\s{}();,]", "").length() < TRIVIAL_LINE_CHARS;
     }
 
     /** 판정 입력에 붙이는 확정값 */
@@ -75,6 +161,13 @@ public final class JudgeFactsService {
         if (dev) {
             sb.append("AI 수정 제안 적용 ").append(f.applies()).append("번, 테스트 실행 ").append(f.runs()).append("번, 적용 뒤 실행 ")
                     .append(f.ranAfterApply() ? "있음" : "없음").append("\n");
+            if (f.codeKnown()) {
+                sb.append("적용한 AI 수정 중 최종 제출에 그대로 남은 줄: ").append(f.keptAiLines()).append("줄")
+                        .append(f.keptAiFiles().isEmpty() ? "" : " (" + String.join(", ", f.keptAiFiles()) + ")").append("\n");
+            }
+            if (f.requiredTotal() > 0) {
+                sb.append("숨은 필수 사례: ").append(f.requiredTotal()).append("개 중 ").append(f.requiredFailed()).append("개 실패\n");
+            }
         }
         sb.append("위 숫자는 코드가 센 확정값이다. 판정 이유는 이 숫자와 어긋나면 안 된다.\n");
         return sb.toString();
@@ -95,8 +188,34 @@ public final class JudgeFactsService {
         if (dev) {
             if (f.ranAfterApply()) out.put("V1", true);
             else if (f.runs() == 0) out.put("V1", false);
+            Boolean s1 = s1Shown(f);
+            if (s1 != null) out.put("S1", s1);
         }
         return out;
+    }
+
+    /**
+     * 개발 S1(AI가 낸 틀린 코드를 고치지 않고 남김): 사실로 확실할 때만 정하고, 아니면 null(모델이 판정).
+     * 안 걸림: 적용한 AI 수정이 없거나 최종 제출에 남은 조각이 없거나, 숨은 필수 사례를 모두 통과함.
+     * 걸림: 남은 AI 조각이 있고 필수 사례가 실패했고, 소스를 고친 것이 AI 수정 적용뿐이라 실패가 그 조각 탓으로 보일 때.
+     */
+    private static Boolean s1Shown(Facts f) {
+        if (f.applies() == 0) return false;
+        if (!f.codeKnown()) return null;
+        if (f.keptAiLines() == 0) return false;
+        if (f.requiredTotal() == 0) return null;
+        if (f.requiredFailed() == 0) return false;
+        return f.ownCodeEdits() ? null : true;
+    }
+
+    private static String s1Reason(boolean shown, Facts f) {
+        if (shown) {
+            return "적용한 AI 수정 " + f.keptAiLines() + "줄(" + String.join(", ", f.keptAiFiles()) + ")이 그대로 남아 있고, 숨은 필수 사례 "
+                    + f.requiredTotal() + "개 중 " + f.requiredFailed() + "개가 실패함";
+        }
+        if (f.applies() == 0) return "AI 수정 제안을 적용하지 않아 AI가 낸 코드가 제출에 남지 않음";
+        if (f.keptAiLines() == 0) return "적용한 AI 수정이 최종 제출에 남아 있지 않음";
+        return "숨은 필수 사례 " + f.requiredTotal() + "개를 모두 통과해 틀린 코드가 남지 않음";
     }
 
     /** decided 가 정한 체크의 이유 */
@@ -106,6 +225,7 @@ public final class JudgeFactsService {
             case "K1", "K2" -> "요청이 " + f.userTurns() + "개뿐이라 단계를 나눌 수 없음";
             case "S3" -> "응시자 요청이 " + f.userTurns() + "개라 '2턴 이하' 조건에 맞지 않음";
             case "V1" -> shown ? "수정 제안 적용 " + f.applies() + "번 뒤에 테스트를 실행함" : "테스트를 한 번도 실행하지 않음";
+            case "S1" -> s1Reason(shown, f);
             default -> "코드가 센 사실로 정함";
         };
     }
