@@ -231,6 +231,14 @@ public class TaskFixWorkflowService {
                 problem = "다시 쓴 글의 숫자가 바뀌어 거절";
                 continue;
             }
+            if (!BizNumbersService.dates(String.join("\n", g.getKey())).equals(BizNumbersService.dates(String.join("\n", pages)))) {
+                problem = "다시 쓴 글의 날짜가 바뀌어 거절";
+                continue;
+            }
+            if (pages.equals(g.getKey())) {
+                problem = "다시 쓴 글이 원문과 같아 바뀐 곳이 없음";
+                continue;
+            }
             String guard = TaskFixGuardService.problem(g.getKey(), pages);
             if (guard != null) {
                 problem = guard;
