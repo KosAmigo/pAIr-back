@@ -9,6 +9,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 출력 비교형 근거 고르기(규칙 좋은_과제_기준.md M2의 근거 사슬): 사례 입력과 실제 기대 출력이 나온 뒤에, 설계도 사실 목록에서 사례마다 근거 사실을 번호로 고른다.
@@ -69,17 +72,39 @@ final class OutputBasisService {
      * 한도와 같은 값이나 0 값을 쓰는데 고른 사실이 그 결과를 말하지 않는 필수(required) 사례(M1, Q3: 18차 event-freight 의 "한도와 같으면 포함", "0원 업체 포함").
      * 이름 → 다시 쓰라는 안내. optional 사례는 응시자 필수 판정에 쓰이지 않으니 세지 않는다
      */
-    static Map<String, String> unstatedEdges(BasisPickDto got, List<OutputCaseDto> hidden) {
+    static Map<String, String> unstatedEdges(BasisPickDto got, List<OutputCaseDto> hidden, Set<String> limits) {
         Map<String, String> out = new LinkedHashMap<>();
         if (got == null || got.cases() == null) return out;
         for (var item : got.cases()) {
             if (item == null || item.name() == null || !Boolean.TRUE.equals(item.edgeUnstated())) continue;
             String name = item.name().strip();
-            if (hidden.stream().noneMatch(c -> c.name().equals(name) && OutputRunService.required(name))) continue;
-            out.putIfAbsent(name, "입력이 한도와 같은 값이나 0 값을 쓰는데, 고른 근거 사실 어디에도 그 값이 포함되는지 빠지는지 말하는 기록이 없습니다. "
-                    + "이 사례는 한도보다 확실히 낮거나 높은 값, 0이 아닌 금액으로 다시 쓰세요(한도와 같은 값, 0 값은 optional_ 사례에서만 씁니다)");
+            OutputCaseDto c = hidden.stream().filter(x -> x.name().equals(name) && OutputRunService.required(name)).findFirst().orElse(null);
+            if (c == null) continue;
+            if (item.facts() == null || item.facts().isEmpty()) {
+                out.putIfAbsent(name, "이 사례를 뒷받침하는 근거 사실이 없습니다(고를 수 있는 사실 번호가 하나도 없음). 자료에 적힌 사실이 결과를 정하는 값으로 다시 쓰거나, "
+                        + "그럴 수 없으면 optional_ 사례로 내리세요");
+            } else if (hasEdgeToken(c.input(), limits)) {
+                out.putIfAbsent(name, "입력이 한도와 같은 값이나 0 값을 쓰는데, 고른 근거 사실 어디에도 그 값이 포함되는지 빠지는지 말하는 기록이 없습니다. "
+                        + "이 사례는 한도보다 확실히 낮거나 높은 값, 0이 아닌 금액으로 다시 쓰세요(한도와 같은 값, 0 값은 optional_ 사례에서만 씁니다)");
+            }
         }
         return out;
+    }
+
+    private static final Pattern INPUT_NUMBER = Pattern.compile("(?<![\\d.])(\\d+)(?![\\d.])");
+    private static final Pattern INPUT_TIME = Pattern.compile("(?<!\\d)(\\d{1,2}):(\\d{2})(?!\\d)");
+
+    /** 입력에 한도(limits: 숫자, "17:20" 꼴 시각)와 같은 값이나 0 값 토큰이 실제로 있는가 */
+    static boolean hasEdgeToken(String input, Set<String> limits) {
+        if (input == null) return false;
+        Matcher t = INPUT_TIME.matcher(input);
+        while (t.find()) if (limits != null && limits.contains(Integer.parseInt(t.group(1)) + ":" + t.group(2))) return true;
+        Matcher n = INPUT_NUMBER.matcher(input.replaceAll("\\d{4}-\\d{2}-\\d{2}", " "));
+        while (n.find()) {
+            String digits = n.group(1).replaceFirst("^0+(?=\\d)", "");
+            if ("0".equals(digits) || (limits != null && limits.contains(digits))) return true;
+        }
+        return false;
     }
 
     /** 사례 목록에 고른 근거를 넣는다(고르지 못한 사례는 설계도가 정한 근거 그대로) */
