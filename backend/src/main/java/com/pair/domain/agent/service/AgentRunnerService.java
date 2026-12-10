@@ -186,7 +186,19 @@ public class AgentRunnerService {
                     results.add(new ModelClient.ToolResult(verdictCall.id(), verdictCall.name(), o.text, true));
                 }
 
-                List<ModelClient.ToolCall> others = r.toolCalls().stream().filter(c -> c != verdictCall).toList();
+                List<ModelClient.ToolCall> others = new ArrayList<>();
+                for (ModelClient.ToolCall c : r.toolCalls()) {
+                    if (c == verdictCall) continue;
+                    if (verdictName.equals(c.name())) {
+                        // 한 턴에 판정을 두 번 낸 경우: 첫 번째만 본다
+                        Outcome dup = new Outcome(c, "Already submitted in this turn; only the first " + verdictName + " call counts.", true, 0, null);
+                        steps.save(step(run, stepNo, c, dup, null, 0));
+                        toolCalls++;
+                        results.add(new ModelClient.ToolResult(c.id(), c.name(), dup.text, true));
+                    } else {
+                        others.add(c);
+                    }
+                }
                 if (toolCalls + others.size() > budget.maxToolCalls()) {
                     undecided = "tool call budget exceeded (" + budget.maxToolCalls() + " calls)";
                     break;
@@ -238,6 +250,7 @@ public class AgentRunnerService {
         } catch (Exception e) {
             return new Outcome(call, "Invalid JSON in arguments: " + e.getMessage() + ". Call " + verdictName + " again with valid JSON.", true, ms(t), null);
         }
+        args = schemas.unwrap(def.verdictSchema(), args);
         List<String> errors = schemas.check(def.verdictSchema(), args);
         if (!errors.isEmpty()) {
             return new Outcome(call, "The verdict does not match the schema: " + String.join("; ", errors) + ". Fix it and call " + verdictName + " again.", true, ms(t), null);
@@ -276,7 +289,9 @@ public class AgentRunnerService {
         } catch (Exception e) {
             return new Outcome(c, "Invalid JSON in arguments: " + e.getMessage(), true, ms(t), null);
         }
-        List<String> errors = schemas.check(parseSchema(tool), args);
+        JsonNode schema = parseSchema(tool);
+        args = schemas.unwrap(schema, args);
+        List<String> errors = schemas.check(schema, args);
         if (!errors.isEmpty()) return new Outcome(c, "Invalid arguments: " + String.join("; ", errors), true, ms(t), null);
         try {
             return new Outcome(c, AgentTextService.clip(tool.handler().apply(args), OUTPUT_HARD_LIMIT), false, ms(t), null);
