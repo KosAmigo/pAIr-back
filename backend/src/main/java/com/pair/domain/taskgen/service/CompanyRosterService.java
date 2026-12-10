@@ -313,6 +313,7 @@ public final class CompanyRosterService {
     static List<String> problems(Cast cast, String text) {
         List<Person> all = roster(cast);
         Set<String> out = new LinkedHashSet<>();
+        for (String frag : BizNameFragmentService.hits(text)) out.add("이름 조각 호칭 \"" + frag + "\"으로 시작하는 문장이 있습니다(참석자 명단의 이름을 쓰거나 호칭을 뺍니다)");
         Matcher m = NAME_RANK.matcher(text);
         while (m.find()) {
             String name = m.group(1);
