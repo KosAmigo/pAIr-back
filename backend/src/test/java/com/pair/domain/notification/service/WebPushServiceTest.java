@@ -153,6 +153,44 @@ class WebPushServiceTest {
     }
 
     @Test
+    @DisplayName("실제 라이브러리로 암호화·서명해 푸시 서비스에 보내면 VAPID 서명 헤더와 암호화된 본문이 가고, 상태 코드를 돌려준다")
+    void post_sendsSignedEncryptedRequest() throws Exception {
+        var received = new java.util.concurrent.atomic.AtomicReference<com.sun.net.httpserver.HttpExchange>();
+        var body = new java.util.concurrent.atomic.AtomicReference<byte[]>();
+        var latch = new java.util.concurrent.CountDownLatch(1);
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        var headers = new java.util.concurrent.atomic.AtomicReference<com.sun.net.httpserver.Headers>();
+        server.createContext("/push", ex -> {
+            headers.set(ex.getRequestHeaders());
+            body.set(ex.getRequestBody().readAllBytes());
+            ex.sendResponseHeaders(201, -1);
+            ex.close();
+            latch.countDown();
+        });
+        server.start();
+        try {
+            KeyPairGenerator gen = KeyPairGenerator.getInstance("ECDSA", "BC");
+            gen.initialize(new ECGenParameterSpec("prime256v1"));
+            KeyPair client = gen.generateKeyPair(); // 브라우저가 만드는 구독 키 쌍 역할
+            byte[] authSecret = new byte[16];
+            new java.security.SecureRandom().nextBytes(authSecret);
+            PushSubscription sub = new PushSubscription(7L, "http://127.0.0.1:" + server.getAddress().getPort() + "/push",
+                    b64(Utils.encode((ECPublicKey) client.getPublic())), b64(authSecret), CLOCK.instant());
+
+            int status = enabled.post(sub, "{\"title\":\"t\"}");
+
+            assertThat(latch.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThat(status).isEqualTo(201);
+            assertThat(headers.get().getFirst("Authorization")).startsWith("vapid t=").contains("k=");
+            assertThat(headers.get().getFirst("Content-Encoding")).isEqualTo("aes128gcm");
+            assertThat(body.get()).isNotEmpty();
+            assertThat(new String(body.get(), java.nio.charset.StandardCharsets.ISO_8859_1)).doesNotContain("title"); // 평문이 아니다
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     @DisplayName("VAPID 키가 올바르지 않으면 서버는 뜨고 푸시만 꺼진다")
     void invalidKeysDisablePushWithoutFailingStartup() {
         WebPushService broken = new WebPushService(repo, new PushProperties("bad", "keys", null), new ObjectMapper(), CLOCK);
