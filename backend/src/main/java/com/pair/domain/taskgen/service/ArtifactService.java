@@ -129,12 +129,22 @@ final class ArtifactService {
     }
 
     /** 판단 지점(열린 질문)을 자료에 놓는 방식. 과제마다 하나를 코드가 골라 "한 팀 요청, 다른 팀 반대, 다음 회의 안건" 3줄 틀이 되풀이되지 않게 한다 */
-    private static final List<String> JUDGMENT_STYLES = List.of(
+    static final List<String> JUDGMENT_STYLES = List.of(
             "one person asks a question in the thread and nobody answers it before the entries end (no agenda, no next meeting)",
             "a clause for a neighbouring situation that is silent about this case (the rule for this case is simply absent; no footnote saying that rules differ by case or are not settled)",
-            "one operator's remark that they handled a case by hand once and are unsure it was right, with no reply",
+            "a policy change request: one entry asks the rule owner to change or define the handling of this case, quoting how it is handled today, with no decision recorded",
+            "an operations incident report: the entry records one real case that hit this situation, what was done to close it, and that the written rules say nothing about it",
+            "an audit finding: the entry notes that two records of this situation were treated differently and that no rule decides which is right, with no owner answer",
+            "a handover memo from the previous owner: the entry lists what the owner did in this situation for two cases and says the choice was never written down",
             "two entries that were handled differently by two people on different days, each without comment on the other",
             "a partner's request that conflicts with the internal habit, mentioned in a single line without a decision");
+
+    /** 코드가 고른 판단 지점 틀을 설계도 단계에도 알리는 줄(판단 지점의 질문과 선택지, 사실을 이 틀로 짠다) */
+    static String judgmentFrameLine(String style) {
+        if (style == null) return "";
+        return "\nJudgment frame chosen by code: build this task's judgment point (question, options and their facts) in this frame: " + style
+                + ". Never the frame \"two teams ask for different things, then a closing question\" unless the frame above says so.\n";
+    }
 
     /** 이 경로의 형태(경로 모양이 맞는 첫 형태). 없으면 null */
     static String kindOf(String path) {
@@ -156,6 +166,7 @@ final class ArtifactService {
             sb.append("Artifact paths chosen by code: use exactly these paths for the first file of each kind (the example paths below only show the shape; never copy them): ")
                     .append(String.join(", ", kinds.stream().map(k -> names.paths().get(k)).toList())).append(". Entries inside the files are dated around ").append(names.monthDay()).append(".\n");
         }
+        sb.append(judgmentFrameLine(names.judgmentStyle()));
         sb.append("Plan artifacts: ").append(MIN_ARTIFACTS).append("–").append(MAX_ARTIFACTS).append(" files using only these kinds (every kind at least once; a kind may repeat with another file name). "
                 + "Each artifact is {path, kind, role} with a realistic path of its kind; paths are unique:\n");
         for (String k : kinds) sb.append("- ").append(k).append(": ").append(GUIDE.get(k)).append('\n');
