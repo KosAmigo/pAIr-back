@@ -1014,11 +1014,18 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         List<GenCheckResultDto> failed = List.of(TaskWritingService.factsCheck(bp, modelText(), String.join("\n", writing.requirements())),
                 TaskWritingService.basisCheck(bp, modelText()), ArtifactService.writtenCheck(plan, bp, writing), TicketService.check(plan, bp, writing),
                 OutputQualityService.idsInText(allWrittenText()), OutputQualityService.artifactDates(writing.artifactList()),
-                OutputQualityService.hesitation(allWrittenText()), TextIntegrityService.check(Map.of("[작성]", allWrittenText() + "\n" + writing.taskFollowUp())),
+                OutputQualityService.hesitation(allWrittenText()), textCheck(),
                 OutputQualityService.idShapeEarly(commands(), bp.api(), writing.artifactText())).stream().filter(GenCheckResultDto::needsRegeneration).toList();
         if (failed.isEmpty()) return;
         blueprintFixes.add("작성 직후 검사에 걸려 시작 코드·정답 쪽을 만들기 전에 작성만 다시 함: " + failed.stream().map(GenCheckResultDto::name).collect(java.util.stream.Collectors.joining(", ")));
         writing = write(TaskWritingService.writerFeedback(failed, modelText()) + qualityDetails(failed));
+    }
+
+    /** 글 깨짐 검사. ID 접두어는 보이는 글 밖(명령 목록, 사례 입력, 설계도)에서도 구한다(글에 단독 ID 가 없어도 숫자 뒤 ID 를 잡는다) */
+    private GenCheckResultDto textCheck() {
+        Set<String> known = new java.util.LinkedHashSet<>(TextIntegrityService.prefixesIn(StageCallService.json(cases), StageCallService.json(bp)));
+        if (commands() != null) known.add(OutputIdService.prefixOf(commands()));
+        return TextIntegrityService.check(Map.of("[작성]", allWrittenText() + "\n" + writing.taskFollowUp()), known);
     }
 
     /** 글 전체(요구사항, 설명, 업무 자료, 티켓): ID 검사에 쓴다 */
@@ -1067,7 +1074,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         han.put("[사례]", StageCallService.json(cases));
         if (e6 && filler != null) han.put("[관련 적은 자료]", StageCallService.json(filler));
         out.add(TaskWritingService.hanCheck(han));
-        out.add(TextIntegrityService.check(Map.of("[작성]", allWrittenText() + "\n" + writing.taskFollowUp())));
+        out.add(textCheck());
         out.add(FeatureCheckService.check(bp, instructions, code.files()));
         out.add(OutputQualityService.caseOverlap(cases, writing.description(), writing.notes() + "\n" + writing.artifactText()));
         out.add(OutputQualityService.idsInCases(cases));

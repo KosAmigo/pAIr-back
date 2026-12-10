@@ -320,7 +320,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
             han.put("[정답]", StageCallService.json(answer));
             if (e6 && filler != null) han.put("[관련 적은 자료]", StageCallService.json(filler));
             out.add(TaskWritingService.hanCheck(han));
-            out.add(TextIntegrityService.check(java.util.Map.of("[작성]", visibleText() + "\n" + writing.taskFollowUp())));
+            out.add(TextIntegrityService.check(java.util.Map.of("[작성]", visibleText() + "\n" + writing.taskFollowUp()), TextIntegrityService.prefixesIn(StageCallService.json(bp))));
             out.add(FeatureCheckService.check(bp, String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()), code.files()));
             if (e6) {
                 var mats = materials(draft);

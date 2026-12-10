@@ -89,7 +89,13 @@ final class TextIntegrityService {
      * ID 접두어는 모든 글에서 모은다
      */
     static GenCheckResultDto check(Map<String, String> parts) {
-        Set<String> prefixes = prefixesIn(parts.values().toArray(String[]::new));
+        return check(parts, Set.of());
+    }
+
+    /** known: 보이는 글 밖(사례 입력, 설계도, CSV)에서 구한 ID 접두어. 보이는 글에 단독 ID 가 없어도 (a)를 볼 수 있게 한다 */
+    static GenCheckResultDto check(Map<String, String> parts, Set<String> known) {
+        Set<String> prefixes = new LinkedHashSet<>(known);
+        prefixes.addAll(prefixesIn(parts.values().toArray(String[]::new)));
         Map<String, List<Hit>> found = new LinkedHashMap<>();
         Set<String> stages = new LinkedHashSet<>();
         parts.forEach((tag, text) -> {
