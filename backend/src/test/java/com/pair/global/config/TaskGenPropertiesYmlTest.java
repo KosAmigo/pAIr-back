@@ -63,7 +63,7 @@ class TaskGenPropertiesYmlTest {
         assertThat(p.stage(false, "BLUEPRINT").maxTokens()).isEqualTo(24000);
         assertThat(p.stage(true, "ANSWER").maxTokens()).isEqualTo(32000);
         assertThat(p.costCap()).isEqualTo(0.6);
-        assertThat(p.costCap(true, 40)).isEqualTo(0.8);
+        assertThat(p.costCap(true, 40)).isEqualTo(1.0); // 12-10: 개발 20, 40분 상한을 0.8 에서 1.0 으로
         assertThat(p.costCap(true, 60)).isEqualTo(1.0);
         assertThat(p.costCap(false, 20)).isEqualTo(0.6);
         assertThat(p.costCap(false, 40)).isEqualTo(0.8);
