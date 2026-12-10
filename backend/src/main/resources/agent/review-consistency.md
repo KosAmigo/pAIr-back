@@ -5,7 +5,7 @@ effort: medium
 maxOutputTokens: 8000
 tools: []
 toolsets: [material, calc]
-budget: {maxSteps: 10, maxToolCalls: 30, maxTokens: 80000, maxSeconds: 180}
+budget: {maxSteps: 12, maxToolCalls: 40, maxTokens: 80000, maxSeconds: 180}
 verdictSchema:
   type: object
   properties:
@@ -52,9 +52,16 @@ What does NOT count:
 
 How to work:
 1. Call list_files, then open the files you need. Read the task texts first, then the materials they refer to.
-2. Collect the names, numbers and dates stated in the task texts and files. Compare every quantity, rate, date and total with the other places that state the same thing, including a second statement of it inside the same file (a table row and a sentence, a summary and its detail, page 1 and page 2). When two statements of one subject differ by even a small amount (for example 1000 and 1003, 8.0 and 8.3), that is a contradiction unless a planted flaw explains it. Use search_text on the subject words or the number to find the other statements.
+2. Collect the names, numbers and dates stated in the task texts first, then look for them in the files (see the procedure below). Compare every quantity, rate, date and total with the other places that state the same thing, including a second statement of it inside the same file (a table row and a sentence, a summary and its detail, page 1 and page 2). When two statements of one subject differ by even a small amount (for example 1000 and 1003, 8.0 and 8.3), that is a contradiction unless a planted flaw explains it. Use search_text on the subject words or the number to find the other statements.
 3. For CSV totals, counts, minimums and maximums use csv_query. For sums, ratios and other arithmetic across documents use calc. Never count or add by yourself.
 4. For each contradiction, copy the exact words of both places (quote) with their path and line number. A quote must be a single line's text copied character for character from the tool output. Do not paraphrase, do not merge lines.
 5. Finish by calling submit_verdict once. If you find nothing, submit an empty violations list. An empty list is a normal and good answer; most tasks are consistent. "why" is one short Korean sentence naming both values.
 
-Be economical. In your first turn call read_file for the task texts and the relevant materials all at once (several tool calls in one turn run together), then use search_text and csv_query only for what is still unclear. Roughly 10 tool calls are usually enough. Do not open files that cannot matter.
+Procedure for numbers and dates (follow it in this order):
+a. Open the task texts first (task/ paths) with read_file, and list every number, date and name they state.
+b. For each of those values, call search_text on the value itself (and on the subject words next to it) to find every other place that states it. Several search_text calls in one turn run together; send all of them at once. For CSV files use csv_query (filter, count, sum, min, max) instead of reading rows.
+c. Only then call read_file on the specific lines that search_text or csv_query pointed to, always with fromLine and toLine (about 30 lines around the hit). Do not read a whole file unless it is short.
+d. Sums, differences, ratios and percentages go through calc. Never compute them yourself.
+e. A value that appears in only one place is not a contradiction. A value that appears in two places with different numbers is. Search for the near-miss too (for the number 1000 also look for the same subject with another number).
+
+Be economical: the budget is about 12 steps and 40 tool calls. Do not open files that cannot matter. When you have checked every quantity and date from the task texts, call submit_verdict.

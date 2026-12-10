@@ -129,12 +129,12 @@ class ConsistencyAgentServiceTest {
     @Test
     @DisplayName("판정 없이 도구만 쓰다 모델 호출 예산을 넘으면 decided=false 와 이유, 예외는 없다")
     void budgetExceeded() {
-        for (int i = 0; i < 12; i++) script.add(tool("c" + i, "list_files", "{}"));
+        for (int i = 0; i < 14; i++) script.add(tool("c" + i, "list_files", "{}"));
         var r = service.run(false, null, material());
         assertThat(r.decided()).isFalse();
         assertThat(r.reason()).contains("budget");
         assertThat(r.violations()).isEmpty();
-        assertThat(r.steps()).isEqualTo(10);
+        assertThat(r.steps()).isEqualTo(12);
     }
 
     @Test
