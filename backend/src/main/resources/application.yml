@@ -380,7 +380,7 @@ pair:
     pipeline: staged
     # staged 단계별 모델·추론 강도·출력 한도(생각 토큰 포함). 모델 이름이 claude-* 면 Anthropic, 아니면 OpenAI. 비우면 model 과 코드 기본값
     # 직군(dev, biz)마다 따로. DEV: sol 이 만들고 sol 이 1차 검사(같은 모델이라도 호출이 따로라 자기 답에 끌리지 않고, 핵심 검사는 코드), 답 노출 2차와 필러 검사는 Anthropic
-    # (12-05 이전 sol 이 만들던 시기 통과율이 가장 좋았다: 최종 68%, 첫 시도 37%. Sonnet 설계도는 생각 토큰으로 출력이 2~3배인데 통과는 더 낮았다). BIZ: sol 이 만들고 Sonnet 이 검사.
+    # (12-05 이전 sol 이 만들던 시기 통과율이 가장 좋았다: 최종 68%, 첫 시도 37%. Sonnet 설계도는 생각 토큰으로 출력이 2~3배인데 통과는 더 낮았다). BIZ도 같은 방식(12-10): sol 이 만들고 sol 이 1차 검사, 답 노출 2차(review2)와 직접 풀이(solver)는 Sonnet.
     # 사례(CASES) 단계는 따로 설정이 없고 answer 설정을 쓰므로 만드는 쪽과 같다. 다른 풀이, 답 노출, 일관성 검수는 review 설정을 쓴다
     stages:
       dev:
@@ -399,7 +399,7 @@ pair:
         writing: {model: gpt-6.2-sol, effort: low, max-tokens: 16000}   # 결함을 모르는 단계(low: g5 02·08 빈 답)
         questions: {model: gpt-6.2-sol, effort: low, max-tokens: 8000}   # 문항 글(결함을 모르는 단계)
         answer: {model: gpt-6.2-sol, effort: medium, max-tokens: 32000}
-        review: {model: claude-sonnet-5-5, effort: medium, max-tokens: 16000}
+        review: {model: gpt-6.2-sol, effort: medium, max-tokens: 16000}   # 12-10 비교: 답 노출(LEAK_ANY) 적중 sol 9 대 Sonnet 6/15, 오탐은 같은 수준. 다른 회사 검사는 review2 와 solver 가 맡음
         review2: {model: claude-sonnet-5-5, effort: medium, max-tokens: 16000}   # 답 노출 2차: 만든 회사(OpenAI sol)와 다른 회사
         filler: {model: gpt-6.1-terra, effort: low, max-tokens: 24000}   # 필러는 OpenAI(싼 모델), 그 검사는 다른 회사 Anthropic Sonnet
         filler-review: {model: claude-sonnet-5-5, effort: low, max-tokens: 6000}
