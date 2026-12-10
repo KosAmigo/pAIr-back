@@ -87,6 +87,7 @@ class GateEvalLiveTest {
 
         int violationLimit = Integer.parseInt(env("PAIR_EVAL_VIOLATIONS", "99"));
         int cleanLimit = Integer.parseInt(env("PAIR_EVAL_CLEAN", "99"));
+        int variants = Integer.parseInt(env("PAIR_EVAL_VARIANTS", "2")); // 과제마다 심을 사본 수(1이면 과제당 하나)
         List<Item> items = new ArrayList<>();
         int planted = 0, violations = 0, cleans = 0;
         for (var t : GateEvalSupport.loadGold(goldDir.resolve("gold-final.json"))) {
@@ -97,7 +98,7 @@ class GateEvalLiveTest {
             var loaded = GateEvalSupport.loadTask(t.path());
             String id = t.path().getParent().getFileName() + "/" + t.path().getFileName();
             items.add(new Item(id, violation ? "violation" : "clean", t, loaded, null));
-            for (int variant = 0; !violation && variant < 2 && planted < plantedCount; variant++) { // 값이 적은 과제가 많아 한 과제에서 두 곳까지 따로 심는다
+            for (int variant = 0; !violation && variant < variants && planted < plantedCount; variant++) { // 값이 적은 과제가 많아 한 과제에서 두 곳까지 따로 심는다
                 var p = PlantedContradictionSupport.plant(loaded, variant);
                 if (p.isPresent()) {
                     planted++;

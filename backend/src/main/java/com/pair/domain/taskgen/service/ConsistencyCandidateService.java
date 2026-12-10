@@ -61,6 +61,8 @@ final class ConsistencyCandidateService {
         for (int i = 0; i < tokens.size(); i++) {
             for (String g : tokens.get(i).grams()) index.computeIfAbsent(tokens.get(i).kind() + g, k -> new ArrayList<>()).add(i);
         }
+        Map<String, Integer> counts = new HashMap<>();
+        for (Token t : tokens) counts.merge(t.kind() + t.canon(), 1, Integer::sum);
         Map<String, Pair> best = new HashMap<>();
         for (int i = 0; i < tokens.size(); i++) {
             Token a = tokens.get(i);
@@ -72,16 +74,22 @@ final class ConsistencyCandidateService {
             }
             for (var e : shared.entrySet()) {
                 Token b = tokens.get(e.getKey());
-                if (e.getValue() >= (a.kind() == 'D' ? 2 : 3) && comparable(a, b)) offer(best, a, b, e.getValue());
+                if (e.getValue() >= (a.kind() == 'D' ? 2 : 3) && comparable(a, b)) offer(best, counts, a, b, e.getValue());
             }
         }
-        nearValues(tokens, best);
+        nearValues(tokens, counts, best);
         return best.values().stream().sorted(Comparator.comparingInt(Pair::score).reversed().thenComparing(p -> p.a().path()).thenComparingInt(p -> p.a().line()))
                 .limit(limit).toList();
     }
 
-    private static void offer(Map<String, Pair> best, Token a, Token b, int shared) {
-        int score = shared + (a.path().equals(b.path()) ? 0 : 4) + (a.path().startsWith("task/") || b.path().startsWith("task/") ? 3 : 0) + closeness(a, b);
+    /** 값이 자료 전체에서 한 번만 나오는 쪽을 앞세운다(같은 값이 둘 이상이면 서로 맞는 말일 가능성이 크다) */
+    private static int singleton(Map<String, Integer> counts, Token a, Token b) {
+        int n = counts.get(a.kind() + a.canon()) + counts.get(b.kind() + b.canon());
+        return n == 2 ? 3 : 0;
+    }
+
+    private static void offer(Map<String, Pair> best, Map<String, Integer> counts, Token a, Token b, int shared) {
+        int score = shared + (a.path().equals(b.path()) ? 0 : 4) + (a.path().startsWith("task/") || b.path().startsWith("task/") ? 3 : 0) + closeness(a, b) + singleton(counts, a, b);
         String id = a.kind() + (a.canon().compareTo(b.canon()) < 0 ? a.canon() + "|" + b.canon() : b.canon() + "|" + a.canon());
         Pair old = best.get(id);
         if (old == null || old.score() < score) best.put(id, new Pair(a, b, score));
@@ -91,7 +99,7 @@ final class ConsistencyCandidateService {
      * 둘레 글이 달라도 값이 서로 다른 파일에서 한두 자리만 다르면(1000 과 1003, 날짜가 같은 달 일주일 안) 후보로 낸다.
      * 사례 파일(입력, 기대 출력)은 둘레에 말이 없어 글 겹침으로는 요구사항과 짝지어지지 않기 때문이다
      */
-    private static void nearValues(List<Token> tokens, Map<String, Pair> best) {
+    private static void nearValues(List<Token> tokens, Map<String, Integer> counts, Map<String, Pair> best) {
         Map<String, List<Token>> buckets = new HashMap<>();
         for (Token t : tokens) {
             String key = t.kind() == 'D' ? "D" + t.canon().substring(0, Math.min(7, t.canon().length() - 3)) : t.canon().matches("\\d{3,}") ? "N" + t.canon().substring(0, t.canon().length() - 1) + t.canon().length() : null;
@@ -102,10 +110,10 @@ final class ConsistencyCandidateService {
             for (int i = 0; i < bucket.size(); i++) {
                 for (int j = i + 1; j < bucket.size(); j++) {
                     Token a = bucket.get(i), b = bucket.get(j);
-                    if (a.path().equals(b.path()) || a.canon().equals(b.canon()) || closeness(a, b) < 3) continue;
+                    if (!comparable(a, b) || closeness(a, b) < 3) continue;
                     Set<String> common = new HashSet<>(a.grams());
                     common.retainAll(b.grams());
-                    offer(best, a, b, common.size());
+                    offer(best, counts, a, b, common.size());
                 }
             }
         }
