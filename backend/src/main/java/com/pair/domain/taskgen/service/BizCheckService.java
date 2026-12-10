@@ -996,11 +996,19 @@ public final class BizCheckService {
             if (!found) missing.add(w);
         }
         if (!missing.isEmpty()) return "소제목이 빠졌습니다: " + missing + " (" + kind + "은 " + k.headings() + " 소제목을 순서대로 모두 둡니다)";
+        String empty = emptyHeading(pages);
+        return empty == null ? null : "소제목 아래 본문이 없습니다: " + empty;
+    }
+
+    /** 아래에 본문이 없는 소제목(## 뺀 글). 없으면 null */
+    static String emptyHeading(List<String> pages) {
+        List<String> lines = new ArrayList<>();
+        for (String page : nz(pages)) if (page != null) for (String raw : page.split("\\R")) lines.add(raw.strip());
         for (int i = 0; i < lines.size(); i++) {
             if (!H2.matcher(lines.get(i)).find()) continue;
             int next = i + 1;
             while (next < lines.size() && lines.get(next).isEmpty()) next++;
-            if (next >= lines.size() || H2.matcher(lines.get(next)).find()) return "소제목 아래 본문이 없습니다: " + lines.get(i).replaceFirst("^##\\s*", "");
+            if (next >= lines.size() || H2.matcher(lines.get(next)).find()) return lines.get(i).replaceFirst("^##\\s*", "");
         }
         return null;
     }
