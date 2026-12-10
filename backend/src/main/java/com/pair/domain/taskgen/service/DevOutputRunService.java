@@ -85,6 +85,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
 
     /** 출력 비교형 검사 → 다시 돌릴 단계. 모르는 이름은 테스트형 규칙(DevPipelineService.owners)을 따른다 */
     static Set<Stage> owners(GenCheckResultDto c, List<String> fillers) {
+        if (fillerCompileFailure(c, fillers)) return EnumSet.of(Stage.FILLER);
         Set<Stage> s = EnumSet.noneOf(Stage.class);
         s.addAll(switch (c.name()) {
             case OutputCaseService.CASE_INPUT_CHECK, OutputQualityService.CASE_OVERLAP, OutputQualityService.ID_CASE_CHECK, BoundaryMutantService.CHECK -> EnumSet.of(Stage.CASES);
@@ -100,6 +101,16 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         // 기대 출력은 시작 코드·정답에서 나오므로 둘 중 하나를 다시 만들면 사례 단계(기대 출력 다시 만들기)도 계획에 넣는다(진행 표시가 실제와 같게)
         if (s.contains(Stage.CODE) || s.contains(Stage.ANSWER)) s.add(Stage.CASES);
         return s;
+    }
+
+    /**
+     * 시작 코드, 정답, 오답, 다른 풀이를 돌리는 검사가 컴파일 오류로 실패했고 그 오류가 필러 파일을 가리키면 범인은 필러다.
+     * 시작 코드와 정답을 다시 써도 같은 필러가 남아 같은 실패가 되풀이되므로 필러 단계로 보낸다
+     */
+    private static boolean fillerCompileFailure(GenCheckResultDto c, List<String> fillers) {
+        String d = c.detail();
+        if (d == null || !d.contains("컴파일되지") || fillers.stream().noneMatch(d::contains)) return false;
+        return OutputCheckService.CODE_OWNED.contains(c.name()) || OutputCheckService.ANSWER_OWNED.contains(c.name()) || OutputCaseService.START_COMPILE_CHECK.equals(c.name());
     }
 
     @Override
@@ -796,6 +807,43 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             result = FillerService.replaced(result, fresh, bp);
             sizeRewrites++;
         }
+        return compilableFiller(result);
+    }
+
+    /** 필러(src 클래스)를 시작 코드, 생성 Main 과 함께 컴파일하다가 실패하면 다시 쓰는 최대 횟수 */
+    static final int FILLER_COMPILE_REWRITES = 2;
+
+    /**
+     * 필러가 막 나온 같은 시도 안에서, 시작 코드와 필러를 생성 Main 과 함께 컴파일해 본다(produce-sorting: 필러 파일의 '\n\n' 문자 리터럴이 컴파일되지 않아
+     * 시도 1, 2가 같은 실패를 되풀이했다. 시작 코드 컴파일 확인은 필러가 나오기 전이라 이 파일을 못 봤다).
+     * 컴파일 오류에 이름이 나온 필러 파일만 오류 문구를 알려 다시 쓰고(최대 FILLER_COMPILE_REWRITES 번), 그래도 안 되면 뒤의 검사가 잡는다
+     */
+    private FillerDto compilableFiller(FillerDto first) {
+        FillerDto result = first;
+        if (code == null) return result;
+        String main = mains.javaMain(commands());
+        for (int i = 0; i < FILLER_COMPILE_REWRITES; i++) {
+            String problem;
+            try {
+                List<FileDraft> classes = new ArrayList<>(code.files());
+                classes.addAll(FillerService.devFiles(result).stream().filter(f -> f.path() != null && f.path().startsWith("src/") && f.path().endsWith(".java")).toList());
+                OutputCaseService.Outputs r = OutputCaseService.run(runner, classes, List.of(), main, List.of(new OutputCaseDto("sample_0", "", false, "", "", null, null)));
+                if (r.compiled()) return result;
+                problem = r.compileProblem();
+            } catch (RuntimeException e) {
+                return result; // 실행기를 쓸 수 없으면 확인하지 못한 채 두고 뒤의 검사가 본다
+            }
+            Set<String> bad = FillerService.pathsNamedIn(result, problem);
+            if (bad.isEmpty()) return result; // 오류가 필러 파일이 아니다: 시작 코드 쪽이라 이 단계가 풀 일이 아니다
+            blueprintFixes.add("필러가 시작 코드와 함께 컴파일되지 않아 걸린 파일만 다시 씀: " + bad + " (" + problem + ")");
+            Map<String, Integer> targets = new LinkedHashMap<>();
+            FillerService.devFiles(result).stream().filter(f -> bad.contains(f.path())).forEach(f -> targets.put(f.path(), FillerService.lengthOf(f)));
+            String note = "앞서 쓴 이 파일이 시작 코드와 함께 컴파일되지 않았습니다: " + problem
+                    + ". 자바 문법을 지켜 같은 내용으로 다시 쓰세요(문자 리터럴 '' 안에는 글자 하나나 이스케이프 하나만, 줄바꿈 둘은 문자열 \"\\n\\n\"로).";
+            FillerDto fresh = FillerService.sanitized(FillerService.merge(calls.callParallel(Stage.FILLER, TaskPromptService.filler(false),
+                    FillerService.inputs(bp, targets, note, bad, bad), FillerDto.class)), bp);
+            result = FillerService.replaced(result, fresh, bp);
+        }
         return result;
     }
 
@@ -860,7 +908,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         List<GenCheckResultDto> failed = List.of(TaskWritingService.factsCheck(bp, modelText(), String.join("\n", writing.requirements())),
                 TaskWritingService.basisCheck(bp, modelText()), ArtifactService.writtenCheck(plan, bp, writing), TicketService.check(plan, bp, writing),
                 OutputQualityService.idsInText(allWrittenText()), OutputQualityService.artifactDates(writing.artifactList()),
-                OutputQualityService.hesitation(allWrittenText())).stream().filter(GenCheckResultDto::needsRegeneration).toList();
+                OutputQualityService.hesitation(allWrittenText()), OutputQualityService.idShapeEarly(commands(), bp.api(), writing.artifactText())).stream().filter(GenCheckResultDto::needsRegeneration).toList();
         if (failed.isEmpty()) return;
         blueprintFixes.add("작성 직후 검사에 걸려 시작 코드·정답 쪽을 만들기 전에 작성만 다시 함: " + failed.stream().map(GenCheckResultDto::name).collect(java.util.stream.Collectors.joining(", ")));
         writing = write(TaskWritingService.writerFeedback(failed, modelText()) + qualityDetails(failed));

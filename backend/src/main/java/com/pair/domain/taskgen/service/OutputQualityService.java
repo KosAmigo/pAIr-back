@@ -564,6 +564,21 @@ final class OutputQualityService {
                 + "자료의 기록이 가리키는 대상을 같은 꼴의 ID 로 적게 하세요").withStages("WRITING");
     }
 
+    /**
+     * 작성 직후 판 ID 꼴 검사: 사례가 아직 없어도 접두어는 OutputIdService.prefixOf 로 정해져 있으므로, 업무 자료에 그 접두어의 번호 꼴 ID 가 하나라도 있는지 본다.
+     * 명령에 ID 값을 받는 인자가 없으면 통과. 사례 단계 뒤의 idShape 가 마지막으로 다시 본다
+     */
+    static GenCheckResultDto idShapeEarly(CommandListDto list, List<String> api, String artifactText) {
+        if (OutputIdService.idArgs(list, api).isEmpty()) return new GenCheckResultDto(ID_SHAPE_CHECK, true, "명령에 ID 값을 받는 인자가 없습니다.", GenCheckResultDto.WARN);
+        String prefix = OutputIdService.prefixOf(list);
+        Matcher a = REAL_ID.matcher(artifactText == null ? "" : artifactText);
+        while (a.find()) {
+            if (prefix.equals(a.group(1))) return new GenCheckResultDto(ID_SHAPE_CHECK, true, "업무 자료에 명령과 같은 꼴의 ID 가 있습니다.", GenCheckResultDto.WARN);
+        }
+        return new GenCheckResultDto(ID_SHAPE_CHECK, false, "명령은 [" + prefix + "-NNNN] 꼴 ID 를 받는데 업무 자료에는 그 꼴의 ID 가 없습니다(이름이나 다른 꼴로 적혀 응시자가 기록과 명령의 대상을 잇지 못함). "
+                + "자료의 기록이 가리키는 대상을 같은 꼴의 ID 로 적게 하세요").withStages("WRITING");
+    }
+
     // ---- 정답이 시작 코드를 갈아엎는 정도 ----
 
     /** 시작 코드 파일마다, 정답에 없는 줄(공백 뺀 비어 있지 않은 줄)의 합 / 시작 코드의 줄 수. 정답에 없는 파일은 그대로(바꾸지 않음)로 센다 */
