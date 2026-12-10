@@ -303,7 +303,29 @@ public abstract class TaskGeneratorService<D> {
             out.add(run);
             if (!run.result().ok()) break; // 품질 게이트 하나가 실패하면 나머지는 돌리지 않는다(다시 만들면 결과가 바뀌므로 비용만 든다)
         }
+        if (out.stream().allMatch(g -> g.result().ok())) consistencyGate(bp, draft).ifPresent(out::add); // 다른 게이트를 모두 통과한 과제에만(비용)
         return out;
+    }
+
+    /** 일관성 검수 모드 gate(개발): 에이전트가 확정한 모순이 있으면 실패. 에이전트 오류, 예산 초과, 판정 없음은 통과. 이 직군이 gate 가 아니면 없다 */
+    private java.util.Optional<GateRun> consistencyGate(BlueprintDto bp, D draft) {
+        if (consistencyAgent == null || !TaskReviewProperties.GATE.equals(consistencyAgent.mode(devTrack()))) return java.util.Optional.empty();
+        com.pair.domain.agent.dto.ReviewMaterialDto material = reviewMaterial(bp, draft);
+        if (material == null) return java.util.Optional.empty();
+        ConsistencyAgentService.Result r = consistencyAgent.run(devTrack(), bp, material);
+        StageUsageDto usage = new StageUsageDto("REVIEW:CONSISTENCY_AGENT", r.model(), r.effort(), r.inputTokens(), r.outputTokens(), r.millis() / 1000);
+        recordUsage(usage);
+        Map<String, Object> notes = new LinkedHashMap<>();
+        notes.put("model", r.model());
+        notes.put("costUsd", StageCallService.cost(props, usage));
+        notes.put("decided", r.decided());
+        notes.put("reason", r.reason());
+        notes.put("dropped", r.dropped());
+        notes.put("steps", r.steps());
+        notes.put("toolCalls", r.toolCalls());
+        notes.put("runId", r.runId());
+        TaskReviewService.Gate gate = new TaskReviewService.Gate(TaskPipelineService.CONSISTENCY_GATE, TaskReviewService.Check.CONSISTENCY, Stage.REVIEW);
+        return java.util.Optional.of(new GateRun(gate, ConsistencyAgentService.gateResult(r), List.of(), r.dropped(), notes));
     }
 
     public final Outcome generate(TaskGenRequest form, long adminId, Consumer<GenStepDto> onStep) {
@@ -555,6 +577,7 @@ public abstract class TaskGeneratorService<D> {
      */
     private List<Violation> consistencyWarnings(TaskReviewService reviewer, TaskGenRequest form, BlueprintDto bp, D draft, Map<String, Object> warnLog) {
         String mode = consistencyAgent == null ? TaskReviewProperties.CLASSIC : consistencyAgent.mode(devTrack());
+        if (TaskReviewProperties.GATE.equals(mode)) return List.of(); // 품질 게이트에서 이미 봤다(classic 호출은 중복이라 끈다)
         com.pair.domain.agent.dto.ReviewMaterialDto material = TaskReviewProperties.CLASSIC.equals(mode) ? null : reviewMaterial(bp, draft);
         if (material == null) mode = TaskReviewProperties.CLASSIC;
         List<Violation> classic = List.of();

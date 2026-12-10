@@ -26,22 +26,28 @@ public record TaskReviewProperties(Consistency consistency, AgentModel agentMode
 
     public record AgentModel(String dev, String biz) {}
 
-    /** 이 직군 일관성 에이전트의 모델: 지정한 값이 있으면 그것, 없으면 fallback(그 직군 review 단계 모델) */
-    public String agentModelOr(boolean dev, String fallback) {
+    /** 에이전트 모델을 정하지 않았을 때의 기본값. 비어 있다고 classic review 모델(OpenAI)로 넘어가 비용이 새지 않게 한다 */
+    public static final String DEFAULT_AGENT_MODEL = "claude-sonnet-5-5";
+
+    /** 이 직군 일관성 에이전트의 모델: 지정한 값이 있으면 그것, 비었으면 Sonnet */
+    public String agentModel(boolean dev) {
         String m = agentModel == null ? null : dev ? agentModel.dev() : agentModel.biz();
-        return m == null || m.isBlank() ? fallback : m.strip();
+        return m == null || m.isBlank() ? DEFAULT_AGENT_MODEL : m.strip();
     }
 
     public static final String CLASSIC = "classic";
     public static final String SHADOW = "shadow";
     public static final String AGENT = "agent";
+    /** 에이전트가 확정한 모순을 품질 게이트로 쓴다(개발만. 비개발에 설정해도 classic) */
+    public static final String GATE = "gate";
 
     public record Consistency(String dev, String biz) {}
 
-    /** 이 직군의 일관성 검수 방식. 비었거나 모르는 값은 classic */
+    /** 이 직군의 일관성 검수 방식. 비었거나 모르는 값은 classic. gate 는 개발에서만 */
     public String consistencyMode(boolean dev) {
         String m = consistency == null ? null : dev ? consistency.dev() : consistency.biz();
         m = m == null ? "" : m.strip().toLowerCase(Locale.ROOT);
+        if (GATE.equals(m)) return dev ? GATE : CLASSIC;
         return Set.of(SHADOW, AGENT).contains(m) ? m : CLASSIC;
     }
 }
