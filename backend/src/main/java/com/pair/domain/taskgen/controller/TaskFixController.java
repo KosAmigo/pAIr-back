@@ -5,7 +5,6 @@ import com.pair.domain.taskgen.dto.TaskFixEvalResponse;
 import com.pair.domain.taskgen.dto.TaskFixResultDto;
 import com.pair.domain.taskgen.dto.TaskFixRunRequest;
 import com.pair.domain.taskgen.service.TaskFixEvalService;
-import com.pair.domain.taskgen.service.TaskFixWorkflowService;
 import com.pair.global.error.BadRequestException;
 import com.pair.global.security.CurrentUser;
 import io.swagger.v3.oas.annotations.Operation;
@@ -28,21 +27,20 @@ import org.springframework.web.bind.annotation.RestController;
 @ConditionalOnProperty(name = "pair.task-fix.enabled", havingValue = "true")
 public class TaskFixController {
 
-    private final TaskFixWorkflowService workflow;
     private final TaskFixEvalService eval;
 
-    @Operation(summary = "과제 사본 고치기 건식 실행")
+    @Operation(summary = "과제 사본 고치기 건식 실행 (mode: workflow 또는 agent)")
     @PostMapping("/dry-run")
     public TaskFixResultDto dryRun(CurrentUser user, @RequestBody TaskFixRunRequest request) {
         user.requireAdmin();
         if (request == null || request.task() == null || request.findings() == null) throw new BadRequestException("task 와 findings 가 필요합니다");
-        return workflow.run(request.task(), request.findings(), request.options());
+        return eval.fix(request.task(), request.findings(), request.options(), request.mode());
     }
 
-    @Operation(summary = "평가 세트 건식 실행")
+    @Operation(summary = "평가 세트 건식 실행 (mode: workflow 또는 agent)")
     @PostMapping("/eval")
     public TaskFixEvalResponse evaluate(CurrentUser user, @RequestBody(required = false) TaskFixEvalRequest request) {
         user.requireAdmin();
-        return eval.run(request == null ? null : request.resource(), request == null ? null : request.options());
+        return eval.run(request == null ? null : request.resource(), request == null ? null : request.options(), request == null ? null : request.mode());
     }
 }

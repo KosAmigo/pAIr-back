@@ -53,11 +53,11 @@ public class AgentRunnerService {
 
     /** beforeTools 는 한 모델 답의 도구들을 돌리기 직전마다 호출 목록과 함께 불린다(한 턴에 몇 개 열었는지 세는 용도). rules 가 null 이면 RULES */
     public record RunOptions(List<AgentToolDto> tools, String verdictTool, String verdictDescription, String rules, java.util.function.Consumer<List<ModelClient.ToolCall>> beforeTools,
-            List<String> toolsets) {
+            List<String> toolsets, java.util.function.Function<JsonNode, String> verdictGate) {
         public static final RunOptions NONE = new RunOptions(List.of(), VERDICT_TOOL, null, null, null);
 
         public RunOptions(List<AgentToolDto> tools, String verdictTool, String verdictDescription, String rules, java.util.function.Consumer<List<ModelClient.ToolCall>> beforeTools) {
-            this(tools, verdictTool, verdictDescription, rules, beforeTools, List.of());
+            this(tools, verdictTool, verdictDescription, rules, beforeTools, List.of(), null);
         }
 
         /** 이 실행이 넘긴 도구 묶음의 이름. 정의(toolsets)에 적힌 것이어야 한다 */
@@ -66,7 +66,12 @@ public class AgentRunnerService {
         }
 
         public RunOptions withToolsets(List<String> names) {
-            return new RunOptions(tools, verdictTool, verdictDescription, rules, beforeTools, names);
+            return new RunOptions(tools, verdictTool, verdictDescription, rules, beforeTools, names, verdictGate);
+        }
+
+        /** 판정이 스키마를 지킨 뒤 한 번 더 거는 검문. 거절 글을 돌려주면 판정을 받지 않고 그 글을 모델에게 돌려준다(null 이면 통과) */
+        public RunOptions withVerdictGate(java.util.function.Function<JsonNode, String> gate) {
+            return new RunOptions(tools, verdictTool, verdictDescription, rules, beforeTools, toolsets, gate);
         }
     }
 
@@ -190,7 +195,7 @@ public class AgentRunnerService {
                 boolean first = true;
                 ModelClient.ToolCall verdictCall = r.toolCalls().stream().filter(c -> verdictName.equals(c.name())).findFirst().orElse(null);
                 if (verdictCall != null) {
-                    Outcome o = checkVerdict(def, verdictCall, verdictName);
+                    Outcome o = checkVerdict(def, verdictCall, verdictName, opts.verdictGate());
                     steps.save(step(run, stepNo, verdictCall, o, r, modelMs));
                     first = false;
                     toolCalls++;
@@ -258,7 +263,7 @@ public class AgentRunnerService {
                 tokens == null ? 0 : tokens.inputTokens(), tokens == null ? 0 : tokens.outputTokens(), modelMs, o.millis, Instant.now());
     }
 
-    private Outcome checkVerdict(AgentDefinitionDto def, ModelClient.ToolCall call, String verdictName) {
+    private Outcome checkVerdict(AgentDefinitionDto def, ModelClient.ToolCall call, String verdictName, java.util.function.Function<JsonNode, String> gate) {
         long t = nanoClock.getAsLong();
         JsonNode args;
         try {
@@ -271,6 +276,8 @@ public class AgentRunnerService {
         if (!errors.isEmpty()) {
             return new Outcome(call, "The verdict does not match the schema: " + String.join("; ", errors) + ". Fix it and call " + verdictName + " again.", true, ms(t), null);
         }
+        String refused = gate == null ? null : gate.apply(args);
+        if (refused != null) return new Outcome(call, "Not accepted: " + refused, true, ms(t), null);
         return new Outcome(call, "accepted", false, ms(t), args);
     }
 

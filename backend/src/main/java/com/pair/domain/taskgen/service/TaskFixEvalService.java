@@ -36,14 +36,20 @@ public class TaskFixEvalService {
     private static final Pattern SET_NAME = Pattern.compile("taskfix/[\\w.-]+\\.json");
     private static final Pattern CODE_NAME = Pattern.compile("[\\w.-]+");
 
+    /** 실행 방식: 정해진 순서의 워크플로(기본), 에이전트 */
+    public static final String MODE_WORKFLOW = "workflow";
+    public static final String MODE_AGENT = "agent";
+
     private final TaskFixWorkflowService workflow;
+    private final TaskFixAgentService agent;
     private final ObjectMapper mapper;
     private final String snapshotDir;
     private final String evalDir;
 
-    public TaskFixEvalService(TaskFixWorkflowService workflow, ObjectMapper mapper, @Value("${pair.task-fix.snapshot-dir:}") String snapshotDir,
+    public TaskFixEvalService(TaskFixWorkflowService workflow, TaskFixAgentService agent, ObjectMapper mapper, @Value("${pair.task-fix.snapshot-dir:}") String snapshotDir,
             @Value("${pair.task-fix.eval-dir:}") String evalDir) {
         this.workflow = workflow;
+        this.agent = agent;
         this.mapper = mapper;
         this.snapshotDir = snapshotDir;
         this.evalDir = evalDir;
@@ -61,8 +67,13 @@ public class TaskFixEvalService {
         }
     }
 
-    public TaskFixEvalResponse run(String resource, TaskFixOptionsDto options) {
-        return run(load(resource), this::snapshot, options);
+    public TaskFixEvalResponse run(String resource, TaskFixOptionsDto options, String mode) {
+        return run(load(resource), this::snapshot, options, mode);
+    }
+
+    /** 과제 하나를 mode 방식으로 고친다(건식). mode 가 agent 가 아니면 워크플로 */
+    public TaskFixResultDto fix(TaskFixTaskDto task, List<TaskFixFindingDto> findings, TaskFixOptionsDto options, String mode) {
+        return MODE_AGENT.equals(mode) ? agent.run(task, findings, options) : workflow.run(task, findings, options);
     }
 
     /** 과제 사본: snapshot-dir 의 {과제 코드}.json. 설정이 없거나 파일이 없으면 null */
@@ -77,7 +88,7 @@ public class TaskFixEvalService {
         }
     }
 
-    public TaskFixEvalResponse run(TaskFixEvalSetDto set, Function<String, TaskFixTaskDto> snapshots, TaskFixOptionsDto options) {
+    public TaskFixEvalResponse run(TaskFixEvalSetDto set, Function<String, TaskFixTaskDto> snapshots, TaskFixOptionsDto options, String mode) {
         List<TaskFixFindingDto> all = set.cases().stream().flatMap(c -> c.findings().stream()).toList();
         Map<String, Integer> ways = new LinkedHashMap<>();
         TaskFixWorkflowService.wayCounts(all).forEach((w, n) -> ways.put(w.name(), n));
@@ -92,7 +103,7 @@ public class TaskFixEvalService {
                 if (refused) verdicts.merge(TaskFixResultDto.HIDE, 1, Integer::sum);
                 continue;
             }
-            TaskFixResultDto r = workflow.run(task, c.findings(), options);
+            TaskFixResultDto r = fix(task, c.findings(), options, mode);
             cost += r.costUsd();
             verdicts.merge(r.verdict(), 1, Integer::sum);
             cases.add(new CaseResult(c.id(), c.taskCode(), "", r));
