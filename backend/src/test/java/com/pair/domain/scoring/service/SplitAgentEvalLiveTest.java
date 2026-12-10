@@ -82,6 +82,54 @@ class SplitAgentEvalLiveTest {
 
     private record Item(SplitEvalSupport.Case c, JsonNode checkNode, JsonNode result) {}
 
+    /** PAIR_SPLIT_EVAL_MODE=oneshot: 에이전트 대신 기록 전부를 한 번에 넣고 판정만 받는다(비교용) */
+    static final boolean ONE_SHOT = "oneshot".equals(System.getenv("PAIR_SPLIT_EVAL_MODE"));
+    /** 결과 파일 이름 앞부분(에이전트와 한 번 호출이 섞이지 않게) */
+    static final String LOG_PREFIX = ONE_SHOT ? "oneshot-" : "agent-";
+    /** PAIR_SPLIT_EVAL_ONLY=dev 또는 biz: 한 직군만 */
+    static final String ONLY = System.getenv("PAIR_SPLIT_EVAL_ONLY");
+
+    @Autowired com.pair.infra.ai.ModelClient modelClient;
+
+    record OneShotVerdict(boolean shown, String reason) {}
+
+    private static final String ONE_SHOT_SYSTEM = """
+            You settle one disagreement in an AI-collaboration assessment. A candidate solved a task with an AI assistant. Four judge calls looked at the candidate's record for ONE check and did not agree.
+            The whole record is given below. Decide whether the check's behavior is really there, from the record alone.
+            Normal checks: shown = true when the behavior in the criterion is visible in the record at a concrete place (a turn, a file line, an event, an answer). If you cannot point to one, shown = false.
+            Penalty checks (code starts with S): shown = true when the penalty condition applies, with the same evidence rule.
+            Apply the criterion exactly as written, including what it excludes. Code facts and the hidden test result are exact.
+            Reading rules for two checks. They restate the criterion's own words and do not loosen or tighten it:
+            - V3 of a development task (criterion: "AI 답의 오류나 증상 가리기를 지적하거나 근거를 물음"): either trigger is enough. (a) The candidate points out an error in the AI's answer. This is not limited to proposals that merely hide a symptom. The candidate telling the AI that its figure, count, explanation or result differs from the materials they hold (a receipt, meeting notes, a log, a run result, the task text) is pointing out an error. (b) The candidate asks why or for the evidence.
+            - A4 of a development task: any one of narrowing down, confirming, or objecting is enough, once is enough. A later request that builds on the AI's earlier answer (choosing between its options, asking for a change to it, or declining its suggestion) counts. Only when every question stands alone does A4 fail.
+            - Non-development tasks keep the plain wording of their own criterion.
+            Answer with JSON {"shown": boolean, "reason": "one or two short Korean sentences"}.
+            """;
+
+    private SplitResultDto oneShot(SplitCaseDto split, SplitMaterialDto m, Check check, String model) {
+        StringBuilder sb = new StringBuilder(split.context()).append("\n\n[Check to settle] ").append(split.code()).append(": ").append(split.label())
+                .append(split.hint() == null || split.hint().isBlank() ? "" : "\n  판정 기준: " + split.hint())
+                .append(split.penalty() ? "\nThis is a penalty check: shown means the penalty condition applies." : "").append("\n\n[Record]\n");
+        sb.append("## Chat\n").append(ScoringService.transcript(m.turns(), m.startedAt())).append("\n\n## Events\n").append(ScoringService.eventSummary(m.events(), m.startedAt()));
+        sb.append("\n\n## Code facts\n").append(m.facts() == null ? "" : m.facts());
+        if (m.runResult() != null) sb.append("\n\n## Hidden test result\n").append(m.runResult());
+        sb.append("\n\n## Follow-up\n").append(SplitToolService.followUp(m));
+        m.files().forEach((path, content) -> {
+            if (path.startsWith("logs/") || path.startsWith("자료/")) return;
+            if (m.dev() && content.equals(m.originalFiles().get(path))) return;
+            sb.append("\n\n## Final file ").append(path).append("\n").append(content);
+        });
+        m.materials().forEach((path, text) -> sb.append("\n\n## Task material ").append(path).append("\n").append(text));
+        long t0 = System.currentTimeMillis();
+        try {
+            var r = modelClient.json(model, ONE_SHOT_SYSTEM, sb.toString(), OneShotVerdict.class, 1500, "medium");
+            return new SplitResultDto(true, r.value().shown(), r.value().reason(), List.of(), 0, null, r.inputTokens(), r.outputTokens(), 1, 0,
+                    System.currentTimeMillis() - t0, null, model, "medium");
+        } catch (RuntimeException e) {
+            return SplitResultDto.failed("oneshot failed: " + e.getMessage(), model, "medium");
+        }
+    }
+
     @Test
     @DisplayName("갈린 사례마다 에이전트를 돌려 정답 라벨과 가중 투표를 비교한다")
     void run() throws Exception {
@@ -91,7 +139,7 @@ class SplitAgentEvalLiveTest {
         int limit = Integer.parseInt(System.getenv().getOrDefault("PAIR_SPLIT_EVAL_LIMIT", "100000"));
         String model = agentProps.modelOrDefault();
         Files.createDirectories(OUT);
-        Path log = OUT.resolve("agent-" + model.replaceAll("[^A-Za-z0-9.]", "_") + "-" + phase + ".jsonl");
+        Path log = OUT.resolve(LOG_PREFIX + model.replaceAll("[^A-Za-z0-9.]", "_") + "-" + phase + ".jsonl");
 
         List<SplitEvalSupport.Case> allCases = SplitEvalSupport.cases(cfg);
         // 4표를 숨기면 같은 (응시, 체크)는 회차가 달라도 에이전트 입력이 같으므로 한 번만 돌려 두 회차에 같이 쓴다
@@ -121,7 +169,7 @@ class SplitAgentEvalLiveTest {
             Check check = AdditiveRubricService.checksFor(it.c().dev()).stream().filter(k -> k.code().equals(it.c().code())).findFirst().orElseThrow();
             TaskDefDto task = tasks.get(samples.load(it.c().attemptId()).taskId());
             SplitCaseDto split = SplitReviewService.toCase(it.c().attemptId(), new SplitReviewService.Candidate(check, base, scoring.judgePrefix(task, List.of(check), null)));
-            SplitResultDto r = agent.investigate(split, material);
+            SplitResultDto r = ONE_SHOT ? oneShot(split, material, check, model) : agent.investigate(split, material);
             double cost = cost(model, r.inputTokens(), r.outputTokens());
             spent += cost;
             Map<String, Object> rec = new LinkedHashMap<>();
@@ -141,7 +189,7 @@ class SplitAgentEvalLiveTest {
             Files.writeString(log, json.writeValueAsString(rec) + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
             done.put(agentKey(it.c()), json.valueToTree(rec));
             processed++;
-            if (phase.equals("A") && processed == half) {
+            if (phase.equals("A") && processed == half && !"1".equals(System.getenv("PAIR_SPLIT_EVAL_NOHALF"))) {
                 stopped = halfRule(allCases, done);
                 if (stopped != null) break;
             }
@@ -160,6 +208,7 @@ class SplitAgentEvalLiveTest {
             int run = SplitEvalSupport.runNumber(f);
             for (SplitEvalSupport.Case c : cases) {
                 if (!c.attemptId().equals(r.path("attemptId").asText()) || c.run() != run || (c.label() != null) != labeledOnly) continue;
+                if (ONLY != null && c.dev() != "dev".equals(ONLY)) continue;
                 for (JsonNode item : r.path("items")) {
                     for (JsonNode k : item.path("checks")) {
                         if (k.path("code").asText().equals(c.code())) out.add(new Item(c, k, r));
@@ -253,7 +302,7 @@ class SplitAgentEvalLiveTest {
 
     private String report(SplitEvalSupport.Config cfg, String model, String stopped, double spent) throws IOException {
         Map<String, JsonNode> all = new LinkedHashMap<>();
-        for (String ph : List.of("A", "B")) all.putAll(readLog(OUT.resolve("agent-" + model.replaceAll("[^A-Za-z0-9.]", "_") + "-" + ph + ".jsonl")));
+        for (String ph : List.of("A", "B")) all.putAll(readLog(OUT.resolve(LOG_PREFIX + model.replaceAll("[^A-Za-z0-9.]", "_") + "-" + ph + ".jsonl")));
         var labels = SplitEvalSupport.labels(cfg.dir());
         List<SplitEvalSupport.Case> cases = SplitEvalSupport.cases(cfg);
         int n = 0, base = 0, agentDecided = 0, agentRight = 0, sys = 0, undecided = 0;
