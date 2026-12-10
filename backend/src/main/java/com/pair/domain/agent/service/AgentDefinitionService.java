@@ -41,8 +41,8 @@ import com.pair.domain.agent.exception.AgentDefinitionException;
 @RequiredArgsConstructor
 public class AgentDefinitionService {
 
-    /** 도구 묶음 이름: material(자료 읽기), record(응시 기록), calc(계산), task(과제 읽기), practice(응시 흉내) */
-    public static final java.util.Set<String> TOOLSETS = java.util.Set.of("material", "record", "calc", "task", "practice");
+    /** 도구 묶음 이름: material(자료 읽기), record(응시 기록), calc(계산), task(과제 읽기), practice(응시 흉내), task-fix(과제 사본 읽고 고치기) */
+    public static final java.util.Set<String> TOOLSETS = java.util.Set.of("material", "record", "calc", "task", "practice", "task-fix");
 
     private final ObjectMapper json;
     private volatile Map<String, AgentDefinitionDto> all;

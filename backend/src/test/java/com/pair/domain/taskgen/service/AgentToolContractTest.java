@@ -55,7 +55,9 @@ class AgentToolContractTest {
         out.put("Attempt", new AttemptToolService(null, null, JSON, null).tools());
         out.put("Task", new TaskToolService(null, null, null, null, null, null, null).tools());
         out.put("Calc", new CalcToolService(null).tools());
-        out.put("Review", ReviewToolService.tools(new ReviewMaterialDto(Map.of("task/description.md", "본문"))));
+        out.put("TaskFix", new TaskFixToolService(new com.pair.domain.taskgen.dto.TaskFixTaskDto("t", "BIZ", List.of(new com.pair.domain.taskgen.dto.TaskFixDocDto("docs/a.md", "", null, List.of("본문"))), Map.of(), List.of(), List.of()),
+                List.of(), new TaskFixCheckService(List.of()), (i, t) -> new TaskFixRewriteService.Rewritten(t, 0), 1, 0.1).tools());
+        out.put("Review",ReviewToolService.tools(new ReviewMaterialDto(Map.of("task/description.md", "본문"))));
         out.put("Split", SplitToolService.tools(new SplitMaterialDto("a1", true, Instant.now(), List.of(), List.of(), Map.of(), Map.of(), Map.of(), "", "", List.of(), List.of())));
         out.put("SplitBiz", SplitToolService.tools(new SplitMaterialDto("a1", false, Instant.now(), List.of(), List.of(), Map.of(), Map.of(), Map.of("자료/a.csv", "x,y\n1,2\n"), "", "", List.of(), List.of())));
         out.put("Solo", new SoloAgentService.Tools(List.of(), new AiLimitsDto(5, 2, 1000), null, Map.of("src/Main.java", "class Main {}")).list(true));
@@ -93,6 +95,41 @@ class AgentToolContractTest {
         assertThat(new com.pair.domain.agent.service.AgentDefinitionService(JSON).get("review-consistency").toolsets()).containsAll(ReviewToolService.TOOLSETS);
         assertThat(new com.pair.domain.agent.service.AgentDefinitionService(JSON).get("solo-solver-dev").toolsets()).containsExactly("practice");
         assertThat(new com.pair.domain.agent.service.AgentDefinitionService(JSON).get("solo-solver-biz").toolsets()).containsExactly("practice");
+    }
+
+    @Test
+    @DisplayName("과제 수정 에이전트: 정의의 toolsets 가 실행이 넘기는 묶음을 모두 허용하고, 판정 도구 이름이 submit_fix 다")
+    void taskFixDefinitionMatchesToolsets() {
+        var def = new com.pair.domain.agent.service.AgentDefinitionService(JSON).get("task-fix");
+        assertThat(def.toolsets()).containsAll(TaskFixToolService.TOOLSETS);
+        assertThat(def.model()).isEqualTo("claude-sonnet-5-5");
+        assertThat(def.verdictSchema().path("properties").path("verdict").path("enum")).hasSize(2);
+        assertThat(def.systemPrompt()).contains("submit_fix");
+    }
+
+    @Test
+    @DisplayName("판정 검문: 검문이 거절한 판정은 받지 않고 거절 글을 모델에게 돌려주며, 다음에 통과하면 끝난다")
+    void verdictGateRefusesThenAccepts() {
+        ModelClient model = mock(ModelClient.class);
+        List<List<ModelClient.StepMessage>> seen = new ArrayList<>();
+        java.util.ArrayDeque<ModelClient.StepResult> script = new java.util.ArrayDeque<>();
+        script.add(new ModelClient.StepResult("", List.of(new ModelClient.ToolCall("c1", "submit_fix", "{\"ok\":true}")), 1, 1, 0, "tool_use"));
+        script.add(new ModelClient.StepResult("", List.of(new ModelClient.ToolCall("c2", "submit_fix", "{\"ok\":false}")), 1, 1, 0, "tool_use"));
+        when(model.step(any(), any(), any(), any(), anyInt(), any())).thenAnswer(i -> {
+            seen.add(new ArrayList<>(i.<List<ModelClient.StepMessage>>getArgument(2)));
+            return script.poll();
+        });
+        AgentRunRepository runs = mock(AgentRunRepository.class);
+        AgentStepRepository steps = mock(AgentStepRepository.class);
+        when(runs.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(steps.save(any())).thenAnswer(i -> i.getArgument(0));
+        AgentRunnerService runner = new AgentRunnerService(null, List.of(), model, new AgentSchemaService(), runs, steps, JSON);
+        AgentDefinitionDto def = new AgentDefinitionDto("contract", "claude-haiku-5-5", "low", 1000, List.of(), new AgentBudgetDto(5, 5, 1_000_000, 60), VERDICT_SCHEMA, "x");
+        var opts = new AgentRunnerService.RunOptions(List.of(), "submit_fix", null, null, null).withVerdictGate(v -> v.path("ok").asBoolean() ? "run_checks still fails" : null);
+        var result = runner.run(def, "go", opts);
+        assertThat(result.decided()).isTrue();
+        assertThat(result.verdict().path("ok").asBoolean()).isFalse();
+        assertThat(seen.get(1).getLast().toolResults().getFirst().content()).startsWith("Not accepted: run_checks still fails");
     }
 
     @Test

@@ -212,10 +212,10 @@ class TaskFixWorkflowServiceTest {
     @Test
     @DisplayName("평가 세트 18차: 지적 25개가 코드 8, 다시 쓰기 11, 못 고침 6으로 나뉘고 정답 값이 없다")
     void evalSetClassification() throws Exception {
-        var service = new TaskFixEvalService(workflow(NEVER), new ObjectMapper(), "", "");
+        var service = new TaskFixEvalService(workflow(NEVER), null, new ObjectMapper(), "", "");
         var set = service.load(null);
         assertThat(set.cases()).hasSize(11);
-        TaskFixEvalResponse r = service.run(set, code -> null, null);
+        TaskFixEvalResponse r = service.run(set, code -> null, null, null);
         assertThat(r.findings()).isEqualTo(25);
         assertThat(r.ways()).containsEntry("CODE", 8).containsEntry("REWRITE", 11).containsEntry("NONE", 6);
         assertThat(r.verdicts()).containsEntry(TaskFixResultDto.HIDE, 6);

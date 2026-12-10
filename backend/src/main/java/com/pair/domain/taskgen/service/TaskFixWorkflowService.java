@@ -262,13 +262,13 @@ public class TaskFixWorkflowService {
         return DocShapeFixService.fixed(d.kind(), p, w.original.protectedTexts());
     }
 
-    private static List<String> splitPages(String text) {
+    static List<String> splitPages(String text) {
         List<String> out = new ArrayList<>();
         for (String p : text.strip().split("\\s*" + Pattern.quote(TaskFixRewriteService.PAGE_MARK) + "\\s*")) if (!p.isBlank()) out.add(p.strip());
         return out;
     }
 
-    private static java.util.Set<String> numbersOf(List<String> pages) {
+    static java.util.Set<String> numbersOf(List<String> pages) {
         return BizNumbersService.numbers(LIST_NUMBER.matcher(String.join("\n", pages)).replaceAll(""));
     }
 
@@ -280,7 +280,7 @@ public class TaskFixWorkflowService {
         return dot > 0 && name.length() - dot <= 5 ? name.substring(0, dot) : name;
     }
 
-    private static boolean matches(TaskFixDocDto d, String file) {
+    static boolean matches(TaskFixDocDto d, String file) {
         return d.path().equals(file) || stem(d.path()).equals(stem(file));
     }
 
