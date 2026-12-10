@@ -12,7 +12,8 @@ import java.util.regex.Pattern;
  */
 public final class TaskFixGuardService {
 
-    private static final Pattern LABEL = Pattern.compile("\\[(?:문제|지금 글)[^\\]]*\\]|\\(수정본\\)|고친 글입니다|PROBLEMS:|CURRENT TEXT:");
+    /** 입력 틀 라벨. 글 깨짐 검사(TextIntegrityService)도 같은 목록을 쓴다 */
+    static final Pattern LABEL = Pattern.compile("\\[(?:문제|지금 글)[^\\]]*\\]|\\(수정본\\)|고친 글입니다|PROBLEMS:|CURRENT TEXT:");
 
     private TaskFixGuardService() {}
 

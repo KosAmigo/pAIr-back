@@ -25,7 +25,7 @@ final class TaskReviewService {
         BACKING("backing", true, false, Set.of("M2"), true),
         ANSWER_KEY("answer-key", false, true, Set.of("M2"), true),
         ALT("alt-solution", true, false, Set.of("M2"), true),
-        CONSISTENCY("consistency", true, true, Set.of("C1", "C2", "C3"), false),
+        CONSISTENCY("consistency", true, true, Set.of("C1", "C2", "C3", "S1"), false),
         FILLER("filler-leak", true, true, Set.of("M6", "M5"), true),
         BLUEPRINT("blueprint-leak", true, true, Set.of("M5", "M4", "M2"), true);
 
