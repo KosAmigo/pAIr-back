@@ -42,6 +42,18 @@ class TaskFixGuardServiceTest {
     }
 
     @Test
+    @DisplayName("날짜 지적이 없는 다시 쓰기는 작성일과 기한을 건드리지 않는다")
+    void rewriteLeavesDatesAlone() {
+        String head = "문서 종류: 보고서\n회사명: 대성상사\n문서번호: 상품-2026-1111\n작성일: 2026-10-09\n작성 부서: 상품지원팀";
+        String body = "## 1. 요약\n마감 대조에서는 2026-10-22 강예린 주임이 제출본을 확인함. 서 대리, 확인함.";
+        var task = new TaskFixTaskDto("t", "BIZ", List.of(new TaskFixDocDto("자료/상품지원팀 진열 품의 보고서.pdf", "", "보고서", List.of(head + "\n\n" + body))), Map.of(), List.of(), List.of());
+        var finding = new TaskFixFindingDto(FixKindDto.REWRITE, "상품지원팀 진열 품의 보고서.pdf", "호칭을 지운다", Map.of());
+        TaskFixRewriteService fake = (i, t) -> new TaskFixRewriteService.Rewritten(body.replace(" 서 대리,", ""), 0.01);
+        var r = new TaskFixWorkflowService(new TaskFixCheckService(List.of()), fake).run(task, List.of(finding), null);
+        assertThat(r.changes().getFirst().after()).contains("작성일: 2026-10-09").doesNotContain("서 대리");
+    }
+
+    @Test
     @DisplayName("워크플로: 모델은 머리 정보 없는 본문만 받고, 라벨을 남긴 글은 거절해 원본을 둔다")
     void workflowUsesGuard() {
         var original = new TaskFixDocDto("자료/채널관리팀 회의록.pdf", "", "회의록", List.of(HEAD + "\n\n" + BODY));
