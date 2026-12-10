@@ -14,7 +14,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 자료 전체가 관문(한도 1.5배)에 조금 모자라면 같은 시도 안에서 관련 적은 자료를 덧붙인다 */
+/** 자료 전체가 품질 게이트(한도 1.5배)에 조금 모자라면 같은 시도 안에서 관련 적은 자료를 덧붙인다 */
 class BizTopUpTotalTest {
 
     private static final TaskGenProperties E6 = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null,
@@ -42,7 +42,7 @@ class BizTopUpTotalTest {
     }
 
     @Test
-    @DisplayName("자료 전체가 관문에 조금(한도의 20% 이내) 모자라면 같은 시도 안에서 덧붙여 M6 총량 검사를 통과한다")
+    @DisplayName("자료 전체가 품질 게이트에 조금(한도의 20% 이내) 모자라면 같은 시도 안에서 덧붙여 M6 총량 검사를 통과한다")
     void smallDeficitIsToppedUpInSameAttempt() {
         var short1 = filler(40, 500); // 전체 약 12000자에서 몇백 자 모자람
         var ai = ai(short1, short1, filler(120, 500));
@@ -66,7 +66,7 @@ class BizTopUpTotalTest {
     }
 
     @Test
-    @DisplayName("이미 관문 이상이면 덧붙이지 않는다")
+    @DisplayName("이미 품질 게이트 이상이면 덧붙이지 않는다")
     void enoughTotalIsLeftAlone() {
         var run = new BizPipelineService(ai(filler(120, 800)), E6).start(BIZ_FORM);
         run.create(s -> {});

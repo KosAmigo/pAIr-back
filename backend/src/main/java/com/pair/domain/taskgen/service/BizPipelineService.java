@@ -50,13 +50,13 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         return new BizRun(form, new StageCallService(ai, props, false), props.materialGate(), props.trapPresolveOn(), deliverables);
     }
 
-    /** 다시 돌릴 단계: 관문 → 결과에 담긴 단계 → 검사 이름 표. 모르면 빈 집합 */
+    /** 다시 돌릴 단계: 품질 게이트 → 결과에 담긴 단계 → 검사 이름 표. 모르면 빈 집합 */
     static Set<Stage> owners(GenCheckResultDto c) {
         Set<Stage> gate = StageRouteService.gateOwners(c, true);
         if (gate != null) return gate;
         Set<Stage> given = StageRouteService.given(c);
         if (given != null) return given;
-        String n = c.name();
+        String n = TaskPipelineService.canonicalName(c.name());
         if (n.equals(TaskPipelineService.BLUEPRINT_SENTENCE_CHECK)) return EnumSet.of(Stage.BLUEPRINT);
         if (n.equals(TaskPipelineService.M6_TOTAL_CHECK)) return EnumSet.of(Stage.FILLER);
         if (n.equals(BizCheckService.SOLVE)) return EnumSet.of(Stage.WRITING);
@@ -236,7 +236,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
 
         /**
          * E6·M6 단계 4': 결함을 모르는 싼 모델이 관련 적은 문서·CSV 를 쓴다. 파일마다 BizLengthService 가 정한 분량을 준다.
-         * 다시 쓸 때: 문장 시작 반복만 걸리면 걸린 문장만 고치고, 자료 전체가 관문보다 10% 이내로 모자라면 문서 하나만 늘리고,
+         * 다시 쓸 때: 문장 시작 반복만 걸리면 걸린 문장만 고치고, 자료 전체가 품질 게이트보다 10% 이내로 모자라면 문서 하나만 늘리고,
          * 그 밖에는 걸린 문서만(못 찾으면 전부) 이미 쓴 필요한 문서의 실제 분량으로 다시 계산한 목표로 다시 쓴다
          */
         private FillerDto fill(String feedback, List<GenCheckResultDto> failed, BizWritingDto written) {
@@ -353,7 +353,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         }
 
         /**
-         * 자료 전체가 관문(한도 1.5배)보다 한도의 45% 이내로 모자랄 때: 종류 상한까지 여유가 큰 관련 적은 문서부터 나눠 지금 글에 기록을 덧붙여 늘린다.
+         * 자료 전체가 품질 게이트(한도 1.5배)보다 한도의 45% 이내로 모자랄 때: 종류 상한까지 여유가 큰 관련 적은 문서부터 나눠 지금 글에 기록을 덧붙여 늘린다.
          * 모자람이 더 크거나 여유가 부족분에도 못 미치면 null
          */
         private FillerDto lengthenOne(BizWritingDto written) {
@@ -372,12 +372,12 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 filler = kept;
                 result = kept;
             }
-            // 14차: 아무 이유도 기록하지 못하고 null 이 되는 길(지금 글로 계산한 합계가 이미 관문 이상)이 있어 필러 통째 재생성의 원인을 알 수 없었다
-            if (result == null && blueprintFixes.size() == notes) blueprintFixes.add("자료 전체 부족을 덧붙이려 했으나 지금 글로 계산한 합계가 이미 관문 이상이라 덧붙일 것이 없어 필러를 다시 씀");
+            // 14차: 아무 이유도 기록하지 못하고 null 이 되는 길(지금 글로 계산한 합계가 이미 품질 게이트 이상)이 있어 필러 통째 재생성의 원인을 알 수 없었다
+            if (result == null && blueprintFixes.size() == notes) blueprintFixes.add("자료 전체 부족을 덧붙이려 했으나 지금 글로 계산한 합계가 이미 품질 게이트 이상이라 덧붙일 것이 없어 필러를 다시 씀");
             return result;
         }
 
-        /** 지금 글(필요한 문서, CSV, 관련 적은 자료)로 센 자료 전체가 관문(한도 1.5배)에 모자란 글자 수. 0 이하면 닿았다 */
+        /** 지금 글(필요한 문서, CSV, 관련 적은 자료)로 센 자료 전체가 품질 게이트(한도 1.5배)에 모자란 글자 수. 0 이하면 닿았다 */
         private int totalDeficit(BizWritingDto written) {
             int total = 0;
             for (var d : written.documents()) total += attachedText(d.pages()).length();
@@ -388,14 +388,14 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         }
 
         /**
-         * 관련 적은 자료가 막 나온 같은 시도 안에서 자료 전체가 관문에 조금 모자라면 바로 늘린다. 12-03 이후 이 검사로 시도가 12번 떨어졌는데 모두 1~11% 모자란 것이라
+         * 관련 적은 자료가 막 나온 같은 시도 안에서 자료 전체가 품질 게이트에 조금 모자라면 바로 늘린다. 12-03 이후 이 검사로 시도가 12번 떨어졌는데 모두 1~11% 모자란 것이라
          * (시도 하나 2300~5500초), 다음 시도까지 가지 않고 이미 있는 덧붙이기(lengthenOne)를 먼저 돈다. 한도의 45%를 넘게 모자라거나 종류 상한까지 여유가 없으면 건드리지 않아 다음 시도가 필러를 다시 쓴다
          */
         private void topUpTotal() {
             if (writing == null || filler == null || nz(bp.fillers()).isEmpty()) return;
             int deficit = totalDeficit(writing);
             if (deficit <= 0) return;
-            blueprintFixes.add("자료 전체가 관문보다 " + deficit + "자 모자라 같은 시도 안에서 관련 적은 자료를 덧붙임");
+            blueprintFixes.add("자료 전체가 품질 게이트보다 " + deficit + "자 모자라 같은 시도 안에서 관련 적은 자료를 덧붙임");
             lengthenOne(writing); // 덧붙이기가 다듬은 글을 filler 에 직접 넣는다(다듬은 뒤 글자 수로 다시 잰다)
         }
 

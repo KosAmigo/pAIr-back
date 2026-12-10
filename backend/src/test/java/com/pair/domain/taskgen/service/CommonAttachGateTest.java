@@ -15,7 +15,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 흔한 첨부 풀이 관문(M3 보강): 처음 여는 클래스와 근거 자료 하나만 붙여 한 번에 풀게 했을 때 숨은 사례가 모두 통과하면 실패 */
+/** 흔한 첨부 풀이 품질 게이트(M3 보강): 처음 여는 클래스와 근거 자료 하나만 붙여 한 번에 풀게 했을 때 숨은 사례가 모두 통과하면 실패 */
 class CommonAttachGateTest {
 
     /** 정해 둔 답을 돌려주고 받은 질문을 기록하는 가짜 모델 */
@@ -99,7 +99,7 @@ class CommonAttachGateTest {
     }
 
     @Test
-    @DisplayName("생성기 관문: 근거 자료 하나로 풀리면 실패(두 번째 호출 없음), 둘 다 못 풀면 통과(참고), 호출이 실패하면 경고로 통과")
+    @DisplayName("생성기 품질 게이트: 근거 자료 하나로 풀리면 실패(두 번째 호출 없음), 둘 다 못 풀면 통과(참고), 호출이 실패하면 경고로 통과")
     void generatorGate() {
         var gen = new DevTaskGeneratorService(null, props, runner, null, solo);
 
@@ -132,7 +132,7 @@ class CommonAttachGateTest {
     }
 
     @Test
-    @DisplayName("근거 자료가 없거나 단독 풀이가 꺼져 있으면 관문을 건너뛴다")
+    @DisplayName("근거 자료가 없거나 단독 풀이가 꺼져 있으면 품질 게이트를 건너뛴다")
     void skippedWhenNothingToTry() {
         TaskGenProperties soloOff = new TaskGenProperties(null, null, null, null, null, null, null, null, false, null, 1);
         var off = new DevTaskGeneratorService(null, soloOff, runner, null, new SoloSolveService(ai, soloOff, pair(), runner));

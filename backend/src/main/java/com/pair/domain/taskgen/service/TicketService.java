@@ -72,7 +72,7 @@ final class TicketService {
         return nz(l).stream().filter(s -> s != null && !s.isBlank()).map(String::strip).toList();
     }
 
-    /** 티켓 글(검사와 노출 관문 입력용): 제목, 배경, 수용 기준 */
+    /** 티켓 글(검사와 노출 품질 게이트 입력용): 제목, 배경, 수용 기준 */
     static String text(TicketDto t) {
         if (t == null) return "";
         return t.title() + "\n" + String.join("\n", nz(t.background())) + "\n" + String.join("\n", nz(t.acceptance()));

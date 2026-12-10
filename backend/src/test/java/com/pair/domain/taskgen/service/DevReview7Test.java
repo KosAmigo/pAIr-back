@@ -47,7 +47,7 @@ class DevReview7Test {
     // ---- 1. 근거 점검을 사례 단계 직후로 ----
 
     @Test
-    @DisplayName("사례 단계 직후 테스트 근거 점검이 돌고, 통과하면 마지막 관문이 같은 점검을 다시 하지 않는다")
+    @DisplayName("사례 단계 직후 테스트 근거 점검이 돌고, 통과하면 마지막 품질 게이트가 같은 점검을 다시 하지 않는다")
     void earlyBackingPassSkipsLateGate() {
         var run = run(ai(OutputTaskFixtures.caseInputs(Map.of())));
 
@@ -58,7 +58,7 @@ class DevReview7Test {
     }
 
     @Test
-    @DisplayName("근거 점검이 설계도 탓이라고 하면 같은 시도 안에서 설계도부터 다시 가리킨다(이름이 같아 마지막 관문과 같은 경로로 간다)")
+    @DisplayName("근거 점검이 설계도 탓이라고 하면 같은 시도 안에서 설계도부터 다시 가리킨다(이름이 같아 마지막 품질 게이트와 같은 경로로 간다)")
     void earlyBackingFailureRoutesToBlueprint() {
         StageAi ai = ai(OutputTaskFixtures.caseInputs(Map.of()));
         ai.add(ReviewResultDto.class, new ReviewResultDto(List.of())); // 설계도 조기 점검

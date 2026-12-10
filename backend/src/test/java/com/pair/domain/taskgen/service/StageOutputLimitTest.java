@@ -64,7 +64,7 @@ class StageOutputLimitTest {
     }
 
     @Test
-    @DisplayName("관문(REVIEW) 단계의 끊김은 단계 실패로 넘기지 않는다(예전처럼 AiUnavailableException)")
+    @DisplayName("품질 게이트(REVIEW) 단계의 끊김은 단계 실패로 넘기지 않는다(예전처럼 AiUnavailableException)")
     void reviewStageKeepsOldError() {
         var calls = new StageCallService(new TaskPipelineServiceTest.StageAi() {
             @Override

@@ -175,7 +175,7 @@ class BatchCallServiceTest {
     }
 
     @Test
-    @DisplayName("대기 상한: 관문은 10분, 생성은 20분이 넘으면 그 요청만 빼고 바로 호출로 바꾼다. 배치는 남은 요청이 모두 빠졌을 때만 취소한다")
+    @DisplayName("대기 상한: 품질 게이트는 10분, 생성은 20분이 넘으면 그 요청만 빼고 바로 호출로 바꾼다. 배치는 남은 요청이 모두 빠졌을 때만 취소한다")
     void waitLimitDropsOnlyThatRequest() {
         running.set(1);
         var gate = submit("job-1", "gpt-6.2-sol", true, "gate");
