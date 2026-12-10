@@ -175,6 +175,10 @@ final class TaskWritingService {
             if (c.name().equals(BizNumbersService.NAME) || c.name().equals(BizCheckService.FORMAT)
                     || c.name().equals(TaskPipelineService.CHOICE_CHECK) || c.name().equals(BizQuestionService.CHECK)
                     || c.name().equals(BizExposureService.EXPOSE_CHECK)) sb.append("  상세: ").append(c.detail()).append('\n');
+            if (c.name().equals(TaskPipelineService.KEY_GATE)) { // 인용구는 문항 문구라 글에서 찾을 문장이 아니다. 자료에 더할 내용(고칠 방향)을 그대로 준다
+                sb.append("  상세(자료에 더할 내용): ").append(c.detail()).append('\n');
+                continue;
+            }
             String detail = GenTextService.norm(c.detail());
             List<String> quotes = StageRouteService.quotes(c.detail());
             int shown = 0;
@@ -226,6 +230,8 @@ final class TaskWritingService {
         if (check.equals(CIRCULAR_CHECK)) return "'안건으로 다뤘다·범위에 포함됐다·항목으로 구성됐다' 꼴로 항목 이름만 되풀이하지 않는다. 모든 사실을 구체적 사건(날짜, 사람, 숫자, 무엇을 했는지) 안에 넣어 쓴다.";
         if (check.equals(TaskPipelineService.DUPLICATE_CHECK)) return "같은 문장은 한 번만 쓴다. 각 사실은 가장 자연스러운 한 곳에 둔다.";
         if (check.equals(OutputQualityService.ID_SHAPE_CHECK)) return "업무 자료가 기록의 대상(주문, 접수, 요청)을 가리킬 때 이름만 쓰지 말고 사례 입력과 같은 접두어의 ID(상세에 적힌 X-NNNN 꼴)를 사람 이름 옆에 쓴다. ID 를 빼지 않는다.";
+        if (check.equals(TaskPipelineService.KEY_GATE)) return "문항의 정답이 자료만으로 하나로 정해지게, 상세에 적힌 빠진 내용(예: 여러 조건 기준을 모두 충족해야 하는지 하나만 충족해도 되는지)을 자료에 기록 말투로 한 문장 더한다. "
+                + "규칙을 지시하는 말투가 아니라 문서 칸이나 기록에 적힌 사실로 쓴다(예: 설정표의 결합 칸에 '모두 충족'이라고 적혀 있다). 사실 목록의 다른 문장은 그대로 둔다.";
         if (check.equals(TaskPipelineService.HAN_CHECK)) return "한자(漢字)와 중국어 글자 없이 한글로만 쓴다.";
         if (check.equals(TaskPipelineService.FACTS_CHECK)) return "사실 목록의 문장을 하나도 빼지 말고 그대로 넣는다.";
         if (check.equals(BizNumbersService.NAME)) return "문서에는 사실 문장과 CSV 의 숫자만 쓴다.";

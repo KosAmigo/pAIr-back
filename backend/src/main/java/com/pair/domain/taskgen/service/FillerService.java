@@ -351,6 +351,14 @@ final class FillerService {
         return String.join("\n", lines);
     }
 
+    /** 컴파일 오류 문구에 이름이 나온 필러 파일 경로들(문구가 필러 경로를 하나도 안 가리키면 빈 집합) */
+    static Set<String> pathsNamedIn(FillerDto f, String problem) {
+        Set<String> out = new LinkedHashSet<>();
+        if (problem == null) return out;
+        for (var file : devFiles(f)) if (file.path() != null && problem.contains(file.path())) out.add(file.path());
+        return out;
+    }
+
     /** DEV: 관련 적은 자료 파일(경로 → 글) */
     static List<DevDraftDto.FileDraft> devFiles(FillerDto f) {
         return f == null ? List.of() : nz(f.files());
