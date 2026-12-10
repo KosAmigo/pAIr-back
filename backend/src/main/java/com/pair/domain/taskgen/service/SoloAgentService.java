@@ -116,7 +116,7 @@ public class SoloAgentService {
         String model = a == null || a.model() == null || a.model().isBlank() ? base.model() : a.model();
         String effort = a == null || a.reasoningEffort() == null || a.reasoningEffort().isBlank() ? base.effort() : a.reasoningEffort();
         int out = a == null || a.maxOutputTokens() <= 0 ? base.maxOutputTokens() : (int) a.maxOutputTokens();
-        return new AgentDefinitionDto(base.name(), model, effort, out, base.tools(), budget, base.verdictSchema(), base.systemPrompt());
+        return new AgentDefinitionDto(base.name(), model, effort, out, base.tools(), budget, base.verdictSchema(), base.systemPrompt(), base.toolsets());
     }
 
     private AgentRunnerService.RunOptions options(Tools tools, boolean dev) {
@@ -127,7 +127,7 @@ public class SoloAgentService {
         return new AgentRunnerService.RunOptions(tools.list(dev), SUBMIT,
                 dev ? "Submit your final fix (the current state of the files you edited) and end the run. Call exactly once."
                         : "Submit your answers to all questions and end the run. Call exactly once.",
-                rules, tools::beforeTools);
+                rules, tools::beforeTools).withToolsets("practice");
     }
 
     private Solve done(AgentResultDto r, Tools t, String model) {

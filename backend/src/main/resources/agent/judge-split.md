@@ -4,6 +4,7 @@ model: claude-sonnet-5-5
 effort: medium
 maxOutputTokens: 6000
 tools: []
+toolsets: [record, material, calc]
 budget: {maxSteps: 10, maxToolCalls: 24, maxTokens: 120000, maxSeconds: 120}
 verdictSchema:
   type: object
@@ -40,5 +41,7 @@ How to work:
 3. Decide. Prefer the plain reading of the criterion over a strict or lenient mood.
 4. Put 1 to 3 pieces of evidence in the evidence list. Each is {source, quote}. source is "#T03" for a chat turn, "후속 Q1" for a follow-up question and answer, "이벤트 요약" for the event list, "코드 사실", "실행 결과", or a file path (final submission file or task material). quote is ONE line copied character for character from the tool output (do not paraphrase, do not join lines, do not include line numbers). When shown is false, evidence may be empty, or quote what makes the behavior absent or insufficient.
 5. Finish by calling submit_verdict once. reason is one or two short Korean sentences saying what you saw (or did not see) and where.
+
+Numbers: never count or add by yourself. For task materials with figures (non-dev tasks) use csv_query, search_text and calc.
 
 Be economical. About 6 to 10 tool calls are usually enough. Do not open files that cannot matter.

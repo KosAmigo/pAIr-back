@@ -252,9 +252,9 @@ class AgentToolServiceTest {
         var calc = new CalcToolService(d);
 
         String out = call(calc, "query_csv", "{\"taskCode\":\"pricing-plan\",\"path\":\"자료/sales.csv\",\"where\":\"product=A\",\"column\":\"amount\"}");
-        assertThat(out).contains("columns: product | month | amount").contains("row 1: A | 2026-10 | 1,000").contains("row 2: A | 2026-11 | 500");
-        assertThat(out).contains("2 matching row(s)").contains("numeric count=2 sum=1500").doesNotContain("B | 2026-10");
-        assertThat(call(calc, "query_csv", "{\"taskCode\":\"pricing-plan\",\"path\":\"자료/sales.csv\"}")).contains("3 matching row(s)");
+        assertThat(out).contains("matched 2 of 3 rows").contains("2| A,2026-10,1,000").contains("3| A,2026-11,500");
+        assertThat(out).contains("sum(amount) = 1500 over 2 numbers").doesNotContain("B,2026-10");
+        assertThat(call(calc, "query_csv", "{\"taskCode\":\"pricing-plan\",\"path\":\"자료/sales.csv\"}")).contains("matched 3 of 3 rows");
 
         assertThatThrownBy(() -> call(calc, "query_csv", "{\"taskCode\":\"pricing-plan\",\"path\":\"자료/sales.csv\",\"where\":\"price=1\"}")).isInstanceOf(AgentToolException.class).hasMessageContaining("Columns: product, month, amount");
         assertThatThrownBy(() -> call(calc, "query_csv", "{\"taskCode\":\"pricing-plan\",\"path\":\"자료/x.csv\"}")).isInstanceOf(AgentToolException.class).hasMessageContaining("CSV files: 자료/sales.csv");

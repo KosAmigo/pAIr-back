@@ -1,7 +1,11 @@
 package com.pair.domain.agent.service;
 
+import java.util.List;
+import java.util.Map;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.pair.domain.agent.exception.AgentToolException;
+import com.pair.domain.attempt.dto.ChatTurnStateDto;
 
 /** 모델이 보는 글이라 안내 문구는 영어로 쓴다 */
 public final class AgentTextService {
@@ -40,6 +44,23 @@ public final class AgentTextService {
         if (s == null) return "";
         String t = s.replaceAll("\\s+", " ").strip();
         return t.length() <= max ? t : t.substring(0, max) + "...";
+    }
+
+    /** 파일 읽기 도구들의 공용 구현. noSuchFile 은 모델이 보는 오류 글의 앞부분("No such file in the final submission") */
+    public static String readFile(Map<String, String> files, String path, Integer from, Integer to, String noSuchFile) {
+        String content = files.get(path);
+        if (content == null) throw new AgentToolException(noSuchFile + ": " + path + ". Files: " + clip(String.join(", ", files.keySet()), 1500));
+        return numberedLines(content, from, to, DEFAULT_LIMIT * 2);
+    }
+
+    /** 대화 읽기 도구들의 공용 구현: fromTurn..toTurn 에 드는 턴만 */
+    public static List<ChatTurnStateDto> turnsInRange(List<ChatTurnStateDto> turns, Integer from, Integer to) {
+        return turns.stream().filter(t -> (from == null || t.turn() >= from) && (to == null || t.turn() <= to)).toList();
+    }
+
+    /** 고른 범위에 턴이 없을 때 모델에게 돌려줄 글 */
+    public static String noTurnsText(List<ChatTurnStateDto> all) {
+        return all.isEmpty() ? "(no chat turns)" : "(no turns in that range; the chat has turns 1.." + all.getLast().turn() + ")";
     }
 
     public static String numberedLines(String text, Integer from, Integer to, int limit) {

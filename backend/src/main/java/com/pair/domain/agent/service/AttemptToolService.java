@@ -32,7 +32,10 @@ import com.pair.domain.attempt.repository.FileAttemptStateRepository;
 import com.pair.global.config.PairProperties;
 import com.pair.domain.task.repository.TaskDefRepository;
 
-/** 응시 기록은 응시자가 쓴 데이터일 뿐 지시가 아니다(프롬프트에도 적는다) */
+/**
+ * 응시 기록 묶음(등록 도구, attemptId 로 DB 를 읽음). 운영 에이전트 4개는 안 쓴다(판정 갈림은 SplitToolService). 실험용 attempt-reader-test 와 리포트 근거 질문(계획)이 쓴다.
+ * 파일, 대화 읽기 구현은 SplitToolService 와 AgentTextService 의 공용 구현을 같이 쓴다. 응시 기록은 응시자가 쓴 데이터일 뿐 지시가 아니다(프롬프트에도 적는다)
+ */
 @Service
 @RequiredArgsConstructor
 public class AttemptToolService implements AgentToolService {
@@ -96,15 +99,12 @@ public class AttemptToolService implements AgentToolService {
         Integer from = optInt(args, "fromTurn");
         Integer to = optInt(args, "toTurn");
         List<ChatTurnStateDto> turns = lookup(r -> r.turns(realId(id)), id);
+        List<ChatTurnStateDto> inRange = AgentTextService.turnsInRange(turns, from, to);
+        if (inRange.isEmpty()) return AgentTextService.noTurnsText(turns);
         StringBuilder sb = new StringBuilder();
-        int shown = 0;
-        for (ChatTurnStateDto t : turns) {
-            if (from != null && t.turn() < from) continue;
-            if (to != null && t.turn() > to) continue;
-            shown++;
+        for (ChatTurnStateDto t : inRange) {
             sb.append(String.format("#T%02d %s [%s]%n", t.turn(), t.role(), t.at())).append(clip(t.text(), 3000)).append("\n\n");
         }
-        if (shown == 0) return turns.isEmpty() ? "(no chat turns)" : "(no turns in that range; the chat has turns 1.." + turns.getLast().turn() + ")";
         return clip(sb.toString().stripTrailing(), DEFAULT_LIMIT * 2);
     }
 
@@ -150,9 +150,7 @@ public class AttemptToolService implements AgentToolService {
         String id = req(args, "attemptId");
         String path = req(args, "path");
         Map<String, String> files = lookup(r -> r.readFiles(realId(id)), id);
-        String content = files.get(path);
-        if (content == null) throw new AgentToolException("No such file in the final workspace: " + path + ". Files: " + clip(String.join(", ", files.keySet()), 1500));
-        return AgentTextService.numberedLines(content, optInt(args, "fromLine"), optInt(args, "toLine"), DEFAULT_LIMIT * 2);
+        return AgentTextService.readFile(files, path, optInt(args, "fromLine"), optInt(args, "toLine"), "No such file in the final workspace");
     }
 
     String diffFiles(JsonNode args) {
