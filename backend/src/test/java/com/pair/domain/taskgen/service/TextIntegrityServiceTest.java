@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class TextIntegrityServiceTest {
@@ -21,6 +22,18 @@ class TextIntegrityServiceTest {
         assertThat(r.ok()).isFalse();
         assertThat(r.detail()).contains("회원 할인율 입력 예시는 10R-1001").contains("0R-1002");
         assertThat(r.stages()).containsExactly("WRITING");
+    }
+
+    @Test
+    void 보이는_글에_단독_ID가_없어도_사례_입력에서_구한_접두어로_잡는다() {
+        Set<String> known = TextIntegrityService.prefixesIn("{\"input\":\"member R-1001 10\"}");
+        assertThat(known).containsExactly("R");
+        Map<String, String> parts = Map.of("[작성]", "회원 할인율 입력 예시는 10R-1001.\n로그: 0R-1002");
+        var r = TextIntegrityService.check(parts, known);
+        assertThat(r.ok()).isFalse();
+        assertThat(r.detail()).contains("10R-1001").contains("0R-1002");
+        assertThat(TextIntegrityService.check(parts).ok()).isTrue(); // 접두어를 모르면 보지 않는다
+        assertThat(TextIntegrityService.check(Map.of("[작성]", "회원 R-1001 은 2026-10-01 에 10,000원"), known).ok()).isTrue();
     }
 
     @Test

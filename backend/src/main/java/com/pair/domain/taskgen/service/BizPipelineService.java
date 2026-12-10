@@ -766,9 +766,18 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             return parts;
         }
 
+        /** 보이는 글 밖(설계도, CSV)에 나온 ID 접두어 */
+        private java.util.Set<String> knownIds() {
+            List<String> texts = new ArrayList<>();
+            texts.add(StageCallService.json(bp));
+            BizNumbersService.csvFiles(bp).forEach(f -> texts.add(f.content()));
+            return TextIntegrityService.prefixesIn(texts.toArray(String[]::new));
+        }
+
         /** 글 깨짐이 든 문서의 순번(설명과 요구사항이 깨졌으면 문서만 고쳐서는 안 되므로 null) */
         private List<Integer> brokenDocs() {
-            java.util.Set<String> prefixes = TextIntegrityService.prefixesIn(writtenParts().values().toArray(String[]::new));
+            java.util.Set<String> prefixes = new java.util.LinkedHashSet<>(knownIds());
+            prefixes.addAll(TextIntegrityService.prefixesIn(writtenParts().values().toArray(String[]::new)));
             if (!TextIntegrityService.hits(String.join("\n", nz(writing.description())) + "\n" + String.join("\n", nz(writing.requirements())) + "\n" + writing.taskFollowUp(), prefixes).isEmpty()) return null;
             List<Integer> idx = new ArrayList<>();
             for (int i = 0; i < bp.docs().size(); i++) {
@@ -820,7 +829,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             out.add(TaskWritingService.duplicateCheck(pages, String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()), bp));
             String docText = documentText();
             out.add(TaskWritingService.metaCheck(docText));
-            out.add(TextIntegrityService.check(writtenParts()));
+            out.add(TextIntegrityService.check(writtenParts(), knownIds()));
             out.add(TaskWritingService.fillerCheck(docText));
             out.add(styleWarning(TaskWritingService.circularCheck(writing.documents().stream().map(doc -> BizRecordTableService.strippedPages(doc.pages()).stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList())));
             out.add(styleWarning(neededListCheck()));
@@ -952,7 +961,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             if (e6 && filler != null) for (var f : filler.files()) parts.put("[관련 적은 자료] " + BizCheckService.titleOf(f.path()) + ":", f.content());
             BizNumbersService.csvFiles(bp).forEach(f -> parts.put("[설계도] " + f.path() + ":", f.content()));
             out.removeIf(c -> TaskPipelineService.TEXT_CHECK.equals(c.name())); // 작성 직후 판 대신 문항, 관련 적은 자료, CSV 까지 본 판 하나만 둔다
-            out.add(TextIntegrityService.check(parts));
+            out.add(TextIntegrityService.check(parts, knownIds()));
             out.add(pdfGlyphCheck());
             out.add(BizQuestionService.check(bp, questions));
             out.add(BizFairnessService.reportBasis(bp, form.trap(), questions));
