@@ -217,16 +217,23 @@ public class TaskFixWorkflowService {
                 problem = "예산 초과로 다시 쓰지 못함";
                 break;
             }
-            TaskFixRewriteService.Rewritten r = rewriter.rewrite(instruction.toString().strip(), String.join("\n" + TaskFixRewriteService.PAGE_MARK + "\n", g.getKey()));
+            TaskFixGuardService.Split split = TaskFixGuardService.split(g.getKey());
+            TaskFixRewriteService.Rewritten r = rewriter.rewrite(instruction.toString().strip(), String.join("\n" + TaskFixRewriteService.PAGE_MARK + "\n", split.body()));
             w.rewrites++;
             w.cost += r.costUsd();
-            List<String> pages = r.text() == null ? List.of() : splitPages(r.text());
-            if (pages.isEmpty()) {
+            List<String> body = r.text() == null ? List.of() : splitPages(r.text());
+            if (body.isEmpty()) {
                 problem = "다시 쓴 글이 비어 있어 거절";
                 continue;
             }
+            List<String> pages = TaskFixGuardService.attach(split.head(), body);
             if (!numbersOf(g.getKey()).equals(numbersOf(pages))) {
                 problem = "다시 쓴 글의 숫자가 바뀌어 거절";
+                continue;
+            }
+            String guard = TaskFixGuardService.problem(g.getKey(), pages);
+            if (guard != null) {
+                problem = guard;
                 continue;
             }
             for (var d : g.getValue()) w.replace(d, finished(w, d, pages), "REWRITE");
