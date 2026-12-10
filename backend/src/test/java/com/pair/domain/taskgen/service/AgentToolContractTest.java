@@ -98,6 +98,15 @@ class AgentToolContractTest {
     }
 
     @Test
+    @DisplayName("일관성 검수: 시스템 글이 search_text, csv_query 먼저, read_file 범위 지정, calc 순서를 말하고 예산이 12단계 40호출이다")
+    void consistencyDefinitionHasSearchFirstProcedure() {
+        var def = new com.pair.domain.agent.service.AgentDefinitionService(JSON).get("review-consistency");
+        assertThat(def.systemPrompt()).contains("search_text", "csv_query", "fromLine and toLine", "calc");
+        assertThat(def.budget().maxSteps()).isEqualTo(12);
+        assertThat(def.budget().maxToolCalls()).isEqualTo(40);
+    }
+
+    @Test
     @DisplayName("과제 수정 에이전트: 정의의 toolsets 가 실행이 넘기는 묶음을 모두 허용하고, 판정 도구 이름이 submit_fix 다")
     void taskFixDefinitionMatchesToolsets() {
         var def = new com.pair.domain.agent.service.AgentDefinitionService(JSON).get("task-fix");

@@ -37,7 +37,7 @@ public final class ReviewToolService {
                         "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}",
                         a -> list(m)),
                 new AgentToolDto("read_file",
-                        "Read one file with line numbers (use fromLine and toLine to limit; long files are truncated). PDF text has a '--- N쪽 ---' line before each page.",
+                        "Read one file with line numbers. Prefer search_text or csv_query first to find where a number or date appears, then read only that range with fromLine and toLine (whole-file reads of long files are truncated and waste steps). PDF text has a '--- N쪽 ---' line before each page.",
                         "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"fromLine\":{\"type\":\"integer\",\"minimum\":1},\"toLine\":{\"type\":\"integer\",\"minimum\":1}},\"required\":[\"path\"],\"additionalProperties\":false}",
                         a -> AgentTextService.numberedLines(text(m, req(a, "path"), LIST_HINT),optInt(a, "fromLine"), optInt(a, "toLine"), DEFAULT_LIMIT * 2)),
                 lookupTools(m, LIST_HINT).get(0), lookupTools(m, LIST_HINT).get(1), CalcToolService.tool(m.files()));
@@ -47,7 +47,7 @@ public final class ReviewToolService {
     public static List<AgentToolDto> lookupTools(ReviewMaterialDto m, String listHint) {
         return List.of(
                 new AgentToolDto("search_text",
-                        "Find a phrase in every file (or one path). Case and whitespace are ignored unless regex is true. Returns path:line| text for up to " + MAX_MATCHES + " matches. Use it to find every place that mentions the same name, number or date.",
+                        "Find a phrase in every file (or one path). Case and whitespace are ignored unless regex is true. Returns path:line| text for up to " + MAX_MATCHES + " matches. Use it FIRST for every number, date or name: search the value itself to find every other place that states it, and use the line numbers it returns for read_file. Several searches in one turn run together.",
                         "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"regex\":{\"type\":\"boolean\"}},\"required\":[\"query\"],\"additionalProperties\":false}",
                         a -> search(m, req(a, "query"), opt(a, "path"), a.path("regex").asBoolean(false), listHint)),
                 new AgentToolDto("csv_query",
