@@ -59,7 +59,7 @@ public class TaskGenContentService {
 
     static final int NOTES_MAX = 2000;
     private static final Pattern TEST_METHOD = Pattern.compile(
-            "@(?:[\\w.]*\\.)?Test\\b(?:\\s*\\([^)]*\\))?(?:\\s+@\\w+(?:\\([^)]*\\))?)*\\s+(?:(?:public|protected|private|static|final)\\s+)*[\\w<>\\[\\],.?]+\\s+([\\p{L}\\p{N}_$]+)\\s*\\(");
+            "@(?:[\\w.]*\\.)?Test\\b(?:\\s*\\([^)]*\\))?(?:\\s+@\\w+(?:\\([^)]*\\))?)*+\\s+(?:(?:public|protected|private|static|final)\\s+)*+[\\w<>\\[\\],.?]+\\s+([\\p{L}\\p{N}_$]+)\\s*\\(");
 
     private final TaskGenJobRepository jobs;
     private final TaskGenCallRepository calls;

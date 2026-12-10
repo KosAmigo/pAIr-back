@@ -124,6 +124,7 @@ public class ScoringService {
     @Autowired
     private ObjectProvider<ScoringBatchService> liveBatches;
 
+    @SuppressWarnings("java:S9352") // 구현 빈은 @ConditionalOnProperty 로 하나만 등록된다
     public ScoringService(AttemptStateRepository store, TaskDefRepository tasks, CodeRunner runner,
                           ModelClient models, PairProperties props,
                           PromptVersionStateRepository prompts, ReferenceDocService referenceDocs, ScoringResultRepository records,
@@ -1159,7 +1160,7 @@ public class ScoringService {
         String kind = !m.matches() ? name : (m.group(1).equals("required") ? "필수 사례 " : "선택 사례 ") + m.group(2);
         String first = input == null ? "" : input.lines().map(String::strip).filter(l -> !l.isEmpty()).findFirst().orElse("");
         boolean comment = first.startsWith("#") || first.startsWith("//");
-        String text = comment ? first.replaceFirst("^(#|//)+\\s*", "") : first;
+        String text = comment ? first.replaceFirst("^(?:#|//)++\\s*", "") : first;
         if (text.isEmpty()) return kind;
         if (text.length() > CASE_LABEL_MAX) text = text.substring(0, CASE_LABEL_MAX) + "…";
         return kind + ": " + (comment ? text : "입력 " + text);

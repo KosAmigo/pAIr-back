@@ -65,6 +65,7 @@ public class ProctorService {
     private final com.pair.domain.exam.repository.ProctorEventFrameRepository clipFrames;
     private final VisionProperties vision;
 
+    @SuppressWarnings("java:S9352") // 구현 빈은 @ConditionalOnProperty 로 하나만 등록된다
     public ProctorService(ExamParticipantRepository participants, ProctorEventRepository events, SnapshotValidationService snapshots,
             SnapshotStorage storage, ObjectMapper json, ExamProperties props, Clock clock,
             com.pair.domain.attempt.repository.AttemptRepository attempts, PlatformTransactionManager txManager,
@@ -187,7 +188,26 @@ public class ProctorService {
     }
 
     /** 1단계 결과. jpeg 가 null 이면 올릴 사진이 없다 (없거나, 상한을 넘었거나, 이미 올라가 있음) */
-    private record Stored(ProctorEventResponse view, Long eventId, Long sessionId, byte[] jpeg, boolean created) {}
+    private record Stored(ProctorEventResponse view, Long eventId, Long sessionId, byte[] jpeg, boolean created) {
+        private Object[] parts() {
+            return new Object[] {view, eventId, sessionId, jpeg, created};
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Stored other && java.util.Arrays.deepEquals(parts(), other.parts());
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Arrays.deepHashCode(parts());
+        }
+
+        @Override
+        public String toString() {
+            return "Stored[eventId=" + eventId + ", sessionId=" + sessionId + ", jpegBytes=" + (jpeg == null ? 0 : jpeg.length) + ", created=" + created + "]";
+        }
+    }
 
     @Transactional(readOnly = true)
     public List<ProctorEventResponse> eventsOf(Long sessionId, Long participantId) {

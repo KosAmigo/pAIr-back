@@ -30,7 +30,26 @@ final class GenReportService {
             long[] runTally, List<GenCheckResultDto> results, int attempts, double cap, boolean capStopped,
             List<Map<String, Object>> costEstimates, List<Map<String, Object>> gateRounds, List<Map<String, Object>> regenerations,
             Map<String, Object> budget, Map<String, Object> warnLog, List<Map<String, Object>> outputLimitLog,
-            List<List<String>> runBlueprintRetries, List<String> runBlueprintFixes, List<String> runRedone, Map<String, Object> capBasis) {}
+            List<List<String>> runBlueprintRetries, List<String> runBlueprintFixes, List<String> runRedone, Map<String, Object> capBasis) {
+        private Object[] parts() {
+            return new Object[] {props, staged, draftDetails, extra, usage, runTally, results, attempts, cap, capStopped, costEstimates, gateRounds, regenerations, budget, warnLog, outputLimitLog, runBlueprintRetries, runBlueprintFixes, runRedone, capBasis};
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Input other && java.util.Arrays.deepEquals(parts(), other.parts());
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Arrays.deepHashCode(parts());
+        }
+
+        @Override
+        public String toString() {
+            return "Input" + java.util.Arrays.deepToString(parts());
+        }
+    }
 
     static Map<String, Object> details(Input in) {
         TaskGenProperties props = in.props();

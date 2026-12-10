@@ -117,6 +117,7 @@ public class GeneratedTaskRepository {
     private final DocumentPageRepository pages;
     private final TransactionTemplate tx;
 
+    @SuppressWarnings("java:S9352") // 구현 빈은 @ConditionalOnProperty 로 하나만 등록된다
     public GeneratedTaskRepository(TaskRepository records, TaskFileRepository files,
             TaskQuestionRepository questions, JdbcTemplate jdbc, ObjectMapper json, Clock clock, PdfService pdf,
             TaskFileStorage storage, QuestionChoiceRepository choices, ShortAnswerKeyRepository answerKeys,
@@ -476,7 +477,7 @@ public class GeneratedTaskRepository {
     /** 영문 소문자·숫자·하이픈만 남긴다 */
     public static String slug(String s) {
         if (s == null) return "";
-        String v = s.toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
+        String v = s.toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("(?:^-+)|(?:-+$)", "");
         return v.length() > 40 ? v.substring(0, 40).replaceAll("-+$", "") : v;
     }
 

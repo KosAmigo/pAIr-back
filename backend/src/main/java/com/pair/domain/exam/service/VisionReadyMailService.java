@@ -75,8 +75,8 @@ public class VisionReadyMailService {
         if (claimed == null || claimed == 0) return false;
         appNotice.notifySession(sessionId, true);
         try {
-            Optional<Mail> msg = tx.execute(s -> build(sessionId));
-            if (msg == null || msg.isEmpty()) {
+            Optional<Mail> msg = Optional.ofNullable(tx.execute(s -> build(sessionId))).flatMap(m -> m);
+            if (msg.isEmpty()) {
                 release(sessionId, claimedAt);
                 return false;
             }
@@ -102,8 +102,8 @@ public class VisionReadyMailService {
         }
         requestService.markAllHandled();
         appNotice.notifySession(sessionId, false);
-        Optional<Mail> msg = tx.execute(s -> build(sessionId));
-        if (msg == null || msg.isEmpty()) {
+        Optional<Mail> msg = Optional.ofNullable(tx.execute(s -> build(sessionId))).flatMap(m -> m);
+        if (msg.isEmpty()) {
             throw new CodedException(HttpStatus.CONFLICT, "NO_RECIPIENT", "회차를 만든 사람의 이메일을 찾을 수 없습니다.");
         }
         try {

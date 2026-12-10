@@ -110,7 +110,7 @@ final class TaskAssemblyService {
     static String normalizePages(String pages) {
         if (pages == null || pages.isBlank()) return pages;
         List<String> out = new ArrayList<>();
-        for (String token : pages.replaceAll("(?i)(쪽|페이지|p\\.?)", "").split("[,\\s]+")) {
+        for (String token : pages.replaceAll("(?iu)(쪽|페이지|p\\.?)", "").split("[,\\s]+")) {
             if (token.isEmpty()) continue;
             String[] ends = token.split("[-~–]", -1);
             try {

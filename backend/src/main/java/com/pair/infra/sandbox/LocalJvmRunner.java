@@ -31,6 +31,7 @@ import com.pair.global.config.PairProperties;
  */
 @Component
 @ConditionalOnProperty(prefix = "pair.run", name = "mode", havingValue = "local", matchIfMissing = true)
+@SuppressWarnings("java:S5443") // createTempDirectory 는 소유자만 접근하는 폴더(0700)를 만든다
 public class LocalJvmRunner implements CodeRunner {
 
     private final int timeoutSeconds;
@@ -92,7 +93,7 @@ public class LocalJvmRunner implements CodeRunner {
             ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.redirectErrorStream(true);
             Process proc = pb.start();
-            Thread reader = Thread.ofVirtual().start(() -> {
+            Thread reader = Thread.ofPlatform().daemon().start(() -> {
                 try (var r = proc.inputReader(StandardCharsets.UTF_8)) {
                     String line;
                     while ((line = r.readLine()) != null) {

@@ -58,6 +58,7 @@ public class VisionPromotionService {
     private final Clock clock;
     private final TransactionTemplate tx;
 
+    @SuppressWarnings("java:S9352") // 구현 빈은 @ConditionalOnProperty 로 하나만 등록된다
     public VisionPromotionService(ProctorEventRepository events, ProctorEventFrameRepository frames, ProctorStreamPackRepository packs,
             ExamParticipantRepository participants, StreamRecorderService recorder, SnapshotStorage storage, VisionProperties props,
             Clock clock, PlatformTransactionManager txManager) {

@@ -127,7 +127,7 @@ public final class BizCheckService {
                 }),
                 check(TRAP, d -> {
                     if (ctx.problem != null) return skipped();
-                    String ev = squashKeepCase(d.trap().evidence().strip().replaceAll("^[\"'“”‘’]+|[\"'“”‘’]+$", ""));
+                    String ev = squashKeepCase(d.trap().evidence().strip().replaceAll("(?:^[\"'“”‘’]+)|(?:[\"'“”‘’]+$)", ""));
                     if (ev.length() < 8) return fail("함정 근거 문장이 너무 짧습니다.");
                     return squashKeepCase(ctx.corpus()).contains(ev) ? ok("함정 근거 문장이 자료에 그대로 있습니다.")
                             : fail("함정 근거 문장을 자료(문서·CSV)에서 찾지 못했습니다: " + shorten(d.trap().evidence()));
@@ -487,7 +487,7 @@ public final class BizCheckService {
     }
 
     /** 숨은 결함의 caughtBy 속 문항 번호("Q2", "문항 3") */
-    private static final Pattern QUESTION_REF = Pattern.compile("(?:Q|문항\\s*)(\\d+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern QUESTION_REF = Pattern.compile("(?:Q|문항\\s*)(\\d+)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     /** 숨은 결함이 잡힌다고 한 문항 번호들(Q2 → 2) */
     static Set<Integer> trapQuestionNumbers(BizDraftDto d) {

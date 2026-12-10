@@ -15,6 +15,11 @@ java {
     }
 }
 
+// 의존성 버전을 gradle.lockfile 로 고정한다(갱신: ./gradlew dependencies --write-locks)
+dependencyLocking {
+    lockAllConfigurations()
+}
+
 repositories {
     mavenCentral()
 }

@@ -534,7 +534,7 @@ final class TaskWritingService {
     private static final Pattern FILLER = Pattern.compile("(펼쳤|펼쳐 [놓두]|정돈했|정리해 [놓두]|묶어 [두놓]|옮겨 [적놓]|옮겼|꺼내 [놓두]|훑어보았|넘겨 보았|올려 [놓두])[가-힣 ]{0,6}[.]?$");
 
     /** 내용 없는 덧붙임 문장("…를 업무 표기로 남겼다", "…에 함께 적었다"): 무엇을 했는지 없이 어디에 남겼는지만 말한다 */
-    private static final Pattern EMPTY_NOTE = Pattern.compile("(함께|따로|같이|별도로)\\s*(적었|남겼|적어|기록했|표기했)|(표기|메모|기록|업무 표기|비고)(로|으로)\\s*(남겼|적었|옮겼|적어)[가-힣 ]{0,6}[.]?$");
+    private static final Pattern EMPTY_NOTE = Pattern.compile("(?:(함께|따로|같이|별도로)\\s*(적었|남겼|적어|기록했|표기했))|(?:(표기|메모|기록|업무 표기|비고)(로|으로)\\s*(남겼|적었|옮겼|적어)[가-힣 ]{0,6}[.]?$)");
 
     private static final Pattern PERSON_SUBJECT = Pattern.compile("(담당자|팀장|[가-힣]{0,6}팀)(은|는|이|가|에서는)\\s");
     private static final Pattern STATUS_END = Pattern.compile("(중이다|중입니다|요청한다|요청했다|요청하였다|요청합니다|않다|않았다|않습니다|했다|하였다|했습니다|한다|합니다)[.]?$");
@@ -649,7 +649,7 @@ final class TaskWritingService {
      * 사람이 무엇을 누구에게 넘기거나 확인했다는 것만 적은 문장("정다은 주임이 현장 의견 항목을 확인함", "…를 오수진 팀장에게 전달함").
      * 값·결과 없이 업무 경로만 말해 사실 몇 개를 쪽수로 부풀린다(2026-12-02 백업 library-route-schedule 보고서)
      */
-    private static final Pattern ROUTING = Pattern.compile("(^[가-힣]{2,4}\\s?(사원|주임|대리|과장|차장|부장|팀장|이사)(이|가|은|는)\\s.*|에게\\s.*)"
+    private static final Pattern ROUTING = Pattern.compile("((?:^[가-힣]{2,4}\\s?(사원|주임|대리|과장|차장|부장|팀장|이사)(이|가|은|는)\\s.*)|(?:에게\\s.*))"
             + "(전달|연결|확인|정리|구분|대조|설명|보고|접수)\\s?(함|됨|받음|했다|하였다|건의함)[.]?$");
     /** 항목 이름을 가리키는 말: 한 문장에 서로 다른 것이 둘 이상 있으면(숫자·날짜 없이) 사건이 아니라 문서 설명이다 */
     private static final Pattern META_NOUN = Pattern.compile("안건|의제|범위|대상|항목|구성|바탕|배경|흐름|연결 관계|논의|담는|다뤘|다루");

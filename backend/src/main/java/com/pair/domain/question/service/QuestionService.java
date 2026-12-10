@@ -260,7 +260,7 @@ public class QuestionService {
         return out;
     }
 
-    private static final java.util.regex.Pattern CHOICE_PREFIX = java.util.regex.Pattern.compile("^\\s*(\\d+(?:\\s*,\\s*\\d+)*)\\s*[.)]");
+    private static final java.util.regex.Pattern CHOICE_PREFIX = java.util.regex.Pattern.compile("^\\s*(\\d++(?:\\s*+,\\s*+\\d++)*+)\\s*[.)]");
 
     private static int weight(TaskQuestion q) {
         return q.getPoints() == null || q.getPoints() <= 0 ? 1 : q.getPoints();

@@ -46,8 +46,8 @@ final class EquivalenceCheckService {
     /** 한 언어판의 실행 결과 3종: 시작 코드+숨은 테스트, 정답+숨은 테스트, 오답마다(시작 코드+오답+숨은 테스트) */
     record Runs(RunResult startHidden, RunResult solved, List<RunResult> wrong) {}
 
-    private static final Pattern STRING = Pattern.compile("\"(?:[^\"\\\\\\n]|\\\\.)*\"");
-    private static final Pattern PY_STRING = Pattern.compile("\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'");
+    private static final Pattern STRING = Pattern.compile("\"[^\"\\\\\\n]*+(?:\\\\.[^\"\\\\\\n]*+)*+\"");
+    private static final Pattern PY_STRING = Pattern.compile("\"[^\"\\\\\\n]*+(?:\\\\.[^\"\\\\\\n]*+)*+\"|'[^'\\\\\\n]*+(?:\\\\.[^'\\\\\\n]*+)*+'");
     private static final Pattern NUMBER = Pattern.compile("(?<![\\w.])-?\\d[\\d_']*");
     private static final Pattern BLOCK_COMMENT = Pattern.compile("/\\*[\\s\\S]*?\\*/");
     private static final Pattern LINE_COMMENT = Pattern.compile("//[^\\n]*");

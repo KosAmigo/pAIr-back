@@ -62,7 +62,7 @@ final class SpringAi {
     }
 
     static AiUnavailableException unavailable(String provider, RuntimeException e) {
-        String m = String.valueOf(e.getMessage());
+        String m = e.getMessage() == null ? "null" : e.getMessage();
         if (creditExhausted(m)) return new AiUnavailableException(creditMessage(provider));
         if (m.contains("401")) return new AiUnavailableException(provider + " API 키가 올바르지 않습니다 (401).");
         if (m.contains("429")) return new AiUnavailableException(provider + " 요청 한도에 걸렸습니다 (429). 잠시 후 다시 시도하세요.");
@@ -107,7 +107,7 @@ final class SpringAi {
         if (creditExhausted(String.valueOf(e.getMessage()))) return false;
         if (e instanceof TransientAiException) return true;
         if (!(e instanceof NonTransientAiException)) return false;
-        String m = String.valueOf(e.getMessage());
+        String m = e.getMessage() == null ? "null" : e.getMessage();
         return m.contains("429") || m.contains("529") || m.toLowerCase().contains("overloaded") || m.contains("rate limit")
                 || m.contains(" 500") || m.contains(" 502") || m.contains(" 503") || m.contains(" 504");
     }
@@ -121,13 +121,13 @@ final class SpringAi {
             return new AiUnavailableException(creditMessage(provider));
         }
         if (e instanceof NonTransientAiException) {
-            String m = String.valueOf(e.getMessage());
+            String m = e.getMessage() == null ? "null" : e.getMessage();
             if (m.contains("401")) return new AiUnavailableException(provider + " API 키가 올바르지 않습니다 (401).");
             if (m.contains("429")) return new AiUnavailableException(provider + " 요청 한도에 걸렸습니다 (429). 잠시 후 다시 시도하세요.");
             return new AiUnavailableException(provider + " 호출 실패: " + shorten(m));
         }
         if (e instanceof TransientAiException) {
-            String m = String.valueOf(e.getMessage());
+            String m = e.getMessage() == null ? "null" : e.getMessage();
             if (m.contains("429")) return new AiUnavailableException(provider + " 요청 한도에 걸렸습니다 (429). 잠시 후 다시 시도하세요.");
             return new AiUnavailableException(provider + " 호출 실패(일시 오류): " + shorten(m));
         }

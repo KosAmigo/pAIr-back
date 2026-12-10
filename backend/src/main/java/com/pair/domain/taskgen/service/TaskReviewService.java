@@ -154,9 +154,9 @@ final class TaskReviewService {
     /** 설계도를 만든 직후 부르는 싼 점검: 응시자 글에 그대로 들어갈 문장이 규칙·절차를 말하거나 판단 지점을 한 선택으로 못 박는지. 고쳐야 할 점을 글로 돌려준다 */
     List<String> blueprintProblems(BlueprintDto bp) {
         StringBuilder sb = new StringBuilder("[숨은 결함(출제자만 아는 정보)]\n").append(flaws(bp)).append("[응시자 글에 그대로 들어갈 사실]\n");
-        bp.facts().forEach(f -> sb.append("- ").append(f.text()).append('\n'));
+        nz(bp.facts()).forEach(f -> sb.append("- ").append(f.text()).append('\n'));
         sb.append("[판단 지점]\n");
-        bp.judgments().forEach(j -> {
+        nz(bp.judgments()).forEach(j -> {
             sb.append("- 질문: ").append(j.question()).append(" | 근거: ").append(j.basis()).append('\n');
             j.options().forEach(o -> sb.append("  선택지: ").append(o.text()).append(" | 근거 문장: ").append(o.fact()).append('\n'));
         });
@@ -177,9 +177,9 @@ final class TaskReviewService {
      */
     List<String> outputBlueprintProblems(BlueprintDto bp, List<com.pair.domain.taskgen.dto.DevOutputBlueprintDto.CasePlan> samples) {
         StringBuilder sb = new StringBuilder(OUTPUT_MODE).append('\n').append("[숨은 결함(출제자만 아는 정보, 근거 문장과 함정에 빠진 기대 오답 포함)]\n").append(flawsDetailed(bp)).append("[응시자 글에 그대로 들어갈 사실]\n");
-        bp.facts().forEach(f -> sb.append("- ").append(f.text()).append('\n'));
+        nz(bp.facts()).forEach(f -> sb.append("- ").append(f.text()).append('\n'));
         sb.append("[판단 지점]\n");
-        bp.judgments().forEach(j -> {
+        nz(bp.judgments()).forEach(j -> {
             sb.append("- 질문: ").append(j.question()).append(" | 근거: ").append(j.basis()).append('\n');
             j.options().forEach(o -> sb.append("  선택지: ").append(o.text()).append(" | 근거 문장: ").append(o.fact()).append('\n'));
         });
@@ -425,7 +425,7 @@ final class TaskReviewService {
     /** 일관성 경고용: 출제자가 일부러 넣은 것(모순으로 보지 않게 알린다) */
     static String intended(BlueprintDto bp) {
         StringBuilder sb = new StringBuilder("[의도한 결함(모순으로 보지 않음)]\n").append(flawsDetailed(bp)).append("[판단 지점(의도한 모호함)]\n");
-        for (var j : bp.judgments()) sb.append("- ").append(j.question()).append('\n');
+        for (var j : nz(bp.judgments())) sb.append("- ").append(j.question()).append('\n');
         return sb.toString();
     }
 
