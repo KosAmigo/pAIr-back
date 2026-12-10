@@ -92,6 +92,14 @@ class SplitJudgeAgentServiceTest {
     }
 
     @Test
+    @DisplayName("입력에 체크의 판정 기준 설명(judgeHint)이 일반 판정과 같은 형태로 들어간다")
+    void inputCarriesJudgeHint() {
+        SplitCaseDto c = caseOf(check("K1", 6));
+        assertThat(c.hint()).isNotBlank();
+        assertThat(SplitJudgeAgentService.input(c, false)).contains("\n  판정 기준: " + c.hint());
+    }
+
+    @Test
     @DisplayName("도구를 쓰고 판정하면 기록에 글자 그대로 있는 인용만 남고 토큰과 도구 호출이 센다")
     void keepsOnlyQuotedEvidence() {
         script.add(tool("c1", "read_transcript", "{}"));

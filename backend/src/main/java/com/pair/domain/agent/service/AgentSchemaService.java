@@ -7,10 +7,50 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /** 지원 범위: type(문자열 또는 목록), properties, required, additionalProperties:false, items, enum, minimum, maximum. 틀린 곳은 영어 문장으로 돌려줘 모델이 고쳐 부르게 한다 */
 @Service
 public class AgentSchemaService {
+
+    private static final ObjectMapper PARSER = new ObjectMapper();
+
+    /**
+     * 스키마가 배열이나 객체인 칸에 JSON 글자가 오면 풀어서 돌려준다(모델이 evidence 를 글자로 보내는 실수). 풀어도 형태가 안 맞으면 그 칸은 그대로 두어 check 가 오류로 알린다.
+     * 입력을 바꾸지 않고 새 값을 돌려준다
+     */
+    public JsonNode unwrap(JsonNode schema, JsonNode value) {
+        if (schema == null || !schema.isObject() || value == null) return value;
+        JsonNode type = schema.get("type");
+        if (value.isTextual() && type != null && type.isTextual() && ("array".equals(type.asText()) || "object".equals(type.asText()))) {
+            String text = value.asText().strip();
+            if (text.isEmpty() || (text.charAt(0) != '[' && text.charAt(0) != '{')) return value;
+            try {
+                JsonNode parsed = PARSER.readTree(text);
+                boolean fits = "array".equals(type.asText()) ? parsed.isArray() : parsed.isObject();
+                return fits ? unwrap(schema, parsed) : value;
+            } catch (Exception e) {
+                return value;
+            }
+        }
+        if (value.isObject()) {
+            JsonNode props = schema.path("properties");
+            ObjectNode copy = PARSER.createObjectNode();
+            for (Iterator<String> it = value.fieldNames(); it.hasNext();) {
+                String f = it.next();
+                copy.set(f, props.has(f) ? unwrap(props.get(f), value.get(f)) : value.get(f));
+            }
+            return copy;
+        }
+        if (value.isArray() && schema.has("items")) {
+            ArrayNode copy = PARSER.createArrayNode();
+            for (JsonNode e : value) copy.add(unwrap(schema.get("items"), e));
+            return copy;
+        }
+        return value;
+    }
 
     public List<String> check(JsonNode schema, JsonNode value) {
         List<String> errors = new ArrayList<>();

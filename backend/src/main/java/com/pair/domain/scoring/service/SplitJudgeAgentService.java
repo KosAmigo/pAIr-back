@@ -57,6 +57,7 @@ public class SplitJudgeAgentService {
     /** 첫 글: 과제 맥락과 판정 기준, 갈린 표(이유와 근거). 기록 본문은 도구로 연다 */
     static String input(SplitCaseDto c, boolean showVotes) {
         StringBuilder sb = new StringBuilder(c.context()).append("\n\n[Check to settle] ").append(c.code()).append(": ").append(c.label())
+                .append(c.hint() == null || c.hint().isBlank() ? "" : "\n  판정 기준: " + c.hint())
                 .append(c.penalty() ? "\nThis is a penalty check: shown means the penalty condition applies." : "").append('\n');
         if (showVotes) {
             sb.append("\n[Judge votes: leads only]\n");
