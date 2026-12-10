@@ -52,7 +52,7 @@ public enum GenStep {
         return outputMode ? DEV_OUTPUT : DEV;
     }
 
-    /** 이름으로 찾는다. 계획에 없는 이름(관문 검사 단계 등)이면 null */
+    /** 이름으로 찾는다. 계획에 없는 이름(품질 게이트 검사 단계 등)이면 null */
     public static GenStep find(String name) {
         for (GenStep s : values()) if (s.name().equals(name)) return s;
         return null;

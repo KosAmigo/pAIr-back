@@ -47,7 +47,7 @@ class StageOwnersFromChecksTest {
     }
 
     @Test
-    @DisplayName("담긴 단계가 없으면 검사 이름 표로, 관문은 담긴 단계보다 앞선다")
+    @DisplayName("담긴 단계가 없으면 검사 이름 표로, 품질 게이트는 담긴 단계보다 앞선다")
     void gateAndNameTableFirst() {
         var named = new GenCheckResultDto(TaskPipelineService.FACTS_CHECK, false, "x");
         assertThat(DevPipelineService.owners(named)).containsExactly(Stage.WRITING);

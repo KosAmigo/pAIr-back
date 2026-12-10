@@ -167,7 +167,7 @@ class BizM6TotalFixTest {
     }
 
     @Test
-    @DisplayName("#7c 비개발 파이프라인의 PDF 글자 지원 관문이 한자가 든 필러 문서 제목을 담아 그 문서만 걸린다")
+    @DisplayName("#7c 비개발 파이프라인의 PDF 글자 지원 품질 게이트가 한자가 든 필러 문서 제목을 담아 그 문서만 걸린다")
     void glyphGateNamesTheFillerDoc() {
         var bad = new FillerDto(List.of(new DevDraftDto.FileDraft(PDF, pdf(120).content() + "\n점검 항鬱별 현황"), csv(800)));
         var run = new BizPipelineService(ai(bad), E6).start(BIZ_FORM);

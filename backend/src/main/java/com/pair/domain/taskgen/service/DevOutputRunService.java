@@ -155,7 +155,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             why.addAll(caseCaused);
             cases(rewrite, restart || why.isEmpty() ? "" : StageRouteService.feedback(why));
         }
-        // 근거와 사례 판별 점검(테스트 근거 관문)을 관련 적은 자료를 쓰기 전에 돌린다: 걸리면 그 비싼 단계와 뒤의 관문 검사를 하지 않고 바로 다시 만든다
+        // 근거와 사례 판별 점검(테스트 근거 품질 게이트)를 관련 적은 자료를 쓰기 전에 돌린다: 걸리면 그 비싼 단계와 뒤의 품질 게이트 검사를 하지 않고 바로 다시 만든다
         tidyText();
         if (casesRan || st.contains(Stage.WRITING) || st.contains(Stage.BLUEPRINT)) earlyBackingReview();
         // 사례 검사가 이미 실패했으면 이 시도는 어차피 다시 만들어지므로 비싼 필러 단계를 건너뛴다(11차 검토 workshop: 필러 5호출 약 1시간)
@@ -178,7 +178,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
 
     /** 사례 단계 직후의 테스트 근거 점검 결과(통과 한 줄과 경고들, 실패 한 줄). 점검을 못 했으면 비어 있다 */
     private List<GenCheckResultDto> earlyBacking = List.of();
-    /** earlyBacking 이 통과했다: 마지막 관문 단계에서 같은 점검을 다시 하지 않는다 */
+    /** earlyBacking 이 통과했다: 마지막 품질 게이트 단계에서 같은 점검을 다시 하지 않는다 */
     private boolean backingChecked;
 
     @Override
@@ -188,8 +188,8 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
 
     /**
      * 근거 문장이 사례의 기대 결과를 정하는지(정답 규칙과 그럴듯한 오답 규칙을 가르는지) 모델이 보는 점검(REVIEW/BACKING)을 사례 단계 직후에 한 번 돈다.
-     * 예전에는 관련 적은 자료와 답 노출 관문 뒤에서야 돌아, 설계도가 원인인 실패가 이미 만든 글, 정답, 사례, 자료를 모두 버리게 했다(7차 검토 carrier 시도 1).
-     * 점검 호출이 실패하면 결과 없이 두고 마지막 관문이 다시 본다
+     * 예전에는 관련 적은 자료와 답 노출 품질 게이트 뒤에서야 돌아, 설계도가 원인인 실패가 이미 만든 글, 정답, 사례, 자료를 모두 버리게 했다(7차 검토 carrier 시도 1).
+     * 점검 호출이 실패하면 결과 없이 두고 마지막 품질 게이트가 다시 본다
      */
     private void earlyBackingReview() {
         backingChecked = false;
@@ -210,7 +210,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             earlyBacking = out;
             backingChecked = gate.ok();
         } catch (RuntimeException e) {
-            blueprintFixes.add("사례 단계 직후 테스트 근거 점검 호출 실패(마지막 관문이 다시 본다): " + e.getMessage());
+            blueprintFixes.add("사례 단계 직후 테스트 근거 점검 호출 실패(마지막 품질 게이트가 다시 본다): " + e.getMessage());
         }
     }
 
@@ -304,7 +304,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
                         w.ticket().acceptance() == null ? List.of() : w.ticket().acceptance().stream().map(a -> GateSentenceFixService.replaced(a, fixes)).toList(), w.ticket().links()));
         if (nw.equals(w)) return null;
         writing = nw;
-        backingChecked = false; // 글이 바뀌었으니 마지막 관문이 테스트 근거 점검을 다시 본다
+        backingChecked = false; // 글이 바뀌었으니 마지막 품질 게이트가 테스트 근거 점검을 다시 본다
         earlyBacking = List.of();
         return build();
     }

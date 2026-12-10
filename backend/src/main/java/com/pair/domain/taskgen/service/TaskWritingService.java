@@ -803,7 +803,7 @@ final class TaskWritingService {
         return true;
     }
 
-    /** 요구사항에 "함정", "주의할 부분" 같은 말이 든 줄은 일반 지시로 바꾼다(답 노출 관문이 같은 문구를 과제마다 다르게 판정했다: 11차 391 통과, 400 실패) */
+    /** 요구사항에 "함정", "주의할 부분" 같은 말이 든 줄은 일반 지시로 바꾼다(답 노출 품질 게이트가 같은 문구를 과제마다 다르게 판정했다: 11차 391 통과, 400 실패) */
     static List<String> plainRequirements(List<String> requirements) {
         if (requirements == null) return List.of();
         List<String> out = new ArrayList<>();

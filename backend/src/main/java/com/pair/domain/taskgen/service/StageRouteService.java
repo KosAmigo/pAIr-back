@@ -76,7 +76,7 @@ final class StageRouteService {
     }
 
     /**
-     * 관문 검사 실패가 가리키는 단계. 관문이 아니면 null.
+     * 품질 게이트 검사 실패가 가리키는 단계. 품질 게이트가 아니면 null.
      * 답 노출은 위치(검수자가 적은 곳)를 보고 정한다: 문항·보기 → 문항 글(BIZ), 시작 코드·파일(DEV) → 시작 코드, 그 밖(설명·자료·요구사항)이나 모르면 작성.
      * 정답 키·테스트 근거·다른 풀이 실행은 정답 쪽
      */
@@ -114,7 +114,7 @@ final class StageRouteService {
     private static final java.util.regex.Pattern MARK = java.util.regex.Pattern.compile("\\[단계:([A-Z]+)]");
     private static final java.util.regex.Pattern LOC = java.util.regex.Pattern.compile("^\\S+\\s*\\[([^]]*)]");
 
-    /** 관문 상세 끝의 [단계:XXX] 표시들 */
+    /** 품질 게이트 상세 끝의 [단계:XXX] 표시들 */
     static Set<Stage> markedStages(String detail) {
         Set<Stage> out = EnumSet.noneOf(Stage.class);
         var m = MARK.matcher(detail == null ? "" : detail);
@@ -142,7 +142,7 @@ final class StageRouteService {
     private static final java.util.regex.Pattern QUOTE = java.util.regex.Pattern.compile("]\\s*(.+?)\\s*→");
     private static final int MIN_QUOTE = 10;
 
-    /** 관문 상세("항목 [위치] 인용 → 고칠 방향 / ...")에서 인용한 글들(정규화) */
+    /** 품질 게이트 상세("항목 [위치] 인용 → 고칠 방향 / ...")에서 인용한 글들(정규화) */
     static List<String> quotes(String detail) {
         List<String> out = new ArrayList<>();
         if (detail == null) return out;
@@ -156,7 +156,7 @@ final class StageRouteService {
         return out;
     }
 
-    /** 관문 상세에서 인용한 글 원문들(10자 이상). 글 단계에 "이 문구를 또 쓰지 말라"고 알릴 때 쓴다 */
+    /** 품질 게이트 상세에서 인용한 글 원문들(10자 이상). 글 단계에 "이 문구를 또 쓰지 말라"고 알릴 때 쓴다 */
     static List<String> rawQuotes(String detail) {
         List<String> out = new ArrayList<>();
         if (detail == null) return out;
@@ -170,7 +170,7 @@ final class StageRouteService {
     private static final java.util.regex.Pattern CASE_PREFIX = java.util.regex.Pattern.compile("^[A-Za-z0-9_]+:\\s+");
 
     /**
-     * 실패한 검사가 글에 없다고 지목한 문장들. 상세가 "설명: 문장 / 문장" 꼴이면 문장들(사례 이름 접두어 제외), 관문 상세("항목 [위치] 인용 → 방향")면 인용한 글.
+     * 실패한 검사가 글에 없다고 지목한 문장들. 상세가 "설명: 문장 / 문장" 꼴이면 문장들(사례 이름 접두어 제외), 품질 게이트 상세("항목 [위치] 인용 → 방향")면 인용한 글.
      * 10자 안 되는 짧은 말은 버린다
      */
     static List<String> pointedSentences(List<GenCheckResultDto> failed) {
@@ -235,18 +235,18 @@ final class StageRouteService {
 
     /** 같은 검사가 같은 이유로 또 실패했는가(같은 인용 또는 같은 상세) */
     static boolean sameReason(GenCheckResultDto prev, GenCheckResultDto now) {
-        if (!prev.name().equals(now.name())) return false;
+        if (!TaskPipelineService.canonicalName(prev.name()).equals(TaskPipelineService.canonicalName(now.name()))) return false;
         if (GenTextService.norm(prev.detail()).equals(GenTextService.norm(now.detail()))) return true;
         List<String> a = quotes(prev.detail());
         return quotes(now.detail()).stream().anyMatch(a::contains);
     }
 
     /**
-     * 글·정답 쪽 단계를 다시 돌려도 고쳐지지 않는 실패를 설계도 실패로 바꾼다: (1) 관문이 인용한 문장이 설계도의 사실·근거·예 문장과 같거나 겹치면
+     * 글·정답 쪽 단계를 다시 돌려도 고쳐지지 않는 실패를 설계도 실패로 바꾼다: (1) 품질 게이트가 인용한 문장이 설계도의 사실·근거·예 문장과 같거나 겹치면
      * (글 단계는 그 문장을 그대로 넣어야 하므로 못 고친다), (2) 바로 앞 다시 만들기 때와 같은 이유로 같은 검사가 또 실패하면 한 단계 위(설계도)로 올린다
      */
     static GenCheckResultDto reroute(com.pair.domain.taskgen.dto.BlueprintDto bp, GenCheckResultDto c, List<GenCheckResultDto> previous) {
-        if (c.ok() || c.name().equals(TaskPipelineService.BLUEPRINT_CHECK) || c.name().equals(TaskPipelineService.BLUEPRINT_SENTENCE_CHECK)) return c;
+        if (c.ok() || c.name().equals(TaskPipelineService.BLUEPRINT_CHECK) || TaskPipelineService.canonicalName(c.name()).equals(TaskPipelineService.BLUEPRINT_SENTENCE_CHECK)) return c;
         String hint = null;
         if (isGate(c)) {
             List<String> sentences = blueprintSentences(bp, false);

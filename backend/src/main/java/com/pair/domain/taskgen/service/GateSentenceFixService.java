@@ -10,8 +10,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 답 노출 관문(1차, 2차)이 설계도 사실이 아닌 문장(작성한 글, 문항 문구, 설명, 요구사항)을 지적하면 단계를 통째로 다시 만들지 않고 그 문장만 고친다.
- * 지적한 문장과 관문이 말한 고칠 방향만 모델에 주고, 바꾼 문장을 그 자리에 넣는다. 숫자가 바뀌거나 설계도 사실 문장을 건드리면 적용하지 않는다(정답이나 기대값이 바뀌는 고침은 하지 않는다).
+ * 답 노출 품질 게이트(1차, 2차)가 설계도 사실이 아닌 문장(작성한 글, 문항 문구, 설명, 요구사항)을 지적하면 단계를 통째로 다시 만들지 않고 그 문장만 고친다.
+ * 지적한 문장과 품질 게이트가 말한 고칠 방향만 모델에 주고, 바꾼 문장을 그 자리에 넣는다. 숫자가 바뀌거나 설계도 사실 문장을 건드리면 적용하지 않는다(정답이나 기대값이 바뀌는 고침은 하지 않는다).
  * 모델 호출과 쪽 글 반영은 부르는 쪽이 한다
  */
 final class GateSentenceFixService {
@@ -30,7 +30,7 @@ final class GateSentenceFixService {
     private static final int MIN_QUOTE = 10;
 
     /**
-     * 고칠 문장 → 고칠 방향. 실패가 모두 답 노출 관문이고 지적한 문장이 모두 설계도 문장(blueprintSentences, 정규화)이 아닐 때만. 아니면 빈 맵
+     * 고칠 문장 → 고칠 방향. 실패가 모두 답 노출 품질 게이트이고 지적한 문장이 모두 설계도 문장(blueprintSentences, 정규화)이 아닐 때만. 아니면 빈 맵
      */
     static Map<String, String> targets(List<GenCheckResultDto> failed, List<String> blueprintSentences) {
         Map<String, String> out = new LinkedHashMap<>();

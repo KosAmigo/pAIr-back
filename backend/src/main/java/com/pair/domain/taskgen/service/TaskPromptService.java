@@ -586,7 +586,7 @@ final class TaskPromptService {
 
     private static final java.util.Map<String, String> RESOURCES = new java.util.concurrent.ConcurrentHashMap<>();
 
-    /** 관문 검사 점검의 프롬프트(resources/taskgen/review/<이름>.md) */
+    /** 품질 게이트 검사 점검의 프롬프트(resources/taskgen/review/<이름>.md) */
     static String check(String name) {
         return resource("taskgen/review/" + name + ".md");
     }

@@ -14,7 +14,7 @@ import java.util.function.Consumer;
  */
 public interface TaskPipelineService<D> {
 
-    /** 1 설계도, 2 작성, 2' 시작 코드(DEV), 3 문항 글(BIZ), 4 정답 쪽, 4' 관련 적은 자료(FILLER, 싼 모델, E6), REVIEW·REVIEW2·FILLER_REVIEW 관문 검사(직군마다 생성과 다른 회사 모델). 순서대로 앞 단계 결과가 뒤 단계의 입력이다 */
+    /** 1 설계도, 2 작성, 2' 시작 코드(DEV), 3 문항 글(BIZ), 4 정답 쪽, 4' 관련 적은 자료(FILLER, 싼 모델, E6), REVIEW·REVIEW2·FILLER_REVIEW 품질 게이트 검사(직군마다 생성과 다른 회사 모델). 순서대로 앞 단계 결과가 뒤 단계의 입력이다 */
     /** 순서가 곧 단계 순서다(StageRouteService.from 이 ordinal 로 뒤 단계를 고른다). CASES 는 출력 비교형 DEV 의 사례 단계 */
     enum Stage { BLUEPRINT, WRITING, CODE, QUESTIONS, ANSWER, CASES, FILLER, REVIEW, REVIEW2, FILLER_REVIEW }
 
@@ -30,7 +30,7 @@ public interface TaskPipelineService<D> {
     String BLUEPRINT_CHECK = "설계도 형식";
     String FACTS_CHECK = "사실·예가 글에 그대로 들어감";
 
-    /** 관문 검사(AI) 이름. 답 노출은 Sonnet 과 terra 가 따로 본다 */
+    /** 품질 게이트 검사(AI) 이름. 답 노출은 Sonnet 과 terra 가 따로 본다 */
     String LEAK_A_GATE = "답 노출 점검(1차)";
     String LEAK_B_GATE = "답 노출 점검(2차)";
     String KEY_GATE = "정답 키 점검";
@@ -49,7 +49,20 @@ public interface TaskPipelineService<D> {
 
     String BASIS_CHECK = "사례 근거 문장이 글에 그대로 있음";
 
-    String BLUEPRINT_SENTENCE_CHECK = "설계도 문장이 관문에 걸림"; // 관문이 지적한 문장이 설계도의 사실·근거·예 문장이거나, 같은 실패가 되풀이됨: 글 단계가 아니라 설계도를 고친다
+    /** 옛 이름(관문 → 품질 게이트로 바꾸기 전): 이미 저장된 생성 작업의 step, report checks 이름에 남아 있어 읽을 때 새 이름과 같게 본다 */
+    String OLD_BLUEPRINT_SENTENCE_CHECK = "설계도 문장이 관문에 걸림";
+    String OLD_STEP_REVIEW = "관문 검사 중";
+    String OLD_GATE_SKIPPED = "관문 검사 호출 실패";
+
+    /** 저장된 단계 문구·검사 이름이 옛 이름이면 새 이름으로 바꿔 돌려준다. 비교는 이 값으로 한다 */
+    static String canonicalName(String name) {
+        if (OLD_BLUEPRINT_SENTENCE_CHECK.equals(name)) return BLUEPRINT_SENTENCE_CHECK;
+        if (OLD_STEP_REVIEW.equals(name)) return TaskGeneratorService.STEP_REVIEW;
+        if (OLD_GATE_SKIPPED.equals(name)) return TaskGeneratorService.GATE_SKIPPED;
+        return name;
+    }
+
+    String BLUEPRINT_SENTENCE_CHECK = "설계도 문장이 품질 게이트에 걸림"; // 품질 게이트가 지적한 문장이 설계도의 사실·근거·예 문장이거나, 같은 실패가 되풀이됨: 글 단계가 아니라 설계도를 고친다
     String STUB_CHECK = "추가하라는 메서드가 시작 코드에 틀로 있음"; // 시작 코드 단계(DEV): '추가:' 메서드는 설계도 시그니처 그대로 UnsupportedOperationException 틀로 있어야 숨은 테스트가 컴파일된다
     String ADDED_CALLED_CHECK = "추가하라는 메서드를 숨은 테스트가 호출함"; // 정답 쪽 단계(DEV): 새로 만들 메서드를 숨은 테스트가 한 번도 안 부르면 구현 여부를 못 가린다
     String DUPLICATE_CHECK = "같은 문장이 자료에 한 번만 나옴";
@@ -73,7 +86,7 @@ public interface TaskPipelineService<D> {
 
         /**
          * 실패한 검사들이 어느 종류의 문제인지: "text"(글 단계 WRITING·QUESTIONS 만 고치면 됨), "test"(정답 쪽·시작 코드 등). 다시 만들기 예산을 종류별로 센다.
-         * 기본: 답 노출 관문은 text, 나머지는 test
+         * 기본: 답 노출 품질 게이트는 text, 나머지는 test
          */
         default java.util.Set<String> kinds(List<GenCheckResultDto> failed) {
             return StageRouteService.kinds(failed, c -> StageRouteService.gateOwners(c, false));
@@ -86,7 +99,7 @@ public interface TaskPipelineService<D> {
         default void earlyRestart(java.util.function.Predicate<List<String>> allow) {}
 
         /**
-         * 답 노출 관문이 설계도 사실이 아닌 문장만 지적했으면 단계를 다시 만들지 않고 그 문장만 고친 Draft 를 돌려준다(검사 결과도 새로 만든다).
+         * 답 노출 품질 게이트가 설계도 사실이 아닌 문장만 지적했으면 단계를 다시 만들지 않고 그 문장만 고친 Draft 를 돌려준다(검사 결과도 새로 만든다).
          * 고칠 것이 없거나 못 고치면 null. 단계별 생성이 아니면 null
          */
         default D fixLeakSentences(List<GenCheckResultDto> failed) {
@@ -140,7 +153,7 @@ public interface TaskPipelineService<D> {
             return List.of();
         }
 
-        /** 이 Run 이 만드는 도중에 테스트 근거 점검(관문)을 이미 통과했는가. true 면 마지막 관문 단계에서 같은 점검을 다시 하지 않는다 */
+        /** 이 Run 이 만드는 도중에 테스트 근거 점검(품질 게이트)을 이미 통과했는가. true 면 마지막 품질 게이트 단계에서 같은 점검을 다시 하지 않는다 */
         default boolean backingChecked() {
             return false;
         }

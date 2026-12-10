@@ -113,7 +113,7 @@ abstract class StagedRunService<D> implements Run<D> {
     }
 
     /**
-     * 답 노출 관문(1차, 2차)이 지적한 글이 모두 설계도 사실 문장 그대로면(정규화 비교) 그 사실만 고치면 된다: 새 주제로 처음부터가 아니라 설계도 부분 수정 뒤 작성부터 이어 간다.
+     * 답 노출 품질 게이트(1차, 2차)가 지적한 글이 모두 설계도 사실 문장 그대로면(정규화 비교) 그 사실만 고치면 된다: 새 주제로 처음부터가 아니라 설계도 부분 수정 뒤 작성부터 이어 간다.
      * 고칠 사실을 말하는 문제 목록(부분 수정에 줄 글)을 돌려주고, 이 경우가 아니면 빈 목록
      */
     List<String> factLeaks(List<GenCheckResultDto> failed) {
@@ -268,7 +268,7 @@ abstract class StagedRunService<D> implements Run<D> {
         try {
             return blueprintReview(b);
         } catch (RuntimeException e) {
-            return List.of(); // 이 점검이 실패해도 과제를 버리지 않는다(관문이 다시 본다)
+            return List.of(); // 이 점검이 실패해도 과제를 버리지 않는다(품질 게이트가 다시 본다)
         }
     }
 

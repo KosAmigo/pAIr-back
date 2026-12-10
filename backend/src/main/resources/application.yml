@@ -376,7 +376,7 @@ pair:
       output-mode: ${PAIR_TASKGEN_DEV_OUTPUT_MODE:true}
     effort: medium
     max-tokens: 48000
-    # 생성 방식: staged = 단계별(설계도 → 작성 → 코드/문항 글 → 정답 쪽 → 관문, pAIr-docs 설계/과제_생성_파이프라인.md), oneshot = 옛 방식(한 번에 과제 전체)
+    # 생성 방식: staged = 단계별(설계도 → 작성 → 코드/문항 글 → 정답 쪽 → 품질 게이트, pAIr-docs 설계/과제_생성_파이프라인.md), oneshot = 옛 방식(한 번에 과제 전체)
     pipeline: staged
     # staged 단계별 모델·추론 강도·출력 한도(생각 토큰 포함). 모델 이름이 claude-* 면 Anthropic, 아니면 OpenAI. 비우면 model 과 코드 기본값
     # 직군(dev, biz)마다 따로. DEV: sol 이 만들고 sol 이 1차 검사(같은 모델이라도 호출이 따로라 자기 답에 끌리지 않고, 핵심 검사는 코드), 답 노출 2차와 필러 검사는 Anthropic
@@ -388,8 +388,8 @@ pair:
         writing: {model: gpt-6.2-sol, effort: low, max-tokens: 16000}   # 결함을 모르는 단계. 글로 옮기기만 해서 low(g5 08: medium 이 생각 16000 을 다 써 빈 답)
         code: {model: gpt-6.2-sol, effort: medium, max-tokens: 24000}
         answer: {model: gpt-6.2-sol, effort: medium, max-tokens: 32000}
-        # 관문 검사(코드 검사를 통과한 과제에만). review 는 다른 풀이 작성도 맡고, review2 는 답 노출을 따로 보는 두 번째 눈
-        review: {model: gpt-6.2-sol, effort: medium, max-tokens: 16000}   # 6.1 sol 은 관문 평가에서 오탐이 적었음(1 대 Sonnet 11), 6.2 기준선은 과제_검수_에이전트.md
+        # 품질 게이트 검사(코드 검사를 통과한 과제에만). review 는 다른 풀이 작성도 맡고, review2 는 답 노출을 따로 보는 두 번째 눈
+        review: {model: gpt-6.2-sol, effort: medium, max-tokens: 16000}   # 6.1 sol 은 품질 게이트 평가에서 오탐이 적었음(1 대 Sonnet 11), 6.2 기준선은 과제_검수_에이전트.md
         review2: {model: claude-sonnet-5-5, effort: medium, max-tokens: 16000}   # 답 노출 2차: 만든 회사(OpenAI)와 다른 회사
         # 단계 4' 관련 적은 자료(E6·M6): 결함과 상관없으니 싼 모델(OpenAI terra). filler-review 는 만든 회사와 다른 회사(Anthropic Sonnet)가 답·결함 근거·판단 근거가 섞였는지 본다
         filler: {model: gpt-6.1-terra, effort: low, max-tokens: 24000}
@@ -424,7 +424,7 @@ pair:
     # 다시 만든 뒤에도 같은 검사가 같은 이유(설명 글이 같음)로 실패하고 실패 검사가 줄지 않은 시도가 이만큼 연달아 나오면 남은 시도를 쓰지 않고 실패로 저장한다(report gates.sameFail). 0 이면 끔
     same-fail-stop: 2
     # E6·M6: 필요한 묶음만 첨부하면 과제별 AI 제한 안에서 풀리고 자료 전체는 맥락 한도를 넘게 한다. 설계도가 묶음·관련 적은 자료 목록을 내고,
-    # 단계 4'가 관련 적은 자료를 만들고, 관문이 분량(묶음 ≤ 한도의 70%, 전체 ≥ 한도의 1.5배)과 답 노출을 본다(기준 문서 좋은_과제_기준.md 6장)
+    # 단계 4'가 관련 적은 자료를 만들고, 품질 게이트가 분량(묶음 ≤ 한도의 70%, 전체 ≥ 한도의 1.5배)과 답 노출을 본다(기준 문서 좋은_과제_기준.md 6장)
     material-gate: true
     # 비개발 설계도 직후 사실, 숫자표, 문항만으로 함정이 통하는지 한 번 풀어 report blueprintFixes 에 기록한다(기록만, 과제당 Sonnet 한 번)
     trap-presolve: true

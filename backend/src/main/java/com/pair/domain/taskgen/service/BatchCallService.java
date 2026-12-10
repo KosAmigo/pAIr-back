@@ -33,7 +33,7 @@ import org.springframework.stereotype.Component;
  * - submit: 호출 스레드(가상 스레드)가 맡기고 결과가 올 때까지 기다린다. 결과 대신 "바로 호출로 바꾸라"는 답(fallback)이 올 수도 있다.
  * - 보내는 때: (a) 내 env 에서 BATCH 로 RUNNING 인 작업이 모두 창구에 호출을 맡겼을 때, (b) 가장 오래 기다린 요청이 hold(60초)가 됐을 때.
  * - 보낸 배치는 poll(30초)마다 확인한다. 끝나면 결과를 나눠 주고, 실패·만료·빠진 요청은 바로 호출로 바꾼다.
- * - 한 요청이 단계 대기 상한(생성 20분, 관문 10분)을 넘으면 그 요청만 빼고 바로 호출로 바꾼다. 그 배치에 남은 요청이 없으면 배치를 취소한다.
+ * - 한 요청이 단계 대기 상한(생성 20분, 품질 게이트 10분)을 넘으면 그 요청만 빼고 바로 호출로 바꾼다. 그 배치에 남은 요청이 없으면 배치를 취소한다.
  * - 호출은 맡기는 순간 task_gen_calls 에 PENDING(via=BATCH)으로 적고, 보낼 때 배치 id 를 적는다. 서버를 다시 켠 뒤 같은 호출이 배치 id 와 함께
  *   PENDING 으로 남아 있으면 새로 보내지 않고 그 배치를 다시 확인한다.
  * 상태 바꾸기는 tick 한 곳에서만 한다(스케줄러 스레드 하나).
@@ -48,7 +48,7 @@ public class BatchCallService {
     /** 작업이 취소돼 기다림을 끝낸다는 답(바로 호출로 바꾸지 않고 작업을 멈춘다) */
     public static final String CANCELED = "canceled";
 
-    /** 맡길 호출 하나. review: 관문·점검 단계(대기 상한이 짧다) */
+    /** 맡길 호출 하나. review: 품질 게이트·점검 단계(대기 상한이 짧다) */
     public record Request(String jobId, String stage, String label, String hash, int nth, String model, String system, String user,
             Class<?> type, int maxTokens, String effort, boolean review, String cacheKey) {
 

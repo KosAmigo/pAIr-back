@@ -14,7 +14,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
 /**
- * 답 노출 관문 프롬프트(leak.md) 확인용 실제 모델 호출. PAIR_LEAK_LIVE=1 일 때만 돈다(비용 발생).
+ * 답 노출 품질 게이트 프롬프트(leak.md) 확인용 실제 모델 호출. PAIR_LEAK_LIVE=1 일 때만 돈다(비용 발생).
  * 1차(REVIEW)·2차(REVIEW2) 모델에 짧은 입력을 하나씩 보내고 build/leak-live.txt 에 결과를 적는다. 판정은 사람이 본다(assert 없음).
  */
 @SpringBootTest

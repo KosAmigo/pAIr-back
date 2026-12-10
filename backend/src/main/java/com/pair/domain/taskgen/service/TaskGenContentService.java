@@ -51,7 +51,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 만드는 중인 과제의 중간 결과를 읽어 요약한다. task_gen_calls 에서 작업의 호출을 한 번에 가져와 단계(stage)별로 가장 최근 DONE 결과를 고른다
- * (다시 만들기를 했으면 최신 시도가 보인다). label 이 있는 호출(관문 REVIEW 계열)은 제외한다. json 을 못 읽은 칸은 null.
+ * (다시 만들기를 했으면 최신 시도가 보인다). label 이 있는 호출(품질 게이트 REVIEW 계열)은 제외한다. json 을 못 읽은 칸은 null.
  */
 @Component
 @RequiredArgsConstructor

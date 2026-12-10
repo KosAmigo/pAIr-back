@@ -71,6 +71,20 @@ class StageRouteFixTest {
     }
 
     @Test
+    @DisplayName("옛 이름(관문)으로 저장된 단계 문구와 검사 이름도 새 이름(품질 게이트)과 같게 읽는다")
+    void oldGateNamesReadAsNew() {
+        assertThat(TaskPipelineService.canonicalName(TaskPipelineService.OLD_STEP_REVIEW)).isEqualTo(TaskGeneratorService.STEP_REVIEW);
+        assertThat(TaskPipelineService.canonicalName(TaskPipelineService.OLD_GATE_SKIPPED)).isEqualTo(TaskGeneratorService.GATE_SKIPPED);
+        assertThat(TaskPipelineService.canonicalName(TaskPipelineService.OLD_BLUEPRINT_SENTENCE_CHECK)).isEqualTo(TaskPipelineService.BLUEPRINT_SENTENCE_CHECK);
+        assertThat(TaskPipelineService.canonicalName(TaskGeneratorService.STEP_REVIEW)).isEqualTo(TaskGeneratorService.STEP_REVIEW);
+        assertThat(TaskPipelineService.canonicalName("설계도 형식")).isEqualTo("설계도 형식");
+        var old = fail(TaskPipelineService.OLD_BLUEPRINT_SENTENCE_CHECK, "옛 기록");
+        assertThat(BizPipelineService.owners(old)).containsExactly(Stage.BLUEPRINT);
+        assertThat(DevPipelineService.owners(old, List.of())).containsExactly(Stage.BLUEPRINT);
+        assertThat(StageRouteService.sameReason(old, fail(TaskPipelineService.BLUEPRINT_SENTENCE_CHECK, "옛 기록"))).isTrue();
+    }
+
+    @Test
     @DisplayName("DEV: 분량 대비 시간은 시작 코드와 정답 쪽, 출력 비교형 한자 [사례] 는 사례 단계")
     void devRoutes() {
         assertThat(DevPipelineService.owners(fail(DevCheckService.AMOUNT, "정답 변경 1줄"), List.of())).containsExactly(Stage.CODE, Stage.ANSWER);

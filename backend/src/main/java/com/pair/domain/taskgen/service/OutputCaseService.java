@@ -960,7 +960,7 @@ final class OutputCaseService {
         return String.join(" / ", lines.stream().map(l -> "`" + l + "`").toList());
     }
 
-    /** 관문(테스트 근거 점검)에 줄 사례별 본문: 사례 이름 → 입력과 기대 출력 */
+    /** 품질 게이트(테스트 근거 점검)에 줄 사례별 본문: 사례 이름 → 입력과 기대 출력 */
     static Map<String, String> caseBodies(List<OutputCaseDto> cases) {
         Map<String, String> out = new LinkedHashMap<>();
         for (var c : nz(cases)) out.put(c.name(), "[입력]\n" + text(c.input()) + "\n[기대 출력]\n" + text(c.expected()));

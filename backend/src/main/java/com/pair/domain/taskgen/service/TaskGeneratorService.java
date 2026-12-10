@@ -206,7 +206,7 @@ public abstract class TaskGeneratorService<D> {
     /** 한 트랜잭션으로 저장하고 과제 code 를 돌려준다 */
     protected abstract String save(TaskGenRequest form, D draft, GenReport report, long adminId);
 
-    /** 관문 검사 점검 하나의 입력. 이 직군에 안 맞으면 null */
+    /** 품질 게이트 검사 점검 하나의 입력. 이 직군에 안 맞으면 null */
     String checkInput(TaskReviewService.Check check, TaskGenRequest form, BlueprintDto bp, D draft) {
         return null;
     }
@@ -229,7 +229,7 @@ public abstract class TaskGeneratorService<D> {
         return violations;
     }
 
-    /** 관문 검사(답 노출·정답 키·테스트 근거·다른 풀이)를 하는 직군인가. false 면 코드 검사만 한다 */
+    /** 품질 게이트 검사(답 노출·정답 키·테스트 근거·다른 풀이)를 하는 직군인가. false 면 코드 검사만 한다 */
     protected boolean reviewable() {
         return false;
     }
@@ -254,13 +254,13 @@ public abstract class TaskGeneratorService<D> {
     static final String COST_CAP_CHECK = "비용 상한";
     /** 다시 만들어도 같은 이유로 실패해 남은 시도를 쓰지 않고 멈춤(RegenBudgetService.sameFailureAgain) */
     static final String SAME_FAIL_CHECK = "같은 실패 반복";
-    static final String STEP_REVIEW = "관문 검사 중";
+    static final String STEP_REVIEW = "품질 게이트 검사 중";
     public static final String STEP_SOLO = "AI 단독 풀이 중";
-    static final String GATE_SKIPPED = "관문 검사 호출 실패";
+    static final String GATE_SKIPPED = "품질 게이트 검사 호출 실패";
     private static final String CREDIT_SHORT = "크레딧이 부족합니다";
 
     /**
-     * 크레딧이 바닥나 검사(답 노출 관문, 정답 키 점검, AI 단독 풀이)를 못 한 과제는 통과로 저장하지 않고 실패로 끝낸다.
+     * 크레딧이 바닥나 검사(답 노출 품질 게이트, 정답 키 점검, AI 단독 풀이)를 못 한 과제는 통과로 저장하지 않고 실패로 끝낸다.
      * 14차 regional-donor-review 가 검사 호출 실패를 경고로 남긴 채 "통과"로 저장돼 첫 시도 통과 수와 검수 대상이 부풀었다
      */
     static void failIfCreditShort(List<GenCheckResultDto> checks) {
@@ -277,7 +277,7 @@ public abstract class TaskGeneratorService<D> {
         return results.stream().noneMatch(GenCheckResultDto::needsRegeneration);
     }
 
-    /** 관문 1번의 실행 결과 */
+    /** 품질 게이트 1번의 실행 결과 */
     record GateRun(TaskReviewService.Gate gate, GenCheckResultDto result, List<Violation> warnings, int dropped, Map<String, Object> notes) {}
 
     private List<GateRun> runGates(TaskReviewService reviewer, TaskGenRequest form, BlueprintDto bp, D draft, boolean backingChecked) {
@@ -301,7 +301,7 @@ public abstract class TaskGeneratorService<D> {
             }
             GateRun run = new GateRun(g, TaskReviewService.result(g, violations), violations.stream().filter(v -> !v.mustFix()).toList(), dropped, notes);
             out.add(run);
-            if (!run.result().ok()) break; // 관문 하나가 실패하면 나머지는 돌리지 않는다(다시 만들면 결과가 바뀌므로 비용만 든다)
+            if (!run.result().ok()) break; // 품질 게이트 하나가 실패하면 나머지는 돌리지 않는다(다시 만들면 결과가 바뀌므로 비용만 든다)
         }
         return out;
     }
@@ -346,7 +346,7 @@ public abstract class TaskGeneratorService<D> {
     private static final ThreadLocal<List<StageUsageDto>> EXTRA_USAGE = new ThreadLocal<>();
 
     /**
-     * 생성 → (코드 검사 → 관문 검사) → 실패하면 실패를 낸 단계만 다시 → 관문 전체를 처음부터 다시. 예산이 다하면 이유와 함께 저장한다.
+     * 생성 → (코드 검사 → 품질 게이트 검사) → 실패하면 실패를 낸 단계만 다시 → 품질 게이트 전체를 처음부터 다시. 예산이 다하면 이유와 함께 저장한다.
      * AI 가 글을 고치지 않는다(설계 2장): 고치는 단계가 없고, 기계적 수정은 조립 코드가 한다.
      * 예산·비용 어림은 RegenBudgetService, report details 조립은 GenReportService 가 맡는다
      */
@@ -399,13 +399,13 @@ public abstract class TaskGeneratorService<D> {
             Map<String, Object> round = new LinkedHashMap<>();
             round.put("attempt", attempts);
             round.put("codeChecksFailed", results.stream().filter(GenCheckResultDto::needsRegeneration).map(GenCheckResultDto::name).toList());
-            if (gated && allPassed(results)) { // 코드 검사를 통과한 뒤에만 AI 관문을 돈다(비용)
+            if (gated && allPassed(results)) { // 코드 검사를 통과한 뒤에만 AI 품질 게이트를 돈다(비용)
                 onStep.accept(GenStepDto.of(GenStep.GATE, STEP_REVIEW));
                 try {
                     gates = runGates(reviewer, form, run.blueprint(), draft, run.backingChecked());
                     round.put("gates", GenReportService.gateRecords(gates));
-                } catch (RuntimeException e) { // 관문 호출이 실패하면 과제를 버리지 않고 경고로 남긴다
-                    retryError = "관문 검사 호출 실패: " + e.getMessage();
+                } catch (RuntimeException e) { // 품질 게이트 호출이 실패하면 과제를 버리지 않고 경고로 남긴다
+                    retryError = "품질 게이트 검사 호출 실패: " + e.getMessage();
                     gateSkipped = true;
                     round.put("gates", "호출 실패: " + e.getMessage());
                 }
@@ -429,7 +429,7 @@ public abstract class TaskGeneratorService<D> {
             List<GenCheckResultDto> failed = all.stream().filter(GenCheckResultDto::needsRegeneration).toList();
             if (failed.isEmpty() || gateSkipped) break;
 
-            // 답 노출 관문이 설계도 사실이 아닌 문장만 지적하면 단계를 다시 만들지 않고 그 문장만 고친 뒤 검사와 관문을 다시 돈다(한 번. 또 걸리면 아래 다시 만들기)
+            // 답 노출 품질 게이트가 설계도 사실이 아닌 문장만 지적하면 단계를 다시 만들지 않고 그 문장만 고친 뒤 검사와 품질 게이트를 다시 돈다(한 번. 또 걸리면 아래 다시 만들기)
             if (staged && !sentenceFixTried) {
                 sentenceFixTried = true;
                 D fixed = null;
@@ -494,7 +494,7 @@ public abstract class TaskGeneratorService<D> {
         gates.forEach(g -> finalChecks.add(g.result()));
         if (budget.capStopped()) finalChecks.add(new GenCheckResultDto(COST_CAP_CHECK, false, budget.capDetail()));
         if (budget.sameFailDetail() != null) finalChecks.add(new GenCheckResultDto(SAME_FAIL_CHECK, false, budget.sameFailDetail()));
-        if (gateSkipped) finalChecks.add(new GenCheckResultDto(GATE_SKIPPED, false, "관문 검사를 하지 못했어요(" + retryError + ")", GenCheckResultDto.WARN));
+        if (gateSkipped) finalChecks.add(new GenCheckResultDto(GATE_SKIPPED, false, "품질 게이트 검사를 하지 못했어요(" + retryError + ")", GenCheckResultDto.WARN));
         Map<String, Object> warnLog = new LinkedHashMap<>();
         if (gated && !gateSkipped && allPassed(finalChecks)) warnLog = addWarnings(reviewer, form, run, draft, gates, finalChecks);
         // 번역(afterChecks) 예산 = 생성 상한에서 남은 돈 + 번역 전용 추가 예산(통과한 과제를 번역 비용 때문에 버리지 않도록). AI 단독 풀이는 luna 라 몇 센트 미만이어서 빼지 않았다
@@ -528,7 +528,7 @@ public abstract class TaskGeneratorService<D> {
         return new Outcome(code, passed, attempts, results);
     }
 
-    /** 관문의 경고와 일관성(C)·품질(Q) 점검 경고를 경고 검사로 덧붙이고, report 에 남길 요약을 돌려준다 */
+    /** 품질 게이트의 경고와 일관성(C)·품질(Q) 점검 경고를 경고 검사로 덧붙이고, report 에 남길 요약을 돌려준다 */
     private Map<String, Object> addWarnings(TaskReviewService reviewer, TaskGenRequest form, TaskPipelineService.Run<D> run, D draft, List<GateRun> gates,
             List<GenCheckResultDto> finalChecks) {
         Map<String, Object> warnLog = new LinkedHashMap<>();
@@ -583,7 +583,7 @@ public abstract class TaskGeneratorService<D> {
         return List.of(new Violation("Q0", "", "일관성 에이전트", "판정하지 못했습니다(" + clip(r.reason()) + ")"));
     }
 
-    /** 지금까지 쓴 비용($): 단계 호출 + 관문 호출 + 검사 안의 풀이 호출 */
+    /** 지금까지 쓴 비용($): 단계 호출 + 품질 게이트 호출 + 검사 안의 풀이 호출 */
     private double spent(TaskPipelineService.Run<D> run, StageCallService reviewCalls) {
         return StageCallService.cost(props, run.usage()) + reviewCalls.cost() + StageCallService.cost(props, EXTRA_USAGE.get());
     }
@@ -632,7 +632,7 @@ public abstract class TaskGeneratorService<D> {
         return false;
     }
 
-    /** 코드 검사와 AI 관문을 모두 통과한 시도에서만 도는 비싼 검사(BIZ: 다른 회사 모델이 풀기). 기본은 없음 */
+    /** 코드 검사와 AI 품질 게이트를 모두 통과한 시도에서만 도는 비싼 검사(BIZ: 다른 회사 모델이 풀기). 기본은 없음 */
     protected List<GenCheckResultDto> lastChecks(TaskGenRequest form, D draft, BlueprintDto bp) {
         return List.of();
     }
