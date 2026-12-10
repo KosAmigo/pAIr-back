@@ -46,7 +46,33 @@ final class BoundaryMutantService {
         return sb + " 바꾼 오답이 숨은 필수 사례를 모두 통과합니다(경계 정각 값을 확인하는 필수 사례가 없음)." + hints + " "
                 + "이 사례를 같은 규칙을 시험하되, 그 줄이 비교하는 값과 정확히 같은 입력(마감 시각 정각, 기준 금액과 같은 금액)을 쓰도록 다시 쓰세요. "
                 + "그 값은 required 입력에 정확히 그 값으로 넣습니다. 경계 정각 값과, 변형이 갈리는 쪽의 값(바로 앞 값) 둘 다 그 값 그대로 쓰세요. "
-                + "그 값의 어느 쪽인지 자료가 정하는 값만 쓰고, 설명이나 자료의 시연과 같은 입력 전체를 되풀이하지는 마세요";
+                + "그 값의 어느 쪽인지 자료가 정하는 값만 쓰고, 설명이나 자료의 시연과 같은 입력 전체를 되풀이하지는 마세요. "
+                + "이 사례가 결함을 겨누는 사례라면 결함도 계속 겨눠야 합니다(시작 코드와 출력이 달라야 하므로, 경계 값을 쓰더라도 결함이 드러나는 값은 그대로 두세요)";
+    }
+
+    /** 살아남은 변형: proven 은 다른 사례(optional, sample)가 가르는 진짜 경계 누락, unproven 은 어느 사례도 못 가르는 변형(동치일 가능성이 높아 경고로만 둔다) */
+    record Survivors(List<Mutant> proven, List<Mutant> unproven) {}
+
+    /** 같은 변형이 사례를 다시 쓴 뒤에도 이만큼 연속 살아남으면(처음 + 두 번 다시 쓴 뒤) 동치로 본다 */
+    static final int PERSISTENT_SIGHTINGS = 3;
+
+    /**
+     * 연속 생존 횟수를 세어, 다시 써도 계속 살아남는 proven 변형을 unproven 으로 내린다(사례만 다시 쓰는 비용을 더 쓰지 않는다).
+     * seen: 변형 → 지금까지 살아남은 라운드 수(호출마다 이번 라운드를 더한다)
+     */
+    static Survivors demotePersistent(Survivors s, java.util.Map<String, Integer> seen) {
+        List<Mutant> proven = new ArrayList<>(), unproven = new ArrayList<>(s.unproven());
+        for (Mutant m : s.proven()) {
+            int n = seen.merge(m.path() + "\n" + m.after(), 1, Integer::sum);
+            (n >= PERSISTENT_SIGHTINGS ? unproven : proven).add(m);
+        }
+        return new Survivors(proven, unproven);
+    }
+
+    /** 어느 사례도 못 가르는 변형의 경고 문장(실패가 아니다) */
+    static String unprovenWarning(List<Mutant> unproven) {
+        return "경계 변형 " + unproven.size() + "개가 어느 사례(required, optional, sample)로도 갈리지 않아 동치 변형일 가능성이 높아 실패로 세지 않았습니다: "
+                + String.join("; ", unproven.stream().limit(MAX_FEEDBACK).map(m -> m.path() + " 의 " + m.describe()).toList());
     }
 
     /** 두 번째 재작성부터: 앞서 다시 쓴 입력도 변형을 못 죽였다고 알린다(같은 피드백으로 같은 답이 되풀이되지 않게) */
@@ -180,6 +206,11 @@ final class BoundaryMutantService {
     }
 
     private static final Pattern MIN_MAX = Pattern.compile("(\\w+(?:\\(\\))?)\\s*(?:>=|<=|>|<)\\s*(\\w+(?:\\(\\))?)\\s*\\?\\s*(\\w+(?:\\(\\))?)\\s*:\\s*(\\w+(?:\\(\\))?)");
+    /**
+     * 메서드 호출 꼴 큰 쪽, 작은 쪽 고르기: `a.isAfter(b) ? a : b`, `!a.isBefore(b) ? a : b`, `a.compareTo(b) > 0 ? a : b`.
+     * 두 값이 같으면 어느 쪽을 골라도 같은 값이라 경계 변형이 동치다(Math.max, Math.min 은 비교 연산자가 없어 변형이 생기지 않는다)
+     */
+    private static final Pattern MIN_MAX_CALL = Pattern.compile("([\\w.]+(?:\\(\\))?)\\.(?:isAfter|isBefore|compareTo)\\(\\s*([\\w.]+(?:\\(\\))?)\\s*\\)\\s*(?:(?:>=|<=|>|<)\\s*0\\s*)?\\?\\s*([\\w.]+(?:\\(\\))?)\\s*:\\s*([\\w.]+(?:\\(\\))?)");
     private static final Pattern METHOD_DECL = Pattern.compile("^\\s*(?:(?:public|private|protected|static|final|synchronized)\\s+)*[\\w<>\\[\\],.? ]+\\s+(\\w+)\\s*\\([^;]*\\{\\s*$");
 
     /**
@@ -192,6 +223,11 @@ final class BoundaryMutantService {
         while (mm.find()) {
             Set<String> pair = Set.of(mm.group(1), mm.group(2));
             if (pair.size() == 2 && Set.of(mm.group(3), mm.group(4)).equals(pair)) return true;
+        }
+        Matcher tc = MIN_MAX_CALL.matcher(line);
+        while (tc.find()) {
+            Set<String> pair = Set.of(tc.group(1), tc.group(2));
+            if (pair.size() == 2 && Set.of(tc.group(3), tc.group(4)).equals(pair)) return true;
         }
         Matcher c = COMPARE_CALL.matcher(line);
         if (!c.find()) return false;
@@ -400,6 +436,8 @@ final class BoundaryMutantService {
         Set<String> out = new HashSet<>();
         Matcher m = Pattern.compile("(?<!\\d)(\\d{1,2}):(\\d{2})(?!\\d)").matcher(text == null ? "" : text);
         while (m.find()) out.add(Integer.parseInt(m.group(1)) + ":" + m.group(2));
+        Matcher k = Pattern.compile("(?<!\\d)(\\d{1,2})시\\s*(\\d{1,2})분").matcher(text == null ? "" : text); // "18시 00분" 꼴
+        while (k.find()) out.add(Integer.parseInt(k.group(1)) + ":" + String.format("%02d", Integer.parseInt(k.group(2))));
         return out;
     }
 }

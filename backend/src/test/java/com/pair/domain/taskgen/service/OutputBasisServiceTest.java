@@ -62,17 +62,34 @@ class OutputBasisServiceTest {
     @Test
     @DisplayName("한도와 같은 값, 0 값을 쓰는데 근거가 결과를 말하지 않는다고 표시된 필수 사례만 걸리고 optional, 표시 없음은 안 걸린다")
     void unstatedEdgesOnlyForRequired() {
-        var hidden = List.of(new OutputCaseDto("required_1", "t", true, "b", "in", "out"), new OutputCaseDto("required_2", "t", true, "b", "in", "out"),
-                new OutputCaseDto("optional_1", "t", false, "b", "in", "out"));
+        var limits = java.util.Set.of("4700");
+        var hidden = List.of(new OutputCaseDto("required_1", "t", true, "b", "ADD 당근 4700", "out"), new OutputCaseDto("required_2", "t", true, "b", "ADD 당근 4700", "out"),
+                new OutputCaseDto("optional_1", "t", false, "b", "ADD 당근 4700", "out"));
         var got = new BasisPickDto(List.of(
                 new BasisPickDto.Item("required_1", List.of(1), "c", true),
                 new BasisPickDto.Item("required_2", List.of(1), "c", false),
                 new BasisPickDto.Item("optional_1", List.of(1), "c", true),
                 new BasisPickDto.Item("required_9", List.of(1), "c", true)));
-        assertThat(OutputBasisService.unstatedEdges(got, hidden)).containsOnlyKeys("required_1");
-        assertThat(OutputBasisService.unstatedEdges(new BasisPickDto(List.of(new BasisPickDto.Item("required_1", List.of(1), "c"))), hidden)).isEmpty();
-        assertThat(OutputBasisService.unstatedEdges(null, hidden)).isEmpty();
-        assertThat(OutputBasisService.unstatedEdges(got, hidden).get("required_1")).contains("optional_");
+        assertThat(OutputBasisService.unstatedEdges(got, hidden, limits)).containsOnlyKeys("required_1");
+        assertThat(OutputBasisService.unstatedEdges(new BasisPickDto(List.of(new BasisPickDto.Item("required_1", List.of(1), "c"))), hidden, limits)).isEmpty();
+        assertThat(OutputBasisService.unstatedEdges(null, hidden, limits)).isEmpty();
+        assertThat(OutputBasisService.unstatedEdges(got, hidden, limits).get("required_1")).contains("optional_");
+    }
+
+    @Test
+    @DisplayName("입력에 한도나 0 값 토큰이 없으면 edgeUnstated 표시를 인정하지 않고, 근거 사실이 비면 다른 안내를 준다(19차 seedling)")
+    void unstatedEdgesNeedsRealTokenAndSeparatesNoFacts() {
+        var limits = java.util.Set.of("1600");
+        var hidden = List.of(new OutputCaseDto("required_1", "t", true, "b", "ADD 토마토 1200\nADD 토마토 1200", "out"),
+                new OutputCaseDto("required_2", "t", true, "b", "ADD 솔밭 900\nADD 솔밭 700\nTOTAL 1600", "out"),
+                new OutputCaseDto("required_3", "t", true, "b", "ADD 상추 0", "out"));
+        var got = new BasisPickDto(List.of(new BasisPickDto.Item("required_1", List.of(1), "c", true), new BasisPickDto.Item("required_2", List.of(1), "c", true),
+                new BasisPickDto.Item("required_3", List.of(1), "c", true)));
+        assertThat(OutputBasisService.unstatedEdges(got, hidden, limits)).containsOnlyKeys("required_2", "required_3");
+        var noFacts = new BasisPickDto(List.of(new BasisPickDto.Item("required_1", List.of(), "c", true)));
+        assertThat(OutputBasisService.unstatedEdges(noFacts, hidden, limits).get("required_1")).contains("근거 사실이 없습니다").doesNotContain("한도와 같은 값이나 0 값을 쓰는데");
+        assertThat(OutputBasisService.hasEdgeToken("OPEN 2026-09-01T17:00", java.util.Set.of("17:00"))).isTrue();
+        assertThat(OutputBasisService.hasEdgeToken("OPEN 2026-09-01", java.util.Set.of("17:00"))).isFalse();
     }
 
     @Test
