@@ -49,8 +49,8 @@ class BizReview14Test {
     @Test
     @DisplayName("2: 크레딧이 바닥나 검사를 못 한 과제는 통과로 저장하지 않고 실패로 끝낸다")
     void creditShortFailsGeneration() {
-        GenCheckResultDto credit = new GenCheckResultDto("관문 검사 호출 실패", false,
-                "관문 검사를 하지 못했어요(관문 검사 호출 실패: [단계 REVIEW2:LEAK, gpt-6.1-terra] OpenAI gpt-6.1-terra AI 크레딧이 부족합니다. 충전한 뒤 다시 시도하세요.)", GenCheckResultDto.WARN);
+        GenCheckResultDto credit = new GenCheckResultDto("품질 게이트 검사 호출 실패", false,
+                "품질 게이트 검사를 하지 못했어요(품질 게이트 검사 호출 실패: [단계 REVIEW2:LEAK, gpt-6.1-terra] OpenAI gpt-6.1-terra AI 크레딧이 부족합니다. 충전한 뒤 다시 시도하세요.)", GenCheckResultDto.WARN);
         assertThatThrownBy(() -> TaskGeneratorService.failIfCreditShort(List.of(credit))).isInstanceOf(AiUnavailableException.class).hasMessageContaining("크레딧");
         GenCheckResultDto other = new GenCheckResultDto("AI 단독 풀이", true, "AI 단독 풀이를 확인하지 못했어요(호출 실패: 시간 초과)", GenCheckResultDto.WARN);
         TaskGeneratorService.failIfCreditShort(List.of(other));

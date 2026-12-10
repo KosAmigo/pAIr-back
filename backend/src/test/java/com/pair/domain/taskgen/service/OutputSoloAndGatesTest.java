@@ -12,7 +12,7 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 출력 비교형 AI 단독 풀이 판정, 검수자 다른 풀이 실행, 관문 입력·프롬프트(가짜 실행기) */
+/** 출력 비교형 AI 단독 풀이 판정, 검수자 다른 풀이 실행, 품질 게이트 입력·프롬프트(가짜 실행기) */
 class OutputSoloAndGatesTest {
 
     private final FakeRunner runner = new FakeRunner();
@@ -52,7 +52,7 @@ class OutputSoloAndGatesTest {
     }
 
     @Test
-    @DisplayName("관문 입력: 출력 비교형 머리, 사례 입력과 기대 출력(테스트 본문 없음), 출력 비교형 프롬프트를 고른다")
+    @DisplayName("품질 게이트 입력: 출력 비교형 머리, 사례 입력과 기대 출력(테스트 본문 없음), 출력 비교형 프롬프트를 고른다")
     void gateInputs() {
         var bp = BlueprintService.normalized(OutputTaskFixtures.blueprint().toBlueprint(), false);
         String backing = TaskReviewService.devInput(TaskReviewService.Check.BACKING, OutputTaskFixtures.FORM, bp, d);

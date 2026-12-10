@@ -46,7 +46,7 @@ class GenStepProgressTest {
     }
 
     @Test
-    @DisplayName("관문이 걸려 다시 만들면 시도 2, 다시 도는 단계 키가 붙는다")
+    @DisplayName("품질 게이트가 걸려 다시 만들면 시도 2, 다시 도는 단계 키가 붙는다")
     void redoRaisesAttempt() {
         var run = new TaskReviewLoopTest.FakeRun(List.of(draft("원인을 찾아 고치세요."), draft("금액을 확인하세요."))) {
             @Override

@@ -311,7 +311,7 @@ class TaskGenQueueTest extends ExamIntegrationTest {
     }
 
     @Test
-    @DisplayName("이어 가기: 같은 입력이 두 번(관문처럼) 나오면 nth 로 구분해 저장된 결과를 순서대로 돌려주고 비용은 한 번만 센다")
+    @DisplayName("이어 가기: 같은 입력이 두 번(품질 게이트처럼) 나오면 nth 로 구분해 저장된 결과를 순서대로 돌려주고 비용은 한 번만 센다")
     void sameInputTwiceUsesNth() {
         String jobId = UUID.randomUUID().toString();
         var first = new ReviewResultDto(List.of(new ReviewResultDto.Violation("M2", "q", "loc", "fix")));

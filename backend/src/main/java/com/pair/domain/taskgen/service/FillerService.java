@@ -397,7 +397,7 @@ final class FillerService {
     }
 
     /**
-     * BIZ: 관련 적은 문서·CSV 를 뺀 과제(필요한 자료만). 관련 적은 자료는 따로 점검(FILLER 관문)하므로 답 노출·정답 키·일관성·풀이 점검은 이것만 읽는다.
+     * BIZ: 관련 적은 문서·CSV 를 뺀 과제(필요한 자료만). 관련 적은 자료는 따로 점검(FILLER 품질 게이트)하므로 답 노출·정답 키·일관성·풀이 점검은 이것만 읽는다.
      * 자료 글자의 약 3/4 이 관련 적은 자료라 점검 입력이 크게 준다
      */
     static BizDraftDto withoutFillers(BizDraftDto d, BlueprintDto bp) {

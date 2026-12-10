@@ -425,7 +425,7 @@ class MaterialLimitTest {
     }
 
     @Test
-    @DisplayName("관련 적은 자료 점검은 DEV·BIZ 관문 목록에 있고 실패하면 단계 4' 만 다시 만든다. 생성(terra)과 다른 회사 모델(Sonnet)이 본다")
+    @DisplayName("관련 적은 자료 점검은 DEV·BIZ 품질 게이트 목록에 있고 실패하면 단계 4' 만 다시 만든다. 생성(terra)과 다른 회사 모델(Sonnet)이 본다")
     void fillerGateRoutesToFiller() {
         assertThat(TaskReviewService.gates(true)).anyMatch(g -> g.name().equals(TaskPipelineService.FILLER_GATE) && g.stage() == Stage.FILLER_REVIEW);
         assertThat(TaskReviewService.gates(false)).anyMatch(g -> g.name().equals(TaskPipelineService.FILLER_GATE));

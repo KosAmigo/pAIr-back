@@ -23,7 +23,7 @@ final class GenReportService {
 
     /**
      * report details 를 만드는 데 필요한 값 전부.
-     * draftDetails: 하위 클래스가 더 남기는 내용(details(draft)). usage: 단계 호출 + 관문 호출 + 검사 안의 모델 호출을 합친 것.
+     * draftDetails: 하위 클래스가 더 남기는 내용(details(draft)). usage: 단계 호출 + 품질 게이트 호출 + 검사 안의 모델 호출을 합친 것.
      * runTally: 코드 실행 기록 {횟수, 대기ms, 실행ms}(없으면 null). runBlueprintRetries·runBlueprintFixes·runRedone: run 에서 얻는 값
      */
     record Input(TaskGenProperties props, boolean staged, Map<String, Object> draftDetails, Extra extra, List<StageUsageDto> usage,

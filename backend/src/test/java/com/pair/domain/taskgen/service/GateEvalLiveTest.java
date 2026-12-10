@@ -25,7 +25,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
- * 관문 평가(비용 발생): 정답 세트(gold-final.json)의 과제 폴더를 읽어 관문(답 노출 두 눈, 정답 키, 테스트 근거, 일관성)만 돌리고, 정답과 맞춰 놓침·오탐·적중률을 build/gate-eval/result.md 에 쓴다.
+ * 품질 게이트 평가(비용 발생): 정답 세트(gold-final.json)의 과제 폴더를 읽어 품질 게이트(답 노출 두 눈, 정답 키, 테스트 근거, 일관성)만 돌리고, 정답과 맞춰 놓침·오탐·적중률을 build/gate-eval/result.md 에 쓴다.
  * 과제를 새로 만들지 않는다.
  */
 @SpringBootTest

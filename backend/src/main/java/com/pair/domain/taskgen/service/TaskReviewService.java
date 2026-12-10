@@ -14,12 +14,12 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 관문 검사(AI)의 모델 호출과 입력 만들기(설계 4장).
+ * 품질 게이트 검사(AI)의 모델 호출과 입력 만들기(설계 4장).
  * 점검마다 필요한 입력만 받고 질문 하나만 한다.
  */
 final class TaskReviewService {
 
-    /** 점검 목록. ids: 이 점검이 낼 수 있는 항목 번호. gate 는 실패하면 단계를 다시 돌리는 관문, 아니면 경고만 */
+    /** 점검 목록. ids: 이 점검이 낼 수 있는 항목 번호. gate 는 실패하면 단계를 다시 돌리는 품질 게이트, 아니면 경고만 */
     enum Check {
         LEAK("leak-dev", true, true, Set.of("M5"), true),
         BACKING("backing", true, false, Set.of("M2"), true),
@@ -57,10 +57,10 @@ final class TaskReviewService {
         }).toList();
     }
 
-    /** 관문 하나: 결과에 붙는 이름, 점검, 부르는 단계(모델). 답 노출은 두 모델이 따로 본다 */
+    /** 품질 게이트 하나: 결과에 붙는 이름, 점검, 부르는 단계(모델). 답 노출은 두 모델이 따로 본다 */
     record Gate(String name, Check check, Stage stage) {}
 
-    /** 테스트 근거 점검 관문(출력 비교형은 사례 단계 직후에 단계 안에서도 부른다) */
+    /** 테스트 근거 점검 품질 게이트(출력 비교형은 사례 단계 직후에 단계 안에서도 부른다) */
     static final Gate BACKING_GATE = new Gate(TaskPipelineService.BACKING_GATE, Check.BACKING, Stage.REVIEW);
 
     static List<Gate> gates(boolean dev) {
@@ -225,7 +225,7 @@ final class TaskReviewService {
         return nz(r.files());
     }
 
-    /** 관문 결과: 꼭 고칠 위반(M·C)이 있으면 실패, 없으면 통과. 위반 글에는 위치가 들어 있어 어느 단계 탓인지 가를 수 있다 */
+    /** 품질 게이트 결과: 꼭 고칠 위반(M·C)이 있으면 실패, 없으면 통과. 위반 글에는 위치가 들어 있어 어느 단계 탓인지 가를 수 있다 */
     static GenCheckResultDto result(Gate g, List<Violation> violations) {
         List<Violation> must = violations.stream().filter(Violation::mustFix).toList();
         if (must.isEmpty()) return new GenCheckResultDto(g.name(), true, "위반 없음");

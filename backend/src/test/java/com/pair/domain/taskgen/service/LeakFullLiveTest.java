@@ -21,8 +21,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
 /**
- * 답 노출 관문(leak.md)을 과제 전체 맥락으로 다시 돌려 본다.
- * 내보낸 과제(설명·요구사항·PDF 쪽 글·CSV·문항·숨은 결함)로 관문 입력을 TaskReviewService.bizInput 과 같은 모양으로 다시 만든다.
+ * 답 노출 품질 게이트(leak.md)를 과제 전체 맥락으로 다시 돌려 본다.
+ * 내보낸 과제(설명·요구사항·PDF 쪽 글·CSV·문항·숨은 결함)로 품질 게이트 입력을 TaskReviewService.bizInput 과 같은 모양으로 다시 만든다.
  * PAIR_LEAK_FULL=1 일 때만 돈다(비용 발생). 결과는 build/leak-full.txt. 판정은 사람이 본다.
  */
 @SpringBootTest

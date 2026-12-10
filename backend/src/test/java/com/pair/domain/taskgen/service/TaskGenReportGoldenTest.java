@@ -180,7 +180,7 @@ class TaskGenReportGoldenTest {
     }
 
     @Test
-    @DisplayName("단계별: 답 노출 관문 실패 → 다시 만들기 1번 → 통과")
+    @DisplayName("단계별: 답 노출 품질 게이트 실패 → 다시 만들기 1번 → 통과")
     void stagedGateFailThenPass() throws IOException {
         var run = new TaskReviewLoopTest.FakeRun(List.of(draft(BAD), draft(OK)));
         var h = new TaskReviewLoopTest.Harness(ai(found(m5()), CLEAN), run, null);
