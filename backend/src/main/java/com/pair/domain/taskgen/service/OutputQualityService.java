@@ -297,7 +297,7 @@ final class OutputQualityService {
             boolean rowLike = line.chars().filter(c -> c == ',').count() >= 2 || line.strip().startsWith("|");
             if (!rowLike) continue;
             for (String cell : line.split("[,|]")) {
-                String c = cell.strip().replaceAll("^[`'\"]+|[`'\"]+$", "");
+                String c = cell.strip().replaceAll("(?:^[`'\"]+)|(?:[`'\"]+$)", "");
                 if (labelSequenced(c) && !bad.contains(c)) bad.add(c);
             }
         }

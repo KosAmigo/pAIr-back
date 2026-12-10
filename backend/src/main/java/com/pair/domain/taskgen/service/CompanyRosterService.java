@@ -265,7 +265,7 @@ public final class CompanyRosterService {
      */
     public static List<Stamp> approval(Map<String, String> meta) {
         String company = meta.getOrDefault("회사명", "");
-        String authorText = meta.getOrDefault("작성자", "");
+        String authorText = java.util.Objects.requireNonNullElse(meta.get("작성자"), "");
         Person author = find(company, authorText);
         String authorName = author != null ? author.name() : authorText.strip().split("\\s+")[0];
         String dept = author != null ? author.dept() : meta.getOrDefault("작성 부서", "");

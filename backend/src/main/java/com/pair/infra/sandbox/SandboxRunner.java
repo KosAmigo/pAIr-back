@@ -42,6 +42,7 @@ import com.pair.global.config.PairProperties;
 @Component
 @ConditionalOnProperty(prefix = "pair.run", name = "mode", havingValue = "docker")
 @Slf4j
+@SuppressWarnings("java:S5443") // createTempDirectory 는 소유자만 접근하는 폴더(0700)를 만든다
 public class SandboxRunner implements CodeRunner {
 
     /** 컨테이너 시작·컴파일에 드는 시간. 테스트 제한시간({@code timeoutSeconds})과 별도로 더 기다려 준다. */
@@ -212,7 +213,7 @@ public class SandboxRunner implements CodeRunner {
                 throw new IllegalStateException("docker 를 실행하지 못했습니다 (" + dockerBin + "): " + ex.getMessage(), ex);
             }
             Collected c = new Collected(mark);
-            Thread reader = Thread.ofVirtual().start(() -> {
+            Thread reader = Thread.ofPlatform().daemon().start(() -> {
                 try (var r = proc.inputReader(StandardCharsets.UTF_8)) {
                     String line;
                     while ((line = r.readLine()) != null) c.accept(line);
@@ -316,7 +317,9 @@ public class SandboxRunner implements CodeRunner {
     private void killContainer(String name) {
         try {
             new ProcessBuilder(dockerBin, "rm", "-f", name).redirectErrorStream(true).start().waitFor(10, TimeUnit.SECONDS);
-        } catch (IOException | InterruptedException ignored) {
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (IOException ignored) {
             // 컨테이너가 이미 없으면 무시한다
         }
     }

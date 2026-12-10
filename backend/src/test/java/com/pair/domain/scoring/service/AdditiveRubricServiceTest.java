@@ -53,6 +53,21 @@ class AdditiveRubricServiceTest {
         }
     }
 
+    @Test
+    void 비개발_판정_문구는_V3를_좁히고_F1_F3의_확인만_한_답을_제외한다() {
+        List<Check> biz = AdditiveRubricService.checksFor(false);
+        assertThat(hint(biz, "V3")).contains("직접 묻는 말").doesNotContain("틀린 곳을 지적했으면 보임");
+        assertThat(hint(biz, "F1")).contains("다시 해 봤다거나 확인했다는 말만");
+        assertThat(hint(biz, "F3")).contains("인정만 한 말은 한계 설명이 아니라 안 보임");
+        List<Check> dev = AdditiveRubricService.checksFor(true);
+        assertThat(hint(dev, "F3")).doesNotContain("인정만 한 말");
+        assertThat(hint(dev, "F1")).doesNotContain("다시 해 봤다거나");
+    }
+
+    private static String hint(List<Check> checks, String code) {
+        return checks.stream().filter(c -> c.code().equals(code)).findFirst().orElseThrow().judgeHint();
+    }
+
     private static int points(List<Check> checks, String code) {
         return checks.stream().filter(c -> c.code().equals(code)).findFirst().orElseThrow().points();
     }

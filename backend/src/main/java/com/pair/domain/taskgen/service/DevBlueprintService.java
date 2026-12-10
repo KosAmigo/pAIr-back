@@ -253,7 +253,7 @@ final class DevBlueprintService {
         return bad;
     }
 
-    private static final Pattern LITERAL = Pattern.compile("\"[^\"]*\"|\\d+(?:[.,]\\d+)*");
+    private static final Pattern LITERAL = Pattern.compile("\"[^\"]*+\"|\\d++(?:[.,]\\d++)*+");
 
     /** 입력 글 속 따옴표 값과 숫자("GRID", 1.25 …) */
     static List<String> literals(String input) {

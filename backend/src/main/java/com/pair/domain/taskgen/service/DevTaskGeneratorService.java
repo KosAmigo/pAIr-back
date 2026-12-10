@@ -326,6 +326,11 @@ public class DevTaskGeneratorService extends TaskGeneratorService<DevDraftDto> {
         return TaskReviewService.devInput(check, form, bp, draft);
     }
 
+    @Override
+    protected com.pair.domain.agent.dto.ReviewMaterialDto reviewMaterial(com.pair.domain.taskgen.dto.BlueprintDto bp, DevDraftDto draft) {
+        return ReviewMaterialService.of(draft);
+    }
+
     /**
      * 검수자가 쓴 "정답과 다른 방식의 올바른 풀이"를 공개·숨은 테스트로 실제로 돌린다(M2).
      * 테스트가 떨어지면 숨은 테스트가 너무 엄격한 것이라 고칠 대상(위반)으로 돌려준다. 컴파일이 안 되면 검수자 풀이의 문제라 위반으로 치지 않고 기록만 한다

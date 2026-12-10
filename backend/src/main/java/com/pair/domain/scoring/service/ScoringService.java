@@ -22,6 +22,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.ToDoubleFunction;
+import java.util.function.ToIntFunction;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -45,6 +46,7 @@ import com.pair.domain.grader.dto.PromptVersionStateDto;
 import com.pair.infra.sandbox.CodeRunner;
 import com.pair.infra.sandbox.OutputCases;
 import com.pair.infra.sandbox.SourceLanguage;
+import com.pair.domain.scoring.dto.SplitMaterialDto;
 import com.pair.domain.scoring.service.RubricService.Check;
 import com.pair.domain.scoring.service.RubricService.Method;
 import com.pair.domain.task.dto.TaskDefDto;
@@ -94,6 +96,8 @@ public class ScoringService {
     /** 코칭·평가 문장(값싼 모델 한 번). 실패해도 채점은 계속된다 */
     private final ReportNarrativeService narratives;
     private final ScoringMetricsService metrics;
+    /** 4표가 갈린 체크를 조사 에이전트에게 넘긴다(기본 꺼짐) */
+    private final SplitReviewService splitReviews;
     /** 생존 신호 간격. 채점 중(RUNNING)인 기록의 heartbeat_at 을 이 간격으로 갱신한다 */
     public static final Duration HEARTBEAT = Duration.ofSeconds(30);
     /** 생존 신호가 이만큼 끊기면 채점하던 서버가 죽은 것으로 보고 다른 서버가 다시 맡는다 */
@@ -120,16 +124,18 @@ public class ScoringService {
     @Autowired
     private ObjectProvider<ScoringBatchService> liveBatches;
 
+    @SuppressWarnings("java:S9352") // 구현 빈은 @ConditionalOnProperty 로 하나만 등록된다
     public ScoringService(AttemptStateRepository store, TaskDefRepository tasks, CodeRunner runner,
                           ModelClient models, PairProperties props,
                           PromptVersionStateRepository prompts, ReferenceDocService referenceDocs, ScoringResultRepository records,
                           com.pair.domain.question.service.QuestionService questions,
                           ObjectProvider<ScoringQueueService> queues,
                           ObjectProvider<com.pair.domain.rating.service.RatingService> ratings,
-                          ReportNarrativeService narratives, ScoringMetricsService metrics,
+                          ReportNarrativeService narratives, ScoringMetricsService metrics, SplitReviewService splitReviews,
                           @Value("${pair.scoring.shutdown-wait:90s}") Duration shutdownWait,
                           @Value("${pair.env-name:local}") String env) {
         this.workerId = env + ":" + UUID.randomUUID().toString().substring(0, 8);
+        this.splitReviews = splitReviews;
         this.narratives = narratives;
         this.metrics = metrics;
         this.queues = queues;
@@ -509,6 +515,7 @@ public class ScoringService {
         double resultRatio = 0;      // 가산식의 결과 R (0~1)
         boolean resultKnown = false; // 결과를 객관적으로 잴 수 없으면(문항 없음, 숨은 사례 없음) false: 결과 점수 0, g(R)은 1
         String hiddenSummary = null; // 가산식 개발: 판정 모델에 보여 줄 숨은 사례 결과(S1 판단용)
+        List<CodeRunner.TestCase> hiddenTests = null; // 가산식 개발: 최종 제출에 돌린 숨은 사례 결과, 돌리지 못했으면 null
 
         if (dev) {
             Map<String, String> hiddenFiles = tasks.hiddenFiles(task.id());
@@ -542,6 +549,7 @@ public class ScoringService {
                     : "숨은 " + unit + " " + passed + "/" + total + " 통과 (시작 코드 그대로일 때 통과하는 " + startPassed + "개는 뺌)"
                     : "숨은 사례가 없어 결과를 잴 수 없음"));
             hiddenSummary = hiddenSummary(ran, hr.tests(), unit);
+            if (ran) hiddenTests = hr.tests();
             results.put("V2", !usedAi ? skippedAdditive(check(checks, "V2"))
                     : gainOutcome(check(checks, "V2"), verified, verifiedReason));
             List<Map<String, Object>> hidden = new ArrayList<>();
@@ -588,9 +596,15 @@ public class ScoringService {
                 .filter(c -> !emptyAnswer || !AdditiveRubricService.EMPTY_ANSWER_SKIPPED.contains(c.code()))
                 .toList();
         // 가산식: 코드가 센 사실만으로 답이 정해지는 체크는 모델을 부르지 않고 코드가 정하고, 나머지 판정에는 그 사실을 확정값으로 준다
-        JudgeFactsService.Facts facts = usedAi ? JudgeFactsService.of(turns, events) : null;
+        JudgeFactsService.Facts facts = usedAi ? JudgeFactsService.of(turns, events, dev ? files : null, hiddenTests) : null;
         int totalFiles = facts == null ? 0 : dev ? tasks.visibleFiles(task.id()).size() : tasks.materialFiles(task.id()).size();
-        Map<String, Boolean> decided = facts == null ? Map.of() : JudgeFactsService.decided(facts, dev);
+        // 비개발: 과제 설명을 그대로 붙여 넣은 요청은 A1, A3 의 근거에서 빼고, 요청이 전부 그런 글이면 A3 를 코드가 정한다
+        Set<Integer> pasteTurns = facts == null || dev ? Set.of() : JudgeFactsService.taskPasteTurns(turns, taskText(task));
+        Map<String, Boolean> decided = new LinkedHashMap<>();
+        if (facts != null) {
+            decided.putAll(JudgeFactsService.decided(facts, dev));
+            if (!dev) decided.putAll(JudgeFactsService.decidedPaste(pasteTurns, facts.userTurns()));
+        }
         List<Check> judgeChecks = judgeCandidates.stream().filter(c -> !decided.containsKey(c.code())).toList();
         for (Check c : judgeCandidates) {
             Boolean shown = decided.get(c.code());
@@ -639,15 +653,21 @@ public class ScoringService {
             info.put("inCachedPrefix", !ragText);
             extras.put("referenceDocs", info);
         }
-        String prefix = judgePrefix(task, judgeChecks, prefixReference);
-        String body = judgeBody(task, judgeChecks, transcript(turns, a.startedAt()), files, reference,
-                a.followUpQuestions() != null && !a.followUpQuestions().isEmpty() ? a.followUpQuestions() : task.followUps(),
-                a.followUpAnswers(), eventSummary(events, a.startedAt()), hiddenSummary,
-                facts == null ? null : JudgeFactsService.text(facts, totalFiles, dev));
+        // 비개발 F1, F3 는 후속 질문 답변만 보고 따로 판정한다(산출물 본문과 대화 기록을 넣지 않아 그 안의 말을 근거로 쓰지 못한다)
+        List<Check> followUpChecks = dev ? List.of() : judgeChecks.stream().filter(c -> AdditiveRubricService.BIZ_FOLLOW_UP_ONLY.contains(c.code())).toList();
+        List<Check> mainChecks = judgeChecks.stream().filter(c -> !followUpChecks.contains(c)).toList();
+        List<String> questions = a.followUpQuestions() != null && !a.followUpQuestions().isEmpty() ? a.followUpQuestions() : nz(task.followUps());
+        String codeFacts = facts == null ? null : JudgeFactsService.text(facts, totalFiles, dev) + JudgeFactsService.pasteText(pasteTurns);
+        String prefix = judgePrefix(task, mainChecks, prefixReference);
+        String body = judgeBody(task, mainChecks, transcript(turns, a.startedAt()), files, reference,
+                questions, a.followUpAnswers(), eventSummary(events, a.startedAt()), hiddenSummary, codeFacts);
+        String followUpPrefix = followUpChecks.isEmpty() ? null : judgePrefix(task, followUpChecks, null);
+        String followUpBody = followUpChecks.isEmpty() ? null : followUpBody(followUpChecks, questions, a.followUpAnswers());
         // 두 채점 모델을 동시에 부른다. 한쪽이 실패하면 남은 한쪽으로만 판정한다.
         // 채점 모델마다 calls(설정) × judgeRepeat(채점 툴 실험) 번 부른다. 모든 호출의 판정을 합친다(combineAdditive: 표 가중 비율).
         Map<Judge, CompletableFuture<Judge.Result<JudgeResult>>> judgeCalls = new LinkedHashMap<>();
         Map<Judge, Boolean> batchedCalls = new HashMap<>();
+        Set<Judge> followUpJudges = new java.util.HashSet<>();
         String judgeSystem = ScoringPromptService.ADDITIVE_JUDGE_SYSTEM;
         int repeat = Math.max(1, opt.judgeRepeat());
         Map<String, Integer> callCounts = new LinkedHashMap<>();
@@ -660,8 +680,17 @@ public class ScoringService {
                 batchedCalls.put(j, calls.batched(base, rr));
                 judgeCalls.put(j, CompletableFuture.supplyAsync(() -> calls.judge(base, rr, judgeSystem, prefix, body), judgePool));
             }
+            if (followUpPrefix == null) continue;
+            for (int r = 1; r <= n; r++) {
+                Judge j = new Repeated(base, FOLLOW_UP_CALL_OFFSET + r);
+                int rr = FOLLOW_UP_CALL_OFFSET + r;
+                followUpJudges.add(j);
+                batchedCalls.put(j, calls.batched(base, rr));
+                judgeCalls.put(j, CompletableFuture.supplyAsync(() -> calls.judge(base, rr, judgeSystem, followUpPrefix, followUpBody), judgePool));
+            }
         }
         Map<Judge, Map<String, CheckVerdict>> byJudge = new LinkedHashMap<>();
+        Map<Judge, Map<String, CheckVerdict>> byJudgeFollowUp = new LinkedHashMap<>();
         List<JudgeUsage> judgeCallList = new ArrayList<>();
         List<String> failures = new ArrayList<>();
         Set<String> failedVendors = new java.util.TreeSet<>();
@@ -673,7 +702,7 @@ public class ScoringService {
                         batchedCalls.getOrDefault(e.getKey(), false)));
                 Map<String, CheckVerdict> m = new HashMap<>();
                 for (CheckVerdict v : jr.value().verdicts()) m.put(v.code(), v.withEvidence(EvidenceFormatService.normalize(v.evidence())));
-                byJudge.put(e.getKey(), m);
+                (followUpJudges.contains(e.getKey()) ? byJudgeFollowUp : byJudge).put(e.getKey(), m);
             } catch (CompletionException ex) {
                 Throwable cause = ex.getCause() == null ? ex : ex.getCause();
                 log.warn("채점 모델 {} 실패: {}", e.getKey().model(), cause.getMessage());
@@ -681,26 +710,30 @@ public class ScoringService {
                 failedVendors.add(vendorName(e.getKey()));
             }
         }
-        if (byJudge.isEmpty()) {
+        if (byJudge.isEmpty() && byJudgeFollowUp.isEmpty()) {
             metrics.vendorMissing("all");
             throw new AiUnavailableException("채점 모델 두 개가 모두 실패했습니다. " + String.join(" / ", failures));
         }
         byJudge.keySet().forEach(j -> failedVendors.remove(vendorName(j))); // 같은 회사의 다른 호출이 성공했으면 그 회사 표는 빠진 게 아니다
+        byJudgeFollowUp.keySet().forEach(j -> failedVendors.remove(vendorName(j)));
         failedVendors.forEach(metrics::vendorMissing);
         if (!failures.isEmpty()) notes.add("채점 모델 한쪽이 실패해 남은 모델로만 판정함 (" + String.join(" / ", failures) + ")");
         if (dev) {
             int dropped = dropInventedEvidence(byJudge, judgeCorpus(task, turns, files, a));
             if (dropped > 0) notes.add("판정 이유가 과제 자료에 없는 말을 따옴표로 짚은 판정 " + dropped + "건은 근거 없음으로 처리함");
         }
-        List<String> followUpAsked = a.followUpQuestions() != null && !a.followUpQuestions().isEmpty() ? a.followUpQuestions() : nz(task.followUps());
-        int unknownRefs = dropUnknownReferences(byJudge, turns.stream().map(ChatTurnStateDto::turn).collect(java.util.stream.Collectors.toSet()), followUpAsked.size());
+        int unknownRefs = dropUnknownReferences(byJudge, turns.stream().map(ChatTurnStateDto::turn).collect(java.util.stream.Collectors.toSet()), questions.size());
+        // 후속 답변만 본 판정은 대화 턴(#T)을 근거로 댈 수 없다
+        unknownRefs += dropUnknownReferences(byJudgeFollowUp, Set.of(), questions.size());
         if (unknownRefs > 0) {
             notes.add("근거로 든 대화 턴(#T번호)이나 후속 질문(후속 Q번호)이 실제로 없는 판정 " + unknownRefs + "건은 그 근거를 무효로 보고, 근거가 남지 않으면 "
                     + "점수를 주지 않음(근거 없음)으로 처리함");
         }
         for (Check c : judgeChecks) {
-            results.put(c.code(), combineAdditive(c, byJudge, ScoringService::voteWeight));
+            results.put(c.code(), combineAdditive(c, followUpChecks.contains(c) ? byJudgeFollowUp : byJudge, ScoringService::voteWeight));
         }
+        reviewSplits(a, task, judgeChecks, results, extras, new SplitRecord(turns, events, files, codeFacts, hiddenSummary, questions),
+                c -> (followUpChecks.contains(c) ? byJudgeFollowUp : byJudge).size());
         if (dev && !prNote) {
             // F4 를 적용하지 않는 과제: 같은 항목의 다른 체크에서 받은 비율로 F4 배점을 환산해 항목 배점 합(15)을 지킨다
             Check f4 = check(checks, AdditiveRubricService.PR_NOTE);
@@ -774,6 +807,35 @@ public class ScoringService {
         return report;
     }
 
+    /** 갈림 조사에 넘길 응시 기록(채점 중 이미 만든 것) */
+    private record SplitRecord(List<ChatTurnStateDto> turns, List<JsonNode> events, Map<String, String> files, String codeFacts, String hiddenSummary,
+                               List<String> questions) {}
+
+    /**
+     * 4표가 갈린 체크(SPLIT)를 조사 에이전트에게 넘긴다(스위치 pair.scoring.split-agent.mode, 기본 off). shadow 는 리포트(splitAgent)에만 기록하고,
+     * agent 는 에이전트가 정한 체크의 결과를 바꾼다. 응시 기록은 갈린 항목이 있을 때만 모은다
+     */
+    private void reviewSplits(AttemptStateDto a, TaskDefDto task, List<Check> judgeChecks, Map<String, CheckOutcome> results, Map<String, Object> extras, SplitRecord rec,
+                              ToIntFunction<Check> expectedVotes) {
+        if (!splitReviews.enabled(task.isDev())) return;
+        // 배치 채점의 중간 단계처럼 일부 판정만 모인 결과는 조사하지 않는다(표가 모두 모인 SPLIT 만)
+        List<SplitReviewService.Candidate> candidates = judgeChecks.stream()
+                .filter(c -> SplitReviewService.isSplit(results.get(c.code())) && results.get(c.code()).judges().size() == expectedVotes.applyAsInt(c))
+                .map(c -> new SplitReviewService.Candidate(c, results.get(c.code()), judgePrefix(task, List.of(c), null))).toList();
+        if (candidates.isEmpty()) return;
+        Map<String, String> materials = new java.util.TreeMap<>();
+        if (!task.isDev()) tasks.materialFiles(task.id()).forEach(f -> materials.put(f.path(), f.text()));
+        SplitMaterialDto material = new SplitMaterialDto(a.id(), task.isDev(), a.startedAt(), rec.turns(), rec.events(), rec.files(),
+                task.isDev() ? tasks.visibleFiles(task.id()) : Map.of(), materials, rec.codeFacts(), rec.hiddenSummary(), rec.questions(),
+                a.followUpAnswers() == null ? List.of() : a.followUpAnswers());
+        List<Map<String, Object>> log = new ArrayList<>();
+        splitReviews.review(a.id(), candidates, material).forEach((code, r) -> {
+            results.put(code, r.outcome());
+            log.add(r.log());
+        });
+        extras.put("splitAgent", log);
+    }
+
     /** 같은 채점 모델을 여러 번 부를 때 호출마다 다른 이름(claude#2)을 붙인다. 토큰은 원래 모델 이름으로 모은다. */
     record Repeated(Judge base, int n) implements Judge {
         public String name() {
@@ -795,7 +857,7 @@ public class ScoringService {
     }
 
     /** 응시와 관계없이 같은 앞부분(과제, 숨은 정답, 체크 항목). 프롬프트 캐시로 재사용된다. */
-    String judgePrefix(TaskDefDto task, List<Check> checks, String reference) {
+    public String judgePrefix(TaskDefDto task, List<Check> checks, String reference) {
         StringBuilder sb = new StringBuilder();
         sb.append("# 과제\n").append(task.title()).append(" (").append(task.isDev() ? "개발" : "비개발").append(")\n");
         task.description().forEach(d -> sb.append(d).append("\n"));
@@ -825,6 +887,31 @@ public class ScoringService {
         for (Check c : checks) {
             sb.append("- ").append(c.code()).append(": ").append(c.label()).append("\n  판정 기준: ").append(c.judgeHint()).append("\n");
         }
+        return sb.toString();
+    }
+
+    /** 후속 답변만 보는 판정(비개발 F1, F3)의 호출 번호는 일반 판정과 겹치지 않게 이 수부터 센다 */
+    static final int FOLLOW_UP_CALL_OFFSET = 100;
+
+    /** 과제 설명과 요구사항(응시자가 과제 설명을 붙여 넣었는지 가리는 기준 글) */
+    static String taskText(TaskDefDto task) {
+        StringBuilder sb = new StringBuilder();
+        nz(task.description()).forEach(d -> sb.append(d).append('\n'));
+        nz(task.requirements()).forEach(r -> sb.append(r).append('\n'));
+        return sb.toString();
+    }
+
+    /** 후속 질문 답변만 담은 판정 입력. 질문 원문은 맥락으로 두고, 답이 비면 (무응답)으로 둔다. */
+    static String followUpBody(List<Check> checks, List<String> questions, List<String> answers) {
+        StringBuilder sb = new StringBuilder("\n# 후속 질문 답변 (판정 입력은 이것뿐이다. 산출물과 대화 기록은 주어지지 않는다)\n");
+        for (int i = 0; i < questions.size(); i++) {
+            String ans = answers != null && i < answers.size() ? answers.get(i) : "";
+            sb.append("후속 Q").append(i + 1).append(". ").append(questions.get(i)).append("\n");
+            sb.append("A. ").append(ans == null || ans.isBlank() ? "(무응답)" : ans).append("\n\n");
+        }
+        sb.append("\n체크 항목마다(").append(String.join(", ", checks.stream().map(Check::code).toList()))
+          .append(") code, violated, count, evidence, reason 을 채워 verdicts 배열로 답하세요.");
+        sb.append(" violated 는 그 행동이 보이면 true 입니다. 위 후속 답변에 있는 말만 근거로 삼고 evidence 는 \"후속 Q1\" 꼴로 적습니다. 근거를 대지 못하면 false 입니다.");
         return sb.toString();
     }
 
@@ -1073,7 +1160,7 @@ public class ScoringService {
         String kind = !m.matches() ? name : (m.group(1).equals("required") ? "필수 사례 " : "선택 사례 ") + m.group(2);
         String first = input == null ? "" : input.lines().map(String::strip).filter(l -> !l.isEmpty()).findFirst().orElse("");
         boolean comment = first.startsWith("#") || first.startsWith("//");
-        String text = comment ? first.replaceFirst("^(#|//)+\\s*", "") : first;
+        String text = comment ? first.replaceFirst("^(?:#|//)++\\s*", "") : first;
         if (text.isEmpty()) return kind;
         if (text.length() > CASE_LABEL_MAX) text = text.substring(0, CASE_LABEL_MAX) + "…";
         return kind + ": " + (comment ? text : "입력 " + text);

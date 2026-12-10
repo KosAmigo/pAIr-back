@@ -168,7 +168,7 @@ public class TaskDefRepository {
     }
 
     private static String unquote(String s) {
-        return s.replaceAll("^[\"'“”‘’]+|[\"'“”‘’]+$", "");
+        return s.replaceAll("(?:^[\"'“”‘’]+)|(?:[\"'“”‘’]+$)", "");
     }
 
     private Task find(String id) {

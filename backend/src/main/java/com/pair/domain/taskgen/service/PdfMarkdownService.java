@@ -22,7 +22,7 @@ public final class PdfMarkdownService {
     private static final Pattern HEADING = Pattern.compile("^(#{1,2})\\s+(.+)$");
     private static final Pattern BULLET = Pattern.compile("^-\\s+(.+)$");
     private static final Pattern BOLD = Pattern.compile("\\*\\*(.+?)\\*\\*");
-    private static final Pattern SEPARATOR = Pattern.compile("^\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)*\\|?$");
+    private static final Pattern SEPARATOR = Pattern.compile("^\\|?\\s*:?-{2,}:?\\s*(?:\\|\\s*:?-{2,}:?\\s*)*+\\|?$");
     private static final Pattern SUB_ITEM = Pattern.compile("^[가-하]\\.\\s");
 
     /** 읽은 결과: 머리 정보 + 쪽별 HTML 조각 */

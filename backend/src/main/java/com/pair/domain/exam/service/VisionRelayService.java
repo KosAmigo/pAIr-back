@@ -54,6 +54,8 @@ import jakarta.annotation.PreDestroy;
 @Component
 @Slf4j
 @RequiredArgsConstructor
+// S2445: room 은 방 맵의 공유 객체라 모든 경로가 같은 인스턴스를 잠근다. S6906: 프레임 전달은 짧은 작업이다
+@SuppressWarnings({"java:S2445", "java:S6906"})
 public class VisionRelayService extends AbstractWebSocketHandler implements InferenceClient.Listener {
 
     /** 지표 이름(서버 현황 화면이 읽는다). result = sent(넘김), failed(넘기지 못함), dropped(다음 사진에 덮여 버림) */

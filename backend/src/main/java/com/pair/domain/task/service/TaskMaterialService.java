@@ -37,7 +37,26 @@ public class TaskMaterialService {
 
     public record PageText(int page, String text) {}
 
-    public record PdfFile(String fileName, byte[] bytes) {}
+    public record PdfFile(String fileName, byte[] bytes) {
+        private Object[] parts() {
+            return new Object[] {fileName, bytes};
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof PdfFile other && java.util.Arrays.deepEquals(parts(), other.parts());
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Arrays.deepHashCode(parts());
+        }
+
+        @Override
+        public String toString() {
+            return "PdfFile[fileName=" + fileName + ", bytes=" + (bytes == null ? 0 : bytes.length) + "]";
+        }
+    }
 
     private final AttemptRepository attempts;
     private final TaskCatalogService catalog;

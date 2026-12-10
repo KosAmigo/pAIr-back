@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 /** 설계도(1단계) 결과를 코드로 다듬고 확인한다. 모델을 부르지 않는다 */
 final class BlueprintService {
 
-    private static final Pattern CODE = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
+    private static final Pattern CODE = Pattern.compile("[a-z0-9]++(?:-[a-z0-9]++)*+");
     static final Pattern CSV_PATH = Pattern.compile("자료/[\\p{L}\\p{N}_ ()\\-]+\\.csv");
     static final String DESCRIPTION = "description";
     static final String NOTES = "notes";
@@ -79,7 +79,8 @@ final class BlueprintService {
     static int[] materialRange(boolean biz, int minutes) {
         int band = minutes <= 30 ? 0 : minutes <= 50 ? 1 : 2;
         int[][] dev = {{2, 3, 6, 8}, {3, 4, 9, 12}, {4, 5, 12, 15}};
-        int[][] bizRange = {{2, 3, 4, 6}, {3, 3, 6, 7}, {3, 4, 7, 9}};
+        // 비개발 전체 파일 수는 6장 표(관련 적은 문서는 계산보다 하나 더)에 맞춰 옛 값에서 하나씩 늘렸다. 필요한 묶음 수는 그대로
+        int[][] bizRange = {{2, 3, 5, 7}, {3, 3, 7, 8}, {3, 4, 8, 10}};
         return (biz ? bizRange : dev)[band];
     }
 

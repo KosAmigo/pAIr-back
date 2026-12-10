@@ -226,10 +226,10 @@ class TaskReviewLoopTest {
         @SuppressWarnings("unchecked")
         var stages = (List<StageUsageDto>) h.report.details().get("stages");
         assertThat(stages).extracting(StageUsageDto::stage).containsExactly("BLUEPRINT", "REVIEW:LEAK", "REVIEW2:LEAK", "REVIEW:BACKING", "REVIEW:ALT", "REVIEW:CONSISTENCY");
-        assertThat(stages).filteredOn(u -> u.stage().equals("REVIEW2:LEAK")).extracting(StageUsageDto::model).containsExactly("gpt-6.1-terra");
-        assertThat(stages).filteredOn(u -> u.stage().startsWith("REVIEW:")).extracting(StageUsageDto::model).containsOnly("gpt-6.1-sol");
+        assertThat(stages).filteredOn(u -> u.stage().equals("REVIEW2:LEAK")).extracting(StageUsageDto::model).containsExactly("claude-sonnet-5-5");
+        assertThat(stages).filteredOn(u -> u.stage().startsWith("REVIEW:")).extracting(StageUsageDto::model).containsOnly("gpt-6.2-sol");
         assertThat(ai.efforts).containsOnly("medium");
-        assertThat(h.report.model()).isEqualTo("gpt-6.1-terra, gpt-6.1-sol");
+        assertThat(h.report.model()).isEqualTo("gpt-6.1-terra, gpt-6.2-sol, claude-sonnet-5-5");
         assertThat(h.report.checks()).extracting(GenCheckResultDto::name).contains(TaskPipelineService.LEAK_A_GATE, TaskPipelineService.LEAK_B_GATE,
                 TaskPipelineService.BACKING_GATE, TaskPipelineService.ALT_GATE);
         assertThat(gatesReport(h)).containsEntry("passed", true);
@@ -594,7 +594,7 @@ class TaskReviewLoopTest {
     @DisplayName("점검 프롬프트는 resources/taskgen/review/ 파일에서 읽고, 고치는 단계의 프롬프트는 없다")
     void promptsComeFromResources() {
         for (var c : TaskReviewService.Check.values()) assertThat(TaskPromptService.check(c.resource)).isNotBlank();
-        assertThat(TaskPromptService.check("leak-dev")).contains("M5").contains("NOTES").contains("문항·보기").doesNotContain("M2").doesNotContain("C1");
+        assertThat(TaskPromptService.check("leak-dev")).contains("M5").contains("NOTES").doesNotContain("문항·보기").doesNotContain("M2").doesNotContain("C1");
         assertThat(TaskPromptService.check("backing-cases")).contains("기대 결과를 직접 정하는가").doesNotContain("M5");
         assertThat(TaskPromptService.check("backing")).contains("null").doesNotContain("M5");
         assertThat(TaskPromptService.check("answer-key")).contains("판단 지점을 객관식으로 물음").contains("계산 검증은 코드가 합니다");

@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -55,6 +56,22 @@ final class GenTextService {
 "·"/" 로 이은 옛 설계도 대비)
      */
     static boolean containsLike(String corpus, String text) {
+        if (containsLikeRaw(corpus, text)) return true;
+        // 사실은 "이름: 문장"인데 글이 "**이름** (날짜 시각): 문장"으로 쓴 경우. 말한 사람 머리를 양쪽에서 떼고 본문 문장만 다시 비교한다
+        String bodyCorpus = stripSpeakerHeads(corpus), bodyText = stripSpeakerHeads(text);
+        boolean changed = !Objects.equals(bodyCorpus, corpus) || !Objects.equals(bodyText, text);
+        return changed && containsLikeRaw(bodyCorpus, bodyText);
+    }
+
+    /** 줄 앞의 말한 사람 머리: 굵은 이름, [시각] 또는 (날짜 시각) 스탬프, 콜론. 예: "**박소영** (09-17 10:20): ", "[10:20] 박소영: ", "박소영: " */
+    private static final Pattern SPEAKER_HEAD = Pattern.compile(
+            "(?m)^[ \\t>*\\-]*(?:[(\\[][^)\\]\\n]{0,30}[)\\]]\\s*)?\\*{0,2}[^\\s:：*()\\[\\]]{1,20}\\*{0,2}[ \\t]*(?:[(\\[][^)\\]\\n]{0,30}[)\\]][ \\t]*)?\\*{0,2}[:：][ \\t]*");
+
+    static String stripSpeakerHeads(String s) {
+        return s == null ? null : SPEAKER_HEAD.matcher(s).replaceAll("");
+    }
+
+    private static boolean containsLikeRaw(String corpus, String text) {
         String all = norm(corpus);
         List<String> corpusSentences = null;
         for (String part : text == null ? new String[0] : text.split(" / ")) {
@@ -191,7 +208,7 @@ final class GenTextService {
     private static final Pattern POINTER = Pattern.compile("(사례|기록|자료|내역)[가는도]?\\s*(모두\\s*)?있|정해지지\\s*않|정해져\\s*있지|다를\\s*수\\s*있|따라\\s*다르");
     private static final Pattern CONCRETE = Pattern.compile("\\d|[`\"'“”‘’]");
     /** "자료/검토 메모.pdf 2쪽" 처럼 문장이 아니라 위치만 적은 evidence */
-    private static final Pattern LOCATION = Pattern.compile("^[^.!?]{0,60}(\\.(pdf|csv|md|java)|\\d\\s*(쪽|페이지|p\\b))\\s*(\\d+\\s*(쪽|페이지))?\\s*$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern LOCATION = Pattern.compile("^[^.!?]{0,60}(\\.(pdf|csv|md|java)|\\d\\s*(쪽|페이지|p\\b))\\s*(\\d+\\s*(쪽|페이지))?\\s*$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     /**
      * M4: 선택지마다 근거 사실이 자료에 있는지. 문제가 없으면 null.
@@ -202,7 +219,7 @@ final class GenTextService {
         if (ev.isEmpty()) return required ? "에 선택지별 근거 사실(evidence)이 없습니다" : null;
         List<String> sentences = new ArrayList<>();
         for (String e : ev) {
-            String t = e.strip().replaceAll("^[\"'“”‘’]+|[\"'“”‘’]+$", "");
+            String t = e.strip().replaceAll("(?:^[\"'“”‘’]+)|(?:[\"'“”‘’]+$)", "");
             if (!all.contains(norm(t)) && LOCATION.matcher(t).find()) warns.add("판단 지점 " + no + "의 근거(evidence)가 문장이 아니라 위치입니다: " + clip(e));
             else sentences.add(t);
         }

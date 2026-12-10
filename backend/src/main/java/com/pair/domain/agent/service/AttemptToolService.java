@@ -225,7 +225,7 @@ public class AttemptToolService implements AgentToolService {
         }
     }
 
-    static String lineDiff(String before, String after) {
+    public static String lineDiff(String before, String after) {
         String[] a = before.split("\\R", -1);
         String[] b = after.split("\\R", -1);
         if ((long) a.length * b.length > DIFF_CELLS_MAX) throw new AgentToolException("Files are too large to diff (" + a.length + " vs " + b.length + " lines); read them with read_final_file ranges instead");

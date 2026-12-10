@@ -80,24 +80,27 @@ final class TaskWritingService {
         return sb.toString();
     }
 
-    /** BIZ 작성 ② 문서 하나의 입력: 이 문서 경로·역할, 다른 자료 이름, CSV 표, 이 문서 자리의 사실만. mark 는 문서 호출 표시(가짜 AI 가 가른다) */
+    /**
+     * BIZ 작성 ② 문서 하나의 입력: 작업 안의 모든 문서 호출이 같은 앞부분(상황, 자료 이름 전체, CSV 표)을 먼저 두고(프롬프트 캐시가 맞도록),
+     * 문서마다 다른 이 문서 경로·역할, 종류 안내, 분량, 이 문서 자리의 사실을 뒤에 둔다. mark 는 문서 호출 표시(가짜 AI 가 가른다)
+     */
     @SuppressWarnings("SameParameterValue")
     static String bizDocInput(BlueprintDto b, BlueprintDto.Doc doc, int minutes, String feedback, String mark) {
         StringBuilder sb = new StringBuilder(mark).append("\n제한 시간: ").append(minutes).append("분\n상황: ").append(b.scenario()).append('\n');
+        List<String> names = new ArrayList<>();
+        b.docs().forEach(d -> names.add(d.path()));
+        b.tables().forEach(t -> names.add(t.path()));
+        sb.append("이 과제의 자료 전체(내용을 지어내지 않는다, 아래 \"이 문서\"도 들어 있다):\n").append(lines(names));
+        for (var t : b.tables()) {
+            sb.append("CSV ").append(t.path()).append(":\n").append(String.join(",", t.columns())).append('\n');
+            t.rows().forEach(r -> sb.append(String.join(",", r)).append('\n'));
+        }
         sb.append("이 문서: ").append(doc.path()).append(" (").append(doc.role()).append(")\n");
         String kind = DocKindService.assign(b.docs()).get(doc.path());
         sb.append(DocKindService.promptFor(kind, DocKindService.cast(b), doc.path()));
         Integer target = BizLengthService.plan(b, minutes).docs().get(doc.path());
         if (target != null) sb.append(lengthLine(target, kind));
         sb.append(BizSentenceFixService.factOpeningsLine(b, doc.path()));
-        List<String> others = new ArrayList<>();
-        b.docs().stream().filter(d -> !d.path().equals(doc.path())).forEach(d -> others.add(d.path()));
-        b.tables().forEach(t -> others.add(t.path()));
-        if (!others.isEmpty()) sb.append("함께 있는 다른 자료(내용을 지어내지 않는다):\n").append(lines(others));
-        for (var t : b.tables()) {
-            sb.append("CSV ").append(t.path()).append(":\n").append(String.join(",", t.columns())).append('\n');
-            t.rows().forEach(r -> sb.append(String.join(",", r)).append('\n'));
-        }
         appendFacts(sb, b, doc.path());
         if (feedback != null && !feedback.isBlank()) sb.append('\n').append(feedback);
         return sb.toString();
@@ -221,7 +224,6 @@ final class TaskWritingService {
         if (check.equals(DocKindService.CHECK)) return "문서마다 첫 쪽 맨 앞에 머리 정보 줄(문서 종류, 문서번호, 작성일, 작성 부서 …)을 쓰고, 문서 종류 틀의 ## 소제목(번호 붙임)을 그대로 따른다. 소제목 아래는 그 소제목의 실제 내용만 쓴다.";
         if (check.equals(BizCheckService.SHAPE)) return "문서 종류별 분량 상한(공문 4000자·번호 줄 12개, 메일 3500자, 정산·대조서 5500자, 보고서·회의록 6000자)을 넘기지 않고 넘치는 줄은 줄인다. 회의록 발언은 한 줄 2~3문장 200자 이내로 주제가 바뀌면 줄을 나눈다. 한 문단은 300자 이내 한 주제로 나눈다. 문장을 \"이름 직급이 …\"로 시작하지 말고 사실·수치를 주어로 쓰며 표의 기한을 행마다 다르게 쓴다. 같은 문장 시작(날짜·이름으로 시작하는 줄)을 되풀이하지 말고 날짜·담당·내용 표로 쓴다. 공문은 소제목 없이 1. 2. 번호 문단과 가. 나. 하위 항목으로, 회의록 논의 내용은 줄마다 **굵은 발언자**로만 시작하고 날짜는 쓰지 않는다.";
         if (check.equals(CIRCULAR_CHECK)) return "'안건으로 다뤘다·범위에 포함됐다·항목으로 구성됐다' 꼴로 항목 이름만 되풀이하지 않는다. 모든 사실을 구체적 사건(날짜, 사람, 숫자, 무엇을 했는지) 안에 넣어 쓴다.";
-        if (check.equals(NEEDED_LIST_CHECK)) return "필요한 문서의 문장은 '~작성함·~계획·~일정으로 둠·~제안함·~올렸습니다·~대조 항목' 같은 업무 나열로 끝내지 말고, 실제로 일어난 일(날짜, 사람, 숫자, 결과)을 사건 줄로 쓴다. 표의 상태 칸에는 '대조', '확인' 같은 동작 이름이 아니라 결과를 적는다.";
         if (check.equals(TaskPipelineService.DUPLICATE_CHECK)) return "같은 문장은 한 번만 쓴다. 각 사실은 가장 자연스러운 한 곳에 둔다.";
         if (check.equals(OutputQualityService.ID_SHAPE_CHECK)) return "업무 자료가 기록의 대상(주문, 접수, 요청)을 가리킬 때 이름만 쓰지 말고 사례 입력과 같은 접두어의 ID(상세에 적힌 X-NNNN 꼴)를 사람 이름 옆에 쓴다. ID 를 빼지 않는다.";
         if (check.equals(TaskPipelineService.HAN_CHECK)) return "한자(漢字)와 중국어 글자 없이 한글로만 쓴다.";
@@ -320,7 +322,7 @@ final class TaskWritingService {
             while (m.find() && hits.size() < 3) hits.add(text.substring(Math.max(0, m.start() - 8), Math.min(text.length(), m.end() + 8)).replaceAll("\\s+", " "));
             if (!hits.isEmpty()) {
                 bad.add(tag + " " + hits);
-                String stage = HAN_TAG_STAGE.get(tag);
+                String stage = HAN_TAG_STAGE.entrySet().stream().filter(e -> tag.startsWith(e.getKey())).map(Map.Entry::getValue).findFirst().orElse(null); // "[관련 적은 자료] 제목:" 처럼 문서 제목이 붙은 표시도 같은 단계
                 if (stage != null) stages.add(stage);
             }
         });
@@ -532,7 +534,7 @@ final class TaskWritingService {
     private static final Pattern FILLER = Pattern.compile("(펼쳤|펼쳐 [놓두]|정돈했|정리해 [놓두]|묶어 [두놓]|옮겨 [적놓]|옮겼|꺼내 [놓두]|훑어보았|넘겨 보았|올려 [놓두])[가-힣 ]{0,6}[.]?$");
 
     /** 내용 없는 덧붙임 문장("…를 업무 표기로 남겼다", "…에 함께 적었다"): 무엇을 했는지 없이 어디에 남겼는지만 말한다 */
-    private static final Pattern EMPTY_NOTE = Pattern.compile("(함께|따로|같이|별도로)\\s*(적었|남겼|적어|기록했|표기했)|(표기|메모|기록|업무 표기|비고)(로|으로)\\s*(남겼|적었|옮겼|적어)[가-힣 ]{0,6}[.]?$");
+    private static final Pattern EMPTY_NOTE = Pattern.compile("(?:(함께|따로|같이|별도로)\\s*(적었|남겼|적어|기록했|표기했))|(?:(표기|메모|기록|업무 표기|비고)(로|으로)\\s*(남겼|적었|옮겼|적어)[가-힣 ]{0,6}[.]?$)");
 
     private static final Pattern PERSON_SUBJECT = Pattern.compile("(담당자|팀장|[가-힣]{0,6}팀)(은|는|이|가|에서는)\\s");
     private static final Pattern STATUS_END = Pattern.compile("(중이다|중입니다|요청한다|요청했다|요청하였다|요청합니다|않다|않았다|않습니다|했다|하였다|했습니다|한다|합니다)[.]?$");
@@ -647,7 +649,7 @@ final class TaskWritingService {
      * 사람이 무엇을 누구에게 넘기거나 확인했다는 것만 적은 문장("정다은 주임이 현장 의견 항목을 확인함", "…를 오수진 팀장에게 전달함").
      * 값·결과 없이 업무 경로만 말해 사실 몇 개를 쪽수로 부풀린다(2026-12-02 백업 library-route-schedule 보고서)
      */
-    private static final Pattern ROUTING = Pattern.compile("(^[가-힣]{2,4}\\s?(사원|주임|대리|과장|차장|부장|팀장|이사)(이|가|은|는)\\s.*|에게\\s.*)"
+    private static final Pattern ROUTING = Pattern.compile("((?:^[가-힣]{2,4}\\s?(사원|주임|대리|과장|차장|부장|팀장|이사)(이|가|은|는)\\s.*)|(?:에게\\s.*))"
             + "(전달|연결|확인|정리|구분|대조|설명|보고|접수)\\s?(함|됨|받음|했다|하였다|건의함)[.]?$");
     /** 항목 이름을 가리키는 말: 한 문장에 서로 다른 것이 둘 이상 있으면(숫자·날짜 없이) 사건이 아니라 문서 설명이다 */
     private static final Pattern META_NOUN = Pattern.compile("안건|의제|범위|대상|항목|구성|바탕|배경|흐름|연결 관계|논의|담는|다뤘|다루");
@@ -832,13 +834,6 @@ final class TaskWritingService {
     static String fillerFeedback(List<String> repeated) {
         return "앞서 쓴 글에 담당자·팀이 한 일이나 상태만 말하는 문장이 되풀이됩니다. 그런 문장은 빼고, 모든 문장이 사실·숫자·판단·요청 중 하나를 담도록 같은 사실 목록으로 처음부터 다시 쓰세요. 고칠 문장:\n- "
                 + String.join("\n- ", repeated.subList(0, Math.min(5, repeated.size())));
-    }
-
-    /** 필요한 문서를 사건 줄로 다시 쓰게 하는 안내(사실 문장은 그대로, 나열 문장은 사건으로) */
-    static String emptyFeedback(List<String> samples) {
-        return "앞서 쓴 글에 값 없이 업무 경로만 나열하는 문장이 많습니다(…를 …항목으로 올림, …로 배정함, …를 정리함, …를 통지합니다). 사실 문장은 한 글자도 바꾸지 말고, "
-                + "나머지 문장은 누가 언제 무엇을 해서 어떤 일이 있었는지가 드러나는 사건 줄로 쓰세요. 표의 담당과 기한 칸은 담당자와 산출물이 있는 한 줄로 적습니다. "
-                + "새 금액·건수·비율은 만들지 않습니다(날짜, 번호, 담당자 이름은 씁니다). 고칠 문장:\n- " + String.join("\n- ", samples.subList(0, Math.min(5, samples.size())));
     }
 
     static List<String> sentences(String text) {

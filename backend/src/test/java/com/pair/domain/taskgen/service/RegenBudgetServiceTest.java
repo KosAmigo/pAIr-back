@@ -3,12 +3,17 @@ package com.pair.domain.taskgen.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
+import com.pair.domain.taskgen.dto.StageUsageDto;
 import com.pair.global.config.TaskGenProperties;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /** 같은 실패 반복이면 남은 시도를 쓰지 않고 멈춤(sameFailStop) */
 class RegenBudgetServiceTest {
+
+    private static final TaskGenProperties PRICES = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null, null, null, null, null, null);
 
     private static RegenBudgetService budget(Integer sameFailStop) {
         TaskGenProperties props = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null,
@@ -55,6 +60,36 @@ class RegenBudgetServiceTest {
 
         RegenBudgetService off = budget(0);
         for (int i = 0; i < 5; i++) assertThat(off.sameFailureAgain(f)).isFalse();
+    }
+
+    private static StageUsageDto usage(String stage, long out) {
+        return new StageUsageDto(stage, "claude-sonnet-5-5", "medium", 0, out, 1);
+    }
+
+    @Test
+    void 필러만_다시_돌_때는_이미_쓴_설계도_비용을_상한에_세지_않는다() {
+        // 출력 100만 토큰 $10: 설계도 약 $0.9, 부분 수정 약 $0.05, 필러 약 $0.01. 상한 $1.0
+        List<StageUsageDto> usage = List.of(usage("BLUEPRINT", 90_000), usage("BLUEPRINT:PATCH", 5_000), usage("FILLER", 1_000));
+        double spent = StageCallService.cost(PRICES, usage);
+        List<GenCheckResultDto> failed = List.of(fail("필러 점검", "x"));
+
+        RegenBudgetService fillerOnly = budget(null);
+        assertThat(fillerOnly.overCap(1, List.of("FILLER"), usage, 0, 0.0, spent, failed)).isFalse();
+        assertThat(fillerOnly.costEstimates().getFirst()).containsKey("blueprintExcludedUsd");
+
+        RegenBudgetService withBlueprint = budget(null);
+        assertThat(withBlueprint.overCap(1, List.of("BLUEPRINT", "FILLER"), usage, 0, 0.0, spent, failed)).isTrue();
+        assertThat(withBlueprint.capStopped()).isTrue();
+    }
+
+    @Test
+    void 다시_돌_단계_비용만_어림에_들어간다() {
+        List<StageUsageDto> usage = List.of(usage("BLUEPRINT", 1_000), usage("WRITING", 2_000), usage("FILLER", 3_000));
+        RegenBudgetService b = budget(null);
+        b.overCap(1, List.of("FILLER"), usage, 9.0, 0.0, 0.0, List.of(fail("필러 점검", "x")));
+        Map<String, Object> est = b.costEstimates().getFirst();
+        assertThat(est.get("stages")).isEqualTo(List.of("FILLER"));
+        assertThat((Double) est.get("regenUsd")).isLessThan(0.05); // createCost(9.0)나 설계도 비용을 세지 않는다
     }
 
     @Test

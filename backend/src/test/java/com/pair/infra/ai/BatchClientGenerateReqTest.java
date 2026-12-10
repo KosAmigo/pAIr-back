@@ -20,8 +20,8 @@ class BatchClientGenerateReqTest {
     @Test
     @DisplayName("OpenAI 본문: 같은 JSON 스키마(strict), 출력 한도, 추론 강도, system·user 글")
     void openAiBody() throws Exception {
-        JsonNode b = client.generateReq("c1", "gpt-6.1-sol", "SYS", "USER", ReviewResultDto.class, 16000, "medium").body();
-        assertThat(b.path("model").asText()).isEqualTo("gpt-6.1-sol");
+        JsonNode b = client.generateReq("c1", "gpt-6.2-sol", "SYS", "USER", ReviewResultDto.class, 16000, "medium").body();
+        assertThat(b.path("model").asText()).isEqualTo("gpt-6.2-sol");
         assertThat(b.path("max_completion_tokens").asInt()).isEqualTo(16000);
         assertThat(b.path("reasoning_effort").asText()).isEqualTo("medium");
         assertThat(b.path("messages").path(0).path("role").asText()).isEqualTo("system");
@@ -39,6 +39,20 @@ class BatchClientGenerateReqTest {
         JsonNode b = client.generateReq("c1", "gpt-6-luna", null, "USER", ReviewResultDto.class, 2000, " ").body();
         assertThat(b.has("reasoning_effort")).isFalse();
         assertThat(b.path("messages")).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("Anthropic 본문: 캐시 끔 표시면 system 에 cache_control 을 달지 않고 글 그대로 넣는다. 표시가 없으면 그대로 단다")
+    void anthropicCacheOff() {
+        JsonNode off = client.generateReq("c3", "claude-sonnet-5-5", "SYS", "USER", ReviewResultDto.class, 16000, "medium", ModelClient.CacheHint.OFF_KEY).body();
+        assertThat(off.path("system").isTextual()).isTrue();
+        assertThat(off.path("system").asText()).contains("SYS");
+        assertThat(off.toString()).doesNotContain("cache_control");
+        JsonNode on = client.generateReq("c3", "claude-sonnet-5-5", "SYS", "USER", ReviewResultDto.class, 16000, "medium", "job-1").body();
+        assertThat(on.path("system").path(0).path("cache_control").path("type").asText()).isEqualTo("ephemeral");
+        assertThat(ModelClient.CacheHint.key(ModelClient.CacheHint.OFF_KEY)).isEqualTo(ModelClient.CacheHint.OFF);
+        JsonNode openai = client.generateReq("c4", "gpt-6.2-sol", "SYS", "USER", ReviewResultDto.class, 16000, "medium", ModelClient.CacheHint.OFF_KEY).body();
+        assertThat(openai.has("prompt_cache_key")).isFalse();
     }
 
     @Test
@@ -90,8 +104,8 @@ class BatchClientGenerateReqTest {
     @Test
     @DisplayName("OpenAI 요청에는 prompt_cache_key 를 넣고, 키가 없거나 Anthropic 이면 넣지 않는다")
     void putsPromptCacheKeyOnlyForOpenai() {
-        assertThat(client.generateReq("a", "gpt-6.1-sol", "SYS", "u", ReviewResultDto.class, 1000, "low", "job-1").body().path("prompt_cache_key").asText()).isEqualTo("job-1");
-        assertThat(client.generateReq("a", "gpt-6.1-sol", "SYS", "u", ReviewResultDto.class, 1000, "low", null).body().has("prompt_cache_key")).isFalse();
+        assertThat(client.generateReq("a", "gpt-6.2-sol", "SYS", "u", ReviewResultDto.class, 1000, "low", "job-1").body().path("prompt_cache_key").asText()).isEqualTo("job-1");
+        assertThat(client.generateReq("a", "gpt-6.2-sol", "SYS", "u", ReviewResultDto.class, 1000, "low", null).body().has("prompt_cache_key")).isFalse();
         assertThat(client.generateReq("a", "claude-sonnet-5-5", "SYS", "u", ReviewResultDto.class, 1000, "low", "job-1").body().has("prompt_cache_key")).isFalse();
     }
 }

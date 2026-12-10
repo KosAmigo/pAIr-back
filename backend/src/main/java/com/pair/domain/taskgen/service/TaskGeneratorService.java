@@ -10,6 +10,7 @@ import com.pair.domain.taskgen.dto.StageUsageDto;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
 import com.pair.domain.taskgen.service.TaskPipelineService.Stage;
 import com.pair.global.config.TaskGenProperties;
+import com.pair.global.config.TaskReviewProperties;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -208,6 +209,19 @@ public abstract class TaskGeneratorService<D> {
     /** 관문 검사 점검 하나의 입력. 이 직군에 안 맞으면 null */
     String checkInput(TaskReviewService.Check check, TaskGenRequest form, BlueprintDto bp, D draft) {
         return null;
+    }
+
+    /** 일관성 에이전트가 읽을 글(응시자에게 보이는 것). 이 직군이 에이전트를 안 쓰면 null */
+    protected com.pair.domain.agent.dto.ReviewMaterialDto reviewMaterial(BlueprintDto bp, D draft) {
+        return null;
+    }
+
+    private ConsistencyAgentService consistencyAgent;
+
+    /** 일관성 검수 에이전트(스위치 pair.taskgen.review.consistency). 없으면(테스트가 직접 만든 생성기) 기존 방식만 쓴다 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setConsistencyAgent(ConsistencyAgentService consistencyAgent) {
+        this.consistencyAgent = consistencyAgent;
     }
 
     /** 정답 키 점검 위반에서 버릴 것을 거른다(직군별). 기본은 그대로 */
@@ -435,14 +449,23 @@ public abstract class TaskGeneratorService<D> {
             java.util.Set<String> kinds = staged ? run.kinds(failed) : java.util.Set.of("test");
             RegenBudgetService.Redo how = budget.decide(staged, natural, kinds);
             if (how == RegenBudgetService.Redo.STOP) break;
-            if (budget.sameFailureAgain(failed)) break; // 남은 시도가 있을 때만 본다(남은 시도가 없으면 원래대로 끝난다)
+            boolean same = budget.sameFailureAgain(failed); // 남은 시도가 있을 때만 본다(남은 시도가 없으면 원래대로 끝난다)
+            // 같은 이유로 2번 연속 실패해도 글 단계 문제면 바로 멈추지 않고 한 번 "올림": 설계도 사실을 부분 수정해 다시 돈다(예산 밖). 그래도 같으면 멈춘다
+            boolean lifted = same && staged && kinds.equals(java.util.Set.of("text")) && budget.lift();
+            if (same && !lifted) {
+                budget.noteFalseAlarm(run.presentInText(StageRouteService.pointedSentences(failed))); // 지목한 문장이 글에 실제 있으면 검사 오탐 의심으로 남긴다
+                break;
+            }
             List<GenCheckResultDto> redoArg = failed;
-            if (how == RegenBudgetService.Redo.RESTART && staged && !natural) {
+            if (lifted) {
+                redoArg = List.of(new GenCheckResultDto(TaskPipelineService.BLUEPRINT_CHECK, false, failed.stream().map(c -> "검사 '" + c.name() + "' 가 같은 이유로 되풀이해 실패했습니다("
+                        + clip(c.detail()) + "). 글 단계만 다시 써서는 고쳐지지 않으니 지적된 문장을 설계도 사실, 근거 칸에서 찾아 글에 그대로 쓰기 쉬운 한 문장으로 고치세요(줄바꿈, 따옴표, 표 줄이 섞이지 않게)").collect(Collectors.joining(" / "))));
+            } else if (how == RegenBudgetService.Redo.RESTART && staged && !natural) {
                 redoArg = List.of(new GenCheckResultDto(RESTART_CHECK, false, failed.stream().map(c -> c.name() + ": " + c.detail()).collect(Collectors.joining(" / "))));
             }
             List<String> planned = staged ? run.plannedStages(redoArg) : List.of();
             if (budget.overCap(attempts, planned, run.usage(), createCost, checkCost, spent(run, reviewCalls), failed)) break;
-            budget.use(how, kinds);
+            if (!lifted) budget.use(how, kinds); // 올림은 예산 밖
             double discardedUsd = spent(run, reviewCalls) - attemptSpent[0];
             long discardedStarted = attemptStarted[0];
             attemptStarted[0] = System.nanoTime();
@@ -461,7 +484,7 @@ public abstract class TaskGeneratorService<D> {
             }
             attempts++;
             sentenceFixTried = false;
-            regenerations.add(discarded(regenerations.size() + 1, how == RegenBudgetService.Redo.RESTART ? "blueprint" : "stages", run.redone(),
+            regenerations.add(discarded(regenerations.size() + 1, how == RegenBudgetService.Redo.RESTART || lifted ? "blueprint" : "stages", run.redone(),
                     failed.stream().map(c -> Map.<String, Object>of("name", c.name(), "detail", clip(c.detail()))).toList(), discardedStarted, discardedUsd));
         }
 
@@ -511,17 +534,53 @@ public abstract class TaskGeneratorService<D> {
         Map<String, Object> warnLog = new LinkedHashMap<>();
         List<Violation> warnings = new ArrayList<>();
         gates.forEach(g -> warnings.addAll(g.warnings()));
-        try {
-            String input = checkInput(TaskReviewService.Check.CONSISTENCY, form, run.blueprint(), draft);
-            if (input != null) warnings.addAll(TaskReviewService.withoutFlawEvidence(reviewer.run(TaskReviewService.Check.CONSISTENCY, Stage.REVIEW, input).violations(), run.blueprint()));
-        } catch (RuntimeException e) {
-            warnLog.put("consistencyError", String.valueOf(e.getMessage()));
-        }
+        warnings.addAll(consistencyWarnings(reviewer, form, run.blueprint(), draft, warnLog));
         for (var v : warnings) {
             finalChecks.add(new GenCheckResultDto(WARN_CHECK, false, v.item() + " " + v.location() + ": " + clip(v.quote()) + " → " + v.fix(), GenCheckResultDto.WARN));
         }
         warnLog.put("count", warnings.size());
         return warnLog;
+    }
+
+    /**
+     * 일관성 검수 경고. pair.taskgen.review.consistency: classic(자료 전체를 한 번에 묻기, 기본), shadow(classic 결과를 쓰고 에이전트도 돌려 report 에만 기록),
+     * agent(에이전트 결과를 쓴다. 실패나 예산 초과는 경고 하나)
+     */
+    private List<Violation> consistencyWarnings(TaskReviewService reviewer, TaskGenRequest form, BlueprintDto bp, D draft, Map<String, Object> warnLog) {
+        String mode = consistencyAgent == null ? TaskReviewProperties.CLASSIC : consistencyAgent.mode(devTrack());
+        com.pair.domain.agent.dto.ReviewMaterialDto material = TaskReviewProperties.CLASSIC.equals(mode) ? null : reviewMaterial(bp, draft);
+        if (material == null) mode = TaskReviewProperties.CLASSIC;
+        List<Violation> classic = List.of();
+        if (!TaskReviewProperties.AGENT.equals(mode)) {
+            try {
+                String input = checkInput(TaskReviewService.Check.CONSISTENCY, form, bp, draft);
+                if (input != null) classic = TaskReviewService.withoutFlawEvidence(reviewer.run(TaskReviewService.Check.CONSISTENCY, Stage.REVIEW, input).violations(), bp);
+            } catch (RuntimeException e) {
+                warnLog.put("consistencyError", String.valueOf(e.getMessage()));
+            }
+        }
+        if (TaskReviewProperties.CLASSIC.equals(mode)) return classic;
+        ConsistencyAgentService.Result r = consistencyAgent.run(devTrack(), bp, material);
+        StageUsageDto usage = new StageUsageDto("REVIEW:CONSISTENCY_AGENT", r.model(), r.effort(), r.inputTokens(), r.outputTokens(), r.millis() / 1000);
+        recordUsage(usage);
+        Map<String, Object> log = new LinkedHashMap<>();
+        log.put("mode", mode);
+        log.put("model", r.model());
+        log.put("costUsd", StageCallService.cost(props, usage));
+        log.put("classicFound", classic.stream().map(v -> v.item() + " " + v.location() + ": " + clip(v.quote())).toList());
+        log.put("decided", r.decided());
+        log.put("reason", r.reason());
+        log.put("found", r.violations().stream().map(v -> v.item() + " " + v.location() + ": " + clip(v.quote())).toList());
+        log.put("dropped", r.dropped());
+        log.put("steps", r.steps());
+        log.put("toolCalls", r.toolCalls());
+        log.put("inputTokens", r.inputTokens());
+        log.put("outputTokens", r.outputTokens());
+        log.put("runId", r.runId());
+        warnLog.put("consistencyAgent", log);
+        if (TaskReviewProperties.SHADOW.equals(mode)) return classic;
+        if (r.decided()) return r.violations();
+        return List.of(new Violation("Q0", "", "일관성 에이전트", "판정하지 못했습니다(" + clip(r.reason()) + ")"));
     }
 
     /** 지금까지 쓴 비용($): 단계 호출 + 관문 호출 + 검사 안의 풀이 호출 */

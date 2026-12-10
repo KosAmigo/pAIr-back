@@ -8,6 +8,7 @@ import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.dto.OutputCaseDto;
 import com.pair.domain.taskgen.dto.LanguageVariantDto;
 import com.pair.domain.taskgen.service.BizCheckService;
+import com.pair.domain.taskgen.service.PdfHtmlService;
 import com.pair.domain.taskgen.service.PdfService;
 import com.pair.domain.taskgen.service.TaskGeneratorService;
 import com.pair.domain.taskgen.service.TranslationService;
@@ -116,6 +117,7 @@ public class GeneratedTaskRepository {
     private final DocumentPageRepository pages;
     private final TransactionTemplate tx;
 
+    @SuppressWarnings("java:S9352") // 구현 빈은 @ConditionalOnProperty 로 하나만 등록된다
     public GeneratedTaskRepository(TaskRepository records, TaskFileRepository files,
             TaskQuestionRepository questions, JdbcTemplate jdbc, ObjectMapper json, Clock clock, PdfService pdf,
             TaskFileStorage storage, QuestionChoiceRepository choices, ShortAnswerKeyRepository answerKeys,
@@ -320,6 +322,18 @@ public class GeneratedTaskRepository {
         return withCodeRetry(attempt -> tx.execute(status -> saveBizOnce(form, d, report, adminId, attempt)));
     }
 
+    /**
+     * 문서 PDF 를 만든다. 글꼴에 없는 글자(한자 슬립 등)가 남아 있어 PDF 를 못 만들면 그 글자만 공백으로 바꿔 만든다:
+     * 마지막 시도라도 저장 때 예외로 작업이 죽어 report 와 비용 기록이 사라지지 않게 한다(실패 검사 "PDF 글자 지원"은 report 에 남는다)
+     */
+    private PdfService.Result makeSafely(String title, List<String> pages) {
+        try {
+            return pdf.make(title, pages);
+        } catch (IllegalArgumentException e) {
+            return pdf.make(PdfHtmlService.withoutUnsupported(title), pages.stream().map(PdfHtmlService::withoutUnsupported).toList());
+        }
+    }
+
     private String saveBizOnce(TaskGenRequest form, BizDraftDto d, TaskGeneratorService.GenReport report, long adminId, int attempt) {
         List<String> uploaded = new ArrayList<>();
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -350,7 +364,7 @@ public class GeneratedTaskRepository {
         int n = 0;
         Map<String, PdfService.Result> madeByPath = new LinkedHashMap<>();
         for (var doc : d.documents()) {
-            PdfService.Result made = pdf.make(BizCheckService.titleOf(doc.path()), doc.pages());
+            PdfService.Result made = makeSafely(BizCheckService.titleOf(doc.path()), doc.pages());
             madeByPath.put(doc.path(), made);
             String key = TaskFileStorage.keyOf(id, ++n);
             uploaded.add(key);
@@ -463,7 +477,7 @@ public class GeneratedTaskRepository {
     /** 영문 소문자·숫자·하이픈만 남긴다 */
     public static String slug(String s) {
         if (s == null) return "";
-        String v = s.toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
+        String v = s.toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("(?:^-+)|(?:-+$)", "");
         return v.length() > 40 ? v.substring(0, 40).replaceAll("-+$", "") : v;
     }
 

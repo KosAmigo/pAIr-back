@@ -24,7 +24,7 @@ final class LanguageStyleService {
     private static final Pattern LINE_COMMENT = Pattern.compile("//[^\\n]*");
     private static final Pattern HASH_COMMENT = Pattern.compile("(?m)#[^\\n]*");
     private static final Pattern TRIPLE_STRING = Pattern.compile("\"\"\"[\\s\\S]*?\"\"\"|'''[\\s\\S]*?'''");
-    private static final Pattern STRING = Pattern.compile("\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'");
+    private static final Pattern STRING = Pattern.compile("\"[^\"\\\\\\n]*+(?:\\\\.[^\"\\\\\\n]*+)*+\"|'[^'\\\\\\n]*+(?:\\\\.[^'\\\\\\n]*+)*+'");
 
     private static final Pattern PY_CAMEL_DEF = Pattern.compile("(?m)^\\s*(?:async\\s+)?def\\s+([a-z]+[A-Z]\\w*)\\s*\\(");
     private static final Pattern PY_CAMEL_VAR = Pattern.compile("(?m)^\\s*([a-z]+[A-Z]\\w*)\\s*(?::[^=\\n]+)?=[^=]");

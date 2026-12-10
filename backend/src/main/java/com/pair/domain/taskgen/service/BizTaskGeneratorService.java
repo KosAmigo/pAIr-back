@@ -221,4 +221,9 @@ public class BizTaskGeneratorService extends TaskGeneratorService<BizDraftDto> {
     String checkInput(TaskReviewService.Check check, TaskGenRequest form, com.pair.domain.taskgen.dto.BlueprintDto bp, BizDraftDto draft) {
         return TaskReviewService.bizInput(check, form, bp, draft);
     }
+
+    @Override
+    protected com.pair.domain.agent.dto.ReviewMaterialDto reviewMaterial(com.pair.domain.taskgen.dto.BlueprintDto bp, BizDraftDto draft) {
+        return ReviewMaterialService.of(draft, bp);
+    }
 }

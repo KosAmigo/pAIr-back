@@ -121,6 +121,37 @@ class ModelClientTest {
 
     record Small(String name) {}
 
+    /** 한도에서 끊긴 응답(글이 일부 있음) */
+    record Cut(String text, String reason) {}
+
+    @Test
+    @DisplayName("max_tokens 로 끊긴 응답은 글이 일부 있어도 OutputLimitException 이고 같은 호출을 다시 부르지 않는다")
+    void partialTextCutIsOutputLimit() {
+        var chat = new FakeChat().then(new Cut("{\"name\":\"반쯤 쓰다", "max_tokens")).then("{\"name\":\"안 씀\"}");
+        assertThatThrownBy(() -> anthropic(chat).json("claude-sonnet-5-5", "s", null, "u", Small.class, 1000, "medium"))
+                .isInstanceOfSatisfying(OutputLimitException.class, e -> assertThat(e.outputTokens()).isEqualTo(5));
+        assertThat(chat.prompts).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("끊긴 응답은 ModelClient.json 의 낮은 추론 강도 재시도로 넘어가 두 번째 호출 결과를 쓴다")
+    void partialTextCutRetriesWithLowerEffort() {
+        var chat = new FakeChat().then(new Cut("{\"name\":\"반쯤", "max_tokens")).then("{\"name\":\"ok\"}");
+        var b = anthropic(chat);
+        var r = new ModelClient(PROPS, b, b).json("claude-sonnet-5-5", "s", "u", Small.class, 1000, "medium");
+        assertThat(r.value()).isEqualTo(new Small("ok"));
+        assertThat(r.effortLowered()).isTrue();
+        assertThat(chat.prompts).hasSize(2);
+        assertThat(r.inputTokens()).isEqualTo(20);
+    }
+
+    @Test
+    @DisplayName("정상 종료(end_turn)한 글은 그대로 읽는다")
+    void normalFinishIsParsed() {
+        var chat = new FakeChat().then(new Cut("{\"name\":\"ok\"}", "end_turn"));
+        assertThat(anthropic(chat).json("claude-sonnet-5-5", "s", null, "u", Small.class, 1000, "medium").value()).isEqualTo(new Small("ok"));
+    }
+
     static class FakeChat implements org.springframework.ai.chat.model.ChatModel {
         final List<org.springframework.ai.chat.prompt.Prompt> prompts = new ArrayList<>();
         final java.util.Deque<Object> script = new java.util.ArrayDeque<>();
@@ -136,6 +167,11 @@ class ModelClientTest {
             prompts.add(prompt);
             Object next = script.poll();
             if (next instanceof RuntimeException e) throw e;
+            if (next instanceof Cut c) {
+                return new ChatResponse(List.of(new Generation(new AssistantMessage(c.text()),
+                        org.springframework.ai.chat.metadata.ChatGenerationMetadata.builder().finishReason(c.reason()).build())),
+                        ChatResponseMetadata.builder().usage(new DefaultUsage(10, 5, 15)).build());
+            }
             return new ChatResponse(List.of(new Generation(new AssistantMessage((String) Objects.requireNonNull(next)))),
                     ChatResponseMetadata.builder().usage(new DefaultUsage(10, 5, 15)).build());
         }

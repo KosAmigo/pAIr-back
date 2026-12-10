@@ -6,6 +6,7 @@ import static com.pair.domain.agent.service.AgentTextService.optInt;
 import static com.pair.domain.agent.service.AgentTextService.req;
 
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.pair.domain.agent.dto.AgentToolDto;
+import com.pair.domain.agent.dto.ReviewMaterialDto;
 import com.pair.domain.agent.exception.AgentToolException;
 import com.pair.domain.task.entity.DocumentPage;
 import com.pair.domain.task.entity.QuestionChoice;
@@ -91,6 +93,33 @@ public class TaskToolService implements AgentToolService {
         StringBuilder sb = new StringBuilder();
         for (DocumentPage p : all) sb.append("--- ").append(p.getPageNo()).append("쪽 ---\n").append(p.getText().strip()).append('\n');
         return clip(sb.toString(), DEFAULT_LIMIT * 2);
+    }
+
+    /**
+     * 저장된 과제에서 검수 에이전트가 읽을 글(응시자에게 보이는 것만): 설명, 요구사항, 보이는 파일(PDF 는 쪽마다 "--- N쪽 ---"), 문항과 보기.
+     * 정답 표시, 숨은 파일은 넣지 않는다. 생성 중인 초안에서는 같은 모양을 taskgen 의 ReviewMaterialService 가 만든다
+     */
+    public ReviewMaterialDto visibleMaterial(String taskCode) {
+        Task t = task(taskCode);
+        Map<String, String> out = new LinkedHashMap<>();
+        out.put("task/description.md", t.getDescription() == null ? "" : t.getDescription());
+        out.put("task/requirements.md", t.getRequirements() == null ? "" : t.getRequirements());
+        for (TaskFile f : files.findByTaskIdAndVisibilityOrderByPathAsc(t.getId(), TaskFile.VISIBLE)) {
+            if (f.getContent() != null) {
+                out.put(f.getPath(), f.getContent());
+                continue;
+            }
+            StringBuilder sb = new StringBuilder();
+            for (DocumentPage p : pages.findByTaskFileIdOrderByPageNoAsc(f.getId())) sb.append("--- ").append(p.getPageNo()).append("쪽 ---\n").append(p.getText().strip()).append('\n');
+            if (!sb.isEmpty()) out.put(f.getPath(), sb.toString());
+        }
+        StringBuilder qs = new StringBuilder();
+        for (TaskQuestion q : questions.findByTaskIdAndStageOrderBySeqAsc(t.getId(), "TASK")) {
+            qs.append("[문항 ").append(q.getSeq()).append("] ").append(q.getContent().strip()).append('\n');
+            for (QuestionChoice c : choices.findByQuestionIdOrderByIdAsc(q.getId())) qs.append("  보기").append(c.getSeq()).append(' ').append(c.getContent().strip()).append('\n');
+        }
+        if (!qs.isEmpty()) out.put("task/questions.md", qs.toString());
+        return new ReviewMaterialDto(out);
     }
 
     String getAnswerKey(JsonNode args) {

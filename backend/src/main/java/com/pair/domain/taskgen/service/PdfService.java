@@ -28,6 +28,25 @@ public class PdfService {
     /** bytes: PDF 파일, pageTexts: PDF 쪽마다 들어간 글(document_pages 에 그대로 넣는다) */
     public record Result(byte[] bytes, List<String> pageTexts, List<List<Integer>> sectionPages) {
 
+        private Object[] parts() {
+            return new Object[] {bytes, pageTexts, sectionPages};
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Result other && java.util.Arrays.deepEquals(parts(), other.parts());
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Arrays.deepHashCode(parts());
+        }
+
+        @Override
+        public String toString() {
+            return "Result[bytes=" + (bytes == null ? 0 : bytes.length) + ", pages=" + (pageTexts == null ? 0 : pageTexts.size()) + "]";
+        }
+
         /** 섹션과 PDF 쪽이 일대일인 결과 */
         public Result(byte[] bytes, List<String> pageTexts) {
             this(bytes, pageTexts, java.util.stream.IntStream.rangeClosed(1, pageTexts.size()).mapToObj(i -> List.of(i)).toList());

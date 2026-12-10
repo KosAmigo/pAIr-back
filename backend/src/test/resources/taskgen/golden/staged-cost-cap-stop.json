@@ -1,5 +1,5 @@
 {
-  "model" : "gpt-6.1-terra, gpt-6.1-sol",
+  "model" : "gpt-6.1-terra, gpt-6.2-sol",
   "attempts" : 1,
   "inputTokens" : 11,
   "outputTokens" : 21,
@@ -51,7 +51,7 @@
       "cacheWriteTokens" : 0
     }, {
       "stage" : "REVIEW:LEAK",
-      "model" : "gpt-6.1-sol",
+      "model" : "gpt-6.2-sol",
       "effort" : "medium",
       "inputTokens" : 1,
       "outputTokens" : 1,

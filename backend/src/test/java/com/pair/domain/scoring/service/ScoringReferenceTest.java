@@ -207,12 +207,16 @@ class ScoringReferenceTest {
         assertThat(ref(r1)).containsEntry("mode", "full").containsEntry("inCachedPrefix", true).containsEntry("setting", "auto");
         assertThat(p1).isNotEmpty();
         // 같은 응시의 모든 호출, 그리고 다른 응시의 prefix 까지 똑같다 (프롬프트 캐시가 맞는 조건)
-        assertThat(p1.stream().map(Prompt::prefix).distinct()).hasSize(1);
-        assertThat(p1.getFirst().prefix()).isEqualTo(p2.getFirst().prefix());
-        assertThat(p1.getFirst().prefix()).contains("# 제공 자료").contains("--- 1쪽 ---\n첫 쪽 글: 이탈 사유").contains("월,");
-        assertThat(p1.getFirst().prefix().indexOf("설문보고서.pdf")).isLessThan(p1.getFirst().prefix().indexOf("요금제별_매출.csv"));
-        assertThat(p1.getFirst().body()).doesNotContain("# 제공 자료").doesNotContain("첫 쪽 글");
-        assertThat(p1.getFirst().prefix()).doesNotContain("숨은 자료 글").doesNotContain("자료 밖 글");
+        // (일반 판정 하나와 후속 답변만 보는 F1, F3 판정 하나, 후자는 제공 자료가 없다)
+        assertThat(p1.stream().map(Prompt::prefix).distinct()).hasSize(2);
+        Prompt main1 = p1.stream().filter(p -> p.prefix().contains("# 제공 자료")).findFirst().orElseThrow();
+        Prompt main2 = p2.stream().filter(p -> p.prefix().contains("# 제공 자료")).findFirst().orElseThrow();
+        assertThat(p1.stream().map(Prompt::prefix).filter(p -> p.contains("# 제공 자료")).distinct()).hasSize(1);
+        assertThat(main1.prefix()).isEqualTo(main2.prefix());
+        assertThat(main1.prefix()).contains("# 제공 자료").contains("--- 1쪽 ---\n첫 쪽 글: 이탈 사유").contains("월,");
+        assertThat(main1.prefix().indexOf("설문보고서.pdf")).isLessThan(main1.prefix().indexOf("요금제별_매출.csv"));
+        assertThat(main1.body()).doesNotContain("# 제공 자료").doesNotContain("첫 쪽 글");
+        assertThat(main1.prefix()).doesNotContain("숨은 자료 글").doesNotContain("자료 밖 글");
     }
 
     @Test
@@ -293,6 +297,8 @@ class ScoringReferenceTest {
     void 가산식은_과정_점수에_g를_곱하고_결과_항목과_큰_감점을_따로_센다() {
         String id = newAttempt(BIG, 60L, Map.of("기획안.md", "# 기획안\n가격은 5,900원이다."));
         addChat(id, "표를 보고 요약해 줘\n<attachment name=\"자료/큰보고서.pdf\" pages=\"6\">\n글\n</attachment>");
+        // 비개발 F1, F3 는 후속 질문 답만 보고 판정하므로 후속 질문이 있어야 근거를 댈 수 있다
+        taskQuestions.save(new TaskQuestion(60L, TaskQuestion.FOLLOWUP, "ESSAY", 1, "남은 한계는?"));
         // R=0 이어도 AI에게 3번 이상 보냈으면 빈 답안이 아니라 F1, F3 도 판정한다
         for (int seq = 3; seq <= 6; seq += 2) {
             store.appendTurn(id, new com.pair.domain.attempt.dto.ChatTurnStateDto(seq, "user", now.plusSeconds(10L * seq), "더 좁혀 줘", null, null, null, null, null, null));
@@ -306,9 +312,11 @@ class ScoringReferenceTest {
                 seen.add(new Prompt(system, prefix, body));
             }
             // 가점 체크는 모두 근거와 함께 보임, 큰 감점(S)은 해당 없음
+            // 후속 답변만 보는 호출(비개발 F1, F3)은 대화 턴 근거를 쓸 수 없어 후속 질문을 근거로 댄다
+            List<String> evidence = body.contains("후속 Q1.") && !body.contains("# 대화 기록") ? List.of("후속 Q1") : List.of("#T01");
             List<ScoringService.CheckVerdict> verdicts = AdditiveRubricService.BIZ.stream()
                     .filter(c -> c.method() == RubricService.Method.JUDGE)
-                    .map(c -> new ScoringService.CheckVerdict(c.code(), !AdditiveRubricService.isPenalty(c.code()), 0, List.of("#T01"), "이유"))
+                    .map(c -> new ScoringService.CheckVerdict(c.code(), !AdditiveRubricService.isPenalty(c.code()), 0, evidence, "이유"))
                     .toList();
             return new Judge.Result<>(new ScoringService.JudgeResult(verdicts), 0, 0, 0);
         };

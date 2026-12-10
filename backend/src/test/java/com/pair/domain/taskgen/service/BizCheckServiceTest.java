@@ -227,6 +227,11 @@ class BizCheckServiceTest {
         BizDraftDto noList = new BizDraftDto(d.title(), d.summary(), d.code(), d.category(), d.description(), d.requirements(),
                 List.of("하나"), d.documents(), d.csvFiles(), d.checklist(), d.trap(), d.questions());
         assertThat(BizCheckService.formatProblem(noList, pdf)).contains("후속 질문");
+        for (List<String> bad : java.util.Arrays.asList(null, List.<String>of(), List.of("하나", "둘"), List.of("하나", "둘", "셋", "넷"), List.of("하나", "둘", " "))) {
+            BizDraftDto badFollowUps = new BizDraftDto(d.title(), d.summary(), d.code(), d.category(), d.description(), d.requirements(),
+                    bad, d.documents(), d.csvFiles(), d.checklist(), d.trap(), d.questions());
+            assertThat(BizCheckService.formatProblem(badFollowUps, pdf)).as("후속 질문 " + bad).contains("후속 질문은 3개");
+        }
         BizDraftDto noHeading = new BizDraftDto(d.title(), d.summary(), d.code(), d.category(), d.description(), d.requirements(),
                 d.followUps(), d.documents(), d.csvFiles(), "# 체크리스트", d.trap(), d.questions());
         assertThat(BizCheckService.formatProblem(noHeading, pdf)).contains("필수 항목");

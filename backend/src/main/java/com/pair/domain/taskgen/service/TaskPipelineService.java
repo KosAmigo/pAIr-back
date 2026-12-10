@@ -135,6 +135,11 @@ public interface TaskPipelineService<D> {
             return false;
         }
 
+        /** sentences 중 지금 응시자 글에 정규화(글자와 숫자만 비교)하면 실제 들어 있는 문장들. 같은 실패로 멈출 때 검사 오탐 의심을 가린다. 단계별 생성이 아니면 빈 목록 */
+        default List<String> presentInText(List<String> sentences) {
+            return List.of();
+        }
+
         /** 이 Run 이 만드는 도중에 테스트 근거 점검(관문)을 이미 통과했는가. true 면 마지막 관문 단계에서 같은 점검을 다시 하지 않는다 */
         default boolean backingChecked() {
             return false;

@@ -23,6 +23,8 @@ final class RegenBudgetService {
     static final int MAX_RESTARTS = 1;
     /** 설계도 형식 조기 재시작(코드 검사 전)은 일반 재시작과 따로 센다(13차 welfare: 조기 재시작이 예산을 먼저 써 사례 단계 실패에서 멈춤) */
     static final int MAX_EARLY_RESTARTS = 1;
+    /** 설계도가 출력 한도에서 끊겨 이어 만들기: 재시작 예산과 따로 최대 1번 */
+    static final int MAX_BLUEPRINT_RESUMES = 1;
 
     /** 다음 다시 만들기 방법 */
     enum Redo {
@@ -38,7 +40,7 @@ final class RegenBudgetService {
     private final double cap;
     private final double baseCap;
     private final String capMode;
-    private int textRegens, testRegens, restarts, stageRegens, earlyRestarts;
+    private int textRegens, testRegens, restarts, stageRegens, earlyRestarts, blueprintResumes;
     private final List<Map<String, Object>> costEstimates = new ArrayList<>();
     private boolean capStopped;
     private String capDetail = "";
@@ -110,7 +112,7 @@ final class RegenBudgetService {
         return switch (kindOf(stage)) {
             case 0 -> textRegens < MAX_TEXT_REGENS;
             case 1 -> testRegens < MAX_TEST_REGENS;
-            default -> restarts < MAX_RESTARTS;
+            default -> blueprintResumes < MAX_BLUEPRINT_RESUMES; // 설계도가 끊겨 이어 만드는 것은 설계도부터 새로 하는 예산(재시작)을 쓰지 않는다
         };
     }
 
@@ -119,7 +121,7 @@ final class RegenBudgetService {
         switch (kindOf(stage)) {
             case 0 -> textRegens++;
             case 1 -> testRegens++;
-            default -> restarts++;
+            default -> blueprintResumes++;
         }
     }
 
@@ -154,12 +156,22 @@ final class RegenBudgetService {
         est.put("checkUsd", GenReportService.round4(checkCost));
         est.put("spentUsd", GenReportService.round4(spent));
         est.put("estimateUsd", GenReportService.round4(estimate));
+        // 설계도를 다시 돌리지 않는 단계 다시 만들기(필러만 등)는 이미 쓴 설계도 비용(부분 수정 포함)을 세지 않는다: 비싼 설계도가 상한을 먹었다고 싼 필러 재시도까지 막지 않는다
+        double blueprintSpent = !planned.isEmpty() && !planned.contains(Stage.BLUEPRINT.name()) ? blueprintCost(usage) : 0;
+        if (blueprintSpent > 0) est.put("blueprintExcludedUsd", GenReportService.round4(blueprintSpent));
+        double counted = Math.max(0, spent - blueprintSpent);
         costEstimates.add(est);
-        if (spent + estimate <= cap) return false;
+        if (counted + estimate <= cap) return false;
         capStopped = true;
-        capDetail = String.format(java.util.Locale.ROOT, "지금까지 $%.2f, 다음 다시 만들기 예상 $%.2f → 상한 $%.2f 초과. 마지막 실패: %s", spent, estimate, cap,
+        capDetail = String.format(java.util.Locale.ROOT, "지금까지 $%.2f, 다음 다시 만들기 예상 $%.2f → 상한 $%.2f 초과. 마지막 실패: %s", counted, estimate, cap,
                 failed.stream().map(c -> c.name() + ": " + TaskGeneratorService.clip(c.detail())).collect(Collectors.joining(" / ")));
         return true;
+    }
+
+    /** 설계도 호출(BLUEPRINT, BLUEPRINT:PATCH)에 쓴 비용 합($) */
+    private double blueprintCost(List<StageUsageDto> usage) {
+        return usage.stream().filter(u -> u.stage().equals(Stage.BLUEPRINT.name()) || u.stage().startsWith(Stage.BLUEPRINT.name() + ":"))
+                .mapToDouble(u -> StageCallService.cost(props, u)).sum();
     }
 
     /** stage 를 마지막으로 부른 호출 하나의 비용($). 부른 적 없으면 0 */
@@ -201,6 +213,28 @@ final class RegenBudgetService {
         return sameFailDetail;
     }
 
+    private boolean lifted;
+    private List<String> falseAlarms = List.of();
+
+    /**
+     * 같은 실패 반복 정지를 한 번만 미룬다("올림": 글 단계 실패면 설계도 사실을 부분 수정해 다시 돈다, 예산 밖). 정지 이유가 같은 실패 연속이 아니거나(정답 키 교착 등) 이미 한 번 했으면 false.
+     * 미루면 정지 이유를 지우고 연속 횟수를 1로 돌린다: 올린 뒤에도 같은 이유로 실패하면 그때 멈춘다
+     */
+    boolean lift() {
+        if (lifted || sameFailDetail == null || keyGateFails >= KEY_GATE_FAIL_STOP) return false;
+        lifted = true;
+        sameFailDetail = null;
+        sameStreak = 1;
+        return true;
+    }
+
+    /** 같은 실패로 멈추는데 검사가 지목한 문장이 글에 정규화하면 실제 있으면(sentences) 검사 오탐 의심으로 정지 이유에 덧붙이고 report 에 남긴다 */
+    void noteFalseAlarm(List<String> sentences) {
+        if (sentences.isEmpty() || sameFailDetail == null) return;
+        falseAlarms = List.copyOf(sentences);
+        sameFailDetail += " [검사 오탐 의심: 검사가 지목한 문장이 글에 실제 들어 있음: " + String.join(" / ", sentences.stream().map(TaskGeneratorService::clip).toList()) + "]";
+    }
+
     private static final java.util.regex.Pattern CASE_NAME = java.util.regex.Pattern.compile("(?<![A-Za-z0-9])Q\\d+");
 
     /**
@@ -225,6 +259,9 @@ final class RegenBudgetService {
         budget.put("stageRegens", stageRegens);
         budget.put("restarts", restarts);
         budget.put("maxRestarts", MAX_RESTARTS);
+        if (blueprintResumes > 0) budget.put("blueprintResumes", blueprintResumes);
+        if (lifted) budget.put("lifted", true);
+        if (!falseAlarms.isEmpty()) budget.put("checkFalseAlarmSuspected", falseAlarms);
         if (sameFailDetail != null) budget.put("sameFailStopped", sameFailDetail);
         return budget;
     }

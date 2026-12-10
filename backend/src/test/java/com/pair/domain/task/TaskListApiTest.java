@@ -40,12 +40,15 @@ class TaskListApiTest extends ExamIntegrationTest {
     @Autowired TaskFileRepository files;
     @Autowired TaskQuestionRepository questions;
     @Autowired AttemptService attempts;
+    @Autowired com.pair.domain.rating.repository.TaskRatingRepository taskRatings;
     @Autowired EntityManagerFactory emf;
 
     @BeforeEach
     void setUp() {
         // 시드는 모든 과제를 OPEN 으로 되돌린다 (다른 테스트가 상태를 바꿔 두었을 수 있다)
         TestTasks.seed(records, files, questions);
+        // 다른 테스트가 남긴 과제 평점(응시 수) 행이 있으면 "응시가 없으면" 기대가 깨진다
+        taskRatings.deleteAll();
     }
 
     @AfterEach

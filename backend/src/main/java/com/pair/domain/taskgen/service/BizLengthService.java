@@ -21,8 +21,8 @@ final class BizLengthService {
 
     /** 목표는 종류 상한의 이 비율까지(모델이 목표보다 길게 써도 상한 검사에 걸리지 않게) */
     static final double KIND_CAP_MARGIN = 0.85;
-    /** 첨부 글에 붙는 머리 정보·쪽 머리 어림(문서 하나). M6 는 첨부 글로 센다 */
-    static final int HEAD_CHARS = 200;
+    /** 첨부 글에 붙는 머리 정보·쪽 머리 어림(문서 하나)에 코드가 끝에 붙이는 기록 표를 더한 값. M6 는 첨부 글로 센다 */
+    static final int HEAD_CHARS = 200 + BizRecordTableService.CHARS;
     /** 문서 하나의 최소 목표 */
     static final int MIN_DOC = 1200;
     /** 설계도가 계획한 필요한 묶음이 이 비율(한도 대비)보다 작으면 다시 만든다: 모델이 목표보다 10% 짧게 써도 40% 를 넘게 */
@@ -31,8 +31,8 @@ final class BizLengthService {
     static final double TOTAL_PLAN_MIN_RATIO = 1.575;
     /** 60분 과제의 자료 전체 계획 하한(모델이 목표보다 짧게 쓰는 만큼의 여유를 더 둔다) */
     static final double LONG_PLAN_MIN_RATIO = 1.72;
-    /** 생성 뒤 자료 전체가 관문보다 이 비율 이내로 모자라면 관련 적은 문서 하나만 늘린다 */
-    static final double SHORT_FIX_RATIO = 0.20;
+    /** 생성 뒤 자료 전체가 관문(한도 1.5배)보다 한도의 이 비율 이내로 모자라면 필러를 통째 다시 쓰지 않고 여유 있는 문서들에 나눠 덧붙인다(16a 비개발: 부족 24~47% 가 통째 재생성되어 또 짧게 나왔다) */
+    static final double SHORT_FIX_RATIO = 0.45;
     /** 종류를 모르는 문서의 상한(보고서·회의록과 같게) */
     private static final int UNKNOWN_KIND_CAP = 6000;
 
@@ -86,7 +86,33 @@ final class BizLengthService {
             problems.add("관련 적은 문서를 종류별 분량 상한까지 채워도 자료 전체가 약 " + total + "자라 맥락 한도의 1.5배(" + (int) Math.ceil(ctx * MaterialGateService.TOTAL_MIN_RATIO)
                     + "자)에 여유 있게 닿지 못합니다. 관련 적은 문서(fillers)를 " + more + "개 더 두거나 짧은 종류(메일·공문) 대신 보고서·회의록·정산·대조서로 이름을 지으세요(파일 수 상한 안에서)");
         }
+        if (problems.isEmpty() && !nz(bp.fillers()).isEmpty()) {
+            String extra = extraFillerProblem(bp, minutes, ctx, fixed, avg, planMin);
+            if (extra != null) problems.add(extra);
+        }
         return new Plan(docs, fillers, neededTotal, total, problems);
+    }
+
+    /** 관련 적은 문서를 계산값(종류 상한까지 채워 계획 하한에 닿는 최소 수)보다 몇 개 더 둘지(6장: 필러 모델이 요청 길이의 절반쯤만 써서 하나 더) */
+    static final int EXTRA_FILLERS = 1;
+
+    /**
+     * 필러 수가 계산값 + EXTRA_FILLERS 보다 적으면 문제 문장(전체 파일 수 상한 안에서 더 둘 수 있을 때만). 계산값은 목표 글자를 개당 종류 상한(가장 큰 것)으로 나눠 센다.
+     * 필러가 늘면 개당 목표는 기존 비율 상한 안에서 다시 나뉘어 합계 목표(1.7배)는 그대로다
+     */
+    private static String extraFillerProblem(BlueprintDto bp, int minutes, int ctx, int fixed, int avg, double planMin) {
+        int room = nz(bp.fillers()).stream().mapToInt(f -> fillerKindCap(bp, f.path(), avg)).max().orElse(3000);
+        int calc = (int) Math.ceil((ctx * planMin - fixed) / (double) (room + HEAD_CHARS));
+        int want = Math.max(1, calc) + EXTRA_FILLERS;
+        java.util.Set<String> files = new java.util.LinkedHashSet<>(nz(bp.neededFiles()));
+        nz(bp.docs()).forEach(d -> files.add(d.path()));
+        nz(bp.tables()).forEach(t -> files.add(t.path()));
+        nz(bp.fillers()).forEach(f -> files.add(f.path()));
+        int hi = BlueprintService.materialRange(true, minutes)[3];
+        int more = want - nz(bp.fillers()).size();
+        if (more <= 0 || files.size() + more > hi) return null;
+        return "관련 적은 문서는 계산상 " + Math.max(1, calc) + "개면 한도의 " + planMin + "배에 닿지만 필러 모델이 요청 길이를 다 채우지 못하니 하나 더 둡니다. 관련 적은 문서(fillers)를 "
+                + more + "개 더 두세요(전체 파일 " + hi + "개 이하)";
     }
 
     /**
