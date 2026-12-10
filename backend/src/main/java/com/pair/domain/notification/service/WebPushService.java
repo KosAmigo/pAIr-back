@@ -11,6 +11,7 @@ import java.util.Set;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import nl.martijndwars.webpush.Encoding;
 import nl.martijndwars.webpush.Notification;
 import nl.martijndwars.webpush.PushService;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
@@ -139,8 +140,9 @@ public class WebPushService {
         }
     }
 
-    /** 푸시 서비스에 한 건 보내고 HTTP 상태를 돌려준다 */
+    /** 푸시 서비스에 한 건 보내고 HTTP 상태를 돌려준다. 라이브러리 기본값(구형 aesgcm)은 사파리가 받지 않아 aes128gcm 으로 보낸다 */
     int post(PushSubscription s, String payload) throws Exception {
-        return push.send(new Notification(s.getEndpoint(), s.getP256dh(), s.getAuth(), payload)).getStatusLine().getStatusCode();
+        var notification = new Notification(s.getEndpoint(), s.getP256dh(), s.getAuth(), payload);
+        return push.send(notification, Encoding.AES128GCM).getStatusLine().getStatusCode();
     }
 }
