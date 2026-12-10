@@ -38,7 +38,9 @@ final class DocDateFixService {
         return FINISHED_ROW.matcher(cell).find() && !STILL_OPEN.matcher(cell).find();
     }
     /** 과거형으로 끝나는 문장("…진행함", "…접수했다", "…살펴봄", "…마쳤습니다"). 앞날 말이 든 문장은 뺀다 */
-    private static final Pattern PAST_END = Pattern.compile("(했다|했습니다|하였다|였다|었다|았다|됐다|되었다|함|됨|마침|받음|살펴봄|해 봄|둠|겼음|냄|져옴|쳤습니다|었습니다|았습니다|였습니다|겼습니다)[.]?$");
+    private static final Pattern PAST_END = Pattern.compile("(했다|했습니다|하였다|였다|었다|았다|됐다|되었다|함|됨|마침|받음|살펴봄|해 봄|둠|겼음|냄|져옴|쳤습니다|었습니다|았습니다|였습니다|겼습니다|겼다|렸다|냈다|왔다|폈다|썼다|췄다|렸습니다|냈습니다|썼습니다)[.]?$");
+    /** 앞날, 의무, 요청을 말하는 끝말(기한 말이 없어도 이 문장의 날짜는 한 일이 아니다) */
+    private static final Pattern FUTURE_VERB = Pattern.compile("하겠|할 것|하려|바랍니다|바람|요청|부탁|예정|계획");
     /** 12차: "08-31까지 접수된 20건", "09-11까지 반영한 이수율"처럼 이미 끝난 일을 꾸미는 말. 이런 줄의 "까지" 날짜는 기한이 아니라 지난 사건일이다 */
     private static final Pattern PAST_MOD = Pattern.compile("(접수된|접수한|반영한|반영된|집계한|집계된|들어온|마친|받은|제출된|완료된)\\s");
     /** 12차: 보고서 건의, 계획 표의 앞날 행 끝말("~일정으로 둠", "~계획", "~제안함", "~예정") */
@@ -141,16 +143,16 @@ final class DocDateFixService {
                     continue;
                 }
                 header = List.of();
-                boolean pastMod = PAST_MOD.matcher(line).find();
-                boolean isDeadline = isDeadlineText(line) && !pastMod;
-                for (String iso : dates(line)) {
-                    latestAny = max(latestAny, iso);
-                    if (isDeadline) deadline = min(deadline, iso);
-                    else event = min(event, iso);
-                }
-                if (pastMod || (!isDeadline && !PLAN_WORD.matcher(line).find())) {
-                    for (String sentence : line.split("(?<=[.!?])\\s+")) {
-                        if (!PAST_END.matcher(sentence.strip()).find() && !(pastMod && PAST_MOD.matcher(sentence).find())) continue;
+                // 기한 판정은 문장 단위다: 기한 말이 없는 문장의 날짜는 같은 줄에 기한 문장이 붙어 있어도 사건일이다(20차 local-side-dish)
+                for (String sentence : line.split("(?<=[.!?])\\s+")) {
+                    boolean pastMod = PAST_MOD.matcher(sentence).find();
+                    boolean isDeadline = isDeadlineText(sentence) && !pastMod;
+                    for (String iso : dates(sentence)) {
+                        latestAny = max(latestAny, iso);
+                        if (isDeadline) deadline = min(deadline, iso);
+                        else event = min(event, iso);
+                    }
+                    if ((pastMod || (!isDeadline && !PLAN_WORD.matcher(sentence).find())) && (isNarrated(sentence) || pastMod)) {
                         for (String iso : dates(sentence)) latestPast = max(latestPast, iso);
                     }
                 }
@@ -170,6 +172,26 @@ final class DocDateFixService {
      */
     static String latestNarrated(List<String> pages) {
         String latest = null;
+        for (NarratedHit h : narratedHits(pages)) latest = max(latest, h.iso());
+        return latest;
+    }
+
+    /** 한 일로 서술된 날짜와 그 날짜가 든 문장(표 행은 행 전체) */
+    record NarratedHit(String iso, String text) {}
+
+    /**
+     * 이 문장이 한 일을 서술하는가. 과거형 끝말이거나, 기한 말, 앞날 말, 의무 말이 없는 문장이다(끝말 목록에 없는 "옮겼다"류도 잡으려고
+     * 기한 말이 없는 문장의 날짜는 사건으로 본다, 20차 food-bank)
+     */
+    static boolean isNarrated(String sentence) {
+        String s = sentence.strip();
+        if (FUTURE_SENTENCE.matcher(QUOTED.matcher(s).replaceAll(" ")).find()) return false;
+        if (PAST_END.matcher(s).find()) return true;
+        return !PLAN_WORD.matcher(s).find() && !OBLIGATION.matcher(s).find() && !FUTURE_VERB.matcher(s).find() && !PLAN_ROW_END.matcher(s).find();
+    }
+
+    static List<NarratedHit> narratedHits(List<String> pages) {
+        List<NarratedHit> hits = new ArrayList<>();
         boolean first = true;
         for (String page : pages == null ? List.<String>of() : pages) {
             String text = page == null ? "" : page;
@@ -190,22 +212,22 @@ final class DocDateFixService {
                     for (int c = 0; c < cells.size(); c++) {
                         boolean deadlineCell = c < header.size() && (isDeadlineText(header.get(c)) || PLAN_DATE_HEADER.matcher(header.get(c)).find());
                         if (deadlineCell || FUTURE_SENTENCE.matcher(QUOTED.matcher(cells.get(c)).replaceAll(" ")).find()) continue;
-                        for (String iso : dates(cells.get(c))) latest = max(latest, iso);
+                        for (String iso : dates(cells.get(c))) hits.add(new NarratedHit(iso, t));
                     }
                     continue;
                 }
                 header = List.of();
                 if (ASSIGNEE_DATE.matcher(line).find()) { // "담당자 윤지원 차장 / 2026-09-01"
-                    for (String iso : dates(line)) latest = max(latest, iso);
+                    for (String iso : dates(line)) hits.add(new NarratedHit(iso, t));
                     continue;
                 }
                 for (String sentence : line.split("(?<=[.!?])\\s+")) {
-                    if (!PAST_END.matcher(sentence.strip()).find() || FUTURE_SENTENCE.matcher(QUOTED.matcher(sentence).replaceAll(" ")).find()) continue;
-                    for (String iso : dates(sentence)) latest = max(latest, iso);
+                    if (!isNarrated(sentence)) continue;
+                    for (String iso : dates(sentence)) hits.add(new NarratedHit(iso, sentence.strip()));
                 }
             }
         }
-        return latest;
+        return hits;
     }
 
     /** 작성일이 본문 날짜와 맞게 고친 날짜(고칠 것이 없으면 그대로) */
@@ -316,7 +338,7 @@ final class DocDateFixService {
                     continue;
                 }
                 header = List.of();
-                sb.append(isDeadlineText(line) ? shiftDates(line, days, true) : line);
+                sb.append(mapSentences(line, DocDateFixService::isDeadlineText, s -> shiftDates(s, days, true)));
             }
             first = false;
             out.add(sb.toString());
@@ -416,12 +438,19 @@ final class DocDateFixService {
                     continue;
                 }
                 header = List.of();
-                sb.append(isDeadlineText(line) && !PAST_MOD.matcher(line).find() ? fn.apply(line) : line);
+                sb.append(mapSentences(line, s -> isDeadlineText(s) && !PAST_MOD.matcher(s).find(), fn));
             }
             first = false;
             out.add(sb.toString());
         }
         return out;
+    }
+
+    /** 줄을 문장으로 나눠 pick 인 문장에만 fn 을 적용한다(기한 문장 옆의 사건 문장 날짜는 건드리지 않는다). 공백은 그대로 보존 */
+    private static String mapSentences(String line, java.util.function.Predicate<String> pick, java.util.function.UnaryOperator<String> fn) {
+        StringBuilder sb = new StringBuilder();
+        for (String piece : line.split("(?<=[.!?])(?=\\s)")) sb.append(pick.test(piece) ? fn.apply(piece) : piece);
+        return sb.toString();
     }
 
     /**
