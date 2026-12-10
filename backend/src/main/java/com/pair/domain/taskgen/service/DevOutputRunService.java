@@ -2,6 +2,7 @@ package com.pair.domain.taskgen.service;
 
 import static com.pair.domain.taskgen.service.GenTextService.nz;
 
+import com.pair.domain.taskgen.dto.BasisPickDto;
 import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.CaseInputDto;
 import com.pair.domain.taskgen.dto.CommandListDto;
@@ -255,7 +256,8 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
                 dropped.add(v);
             } else if ("required".equals(m.group(1)) && v.location().contains("hiddenCase") && !sameResult && !altDiffers.test(m.group())) {
                 dropped.add(v);
-            } else if ("required".equals(m.group(1)) && v.location().contains("hiddenCase") && !sameResult && "BLUEPRINT".equalsIgnoreCase(Objects.requireNonNullElse(v.stage(), "").strip())) {
+            } else if ("required".equals(m.group(1)) && v.location().contains("hiddenCase") && "BLUEPRINT".equalsIgnoreCase(Objects.requireNonNullElse(v.stage(), "").strip())) {
+                // 근거가 사례를 못 가르는 것(두 규칙의 결과가 같음 포함)도 근거를 사례 단계 끝에서 다시 고르면 풀리므로 설계도부터 다시 돌지 않는다
                 kept.add(new ReviewResultDto.Violation(v.item(), v.quote(), v.location(), v.fix(), "CASES"));
             } else {
                 kept.add(v);
@@ -538,10 +540,32 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             found.add(planMatch(current));
             found.add(listOrder(current, first));
             if (boundaryLeft != null) found.add(new GenCheckResultDto(BoundaryMutantService.CHECK, false, boundaryLeft));
+            current = chooseBasis(current, feedback);
         }
         found.add(startCompiles(main, current));
         cases = current;
         caseChecks = found;
+    }
+
+    /**
+     * 근거 고르기: 사례 입력과 실제 기대 출력이 나온 뒤에, 설계도 사실 목록(글에 그대로 있는 업무 자료 사실)에서 사례마다 근거 사실을 번호로 고른다.
+     * 설계도가 입력과 출력을 모르는 채 미리 정한 근거는 실제 출력과 어긋나 근거 점검(BACKING)이 걸리는 가장 큰 이유였다(첫 시도 실패의 77%).
+     * 못 고른 사례는 설계도가 정한 근거를 그대로 둔다. 근거 점검이 근거가 안 가른다고 하면 이 단계(CASES)만 다시 돌고, 그때 지적을 같이 준다
+     */
+    private List<OutputCaseDto> chooseBasis(List<OutputCaseDto> current, String feedback) {
+        List<OutputCaseDto> hidden = OutputBasisService.hidden(current);
+        String written = modelText();
+        List<BlueprintDto.Fact> pool = OutputBasisService.pool(bp.facts()).stream().filter(f -> GenTextService.containsLike(written, f.text())).toList();
+        if (hidden.isEmpty() || pool.isEmpty()) return current;
+        try {
+            String input = OutputBasisService.input(commands(), bp.flaws(), pool, hidden) + (feedback.isEmpty() ? "" : "\n\n[이전 점검 지적]\n" + feedback);
+            Map<String, String> picked = OutputBasisService.basisByCase(calls.call(Stage.CASES, OutputBasisService.LABEL, OutputPromptService.BASIS, input, BasisPickDto.class), pool);
+            if (picked.size() < hidden.size()) blueprintFixes.add("근거 고르기에서 " + (hidden.size() - picked.size()) + "개 사례는 못 골라 설계도의 근거를 그대로 둠");
+            return OutputBasisService.withBasis(current, picked);
+        } catch (com.pair.infra.ai.AiUnavailableException e) {
+            blueprintFixes.add("근거 고르기 호출 실패, 설계도의 근거를 그대로 둠: " + e.getMessage());
+            return current;
+        }
     }
 
     /**

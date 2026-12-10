@@ -193,4 +193,16 @@ final class OutputPromptService {
             Bad: "ADD 가방 23,456원 1" (comma and unit: the program prints ERROR). Bad: "POINTS 2" (POINTS takes no values). Bad: an input with only ADD lines (nothing to compare).
             Output: {"cases": [{"name": the plan's case name, "input": the lines joined with \\n}]}, one entry per requested case, nothing else.
             """;
+
+    /** 근거 고르기: 사례 입력과 실제 기대 출력이 나온 뒤, 설계도 사실 목록에서 사례마다 근거 사실을 번호로 고른다 */
+    static final String BASIS = """
+            You choose the basis facts of an output-comparison development task. The task is finished except for one thing: for every hidden case you receive its input and its real expected output (computed by running the correct solution), and you pick which numbered facts let a candidate derive that output.
+            A candidate reads only the numbered facts (work records in the materials) and the starter code. For each case pick 1 or 2 fact numbers such that:
+            - Applying the correct rule that the facts show gives exactly the case's expected output, and applying the most plausible wrong rule (the flaw's wrongAnswer, or the simple default such as plain rounding, a different cutoff, summing before rounding) gives a different result. A fact only counts when it settles the case on its own terms: a record of another input that shows how the rule treats this kind of value, in the same kind of data (counts, amounts, dates) as the case input.
+            - Prefer facts from different materials when you pick two. Never pick a fact that only mentions the same topic without showing the rule's result.
+            - Pick only from the numbered list. Never invent, merge or reword a fact. If no fact settles a case, return an empty facts list for it (code then treats the case as unsupported).
+            - A case with targetsFlaw=true must be settled by the fact(s) that show the flaw's business rule; a case with targetsFlaw=false is settled by the facts that show the ordinary rule it uses.
+            calc: one line of arithmetic showing how the chosen facts give the expected output and how the wrong rule would differ (for example "건별 940원 x 2 = 1880, 합산 후 반올림이면 1881").
+            Output: {"cases": [{"name": the case name, "facts": [fact numbers], "calc": the one line}]}, one entry per requested case, nothing else.
+            """;
 }
