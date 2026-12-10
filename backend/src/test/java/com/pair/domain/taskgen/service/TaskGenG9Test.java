@@ -51,10 +51,18 @@ class TaskGenG9Test {
         assertThat(p.costCap(false, 60)).isEqualTo(1.0);
         var old = new com.pair.global.config.TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.5, null, null);
         assertThat(old.costCap(false, 60)).isEqualTo(0.5);
-        assertThat(old.translationAllowance()).isZero();
+        assertThat(old.translationAllowance(60)).isZero();
         var withTranslate = new com.pair.global.config.TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.5, null, null,
                 java.util.Map.of("dev", 0.8, "translate", 0.6));
-        assertThat(withTranslate.translationAllowance()).isEqualTo(0.6);
+        assertThat(withTranslate.translationAllowance(20)).isEqualTo(0.6);
+        assertThat(withTranslate.translationAllowance(60)).isEqualTo(0.6);
+        var perMinutes = new com.pair.global.config.TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.5, null, null,
+                java.util.Map.of("dev", 0.8, "translate", 0.6, "translate-20", 0.7, "translate-40", 0.9, "translate-60", 1.2));
+        assertThat(perMinutes.translationAllowance(20)).isEqualTo(0.7);
+        assertThat(perMinutes.translationAllowance(30)).isEqualTo(0.7);
+        assertThat(perMinutes.translationAllowance(31)).isEqualTo(0.9);
+        assertThat(perMinutes.translationAllowance(50)).isEqualTo(0.9);
+        assertThat(perMinutes.translationAllowance(51)).isEqualTo(1.2);
         assertThat(withTranslate.costCap(true, 20)).isEqualTo(0.8);
     }
 

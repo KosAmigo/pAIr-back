@@ -68,7 +68,9 @@ class TaskGenPropertiesYmlTest {
         assertThat(p.costCap(false, 20)).isEqualTo(0.6);
         assertThat(p.costCap(false, 40)).isEqualTo(0.8);
         assertThat(p.costCap(false, 60)).isEqualTo(1.0);
-        assertThat(p.translationAllowance()).isEqualTo(0.6);
+        assertThat(p.translationAllowance(20)).isEqualTo(0.7);
+        assertThat(p.translationAllowance(40)).isEqualTo(0.9);
+        assertThat(p.translationAllowance(60)).isEqualTo(1.2);
         assertThat(p.cost("gpt-6.2-sol", 1_000_000, 1_000_000)).isEqualTo(12.0);
         assertThat(p.solverModel()).isEqualTo(sonnet);
         assertThat(p.solverEffort()).isEqualTo("medium");
