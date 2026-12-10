@@ -59,11 +59,19 @@ public interface TaskGenJobRepository extends JpaRepository<TaskGenJob, String> 
             + "where j.id = :id and j.status = 'QUEUED'")
     int claim(@Param("id") String id, @Param("worker") String worker, @Param("now") Instant now);
 
-    /** 대기 작업 취소. 1행이면 취소됨 */
+    /** 대기·실행 중 작업 취소(과제가 아직 저장되지 않은 것만). 1행이면 취소됨. 돌던 스레드의 이후 쓰기는 상태 조건 때문에 모두 무시된다 */
     @Transactional
     @Modifying
-    @Query("update TaskGenJob j set j.status = 'CANCELED', j.finishedAt = :now, j.step = '취소됨' where j.id = :id and j.status = 'QUEUED'")
+    @Query("update TaskGenJob j set j.status = 'CANCELED', j.finishedAt = :now, j.step = '취소됨', j.stepDetail = null "
+            + "where j.id = :id and j.status in ('QUEUED', 'RUNNING') and j.taskCode is null")
     int cancel(@Param("id") String id, @Param("now") Instant now);
+
+    /** 취소된 작업 여부(돌던 스레드와 배치 창구가 다음 호출 전에 본다) */
+    boolean existsByIdAndStatus(String id, String status);
+
+    /** 주어진 작업 중 취소된 것의 id(배치 창구가 기다리는 요청을 풀어 줄 때) */
+    @Query("select j.id from TaskGenJob j where j.id in :ids and j.status = 'CANCELED'")
+    List<String> findCanceledIds(@Param("ids") Collection<String> ids);
 
     /** 실패·취소된 작업을 다시 대기로 돌린다(같은 작업 id 라 저장된 호출을 재사용한다). 1행이면 돌아감 */
     @Transactional

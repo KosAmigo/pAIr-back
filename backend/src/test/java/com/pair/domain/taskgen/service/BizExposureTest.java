@@ -149,8 +149,8 @@ class BizExposureTest {
         var fillers = List.of(doc("자료/지난 분기 캠페인 결산.pdf", dense), doc("자료/고객센터 주간 회의록.pdf", dense));
         var a = BizDensityService.assess(b, needed, fillers);
         assertThat(a.lowNeeded()).containsExactly(DOC_A);
-        assertThat(BizDensityService.check(b, needed, fillers).needsRegeneration()).isTrue(); // M6 실패, 작성에서 그 문서만
-        assertThat(BizDensityService.check(b, needed, fillers).stages()).containsExactly("WRITING");
+        assertThat(BizDensityService.check(b, needed, fillers).needsRegeneration()).isFalse(); // 지표만 남기는 경고(밀도는 코드가 붙인 기록 표가 맞춘다)
+        assertThat(BizDensityService.check(b, needed, fillers).ok()).isFalse();
         var fixed = List.of(doc(DOC_A, dense), doc(DOC_B, dense));
         assertThat(BizDensityService.assess(b, fixed, fillers).ok()).isTrue();
         // 관련 적은 문서가 필요한 문서보다 지나치게 촘촘하면 관련 적은 쪽이 걸린다

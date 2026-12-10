@@ -9,8 +9,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 단계 4' 관련 적은 자료(E6·M6)의 입력 만들기와 결과 다듬기. 모델은 StageCallService 로 부른다(호출은 파이프라인이 한다).
@@ -157,6 +161,17 @@ final class FillerService {
 
     /** 파일 분량을 상한의 이 비율까지만 잡는다(모델이 목표보다 길게 쓰는 만큼의 여유) */
     private static final double FILLER_CAP_MARGIN = 0.9;
+    /** 필러 모델이 요청한 글자 수 중 실제로 쓰는 비율(16a 비개발 배치: 요청 2700~4800자에 결과 1200~2500자). 처음 요청을 이 값으로 나눈다 */
+    static final double FILLER_YIELD = 0.55;
+    /** 기록 줄 하나의 글자 수 어림(기록 줄 개수로도 길이를 준다) */
+    static final int RECORD_LINE_CHARS = 50;
+
+    /** 비개발 필러 문서 하나에 모델에게 요청하는 글자 수: 필요한 글자 수(want)를 수율로 나누되 종류 상한의 0.95배를 넘지 않는다 */
+    static int requestChars(BlueprintDto bp, String path, int want) {
+        DocKindService.Limit limit = path.endsWith(".pdf") ? DocKindService.limitOf(kindOf(bp, path)) : null;
+        int asked = (int) Math.ceil(want / FILLER_YIELD / 100.0) * 100;
+        return limit == null ? asked : Math.max(want, Math.min((int) (limit.chars() * 0.95), asked));
+    }
     /** 파일마다 분량이 다른 입력들(BIZ: BizLengthService) */
     static List<String> inputs(BlueprintDto bp, Map<String, Integer> requested, String feedback) {
         return inputs(bp, requested, feedback, null);
@@ -169,6 +184,15 @@ final class FillerService {
 
     /** small: 이 경로의 코드 파일은 "정확히 N자 안팎, 최대 1.2N자"로만 쓰게 한다("N자 이상"은 큰 파일에만 쓴다: 둘이 섞이면 작은 파일도 길어진다) */
     static List<String> inputs(BlueprintDto bp, Map<String, Integer> requested, String feedback, Set<String> only, Set<String> small) {
+        return inputs(bp, requested, feedback, only, small, true);
+    }
+
+    /** 덧붙이기용: 글자 수를 수율로 나눠 키우지 않고 준 값 그대로 요청한다(지금 글을 늘리는 요청은 이미 지금 길이에 더한 값이다) */
+    static List<String> inputsExact(BlueprintDto bp, Map<String, Integer> requested, String feedback, Set<String> only) {
+        return inputs(bp, requested, feedback, only, Set.of(), false);
+    }
+
+    private static List<String> inputs(BlueprintDto bp, Map<String, Integer> requested, String feedback, Set<String> only, Set<String> small, boolean yieldScaled) {
         Map<String, Integer> charsByPath = capByKind(bp, requested);
         List<String> out = new ArrayList<>();
         for (var f : bp.fillers()) {
@@ -179,6 +203,7 @@ final class FillerService {
                 sb.append("\n[헷갈리는 자료] 이 파일은 과제와 같은 영역의 이름·내용으로 실제처럼 그럴듯하게 쓴다(예: 옛 정책, 지난 버전, 비슷한 기능의 다른 클래스). ")
                         .append("다만 어떤 규칙이 맞는지 결론짓지 않고, 필요한 파일의 로직을 대신 설명하거나 정답·판단 근거로 읽힐 문장·값은 쓰지 않는다.\n");
             }
+            if (f.path().startsWith("src/")) appendForbidden(sb, bp);
             if (f.path().endsWith(".pdf")) sb.append('\n').append(DocKindService.promptFor(kindOf(bp, f.path()), DocKindService.cast(bp), f.path()));
             sb.append("\n[함께 있는 다른 파일의 이름(내용은 모름, 이 파일들을 부르거나 인용하지 않는다)]\n");
             for (String n : bp.neededFiles()) sb.append("- ").append(n).append('\n');
@@ -198,8 +223,14 @@ final class FillerService {
                 continue;
             }
             DocKindService.Limit limit = f.path().endsWith(".pdf") ? DocKindService.limitOf(kindOf(bp, f.path())) : null;
-            int target = limit == null ? want + want / 10 : Math.min((int) (limit.chars() * 0.95), want + want / 5);
-            sb.append("\n[파일 하나의 분량] 한글·코드 합쳐 ").append(want).append("자 이상(모델은 보통 20% 짧게 쓴다: ").append(target).append("자를 목표로 쓰고, 이보다 짧으면 다시 쓴다)\n");
+            if (f.path().endsWith(".pdf")) {
+                int target = yieldScaled ? requestChars(bp, f.path(), want) : want;
+                sb.append("\n[파일 하나의 분량] 본문을 ").append(target).append("자 안팎으로 쓴다(최종 ").append(want).append("자 이상이 필요하고 이보다 짧으면 다시 쓴다). 기록 줄(날짜가 든 문장, 표 행) 합쳐 약 ")
+                        .append(Math.max(1, target / RECORD_LINE_CHARS)).append("개, 한 줄 약 ").append(RECORD_LINE_CHARS).append("자\n");
+            } else {
+                int target = want + want / 10;
+                sb.append("\n[파일 하나의 분량] 한글·코드 합쳐 ").append(want).append("자 이상(모델은 보통 20% 짧게 쓴다: ").append(target).append("자를 목표로 쓰고, 이보다 짧으면 다시 쓴다)\n");
+            }
             if (limit != null) {
                 sb.append("[이 파일의 상한: 넘으면 거절되어 모든 파일을 다시 쓴다] 본문 ").append(limit.chars()).append("자 이하, 목록 줄(번호 줄, 가나다 줄, - 줄) ")
                         .append(Math.max(1, limit.items() - 2)).append("줄 이하(상한 ").append(limit.items()).append("줄에 딱 맞추지 말고 두 줄 여유), 문단과 목록 줄 하나는 300자 이하, 표 줄 전체(머리줄 포함) ")
@@ -209,6 +240,49 @@ final class FillerService {
             out.add(sb.toString());
         }
         return out;
+    }
+
+    private static final Set<String> NOT_NAMES = Set.of("java", "md", "txt", "csv", "pdf");
+    private static final Pattern DOTTED = Pattern.compile("[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)+");
+    private static final Pattern BIG_NUMBER = Pattern.compile("\\d[\\d,]*\\d");
+
+    /**
+     * 필러가 쓰지 않을 함정 기능의 이름들: 결함 위치(flaws.where)와 새로 만들 메서드(api 의 "추가:")에 나온 클래스·메서드 이름.
+     * 필러는 결함을 모르는 단계이므로 이유나 답은 주지 않고 이름만 준다
+     */
+    static List<String> forbiddenNames(BlueprintDto bp) {
+        Set<String> out = new LinkedHashSet<>();
+        List<String> sources = new ArrayList<>();
+        if (bp.flaws() != null) bp.flaws().stream().filter(Objects::nonNull).forEach(x -> sources.add(x.where()));
+        if (bp.api() != null) bp.api().stream().filter(a -> a != null && a.startsWith("추가")).forEach(sources::add);
+        for (String s : sources) {
+            if (s == null) continue;
+            Matcher m = DOTTED.matcher(s);
+            while (m.find()) for (String seg : m.group().split("\\.")) if (seg.length() >= 3 && !NOT_NAMES.contains(seg.toLowerCase(Locale.ROOT))) out.add(seg);
+        }
+        return new ArrayList<>(out);
+    }
+
+    /** 필러가 쓰지 않을 상수 값들: 결함 근거 사실(flaws.evidence)에 나온 두 자리 이상 숫자(금액, 등급 기준 등). 사실 문장은 응시자 자료에 이미 있다 */
+    static List<String> forbiddenValues(BlueprintDto bp) {
+        Set<String> out = new LinkedHashSet<>();
+        if (bp.flaws() != null) {
+            for (var x : bp.flaws()) {
+                if (x == null || x.evidence() == null) continue;
+                Matcher m = BIG_NUMBER.matcher(x.evidence());
+                while (m.find()) out.add(m.group());
+            }
+        }
+        return new ArrayList<>(out);
+    }
+
+    private static void appendForbidden(StringBuilder sb, BlueprintDto bp) {
+        List<String> names = forbiddenNames(bp), values = forbiddenValues(bp);
+        if (names.isEmpty() && values.isEmpty()) return;
+        sb.append("\n[이 파일에 쓰지 않을 것] 이 서비스의 다른 파일이 맡는 기능이다. 아래 이름의 클래스·메서드·필드를 만들거나 부르지 않고, ")
+                .append("이 기능의 계산(금액 나누기·배분·반올림·절사, 등급·기간·한도 판정)과 기준 상수를 이 파일에 쓰지 않는다.\n");
+        if (!names.isEmpty()) sb.append("- 이름: ").append(String.join(", ", names)).append('\n');
+        if (!values.isEmpty()) sb.append("- 코드에 상수나 리터럴로 쓰지 않을 값: ").append(String.join(", ", values)).append('\n');
     }
 
     /** 파일별 결과를 하나로 합친다 */
@@ -384,6 +458,15 @@ final class FillerService {
         return out;
     }
 
+    /** 설계도에 있는데 만들어지지 않은(빈 응답으로 버려진) 관련 적은 파일. 다시 쓸 때 걸린 문서와 함께 꼭 다시 부른다 */
+    static Set<String> missingPaths(FillerDto filler, BlueprintDto bp) {
+        Set<String> have = new LinkedHashSet<>();
+        nz(filler == null ? null : filler.files()).forEach(x -> have.add(x.path()));
+        Set<String> out = new LinkedHashSet<>();
+        nz(bp.fillers()).forEach(f -> { if (!have.contains(f.path())) out.add(f.path()); });
+        return out;
+    }
+
     /** 다시 쓴 파일(fresh)로 바꾸고 나머지는 이전(before) 것을 그대로 둔다. 순서는 설계도 순서 */
     static FillerDto replaced(FillerDto before, FillerDto fresh, BlueprintDto bp) {
         Map<String, DevDraftDto.FileDraft> byPath = new LinkedHashMap<>();
@@ -391,6 +474,40 @@ final class FillerService {
         nz(fresh == null ? null : fresh.files()).forEach(x -> byPath.put(x.path(), x));
         List<DevDraftDto.FileDraft> out = new ArrayList<>();
         bp.fillers().forEach(f -> { if (byPath.containsKey(f.path())) out.add(byPath.get(f.path())); });
+        return new FillerDto(out);
+    }
+
+    /** 이미 덧붙여 길어진 문서(existing 이 기본 요청 asked 보다 큼)를 다시 쓸 때 요청에 넣는 "이 길이 유지" 문장. 그렇지 않으면 빈 글 */
+    static String keepLengthNote(int existing, int asked) {
+        if (existing <= asked) return "";
+        return "\n[이 파일은 지금 약 " + existing + "자다. 다시 쓰되 이 길이(" + existing + "자 이상)를 유지한다. 짧아지면 다시 쓴다]\n";
+    }
+
+    /** 파일 하나의 글자 수(PDF 는 표시 기호를 뺀 본문, 나머지는 글 전체) */
+    static int lengthOf(DevDraftDto.FileDraft f) {
+        if (f == null || f.content() == null) return 0;
+        return f.path().endsWith(".pdf") ? PdfMarkdownService.plain(f.content()).length() : f.content().length();
+    }
+
+    /** 필러 전체의 글자 수 */
+    static int totalLength(FillerDto f) {
+        return devFiles(f).stream().mapToInt(FillerService::lengthOf).sum();
+    }
+
+    /**
+     * 덧붙인 결과(after)를 파일마다 이전(before)보다 길 때만 받는다. 짧아졌거나 없는 파일은 이전 글을 그대로 둔다
+     * (덧붙이려다 합계가 줄던 일: 모델이 늘리라고 한 글을 오히려 짧게 내거나, 다듬기가 줄였다)
+     */
+    static FillerDto longerOnly(FillerDto before, FillerDto after, BlueprintDto bp) {
+        Map<String, DevDraftDto.FileDraft> old = new LinkedHashMap<>();
+        devFiles(before).forEach(x -> old.put(x.path(), x));
+        Map<String, DevDraftDto.FileDraft> kept = new LinkedHashMap<>(old);
+        for (var x : devFiles(after)) {
+            DevDraftDto.FileDraft prev = old.get(x.path());
+            if (prev == null || lengthOf(x) > lengthOf(prev)) kept.put(x.path(), x);
+        }
+        List<DevDraftDto.FileDraft> out = new ArrayList<>();
+        bp.fillers().forEach(f -> { if (kept.containsKey(f.path())) out.add(kept.get(f.path())); });
         return new FillerDto(out);
     }
 

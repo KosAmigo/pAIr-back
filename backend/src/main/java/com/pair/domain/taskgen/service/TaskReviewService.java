@@ -106,7 +106,7 @@ final class TaskReviewService {
         List<Violation> kept = nz(r.violations()).stream().filter(v -> v != null && v.item() != null && (isQ(v) || check.ids.contains(v.item().strip().toUpperCase())))
                 .filter(v -> !(check == Check.LEAK && biz && recordedDefinition(v)))
                 .filter(v -> !(check == Check.LEAK && biz && onChoice(v)))
-                .filter(v -> !(biz && selfDenied(v))).toList();
+                .filter(v -> !selfDenied(v)).toList();
         return new Findings(check, kept, nz(r.violations()).size() - kept.size());
     }
 
@@ -129,7 +129,7 @@ final class TaskReviewService {
         return loc.contains("보기") || loc.startsWith("choice");
     }
 
-    /** 검수 모델이 이유 칸에 위반이 아니라고 스스로 적은 항목 */
+    /** 검수 모델이 이유 칸에 위반이 아니라고 스스로 적은 항목(개발, 비개발 모두 거른다) */
     static boolean selfDenied(Violation v) {
         return v.fix() != null && NOT_VIOLATION.matcher(v.fix()).find();
     }
@@ -187,8 +187,35 @@ final class TaskReviewService {
         samples.forEach(c -> sb.append("- ").append(c.name()).append(" | ").append(c.situation()).append(" → ").append(c.expected()).append('\n'));
         sb.append("[숨은 사례]\n");
         bp.cases().forEach(c -> sb.append("- ").append(c.name()).append(" | ").append(c.situation()).append(" → ").append(c.expected()).append(" | 근거: ").append(c.basis()).append('\n'));
-        return run(Check.BLUEPRINT, Stage.REVIEW, sb.toString()).violations().stream().filter(Violation::mustFix)
-                .map(v -> v.item() + " [" + v.location() + "] " + v.quote() + " → " + v.fix()).toList();
+        EarlySplit split = earlySplit(run(Check.BLUEPRINT, Stage.REVIEW, sb.toString()).violations());
+        earlyWarnings.addAll(split.warnings());
+        return split.problems();
+    }
+
+    /** 조기 점검 결과를 고칠 문제와 경고로 나눈 것 */
+    record EarlySplit(List<String> problems, List<String> warnings) {}
+
+    /**
+     * 설계도 조기 점검의 M2(근거 문장이 정답 규칙과 오답을 가르는가)는 설계도의 어림 기대 값으로 보는 판정이라 실제 출력과 어긋난다(실제 출력으로 하는 근거 점검이 마지막).
+     * 그래서 고칠 문제로 돌려주지 않고 경고로만 남긴다. M5(답 노출)와 M4(판단 지점이 못 박힘)는 그대로 고칠 문제
+     */
+    static EarlySplit earlySplit(List<Violation> violations) {
+        List<String> problems = new java.util.ArrayList<>();
+        List<String> warnings = new java.util.ArrayList<>();
+        for (Violation v : violations) {
+            if (!v.mustFix()) continue;
+            String text = v.item() + " [" + v.location() + "] " + v.quote() + " → " + v.fix();
+            if (v.item() != null && v.item().strip().equalsIgnoreCase("M2")) warnings.add(text);
+            else problems.add(text);
+        }
+        return new EarlySplit(problems, warnings);
+    }
+
+    private final List<String> earlyWarnings = new java.util.ArrayList<>();
+
+    /** 이 점검이 경고로만 낮춘 M2 지적들 */
+    List<String> earlyWarnings() {
+        return List.copyOf(earlyWarnings);
     }
 
     /** ALT 점검: 검수자가 다른 풀이를 쓴다(실행은 호출하는 쪽이 한다) */
@@ -396,7 +423,7 @@ final class TaskReviewService {
     }
 
     /** 일관성 경고용: 출제자가 일부러 넣은 것(모순으로 보지 않게 알린다) */
-    private static String intended(BlueprintDto bp) {
+    static String intended(BlueprintDto bp) {
         StringBuilder sb = new StringBuilder("[의도한 결함(모순으로 보지 않음)]\n").append(flawsDetailed(bp)).append("[판단 지점(의도한 모호함)]\n");
         for (var j : bp.judgments()) sb.append("- ").append(j.question()).append('\n');
         return sb.toString();

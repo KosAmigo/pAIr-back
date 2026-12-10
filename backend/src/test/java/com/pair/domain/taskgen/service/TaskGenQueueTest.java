@@ -361,7 +361,7 @@ class TaskGenQueueTest extends ExamIntegrationTest {
     }
 
     @Test
-    @DisplayName("취소: 대기 작업만 CANCELED, 실행 중이면 409, 없으면 404")
+    @DisplayName("취소: 대기·실행 중 작업은 CANCELED(이미 취소됐으면 그대로), 성공으로 끝난 작업은 409, 없으면 404. 취소된 작업은 끝나도 DONE 이 되지 않는다")
     @SuppressWarnings("ResultOfMethodCallIgnored") // 풀어 줄 때까지만 기다리고 시간 초과 결과는 쓰지 않는다
     void cancel() throws Exception {
         CountDownLatch gate = new CountDownLatch(1);
@@ -376,20 +376,49 @@ class TaskGenQueueTest extends ExamIntegrationTest {
         s.tick();
 
         assertThat(s.cancel(waiting).status()).isEqualTo(State.CANCELED);
-        assertThatThrownBy(() -> s.cancel(waiting)).isInstanceOf(ConflictException.class);
-        assertThatThrownBy(() -> s.cancel(running)).isInstanceOf(ConflictException.class);
+        assertThat(s.cancel(waiting).status()).isEqualTo(State.CANCELED); // 이미 취소됨: 바뀌는 것 없이 같은 응답
         assertThatThrownBy(() -> s.cancel("none")).isInstanceOf(TaskGenJobNotFoundException.class);
 
-        s.tick();
-        assertThat(s.status(waiting).status()).isEqualTo(State.CANCELED);
+        assertThat(s.cancel(running).status()).isEqualTo(State.CANCELED); // 실행 중 취소
         gate.countDown();
-        await(() -> s.status(running).status() == State.DONE);
+        s.tick();
+        Thread.sleep(300);
+        assertThat(s.status(running).status()).isEqualTo(State.CANCELED);
+        assertThat(s.status(running).taskCode()).isNull();
+        assertThat(s.status(waiting).status()).isEqualTo(State.CANCELED);
+
+        // 끝난 작업(DONE)은 취소할 수 없다
+        String doneId = s.start(form("done"), 1L);
+        s.tick();
+        await(() -> s.status(doneId).status() == State.DONE);
+        assertThatThrownBy(() -> s.cancel(doneId)).isInstanceOf(ConflictException.class);
 
         // 다시 시도: 취소된 작업은 대기로 돌아가고, 끝난 작업(DONE)이나 없는 작업은 거절
         assertThat(s.retry(waiting).status()).isEqualTo(State.QUEUED);
         assertThatThrownBy(() -> s.retry(waiting)).isInstanceOf(ConflictException.class);
-        assertThatThrownBy(() -> s.retry(running)).isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> s.retry(doneId)).isInstanceOf(ConflictException.class);
         assertThatThrownBy(() -> s.retry("none")).isInstanceOf(TaskGenJobNotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("취소: 단계 호출 직전에 취소를 보면 AI 를 부르지 않고 JobCanceledException, 배치 창구의 취소 답도 같다")
+    void canceledJobStopsBeforeNextCall() {
+        String jobId = UUID.randomUUID().toString();
+        var ai = new TaskPipelineServiceTest.StageAi().add(ReviewResultDto.class, new ReviewResultDto(List.of()));
+        java.util.concurrent.atomic.AtomicBoolean canceled = new java.util.concurrent.atomic.AtomicBoolean();
+        JobCallService rec = new JobCallService(jobId, callRepo, json);
+        rec.canceledWhen(canceled::get);
+        rec.bind();
+        try {
+            var calls = new StageCallService(ai, PROPS, true);
+            calls.call(Stage.REVIEW, "s", "u", ReviewResultDto.class);
+            canceled.set(true);
+            assertThatThrownBy(() -> calls.call(Stage.REVIEW, "s", "다른 입력", ReviewResultDto.class))
+                    .isInstanceOf(com.pair.domain.taskgen.exception.JobCanceledException.class);
+        } finally {
+            JobCallService.unbind();
+        }
+        assertThat(ai.models).hasSize(1);
     }
 
     @Test

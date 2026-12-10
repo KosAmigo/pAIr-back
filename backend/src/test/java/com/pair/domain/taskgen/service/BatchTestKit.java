@@ -71,6 +71,7 @@ final class BatchTestKit {
         final Map<String, Created> byId = new ConcurrentHashMap<>();
         volatile Function<String, Answer> answerFor = id -> new Answer(true, EMPTY_REVIEW, 1000, 2000, 0, "stop", null);
         volatile boolean failCreate;
+        volatile boolean failCancel;
         private final AtomicInteger seq = new AtomicInteger();
 
         FakeBatch() {
@@ -106,6 +107,7 @@ final class BatchTestKit {
 
         @Override
         public void cancel(String vendor, String id) {
+            if (failCancel) throw new com.pair.infra.ai.AiUnavailableException("취소 요청 실패");
             cancelled.add(id);
         }
 

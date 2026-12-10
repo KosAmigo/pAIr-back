@@ -41,6 +41,8 @@ final class GateEvalSupport {
         ANSWER_KEY("ANSWER_KEY", TaskReviewService.Check.ANSWER_KEY, Stage.REVIEW, false, true),
         BACKING("BACKING", TaskReviewService.Check.BACKING, Stage.REVIEW, true, false),
         CONSISTENCY("CONSISTENCY", TaskReviewService.Check.CONSISTENCY, Stage.REVIEW, true, true),
+        /** 일관성 에이전트(도구를 쓰는 검수). 모델 호출 방식이 달라 runGates 가 아니라 일관성 평가가 따로 돌린다. 지적의 인용은 "두 곳 ↔ 두 곳" 한 칸 */
+        CONSISTENCY_AGENT("CONSISTENCY", null, null, true, true),
         /** 정답 키의 결정적 검사(단답형 검산, 다른 모델 풀이). 모델이 계산하지 않는 쪽. 과제 단위로 건다(인용 없음) */
         KEY_DET("ANSWER_KEY", null, null, false, true);
 
@@ -224,6 +226,8 @@ final class GateEvalSupport {
         TaskGenRequest form = new TaskGenRequest(t.track(), "", "", "SELF", t.minutes());
         for (EvalGate g : EvalGate.values()) {
             if (g.check == null || !g.appliesTo(t.track())) continue;
+            String only = System.getenv().getOrDefault("PAIR_EVAL_GATES", "");
+            if (!only.isBlank() && !java.util.List.of(only.split(",")).contains(g.name())) continue;
             String input = "DEV".equals(t.track()) ? TaskReviewService.devInput(g.check, form, t.bp(), t.dev()) : TaskReviewService.bizInput(g.check, form, t.bp(), t.biz());
             if (input == null) continue;
             out.put(g, reviewer.run(g.check, g.stage, input).stream().filter(Violation::mustFix).toList());
@@ -260,7 +264,10 @@ final class GateEvalSupport {
     }
 
     private static boolean matches(EvalGate g, Violation f, GoldItem item) {
-        return sameQuote(f.quote(), item.quote()) || (g == EvalGate.ANSWER_KEY && sameQuestion(f.location(), item.location()));
+        boolean quote = g == EvalGate.CONSISTENCY_AGENT
+                ? java.util.Arrays.stream(f.quote().split(ConsistencyAgentService.JOIN.strip())).anyMatch(part -> sameQuote(part, item.quote()))
+                : sameQuote(f.quote(), item.quote());
+        return quote || (g == EvalGate.ANSWER_KEY && sameQuestion(f.location(), item.location()));
     }
 
     private static Set<String> grams(String s) {

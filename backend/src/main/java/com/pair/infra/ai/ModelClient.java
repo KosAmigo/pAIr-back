@@ -135,7 +135,11 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
 
         public static final CacheHint OFF = new CacheHint(null, true);
 
+        /** 캐시 키 자리에 넣으면 OFF 로 읽히는 표시(키 글만 넘기는 길에서 Anthropic 캐시 표시를 끌 때) */
+        public static final String OFF_KEY = "@cache-off";
+
         public static CacheHint key(String key) {
+            if (OFF_KEY.equals(key)) return OFF;
             return has(key) ? new CacheHint(key, false) : null;
         }
     }
@@ -355,10 +359,11 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             Prompt prompt = new Prompt(messages(system, cachedPrefix, user), options.build());
             ChatResponse res = SpringAi.call("OpenAI " + model, () -> chat.call(prompt));
             String text = SpringAi.text(res);
-            if (text.isBlank()) {
-                String msg = "OpenAI 응답이 비어 있습니다 (finish=" + SpringAi.finishReason(res) + ", model=" + model + ", 한도=" + maxTokens + ", 추론 강도="
+            boolean cut = SpringAi.finishReason(res).contains("length") || SpringAi.finishReason(res).contains("incomplete");
+            if (cut || text.isBlank()) {
+                String msg = "OpenAI 응답이 " + (text.isBlank() ? "비어 있습니다" : "한도에서 끊겼습니다") + " (finish=" + SpringAi.finishReason(res) + ", model=" + model + ", 한도=" + maxTokens + ", 추론 강도="
                         + (has(effort) ? effort : "기본") + ", 토큰 " + usageText(res) + "). 출력 한도를 늘리거나 추론 강도를 낮추세요.";
-                if (SpringAi.finishReason(res).contains("length")) {
+                if (cut) {
                     TokenUsage u = usageOf(res);
                     throw new OutputLimitException(msg, u.input(), u.output(), false);
                 }
@@ -625,9 +630,11 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             String finish = SpringAi.finishReason(res);
             if (finish.contains("refusal")) throw new AiUnavailableException("Claude 가 요청을 거절했습니다(refusal).");
             String text = SpringAi.text(res);
-            if (text.isBlank()) {
-                String msg = "Claude 응답이 비어 있습니다 (finish=" + finish + ", model=" + model + ", 한도=" + maxTokens + "). 출력 한도를 늘리세요.";
-                if (finish.contains("max_tokens") || finish.contains("length")) throw new OutputLimitException(msg, sum[0].input(), sum[0].output(), false);
+            boolean cut = finish.contains("max_tokens") || finish.contains("length");
+            if (cut || text.isBlank()) {
+                // 글이 일부 있어도 한도에서 끊긴 글은 JSON 이 닫히지 않아 같은 호출을 다시 불러도 같다. 낮은 추론 강도 재시도로 넘긴다
+                String msg = "Claude 응답이 " + (text.isBlank() ? "비어 있습니다" : "한도에서 끊겼습니다") + " (finish=" + finish + ", model=" + model + ", 한도=" + maxTokens + "). 출력 한도를 늘리세요.";
+                if (cut) throw new OutputLimitException(msg, sum[0].input(), sum[0].output(), false);
                 throw new AiUnavailableException(msg);
             }
             T value;

@@ -39,6 +39,7 @@ public final class JobCallService {
     private final Instant deadlineAt;
     private volatile String directForRest;
     private volatile java.util.function.BooleanSupplier ownership;
+    private volatile java.util.function.BooleanSupplier canceled;
 
     public JobCallService(String jobId, TaskGenCallRepository repo, ObjectMapper json) {
         this(jobId, repo, json, null, null);
@@ -60,6 +61,25 @@ public final class JobCallService {
     /** 이 작업이 아직 이 워커의 것인지 보는 확인(과제를 저장하기 직전에 부른다). 정하지 않으면 항상 내 것 */
     public void ownedBy(java.util.function.BooleanSupplier stillMine) {
         this.ownership = stillMine;
+    }
+
+    /** 이 작업이 취소됐는지 보는 확인(모델 호출 직전에 부른다). 정하지 않으면 취소되지 않은 것으로 본다 */
+    public void canceledWhen(java.util.function.BooleanSupplier canceled) {
+        this.canceled = canceled;
+    }
+
+    /** 취소된 작업이면 JobCanceledException. 확인 자체가 실패하면 계속 진행한다 */
+    void throwIfCanceled() {
+        var check = canceled;
+        if (check == null) return;
+        boolean gone;
+        try {
+            gone = check.getAsBoolean();
+        } catch (RuntimeException e) {
+            log.warn("취소 여부를 확인하지 못했습니다(계속 진행): {}", e.getMessage());
+            return;
+        }
+        if (gone) throw new com.pair.domain.taskgen.exception.JobCanceledException(jobId);
     }
 
     /** 지금 저장해도 되는가: 아직 내 작업(같은 워커, RUNNING)이고 다른 워커가 과제를 저장하지 않았다 */

@@ -48,6 +48,29 @@ class EditProposalServiceTest {
     }
 
     @Test
+    void parse_acceptsNestedCodeFenceInReplace() {
+        String reply = "```edit path=기획안.md\n<<<<<<< SEARCH\n## 리스크\n=======\n## 리스크\n\n```\n코드\n```\n>>>>>>> REPLACE\n```\n끝";
+        var ps = EditProposalService.parse(reply);
+        assertEquals(1, ps.size());
+        assertTrue(ps.getFirst().hunks().getFirst().replace().contains("```\n코드\n```"));
+    }
+
+    @Test
+    void parse_acceptsMissingClosingFence_butNotUnclosedBrokenBlock() {
+        var ps = EditProposalService.parse("```edit path=a.md\n<<<<<<< SEARCH\nx\n=======\ny\n>>>>>>> REPLACE\n");
+        assertEquals(1, ps.size());
+        assertEquals("a.md", ps.getFirst().path());
+        assertTrue(EditProposalService.parse("```edit path=a.md\n<<<<<<< SEARCH\nx\n=====").isEmpty());
+    }
+
+    @Test
+    void parse_acceptsSpaceInPath() {
+        var ps = EditProposalService.parse("```edit path=의사결정 메모.md\n<<<<<<< SEARCH\n| a |\n=======\n| b |\n>>>>>>> REPLACE\n```");
+        assertEquals(1, ps.size());
+        assertEquals("의사결정 메모.md", ps.getFirst().path());
+    }
+
+    @Test
     void apply_replacesExactAndKeepsCrlf() {
         var p = EditProposalService.parse(REPLY).getFirst();
         String file = "class A {\r\n    for (Item i : items) {\r\n        lock(i);\r\n    }\r\n}\r\n";

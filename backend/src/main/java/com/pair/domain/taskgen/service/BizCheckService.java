@@ -1000,10 +1000,11 @@ public final class BizCheckService {
         List<String> bad = new ArrayList<>(), style = new ArrayList<>();
         for (var d : docs == null ? List.<BizDraftDto.DocDraft>of() : docs) {
             if (d.pages() == null) continue;
-            String problem = layoutProblem(d.pages());
-            if (problem == null) problem = kindProblem(kindOf.apply(d.path()), d.pages());
+            List<String> pages = BizRecordTableService.strippedPages(d.pages()); // 코드가 붙인 기록 표는 모양, 분량, 표 줄 수에 세지 않는다
+            String problem = layoutProblem(pages);
+            if (problem == null) problem = kindProblem(kindOf.apply(d.path()), pages);
             if (problem != null) bad.add(titleOf(d.path()) + ": " + problem);
-            String start = startProblem(openings(d.pages()));
+            String start = startProblem(openings(pages));
             if (start != null) style.add(titleOf(d.path()) + ": " + start);
         }
         if (bad.isEmpty() && style.isEmpty()) return new GenCheckResultDto(SHAPE, true, "문단이 짧고 반복되는 줄이 없고 종류별 구성·분량이 맞습니다.");

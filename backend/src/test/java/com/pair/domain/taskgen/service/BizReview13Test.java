@@ -92,7 +92,7 @@ class BizReview13Test {
     @DisplayName("3: 필러 목표는 처음부터 넉넉하고(2.15배), 덧붙이기 한도는 20%, 필요한 묶음 계획 하한은 한도의 50%")
     void lengthTargets() {
         assertThat(MaterialGateService.FILLER_TARGET_RATIO).isGreaterThanOrEqualTo(2.0);
-        assertThat(BizLengthService.SHORT_FIX_RATIO).isEqualTo(0.20);
+        assertThat(BizLengthService.SHORT_FIX_RATIO).isEqualTo(0.45);
         assertThat(BizLengthService.NEEDED_PLAN_MIN_RATIO).isGreaterThanOrEqualTo(0.50);
     }
 

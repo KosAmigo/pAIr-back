@@ -1,5 +1,6 @@
 package com.pair.domain.taskgen.service;
 
+import com.pair.domain.taskgen.dto.DevOutputBlueprintDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.service.TaskPipelineService.Stage;
 import java.util.ArrayList;
@@ -44,6 +45,28 @@ final class StageRouteService {
         }
         return new Plan(stages, by, failed);
     }
+
+    /**
+     * 설계도 부분 수정이 글 칸(사실, 판단, 사례 근거 문장)만 바꿨는가. 결함(flaws), 명령 목록, api, 필요한 파일, 사례의 기대 결과 같은 나머지 칸이 하나라도 달라졌으면 false.
+     * 글 칸만 바뀌었으면 시작 코드와 정답은 그대로 맞으므로 작성과 사례만 다시 돌면 된다
+     */
+    static boolean textCellsOnly(DevOutputBlueprintDto before, DevOutputBlueprintDto after) {
+        if (before == null || after == null) return false;
+        List<DevOutputBlueprintDto.CasePlan> bc = before.cases() == null ? List.of() : before.cases();
+        List<DevOutputBlueprintDto.CasePlan> ac = after.cases() == null ? List.of() : after.cases();
+        if (bc.size() != ac.size()) return false;
+        List<DevOutputBlueprintDto.CasePlan> cases = new ArrayList<>();
+        for (int i = 0; i < ac.size(); i++) {
+            DevOutputBlueprintDto.CasePlan a = ac.get(i), b = bc.get(i);
+            cases.add(new DevOutputBlueprintDto.CasePlan(a.name(), a.situation(), a.expected(), b.basis(), a.targetsFlaw()));
+        }
+        DevOutputBlueprintDto same = new DevOutputBlueprintDto(after.title(), after.summary(), after.code(), after.category(), after.competencies(), after.scenario(), after.api(),
+                before.facts(), after.flaws(), before.judgments(), after.trapKeywords(), after.commandList(), cases, after.neededFiles(), after.fillers(), after.artifacts());
+        return same.equals(before);
+    }
+
+    /** 글 칸만 바뀐 설계도 부분 수정 뒤에 다시 돌 단계: 작성과 사례. 필러는 다시 만들지 않고 검사만 다시 본다 */
+    static final Set<Stage> TEXT_CELL_STAGES = java.util.Collections.unmodifiableSet(EnumSet.of(Stage.WRITING, Stage.CASES));
 
     /** 출력 한도 끊김으로 stage 에서 멈춘 뒤 이어 만들기: stage 와 그 뒤 단계를 모두 다시 돈다(앞 단계 결과는 그대로, 고칠 안내 없음) */
     static Plan from(Stage stage, Set<Stage> all) {
@@ -144,8 +167,46 @@ final class StageRouteService {
         return out;
     }
 
+    private static final java.util.regex.Pattern CASE_PREFIX = java.util.regex.Pattern.compile("^[A-Za-z0-9_]+:\\s+");
+
+    /**
+     * 실패한 검사가 글에 없다고 지목한 문장들. 상세가 "설명: 문장 / 문장" 꼴이면 문장들(사례 이름 접두어 제외), 관문 상세("항목 [위치] 인용 → 방향")면 인용한 글.
+     * 10자 안 되는 짧은 말은 버린다
+     */
+    static List<String> pointedSentences(List<GenCheckResultDto> failed) {
+        List<String> out = new ArrayList<>();
+        for (GenCheckResultDto c : failed) {
+            String d = c.detail() == null ? "" : c.detail();
+            List<String> quoted = rawQuotes(d);
+            if (!quoted.isEmpty()) {
+                out.addAll(quoted);
+                continue;
+            }
+            int colon = d.indexOf(": ");
+            for (String seg : (colon < 0 ? d : d.substring(colon + 2)).split(" / ")) {
+                String s = CASE_PREFIX.matcher(seg.strip()).replaceFirst("");
+                if (GenTextService.norm(s).length() >= MIN_QUOTE && !out.contains(s)) out.add(s);
+            }
+        }
+        return out;
+    }
+
+    /** sentences 중 text 에 정규화(글자와 숫자만 비교)하면 들어 있는 문장들 */
+    static List<String> presentIn(String text, List<String> sentences) {
+        String t = GenTextService.norm(text);
+        return sentences.stream().filter(s -> GenTextService.norm(s).length() >= MIN_QUOTE && t.contains(GenTextService.norm(s))).toList();
+    }
+
     /** 설계도가 응시자 글에 그대로 넣게 하는 문장들(정규화): 사실, 판단 근거·선택지 문장, 예, 사례 근거, 결함 근거 */
     static List<String> blueprintSentences(com.pair.domain.taskgen.dto.BlueprintDto bp) {
+        return blueprintSentences(bp, true);
+    }
+
+    /**
+     * withCaseBasis=false: 사례 근거 문장(cases.basis)은 뺀다. 사례 단계가 자료의 문장 중에서 고르는 것이라 근거를 잘못 골랐을 때는 사례만 다시 쓰면 되고,
+     * 설계도 문장으로 보면 설계도부터 다시 돌아 재시작 예산을 쓴다(15차 course-intake)
+     */
+    static List<String> blueprintSentences(com.pair.domain.taskgen.dto.BlueprintDto bp, boolean withCaseBasis) {
         List<String> raw = new ArrayList<>();
         if (bp == null) return raw;
         bp.facts().forEach(f -> raw.add(f.text()));
@@ -161,7 +222,7 @@ final class StageRouteService {
         });
         if (bp.exampleSetups() != null) bp.exampleSetups().forEach(s -> raw.add(s.text()));
         raw.add(bp.exampleNote());
-        bp.cases().forEach(c -> raw.add(c.basis()));
+        if (withCaseBasis) bp.cases().forEach(c -> raw.add(c.basis()));
         bp.flaws().forEach(f -> raw.add(f.evidence()));
         return raw.stream().map(GenTextService::norm).filter(s -> s.length() >= MIN_QUOTE).distinct().toList();
     }
@@ -188,7 +249,7 @@ final class StageRouteService {
         if (c.ok() || c.name().equals(TaskPipelineService.BLUEPRINT_CHECK) || c.name().equals(TaskPipelineService.BLUEPRINT_SENTENCE_CHECK)) return c;
         String hint = null;
         if (isGate(c)) {
-            List<String> sentences = blueprintSentences(bp);
+            List<String> sentences = blueprintSentences(bp, false);
             for (String q : quotes(c.detail())) {
                 // 인용이 설계도 문장 안에 있거나, 설계도 문장이 인용의 대부분(80% 이상)이면 설계도 문장 탓. 작성자가 길게 덧붙인 말은 작성 탓
                 if (sentences.stream().anyMatch(s -> s.contains(q) || (q.contains(s) && s.length() * 100 >= q.length() * 80))) {

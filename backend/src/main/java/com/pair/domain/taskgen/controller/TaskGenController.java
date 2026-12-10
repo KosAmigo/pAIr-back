@@ -152,12 +152,20 @@ public class TaskGenController {
         return java.util.Map.of("seen", jobs.markAllSeen());
     }
 
-    /** 대기(QUEUED) 작업만 취소. 시작했거나 끝났으면 409 */
-    @Operation(summary = "대기 중인 작업 취소")
+    /** 대기·실행 중 작업 취소(배치 결과를 기다리는 중이어도 됨). 이미 취소됐으면 그대로 200, 성공·실패로 끝났으면 409 */
+    @Operation(summary = "대기, 실행 중인 작업 취소")
     @PostMapping("/task-gen/{jobId}/cancel")
     public TaskGenJobService.JobStatus cancel(CurrentUser user, @PathVariable String jobId) {
         user.requireAdmin();
         return jobs.cancel(jobId);
+    }
+
+    /** 자동 생성 묶음에서 아직 안 끝난 작업을 모두 취소: {canceled: 취소한 개수} */
+    @Operation(summary = "자동 생성 묶음 전체 취소")
+    @PostMapping("/task-gen/batches/{batchId}/cancel")
+    public java.util.Map<String, Integer> cancelBatch(CurrentUser user, @PathVariable String batchId) {
+        user.requireAdmin();
+        return java.util.Map.of("canceled", jobs.cancelBatch(batchId));
     }
 
     /** 실패·취소된 작업을 다시 대기시켜 저장된 호출을 재사용하며 이어 간다. 다른 상태면 409 */
