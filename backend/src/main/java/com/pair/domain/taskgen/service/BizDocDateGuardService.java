@@ -58,12 +58,21 @@ final class BizDocDateGuardService {
     static List<String> alignedPages(String kind, List<String> pages) {
         String head = headDate(pages);
         if (head == null) return pages;
-        List<String> out = DocKindService.redate(kind, pages);
-        String narrated = DocDateFixService.latestNarrated(out);
-        String now = headDate(out);
-        if (narrated != null && now != null && narrated.compareTo(now) > 0) out = DocKindService.withHeadDate(kind, out, narrated);
+        List<String> out = pages;
+        // 작성일을 올리면 기한이 밀려 새 문제가 생길 수 있어 문제가 없어질 때까지 최대 3번 돈다(20차 local-side-dish)
+        for (int i = 0; i < MAX_ALIGN_ROUNDS; i++) {
+            List<String> next = DocKindService.redate(kind, out);
+            String narrated = DocDateFixService.latestNarrated(next);
+            String now = headDate(next);
+            if (narrated != null && now != null && narrated.compareTo(now) > 0) next = DocKindService.withHeadDate(kind, next, narrated);
+            boolean same = next.equals(out);
+            out = next;
+            if (same || problems(out, null).isEmpty()) break;
+        }
         return out;
     }
+
+    private static final int MAX_ALIGN_ROUNDS = 3;
 
     /** 문서 하나의 날짜 문제들(없으면 빈 목록). 문제마다 걸린 줄 원문을 덧붙인다(어느 줄을 고칠지 알려 준다) */
     static List<String> problems(List<String> pages, LocalDate[] window) {
@@ -84,19 +93,34 @@ final class BizDocDateGuardService {
 
     private static final int LINE_NOTE_CHARS = 60;
 
-    /** iso 날짜가 든 본문 줄(deadline 이면 기한 줄만) 원문 앞부분: ` [걸린 줄: "…"]`. 못 찾으면 빈 글 */
+    /**
+     * 문제를 일으킨 문장 앞부분: ` [걸린 줄: "…"]`. 서술 문제(deadline 이 false)는 한 일로 센 문장 자체, 기한 문제는 날짜가 든 기한 문장이다.
+     * 날짜가 처음 나온 줄이 아니라 실제 문장을 보여 줘야 모델이 고칠 곳을 찾는다. 못 찾으면 빈 글
+     */
     static String lineNote(List<String> pages, String iso, boolean deadline) {
+        if (!deadline) {
+            for (var h : DocDateFixService.narratedHits(pages)) if (h.iso().equals(iso)) return note(h.text());
+            return "";
+        }
         for (String page : nz(pages)) {
             for (String line : (page == null ? "" : page).split("\\R")) {
                 String t = line.strip();
                 if (t.isEmpty() || t.startsWith("|") && t.matches("\\|[\\s:|-]+\\|?")) continue;
-                if (!DocDateFixService.dates(t).contains(iso)) continue;
-                if (deadline && !DocDateFixService.isDeadlineText(t) && !t.startsWith("|")) continue;
-                String shown = t.length() > LINE_NOTE_CHARS ? t.substring(0, LINE_NOTE_CHARS) + "…" : t;
-                return " [걸린 줄: \"" + shown + "\"]";
+                if (t.startsWith("|")) {
+                    if (DocDateFixService.dates(t).contains(iso)) return note(t);
+                    continue;
+                }
+                for (String sentence : t.split("(?<=[.!?])\\s+")) {
+                    if (DocDateFixService.dates(sentence).contains(iso) && DocDateFixService.isDeadlineText(sentence)) return note(sentence.strip());
+                }
             }
         }
         return "";
+    }
+
+    private static String note(String text) {
+        String shown = text.length() > LINE_NOTE_CHARS ? text.substring(0, LINE_NOTE_CHARS) + "…" : text;
+        return " [걸린 줄: \"" + shown + "\"]";
     }
 
     /** 문서마다의 날짜 문제(필요한 문서만, 문제 있는 문서만). 경로 → 문제 목록 */
@@ -111,9 +135,12 @@ final class BizDocDateGuardService {
         return out;
     }
 
-    /** 이유 종류만 남긴 서명(날짜가 달라져도 같은 이유로 본다): 서술한 일, 앞선 기한, 시나리오 기간 */
+    /**
+     * 이유 종류만 남긴 서명(날짜가 달라져도 같은 이유로 본다). 서술한 일과 앞선 기한은 같은 뿌리(작성일과 본문 날짜가 어긋남)라
+     * 고치는 사이 이름만 바뀌어도 같은 실패로 센다(20차 local-side-dish "기한"에서 "서술"). 나머지는 시나리오 기간
+     */
     private static String reasonKind(String problem) {
-        return problem.contains("한 일로 서술함") ? "서술" : problem.contains("앞선 기한") ? "기한" : "기간";
+        return problem.contains("한 일로 서술함") || problem.contains("앞선 기한") ? "날짜" : "기간";
     }
 
     /** 필요한 문서만 본다. 문제가 있으면 실패(작성 다시): 사람이 고칠 수 없다. 반복 없이 한 번 본다 */
