@@ -16,6 +16,11 @@ public record ReviewResultDto(List<Violation> violations) {
             this(item, quote, location, fix, null);
         }
 
+        /** S1(맞춤법)은 일관성 지적이 아니다. 저장은 하되 일관성 결과와 평가 집계에서는 뺀다 */
+        public boolean isSpelling() {
+            return item != null && item.strip().toUpperCase().startsWith("S");
+        }
+
         /** Q(품질)는 경고만, 그 밖(M·C·실행검사)은 꼭 고친다 */
         public boolean mustFix() {
             return item == null || !item.strip().toUpperCase().startsWith("Q");

@@ -566,7 +566,12 @@ public abstract class TaskGeneratorService<D> {
                 warnLog.put("consistencyError", String.valueOf(e.getMessage()));
             }
         }
-        if (TaskReviewProperties.CLASSIC.equals(mode)) return classic;
+        List<Violation> spelling = classic.stream().filter(Violation::isSpelling).toList();
+        if (!spelling.isEmpty()) {
+            warnLog.put("spelling", spelling.stream().map(v -> v.location() + ": " + clip(v.quote())).toList());
+            classic = classic.stream().filter(v -> !v.isSpelling()).toList();
+        }
+        if (TaskReviewProperties.CLASSIC.equals(mode)) return withSpelling(classic, spelling);
         ConsistencyAgentService.Result r = consistencyAgent.run(devTrack(), bp, material);
         StageUsageDto usage = new StageUsageDto("REVIEW:CONSISTENCY_AGENT", r.model(), r.effort(), r.inputTokens(), r.outputTokens(), r.millis() / 1000);
         recordUsage(usage);
@@ -585,9 +590,17 @@ public abstract class TaskGeneratorService<D> {
         log.put("outputTokens", r.outputTokens());
         log.put("runId", r.runId());
         warnLog.put("consistencyAgent", log);
-        if (TaskReviewProperties.SHADOW.equals(mode)) return classic;
-        if (r.decided()) return r.violations();
-        return List.of(new Violation("Q0", "", "일관성 에이전트", "판정하지 못했습니다(" + clip(r.reason()) + ")"));
+        if (TaskReviewProperties.SHADOW.equals(mode)) return withSpelling(classic, spelling);
+        if (r.decided()) return withSpelling(r.violations(), spelling);
+        return withSpelling(List.of(new Violation("Q0", "", "일관성 에이전트", "판정하지 못했습니다(" + clip(r.reason()) + ")")), spelling);
+    }
+
+    /** 일관성 지적 뒤에 맞춤법 경고(S1)를 이어 붙인다. 경고로만 남고 일관성 지적 수에는 들어가지 않는다 */
+    private static List<Violation> withSpelling(List<Violation> consistency, List<Violation> spelling) {
+        if (spelling.isEmpty()) return consistency;
+        List<Violation> all = new ArrayList<>(consistency);
+        all.addAll(spelling);
+        return all;
     }
 
     /** 지금까지 쓴 비용($): 단계 호출 + 품질 게이트 호출 + 검사 안의 풀이 호출 */

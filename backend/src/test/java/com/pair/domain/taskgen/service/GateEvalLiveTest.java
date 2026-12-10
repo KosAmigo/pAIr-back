@@ -156,7 +156,7 @@ class GateEvalLiveTest {
             StageCallService calls = new StageCallService(ai, props, dev);
             TaskGenRequest form = new TaskGenRequest(l.track(), "", "", "SELF", l.minutes());
             String input = dev ? TaskReviewService.devInput(TaskReviewService.Check.CONSISTENCY, form, l.bp(), l.dev()) : TaskReviewService.bizInput(TaskReviewService.Check.CONSISTENCY, form, l.bp(), l.biz());
-            flags = TaskReviewService.withoutFlawEvidence(new TaskReviewService(calls).run(TaskReviewService.Check.CONSISTENCY, TaskPipelineService.Stage.REVIEW, input).violations(), l.bp()).stream().filter(Violation::mustFix).toList();
+            flags = TaskReviewService.withoutFlawEvidence(new TaskReviewService(calls).run(TaskReviewService.Check.CONSISTENCY, TaskPipelineService.Stage.REVIEW, input).violations(), l.bp()).stream().filter(Violation::mustFix).filter(v -> !v.isSpelling()).toList();
             in = calls.usage().stream().mapToLong(com.pair.domain.taskgen.dto.StageUsageDto::inputTokens).sum();
             out = calls.usage().stream().mapToLong(com.pair.domain.taskgen.dto.StageUsageDto::outputTokens).sum();
             usd = calls.cost();
