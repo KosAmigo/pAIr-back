@@ -91,4 +91,17 @@ class InviteMailServiceTest {
         assertThat(mail.text()).doesNotContain("입장 가능 시각");
         assertThat(html(mail)).doesNotContain("입장 가능 시각");
     }
+
+    @Test
+    @DisplayName("초대·변경 메일에는 일정 파일(PUBLISH), 취소 메일에는 CANCEL 일정 파일이 붙고 하루 전 알림에는 붙지 않는다")
+    void calendarAttachedByKind() {
+        ExamParticipant p = participant(true, true);
+
+        assertThat(service.invite(p, "tok").calendarMethod()).isEqualTo("PUBLISH");
+        assertThat(service.notice(p, SessionNoticeDto.Kind.CHANGED).calendarMethod()).isEqualTo("PUBLISH");
+        assertThat(service.notice(p, SessionNoticeDto.Kind.CANCELED).calendarMethod()).isEqualTo("CANCEL");
+        assertThat(service.reminder(p).calendar()).isNull();
+        String ics = new String(service.invite(p, "tok").calendar(), java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(ics).contains("DTSTART:20261210T010000Z", "SUMMARY:백엔드 실전").doesNotContain("tok");
+    }
 }

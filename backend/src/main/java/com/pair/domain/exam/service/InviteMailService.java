@@ -3,9 +3,11 @@ package com.pair.domain.exam.service;
 import com.pair.domain.exam.dto.InvitesCreatedDto;
 import com.pair.domain.exam.dto.SessionNoticeDto;
 import com.pair.global.security.InviteTokenService;
+import com.pair.infra.mail.IcsBuilder;
 import com.pair.infra.mail.MailClient;
 import com.pair.infra.mail.MailLayout;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -87,7 +89,7 @@ public class InviteMailService {
     /** @return 실패하면 오류 문구, 성공하면 null */
     private String trySend(Mail msg, Long participantId, String kind) {
         try {
-            mail.send(props.mailFrom(), msg.to(), msg.subject(), msg.text(), msg.html());
+            mail.send(props.mailFrom(), msg.to(), msg.subject(), msg.text(), msg.html(), msg.calendar(), msg.calendarMethod());
             return null;
         } catch (MailException e) {
             // 메일 주소는 개인정보라 로그에 남기지 않는다
@@ -96,8 +98,19 @@ public class InviteMailService {
         }
     }
 
-    /** 보낼 메일 한 통: 받는 주소, 제목, 글자 본문, HTML 본문 */
-    record Mail(String to, String subject, String text, String html) {
+    /** 보낼 메일 한 통: 받는 주소, 제목, 글자 본문, HTML 본문, (있으면) 일정 파일과 그 method */
+    record Mail(String to, String subject, String text, String html, byte[] calendar, String calendarMethod) {
+        Mail withCalendar(ExamSession s, boolean canceled) {
+            Instant now = Instant.now();
+            // 같은 회차의 일정 파일끼리는 sequence 가 큰 쪽이 최신이다. 시각(초)이면 다시 보내기·변경·취소 순서가 맞는다
+            var event = new IcsBuilder.Event("session-" + s.getId() + "@pair", s.getTitle(), calendarNote(s),
+                    s.getStartsAt(), s.getEndsAt(), (int) now.getEpochSecond(), canceled, (int) ENTRY_LEAD.toMinutes());
+            return new Mail(to, subject, text, html, IcsBuilder.build(event, now), IcsBuilder.method(event));
+        }
+    }
+
+    private static String calendarNote(ExamSession s) {
+        return "시험 시작 30분 전부터 초대 메일의 링크로 입장할 수 있습니다. (입장 가능 시각: " + entryOpensAt(s) + ")";
     }
 
     Mail invite(ExamParticipant p, String token) {
@@ -122,7 +135,7 @@ public class InviteMailService {
                 new MailLayout.Button("시험 입장하기", url),
                 List.of("입장 링크는 본인에게만 발급되었습니다. 다른 사람과 공유하지 마세요.",
                         "이 메일을 다시 받았다면 이전 메일의 링크는 더 이상 쓸 수 없습니다."));
-        return message(p, "[pAIr] " + s.getTitle() + " 시험 안내", text, html);
+        return message(p, "[pAIr] " + s.getTitle() + " 시험 안내", text, html).withCalendar(s, false);
     }
 
     /** 응시자가 입장해 환경을 세팅해야 하는 시각 (시작 시각 − 30분) */
@@ -188,7 +201,8 @@ public class InviteMailService {
                             withGuide(List.of("시험 내용이 바뀌었습니다."), s),
                             List.of(new MailLayout.Fact("바뀐 시험 시간", when),
                                     new MailLayout.Fact("입장 가능 시각 (시작 30분 전)", entryOpensAt(s))), null,
-                            List.of("입장은 처음 받은 초대 메일의 링크를 그대로 쓰면 됩니다.")));
+                            List.of("입장은 처음 받은 초대 메일의 링크를 그대로 쓰면 됩니다.")))
+                    .withCalendar(s, false);
             case CANCELED -> message(p, "[pAIr] " + s.getTitle() + " 시험 취소 안내", """
                     %s님, 안녕하세요.
 
@@ -197,7 +211,8 @@ public class InviteMailService {
                     """.formatted(p.getName(), s.getTitle(), WHEN.format(s.getStartsAt())),
                     MailLayout.html(s.getTitle() + " 시험이 취소되었습니다", p.getName() + "님, 안녕하세요.",
                             List.of(s.getTitle() + " 시험(" + WHEN.format(s.getStartsAt()) + " 시작 예정)이 취소되었습니다."),
-                            List.of(), null, List.of("초대 메일의 입장 링크는 더 이상 쓸 수 없습니다.")));
+                            List.of(), null, List.of("초대 메일의 입장 링크는 더 이상 쓸 수 없습니다.")))
+                    .withCalendar(s, true);
         };
     }
 
@@ -221,7 +236,7 @@ public class InviteMailService {
     }
 
     private Mail message(ExamParticipant p, String subject, String text, String html) {
-        return new Mail(p.getEmail(), subject, text, html);
+        return new Mail(p.getEmail(), subject, text, html, null, null);
     }
 
     String entryUrl(String token) {
