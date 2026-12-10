@@ -216,6 +216,19 @@ class TaskFixToolServiceTest {
     }
 
     @Test
+    @DisplayName("fix_shape: 표 줄이 많은 문서는 코드가 줄이고, 문서가 아닌 글이나 줄일 것이 없는 글은 알려 준다")
+    void fixShapeCutsRows() {
+        StringBuilder rows = new StringBuilder("## 1. 현황\n\n| 항목 | 값 |\n|---|---|\n");
+        for (int i = 0; i < 24; i++) rows.append("| 항목").append(i).append(" | 확인 |\n");
+        var s = service(task(List.of(report(rows.toString()), new TaskFixDocDto(TaskFixDocDto.DESCRIPTION, "", null, List.of("설명"))), Map.of(), List.of()), List.of(), NEVER);
+        assertThat(call(s, "fix_shape", "{\"file\":\"" + REPORT + "\"}")).startsWith("OK");
+        long after = s.task().docs().getFirst().pages().getFirst().lines().filter(l -> l.startsWith("|") && !l.contains("---")).count();
+        assertThat(after).isLessThanOrEqualTo(DocKindService.MAX_TABLE_ROWS);
+        assertThat(call(s, "fix_shape", "{\"file\":\"" + REPORT + "\"}")).startsWith("No change");
+        assertThat(call(s, "fix_shape", "{\"file\":\"description\"}")).startsWith("ERR");
+    }
+
+    @Test
     @DisplayName("list_docs 와 read_doc 과 search: 줄 번호와 언어판을 보여 준다")
     void readTools() {
         var docs = new LinkedHashMap<String, String>();
