@@ -449,9 +449,16 @@ public abstract class TaskGeneratorService<D> {
             java.util.Set<String> kinds = staged ? run.kinds(failed) : java.util.Set.of("test");
             RegenBudgetService.Redo how = budget.decide(staged, natural, kinds);
             if (how == RegenBudgetService.Redo.STOP) break;
+            // 날짜, 문서 구조, 필러 실패는 설계도를 다시 받아도 안 고쳐진다: 단계 다시 만들기 예산을 다 썼으면 설계도 재시작 대신 멈춘다
+            boolean soft = staged && !devTrack() && RegenBudgetService.softOnly(failed); // 비개발만(개발은 다른 세션이 고치는 중)
+            if (soft && how == RegenBudgetService.Redo.RESTART && !natural) {
+                budget.noteRestartSkipped(failed);
+                break;
+            }
             boolean same = budget.sameFailureAgain(failed); // 남은 시도가 있을 때만 본다(남은 시도가 없으면 원래대로 끝난다)
-            // 같은 이유로 2번 연속 실패해도 글 단계 문제면 바로 멈추지 않고 한 번 "올림": 설계도 사실을 부분 수정해 다시 돈다(예산 밖). 그래도 같으면 멈춘다
-            boolean lifted = same && staged && kinds.equals(java.util.Set.of("text")) && budget.lift();
+            // 같은 이유로 2번 연속 실패해도 글 단계 문제면 바로 멈추지 않고 한 번 "올림": 설계도 사실을 부분 수정해 다시 돈다(예산 밖). 그래도 같으면 멈춘다.
+            // 날짜, 문서 구조, 필러 실패는 올리지 않는다(설계도를 고쳐도 안 풀린다)
+            boolean lifted = same && !soft && staged && kinds.equals(java.util.Set.of("text")) && budget.lift();
             if (same && !lifted) {
                 budget.noteFalseAlarm(run.presentInText(StageRouteService.pointedSentences(failed))); // 지목한 문장이 글에 실제 있으면 검사 오탐 의심으로 남긴다
                 break;

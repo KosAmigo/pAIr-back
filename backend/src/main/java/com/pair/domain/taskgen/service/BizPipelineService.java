@@ -67,7 +67,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         if (n.equals(TaskPipelineService.MENTION_CHECK) || n.equals(TaskPipelineService.FILLER_CHECK) || n.equals(TaskPipelineService.GEN_META_CHECK)) return EnumSet.of(Stage.WRITING);
         if (n.equals(TaskWritingService.CIRCULAR_CHECK) || n.equals(TaskWritingService.NEEDED_LIST_CHECK)) return EnumSet.of(Stage.WRITING);
         if (n.equals(BizDocDateGuardService.CHECK) || n.equals(BizMailRequestService.CHECK)) return EnumSet.of(Stage.WRITING);
-        if (n.equals(DocKindService.CHECK) || n.equals(DocKindService.VOICE_CHECK) || n.equals(BizCheckService.SHAPE)) return EnumSet.of(Stage.WRITING);
+        if (n.equals(DocKindService.CHECK) || n.equals(DocKindService.VOICE_CHECK) || BizCheckService.isShape(n)) return EnumSet.of(Stage.WRITING);
         if (n.equals(TaskPipelineService.FLAW_POINTER_CHECK)) return EnumSet.of(Stage.WRITING);
         if (n.equals(BizCheckService.FOLLOW_UP) || n.equals(TaskPipelineService.DUPLICATE_CHECK) || n.equals(TaskPipelineService.META_CHECK)) return EnumSet.of(Stage.WRITING);
         if (n.equals(BizCheckService.TRAP) || n.equals(BizCheckService.LEAK) || n.equals(BizCheckService.JUDGMENT) || n.equals(TaskPipelineService.FACTS_CHECK)
@@ -110,6 +110,10 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         private BizAnswerDto answer;
         private FillerDto filler;
         private boolean fillerSent;
+        /** 바로 앞 날짜 검사에서 걸린 (문서, 이유) 서명: 같은 문서가 같은 이유로 또 걸리면 경고로 내린다 */
+        private final java.util.Set<String> dateSeen = new java.util.HashSet<>();
+        /** 이미 사건 기록으로 다시 쓴 필요한 문서(문서 경로): 작업마다 문서당 1번만 다시 쓴다 */
+        private final java.util.Set<String> refilled = new java.util.HashSet<>();
         private final DeliverableService deliverableChooser;
         /** 이 설계도에 정한 산출물 형태(설계도를 다시 만들면 다시 정한다) */
         private DeliverableDto deliverable;
@@ -151,6 +155,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 onStep.accept(GenStepDto.of(GenStep.BLUEPRINT, STEP_BLUEPRINT));
                 bp = blueprint(plan == null ? "" : StageRouteService.feedback(plan.all()));
                 deliverable = null;
+                refilled.clear();
                 if (trapPresolve) blueprintFixes.add(BizTrapPresolveService.run(calls, bp));
             }
             // 관련 적은 자료는 설계도만 있으면 쓸 수 있다: 작성·문항·정답 쪽과 동시에 돌려 가장 느린 단계를 겹친다.
@@ -167,7 +172,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 onStep.accept(GenStepDto.of(GenStep.WRITING, STEP_WRITING));
                 List<GenCheckResultDto> wFailed = restart ? List.of() : nz(plan.byStage().get(Stage.WRITING));
                 String wFeedback = restart ? "" : TaskWritingService.writerFeedback(plan.byStage().get(Stage.WRITING), visibleText());
-                boolean shapeOnly = writing != null && !wFailed.isEmpty() && wFailed.stream().allMatch(c -> BizCheckService.SHAPE.equals(c.name()));
+                boolean shapeOnly = writing != null && !wFailed.isEmpty() && wFailed.stream().allMatch(c -> BizCheckService.isShape(c.name()));
                 writing = shapeOnly ? fixShape(wFeedback) : write(wFeedback);
                 List<String> filler = fillerNarration();
                 if (!fillerSent && !filler.isEmpty()) {
@@ -246,7 +251,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             if (bp.fillers().isEmpty()) return new FillerDto(List.of());
             Map<String, Integer> chars = written == null ? BizLengthService.plan(bp, form.minutes()).fillers() : actualTargets(written);
             if (filler != null && !failed.isEmpty()) {
-                if (failed.stream().allMatch(c -> c.name().equals(BizCheckService.SHAPE + FILLER_SUFFIX))) {
+                if (failed.stream().allMatch(c -> c.name().endsWith(FILLER_SUFFIX) && BizCheckService.isShape(c.name().substring(0, c.name().length() - FILLER_SUFFIX.length())))) {
                     FillerDto fixed = fixFillerShape(feedback, chars);
                     if (fixed != null) return fixed;
                 }
@@ -644,7 +649,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             for (int i = 0; i < bp.docs().size(); i++) {
                 String path = bp.docs().get(i).path();
                 var d = w.documents().stream().filter(x -> path.equals(x.path())).findFirst().orElse(null);
-                if (d == null || !bp.neededFiles().contains(path)) continue;
+                if (d == null || !bp.neededFiles().contains(path) || refilled.contains(path)) continue;
                 Map<String, Set<String>> hits = BizSentenceFixService.neededTargets(d.pages(), factsAt(path));
                 if (hits.isEmpty()) continue;
                 idx.add(i);
@@ -653,6 +658,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             if (idx.isEmpty()) return w;
             String feedback = "직전 글의 아래 문장은 날짜, 사람, 한 일이 없는 확인·대조 나열이다. 같은 분량을 사건 기록(날짜, 담당자, 항목, 한 일이 있는 줄이나 표 행)으로 채워 다시 쓴다. "
                     + "새 숫자(금액, 건수)는 만들지 않는다. 사실 문장은 원문 그대로 둔다.\n" + samples;
+            idx.forEach(i -> refilled.add(bp.docs().get(i).path()));
             BizWritingDto redone = rewriteAt(idx, feedback, w.documents());
             List<BizDraftDto.DocDraft> docs = new ArrayList<>();
             for (var d : w.documents()) {
@@ -706,7 +712,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             }
             // 이름 조각("서 대리,")은 코드가 되살리거나 지운다. 항목 수, 긴 문단도 코드가 먼저 고친다. 문장이 바뀌어 사건 날짜가 달라졌을 수 있어 작성일을 본문에 다시 맞춘다
             out = BizNameFragmentService.fixed(out, DocKindService.cast(bp));
-            return DocKindService.redate(kind, DocShapeFixService.fixed(kind, out));
+            return DocKindService.redate(kind, DocShapeFixService.fixed(kind, out, facts));
         }
 
         /** 사건 줄을 쓸 때 쓸 수 있는 사람(임원 뺀 회사 인물 목록) */
@@ -778,7 +784,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             out.add(DocKindService.check(bp, writing.documents()));
             out.add(DocKindService.voiceCheck(bp, writing.documents()));
             out.add(CompanyRosterService.check(bp, writing.documents()));
-            out.add(BizCheckService.shapeCheck(bp, writing.documents()));
+            out.addAll(BizCheckService.shapeChecks(bp, writing.documents()));
             out.add(TaskWritingService.factsCheck(bp, visibleText(), "")); // 함정 근거와 사례 근거도 설계도에서 사실 목록에 들어가므로 이 검사가 함께 본다
             List<String> pages = new ArrayList<>();
             writing.documents().forEach(doc -> doc.pages().forEach(pg -> pages.add(PdfMarkdownService.plain(pg))));
@@ -789,11 +795,12 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             out.add(styleWarning(TaskWritingService.circularCheck(writing.documents().stream().map(doc -> BizRecordTableService.strippedPages(doc.pages()).stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList())));
             out.add(styleWarning(neededListCheck()));
             out.add(BizNumbersService.documentsCheck(bp, writing.documents()));
-            out.add(BizDocDateGuardService.check(bp, writing.documents()));
+            out.add(BizDocDateGuardService.check(bp, writing.documents(), dateSeen));
             out.add(BizMailRequestService.check(deliverable(), bp, writing.documents()));
             // 5차 검토: 처음엔 경고로만 낸다(믿을 만하면 실패로 올린다)
             out.add(BizFairnessService.leak(writing.documents()));
             out.add(BizFairnessService.deadline(writing.documents()));
+            out.add(BizFairnessService.requirementEnds(writing.requirements()));
             out.add(BizFairnessService.pastValues(bp, writing.documents()));
             out.add(BizFairnessService.terms(bp, form.trap()));
             return out;
@@ -806,11 +813,39 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         private void earlyWritingGate(Consumer<GenStepDto> onStep) {
             List<GenCheckResultDto> failed = writingOnlyChecks().stream().filter(GenCheckResultDto::needsRegeneration).toList();
             if (failed.isEmpty()) return;
+            if (failed.stream().allMatch(c -> BizDocDateGuardService.CHECK.equals(c.name()))) {
+                dateOnlyGate(onStep);
+                return;
+            }
             blueprintFixes.add("작성 직후 검사에 걸려 문항·정답 쪽을 만들기 전에 작성만 다시 함: " + failed.stream().map(GenCheckResultDto::name).collect(java.util.stream.Collectors.joining(", ")));
             onStep.accept(GenStepDto.of(GenStep.WRITING, STEP_WRITING + " (다시)"));
             String feedback = TaskWritingService.writerFeedback(failed, visibleText());
-            boolean shapeOnly = failed.stream().allMatch(c -> BizCheckService.SHAPE.equals(c.name()));
+            boolean shapeOnly = failed.stream().allMatch(c -> BizCheckService.isShape(c.name()));
             writing = polishStyle(shapeOnly ? fixShape(feedback) : write(feedback));
+        }
+
+        /**
+         * 날짜 검사만 걸렸을 때: 먼저 코드가 작성일과 기한을 맞춰 보고, 그래도 남으면 걸린 문서만 다시 쓴다(필요한 문서 전부를 다시 쓰지 않는다).
+         * 걸린 줄 원문이 피드백에 들어 있다. 다시 쓴 뒤에도 같은 이유로 남으면 다음 검사가 경고로 내린다(BizDocDateGuardService.check)
+         */
+        private void dateOnlyGate(Consumer<GenStepDto> onStep) {
+            writing = alignedDates(writing);
+            var left = BizDocDateGuardService.problemsByPath(bp, writing.documents());
+            if (left.isEmpty()) {
+                blueprintFixes.add("날짜 문제를 코드가 작성일, 기한을 맞춰 고침(다시 쓰지 않음)");
+                return;
+            }
+            List<Integer> idx = new ArrayList<>();
+            StringBuilder feedback = new StringBuilder("아래 줄의 날짜가 작성일과 맞지 않는다. 그 줄만 고친다(작성일 뒤의 일은 계획이나 기한으로만 쓰고, 기한은 작성일 뒤 날짜로, 지난 일은 작성일 이전 날짜로):\n");
+            for (int i = 0; i < bp.docs().size(); i++) {
+                var found = left.get(bp.docs().get(i).path());
+                if (found == null) continue;
+                idx.add(i);
+                feedback.append("- ").append(BizCheckService.titleOf(bp.docs().get(i).path())).append(": ").append(String.join(" / ", found)).append('\n');
+            }
+            blueprintFixes.add("날짜 문제가 남아 걸린 문서만 다시 씀: " + idx.size() + "개");
+            onStep.accept(GenStepDto.of(GenStep.WRITING, STEP_WRITING + " (다시)"));
+            writing = polishStyle(rewriteAt(idx, feedback.toString(), writing.documents()));
         }
 
         /**
@@ -850,7 +885,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 List<String> fillerTexts = FillerService.bizDocs(filler, bp).stream()
                         .map(doc -> BizRecordTableService.strippedPages(doc.pages()).stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList();
                 var fillerDocs = FillerService.bizDocs(filler, bp);
-                if (!fillerDocs.isEmpty()) out.add(forFiller(BizCheckService.shapeCheck(fillerDocs, p -> FillerService.kindOf(bp, p))));
+                if (!fillerDocs.isEmpty()) BizCheckService.shapeChecks(fillerDocs, p -> FillerService.kindOf(bp, p)).forEach(c -> out.add(forFiller(c)));
                 if (!fillerTexts.isEmpty()) {
                     out.add(forFiller(TaskWritingService.fillerCheck(String.join("\n", fillerTexts))));
                     out.add(forFiller(styleWarning(TaskWritingService.circularCheck(fillerTexts))));
@@ -917,7 +952,8 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
 
     /** 문서 하나가 모양 검사(긴 문단·시작 반복·종류별 구성·분량)를 통과하는가 */
     private static boolean shapeOk(BizDraftDto.DocDraft d, String kind) {
-        return BizCheckService.shapeCheck(List.of(d), p -> kind).ok();
+        var both = BizCheckService.shapeChecks(List.of(d), p -> kind);
+        return !both.getFirst().needsRegeneration() && both.get(1).ok(); // 구조 경고(상한 20% 이내)는 다시 쓰지 않는다
     }
 
     /** 좁은 고쳐 쓰기 입력의 문서 종류와 말투 */

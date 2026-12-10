@@ -153,6 +153,11 @@ public class BizSoloSolveService {
         return s == null ? "" : s.replaceAll("[\\s\\p{Punct}。、·…]+", "").toLowerCase();
     }
 
+    /** 단독 풀이가 실제로 쓰는 모델(solo-model 이 비면 응시자 AI 모델). report details 에 남긴다 */
+    String modelName() {
+        return props.soloModel() == null || props.soloModel().isBlank() ? pair.assistant().model() : props.soloModel();
+    }
+
     /** 함정 문항을 모두 맞히면 "잡음", 하나라도 틀리면 "지나침"을 기록한다(항상 ok, warn 등급) */
     public Result run(BizDraftDto d) {
         return run(d, null);
@@ -160,7 +165,7 @@ public class BizSoloSolveService {
 
     /** limits: 과제의 AI 제한(E6). null 이면 자료를 제한 없이 모두 붙인다 */
     public Result run(BizDraftDto d, AiLimitsDto limits) {
-        String model = props.soloModel() == null || props.soloModel().isBlank() ? pair.assistant().model() : props.soloModel();
+        String model = modelName();
         String system = pair.assistant().systemPrompt() == null ? "" : pair.assistant().systemPrompt();
         // pair.agent.solo-solver.enabled: 응시자 흉내 에이전트가 도구로 자료를 열어 푼다. 못 풀면(예산 초과·호출 실패) 아래 한 번 풀이로 바꾼다
         String agentFail = "";
@@ -262,7 +267,7 @@ public class BizSoloSolveService {
     }
 
     private Result answer(BizDraftDto d, SoloLimitService.Attached attached, String pickNote, String name, long inBefore, long outBefore) {
-        String model = props.soloModel() == null || props.soloModel().isBlank() ? pair.assistant().model() : props.soloModel();
+        String model = modelName();
         String system = pair.assistant().systemPrompt() == null ? "" : pair.assistant().systemPrompt();
         TaskGenAiService.Output<SoloBizAnswerDto> o;
         try {
@@ -277,7 +282,7 @@ public class BizSoloSolveService {
 
     /** 풀이가 낸 답(문항 번호 + 답)을 정답·함정과 맞춰 본다. 한 번 풀이와 에이전트 풀이가 같이 쓴다 */
     private Result gradeItems(BizDraftDto d, List<SoloBizItemDto> items, String pickNote, String name, long in, long out) {
-        String model = props.soloModel() == null || props.soloModel().isBlank() ? pair.assistant().model() : props.soloModel();
+        String model = modelName();
         if (items.isEmpty()) return new Result(unchecked(name, "풀이 모델이 답을 주지 않음"), in, out, List.of());
         List<String> answers = matchByNumber(items, d.questions().size());
         if (answers == null) {
