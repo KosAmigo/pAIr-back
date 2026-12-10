@@ -112,7 +112,7 @@ public final class TaskFixToolService {
                 tool("rewrite_section", "Have a model rewrite ONE section (from its heading to the next heading; pass heading 'ALL' for the whole body, and always 'ALL' for description, requirements and questions) following your instruction. The head-information lines are not shown to the model and are put back by the code. Refused when numbers or headings change or a template label leaks. Costs money and is limited: use edit_text for small changes.",
                         "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"heading\":{\"type\":\"string\"},\"instruction\":{\"type\":\"string\"},\"language\":{\"type\":\"string\"}},\"required\":[\"file\",\"heading\",\"instruction\"],\"additionalProperties\":false}",
                         this::rewriteSection),
-                tool("fix_dates", "Run the generator's date repair on one document: the written-date and deadlines are moved so they agree with the document kind's window. This changes dates, so use it only when a finding or run_checks reports a date problem.",
+                tool("fix_dates", "Run the generator's date repair on one document: the written-date and deadlines are moved so they agree with the document kind's window. This changes dates, so it is allowed only for a document that a DATE finding names; any other document keeps its dates.",
                         "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"}},\"required\":[\"file\"],\"additionalProperties\":false}", this::fixDates),
                 tool("fix_shape", "Run the generator's size repair on one document: too many table rows are cut (rows holding protected facts stay), over-long paragraphs are split, over-long lists are merged, empty headings are removed. Rows that are cut lose their numbers, so use it only when run_checks reports a size problem (분량) for this document, and read the result with show_changes.",
                         "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"}},\"required\":[\"file\"],\"additionalProperties\":false}", this::fixShape),
@@ -235,6 +235,8 @@ public final class TaskFixToolService {
         TaskFixDocDto doc = variants(file, opt(a, "language")).getFirst();
         if (doc.pseudo()) throw new AgentToolException("Headings can only be added to documents, not to description, requirements or questions");
         refuseProtected(doc);
+        List<String> unknown = unknownWords(title + " " + body);
+        if (!unknown.isEmpty()) throw new AgentToolException("Refused: the new section uses words that appear nowhere in the task's texts (" + unknown + "). Write it only from facts already stated in this document or the other documents, in their words");
         for (String p : doc.pages()) {
             for (String h : PdfMarkdownService.headings(p)) if (normalize(h).equals(normalize(title))) throw new AgentToolException("A heading '" + title + "' already exists in " + doc.path());
         }
@@ -260,6 +262,27 @@ public final class TaskFixToolService {
         same.forEach(d -> next.put(d.key(), after));
         apply(next);
         return "OK: section added in " + names(same) + ". Now: " + clip(around(after, title), CONTEXT_CHARS);
+    }
+
+    private static final Pattern WORD = Pattern.compile("[가-힣]{2,}|[A-Za-z]{3,}");
+    /** 새 소제목 글에 써도 되는 연결 낱말(사실이 아님) */
+    private static final Set<String> FUNCTION_WORDS = Set.of("아래", "위의", "다음", "같음", "같이", "정리", "정리함", "내용", "사항", "항목", "확인", "확인함", "구분", "기준", "기준으로", "대조함", "대조", "표와", "표는", "있음", "없음");
+
+    /** 새 글의 낱말 가운데 과제의 모든 글에 없는 것(낱말 끝의 조사 1~2자는 떼고 본다). 하나라도 있으면 새 사실을 지어냈을 수 있다 */
+    private List<String> unknownWords(String text) {
+        StringBuilder corpus = new StringBuilder();
+        for (var d : original.docs()) d.pages().forEach(p -> corpus.append(p).append('\n'));
+        String all = corpus.toString();
+        List<String> unknown = new ArrayList<>();
+        Matcher m = WORD.matcher(text);
+        while (m.find()) {
+            String w = m.group();
+            if (FUNCTION_WORDS.contains(w) || all.contains(w)) continue;
+            boolean known = false;
+            for (int cut = 1; cut <= 2 && w.length() - cut >= 2 && !known; cut++) known = all.contains(w.substring(0, w.length() - cut));
+            if (!known && !unknown.contains(w)) unknown.add(w);
+        }
+        return unknown;
     }
 
     private static void renumber(List<List<String>> pages) {
@@ -332,6 +355,7 @@ public final class TaskFixToolService {
     private String fixDates(JsonNode a) {
         List<TaskFixDocDto> targets = variants(req(a, "file"), null);
         TaskFixDocDto first = targets.getFirst();
+        if (!dateFindingFor(first)) throw new AgentToolException("fix_dates is only for a document that a DATE finding names (" + first.path() + " is not named by one). Its dates must stay as they are; if run_checks fails because of its dates, report that as unfixed");
         if (first.pseudo() || first.kind() == null) throw new AgentToolException(first.path() + " has no document kind, so its dates cannot be repaired by code. Use edit_text only if a finding asks for a specific date change");
         Map<String, List<String>> next = new LinkedHashMap<>();
         for (var d : targets) {
@@ -354,6 +378,7 @@ public final class TaskFixToolService {
             List<String> fixed = DocShapeFixService.fixed(d.kind(), d.pages(), original.protectedTexts());
             String problem = TaskFixGuardService.problem(d.pages(), fixed);
             if (problem != null) throw new AgentToolException("Refused: " + problem);
+            if (!dates(d.pages()).equals(dates(fixed))) throw new AgentToolException("Refused: the size repair would change dates in " + d.path() + ", and dates must stay as they are");
             if (!fixed.equals(d.pages())) next.put(d.key(), fixed);
         }
         if (next.isEmpty()) return "No change: nothing in " + first.path() + " needed the size repair (or the protected facts keep the rows)";
@@ -440,7 +465,7 @@ public final class TaskFixToolService {
             String b = String.join("\n\n", o.pages()), n = String.join("\n\n", d.pages());
             String how = "AGENT" + (dateFixed.contains(d.key()) ? "+DATE" : "") + (shapeFixed.contains(d.key()) ? "+SHAPE" : "");
             changes.add(new Change(d.path(), d.language(), how, b, n, TaskFixWorkflowService.diff(b, n)));
-            String problem = dateFixed.contains(d.key()) ? null : shapeFixed.contains(d.key()) ? TaskFixGuardService.problem(withoutHeadingNumbers(o.pages()), withoutHeadingNumbers(d.pages())) : safetyProblem(o, d);
+            String problem = safetyProblem(o, d, dateFindingFor(d), shapeFixed.contains(d.key()));
             if (problem != null) {
                 reasons.add("안전망: " + label(d) + " - " + problem);
                 publish = false;
@@ -484,9 +509,25 @@ public final class TaskFixToolService {
     }
 
     /** 바뀐 글이 원본과 다른 사실을 담는지: 숫자, 머리 정보 줄, 소제목, 라벨. 문제 없으면 null */
-    private static String safetyProblem(TaskFixDocDto before, TaskFixDocDto after) {
-        if (!facts(before.pages()).equals(facts(after.pages()))) return "숫자나 날짜가 원본과 다름";
-        return TaskFixGuardService.problem(withoutHeadingNumbers(before.pages()), withoutHeadingNumbers(after.pages()));
+    private static String safetyProblem(TaskFixDocDto before, TaskFixDocDto after, boolean dateAllowed, boolean shapeFixed) {
+        if (!dateAllowed && !dates(before.pages()).equals(dates(after.pages()))) return "지적이 없는 문서의 날짜(작성일, 기한, 본문 날짜)가 원본과 다름";
+        if (!shapeFixed && !withoutDates(facts(before.pages())).equals(withoutDates(facts(after.pages())))) return "숫자가 원본과 다름";
+        return dateAllowed ? null : TaskFixGuardService.problem(withoutHeadingNumbers(before.pages()), withoutHeadingNumbers(after.pages()));
+    }
+
+    /** 이 글에 DATE 지적이 있는가(지적의 대상이 비어 있으면 모든 문서) */
+    private boolean dateFindingFor(TaskFixDocDto d) {
+        return findings.stream().anyMatch(f -> f.kind() == FixKindDto.DATE && (f.file().isBlank() || TaskFixWorkflowService.matches(d, f.file())));
+    }
+
+    private static Set<String> dates(List<String> pages) {
+        return BizNumbersService.dates(String.join("\n", pages));
+    }
+
+    private static Set<String> withoutDates(Set<String> facts) {
+        Set<String> out = new LinkedHashSet<>(facts);
+        out.removeIf(f -> f.startsWith("date:"));
+        return out;
     }
 
     // ---- 공용 ----

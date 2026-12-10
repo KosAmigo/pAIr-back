@@ -133,6 +133,21 @@ class TaskFixWorkflowServiceTest {
     }
 
     @Test
+    @DisplayName("b: 다시 쓴 글의 날짜가 바뀌거나 원문과 같으면 거절하고 공개 안 함")
+    void rewriteThatChangesDatesOrNothingIsRefused() {
+        var t = task(List.of(doc("question:2154", null, "2026-10-22 오솔 전단의 제작비 지원액으로 기록된 금액은 얼마입니까?")));
+        var finding = new TaskFixFindingDto(FixKindDto.REWRITE, "question:2154", "'기록된'을 '산정되는'으로", Map.of());
+        var dated = workflow((i, text) -> new TaskFixRewriteService.Rewritten(text.replace("2026-10-22", "2026-10-23").replace("기록된", "산정되는"), 0.01)).run(t, List.of(finding), null);
+        assertThat(dated.findings().getFirst().status()).isEqualTo(TaskFixResultDto.UNFIXED);
+        assertThat(dated.findings().getFirst().note()).contains("날짜");
+        assertThat(dated.changes()).isEmpty();
+        var same = workflow((i, text) -> new TaskFixRewriteService.Rewritten(text, 0.01)).run(t, List.of(finding), null);
+        assertThat(same.findings().getFirst().status()).isEqualTo(TaskFixResultDto.UNFIXED);
+        assertThat(same.findings().getFirst().note()).contains("원문과 같아");
+        assertThat(same.verdict()).isEqualTo(TaskFixResultDto.HIDE);
+    }
+
+    @Test
     @DisplayName("b: 개발 과제는 세 언어판에 같은 수정을 적용하고 모델은 한 번만 부른다")
     void sameRewriteAppliesToAllLanguageVariants() {
         String text = "한유진: AP-1042 접수 건부터 이야기하겠습니다. 한유진: 4월 27일에 안내판 주문이 들어왔습니다.";

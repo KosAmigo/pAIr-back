@@ -115,17 +115,37 @@ class TaskFixToolServiceTest {
         var s = service(task(List.of(report(BODY)), Map.of(), List.of()), List.of(), NEVER);
         String lines = call(s, "read_doc", "{\"file\":\"" + REPORT + "\"}");
         int before = Integer.parseInt(lines.lines().filter(l -> l.contains("## 2. 건의")).findFirst().orElseThrow().split("\\|")[0].strip());
-        String add = "{\"file\":\"" + REPORT + "\",\"beforeLine\":" + before + ",\"heading\":\"확인 경과\",\"body\":\"강예린 주임이 제출본을 확인함.\"}";
+        String add = "{\"file\":\"" + REPORT + "\",\"beforeLine\":" + before + ",\"heading\":\"제출 확인\",\"body\":\"강예린 주임이 제출본을 확인함.\"}";
         assertThat(call(s, "add_heading", add)).startsWith("OK");
         String page = s.task().docs().getFirst().pages().getFirst();
-        assertThat(page).startsWith(HEAD).contains("## 2. 확인 경과\n\n강예린 주임이 제출본을 확인함.").contains("## 3. 건의").doesNotContain("## 2. 건의");
+        assertThat(page).startsWith(HEAD).contains("## 2. 제출 확인\n\n강예린 주임이 제출본을 확인함.").contains("## 3. 건의").doesNotContain("## 2. 건의");
 
         var t = service(task(List.of(report(BODY)), Map.of(), List.of()), List.of(), NEVER);
-        assertThat(call(t, "add_heading", add.replace("강예린 주임이 제출본을 확인함.", "금액은 9999원임."))).startsWith("ERR").contains("numbers");
+        assertThat(call(t, "add_heading", add.replace("강예린 주임이 제출본을 확인함.", "강예린 주임이 9999건 확인함."))).startsWith("ERR").contains("numbers");
         assertThat(call(t, "add_heading", add.replace("강예린 주임이 제출본을 확인함.", "   "))).startsWith("ERR").contains("body");
-        assertThat(call(t, "add_heading", add.replace("확인 경과", "요약"))).startsWith("ERR").contains("already exists");
+        assertThat(call(t, "add_heading", add.replace("제출 확인", "요약"))).startsWith("ERR").contains("already exists");
         assertThat(call(t, "add_heading", add.replace("\"beforeLine\":" + before, "\"beforeLine\":1"))).startsWith("OK");
-        assertThat(t.task().docs().getFirst().pages().getFirst()).startsWith(HEAD + "## 1. 확인 경과").contains("## 2. 요약").contains("## 3. 건의");
+        assertThat(t.task().docs().getFirst().pages().getFirst()).startsWith(HEAD + "## 1. 제출 확인").contains("## 2. 요약").contains("## 3. 건의");
+    }
+
+    @Test
+    @DisplayName("add_heading: 과제의 어느 글에도 없는 낱말로 새 문장을 쓰면 거절한다")
+    void addHeadingRefusesUnknownWords() {
+        var s = service(task(List.of(report(BODY)), Map.of(), List.of()), List.of(), NEVER);
+        String add = "{\"file\":\"" + REPORT + "\",\"beforeLine\":1,\"heading\":\"제출 확인\",\"body\":\"담당자는 신규 위험을 평가하여 재발 방지책을 권고함.\"}";
+        assertThat(call(s, "add_heading", add)).startsWith("ERR").contains("appear nowhere");
+    }
+
+    private static final String DATE_FINDING_FILE = "자료/다른 문서.pdf";
+
+    @Test
+    @DisplayName("fix_dates: 날짜 지적이 가리키지 않은 문서는 거절하고, 가리킨 문서는 고친다")
+    void fixDatesOnlyForNamedDocument() {
+        var other = new TaskFixDocDto(DATE_FINDING_FILE, "", "보고서", List.of(HEAD + BODY));
+        var finding = new TaskFixFindingDto(FixKindDto.DATE, REPORT, "작성일 뒤의 날짜를 한 일로 씀", Map.of());
+        var s = service(task(List.of(report(BODY), other), Map.of(), List.of()), List.of(finding), NEVER);
+        assertThat(call(s, "fix_dates", "{\"file\":\"" + DATE_FINDING_FILE + "\"}")).startsWith("ERR").contains("only for a document that a DATE finding names");
+        assertThat(s.task().docs().get(1).pages().getFirst()).isEqualTo(HEAD + BODY);
     }
 
     @Test

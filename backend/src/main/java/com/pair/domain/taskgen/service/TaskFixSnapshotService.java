@@ -67,10 +67,19 @@ public class TaskFixSnapshotService {
         Map<String, String> members = new LinkedHashMap<>();
         members.put(code, dev ? "JAVA" : "");
         if (dev) {
-            for (Map<String, Object> v : db.queryForList("select code from tasks where base_task_id = ? order by task_id", id)) {
+            for (Map<String, Object> v : db.queryForList("select code, description, requirements from tasks where base_task_id = ? order by task_id", id)) {
                 String vc = (String) v.get("code");
                 String suffix = vc.substring(vc.lastIndexOf('-') + 1);
-                members.put(vc, SUFFIX_LANGUAGE.getOrDefault(suffix, suffix.toUpperCase(java.util.Locale.ROOT)));
+                String language = SUFFIX_LANGUAGE.getOrDefault(suffix, suffix.toUpperCase(java.util.Locale.ROOT));
+                members.put(vc, language);
+                // 언어판마다 설명, 요구사항이 따로 있다(인자 이름, 시그니처가 언어판 규칙이라 같지 않다)
+                if (docs.stream().anyMatch(d -> d.language().isEmpty() && d.pseudo() && !d.path().startsWith(TaskFixDocDto.QUESTION_PREFIX))) {
+                    docs.replaceAll(d -> d.language().isEmpty() && (d.path().equals(TaskFixDocDto.DESCRIPTION) || d.requirements()) ? new TaskFixDocDto(d.path(), "JAVA", null, d.pages()) : d);
+                }
+                String versionDescription = text(v.get("description"));
+                if (!versionDescription.isBlank()) docs.add(new TaskFixDocDto(TaskFixDocDto.DESCRIPTION, language, null, List.of(versionDescription)));
+                List<String> versionRequirements = description(text(v.get("requirements")));
+                if (!versionRequirements.isEmpty()) docs.add(new TaskFixDocDto(TaskFixDocDto.REQUIREMENTS, language, null, versionRequirements));
             }
         }
         for (var m : members.entrySet()) docs.addAll(fileDocs(m.getKey(), m.getValue(), dev, m.getKey().equals(code) ? paths : new LinkedHashSet<>()));
