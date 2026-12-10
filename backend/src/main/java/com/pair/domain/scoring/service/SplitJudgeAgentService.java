@@ -44,8 +44,8 @@ public class SplitJudgeAgentService {
         try {
             AgentDefinitionDto base = definitions.get(AGENT);
             AgentBudgetDto budget = new AgentBudgetDto(props.maxStepsOr(), props.maxToolCallsOr(), props.maxTokensOr(), props.maxSecondsOr());
-            AgentDefinitionDto def = new AgentDefinitionDto(base.name(), model, effort, props.maxOutputTokensOr(), base.tools(), budget, base.verdictSchema(), base.systemPrompt());
-            AgentResultDto r = runner.run(def, input(c, props.showVotesOrFalse()), new AgentRunnerService.RunOptions(SplitToolService.tools(m), null, null, null, null));
+            AgentDefinitionDto def = new AgentDefinitionDto(base.name(), model, effort, props.maxOutputTokensOr(), base.tools(), budget, base.verdictSchema(), base.systemPrompt(), base.toolsets());
+            AgentResultDto r = runner.run(def, input(c, props.showVotesOrFalse()), new AgentRunnerService.RunOptions(SplitToolService.tools(m), null, null, null, null).withToolsets(SplitToolService.toolsets(m)));
             if (!r.decided()) return new SplitResultDto(false, null, null, List.of(), 0, r.reason(), r.inputTokens(), r.outputTokens(), r.steps(), r.toolCalls(), r.millis(), r.runId(), model, effort);
             return checked(r, m, model, effort);
         } catch (RuntimeException e) {

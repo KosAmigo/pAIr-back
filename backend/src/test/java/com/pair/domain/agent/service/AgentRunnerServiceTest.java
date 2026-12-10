@@ -351,6 +351,17 @@ class AgentRunnerServiceTest {
     }
 
     @Test
+    @DisplayName("P7: 실행이 넘긴 도구 묶음이 정의의 toolsets 에 없으면 거부한다")
+    void undeclaredToolsetIsRejected() {
+        var declared = new AgentDefinitionDto("test-agent", "claude-haiku-5-5", "low", 1000, List.of(), BIG, VERDICT_SCHEMA, "x", List.of("record"));
+        script.add(n -> calls(1, 1, verdict("v", "{\"ok\":true}")));
+
+        assertThat(runner().run(declared, "x", AgentRunnerService.RunOptions.NONE.withToolsets("record")).decided()).isTrue();
+        assertThatThrownBy(() -> runner().run(declared, "x", AgentRunnerService.RunOptions.NONE.withToolsets("record", "calc")))
+                .isInstanceOf(AgentDefinitionException.class).hasMessageContaining("calc");
+    }
+
+    @Test
     @DisplayName("P3: 한 단계에 판정을 두 번 내면 두 번째는 '이미 냄'으로 처리한다(없는 도구 오류 아님)")
     void secondVerdictInSameTurnIsAlreadySubmitted() {
         script.add(n -> calls(1, 1, verdict("v1", "{\"ok\":\"bad\"}"), verdict("v2", "{\"ok\":true}")));

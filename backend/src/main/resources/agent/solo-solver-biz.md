@@ -4,6 +4,7 @@ model: gpt-6-luna
 effort: low
 maxOutputTokens: 8000
 tools: []
+toolsets: [practice]
 budget: {maxSteps: 14, maxToolCalls: 40, maxTokens: 300000, maxSeconds: 300}
 verdictSchema:
   type: object

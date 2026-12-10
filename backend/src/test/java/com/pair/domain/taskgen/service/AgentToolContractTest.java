@@ -57,6 +57,7 @@ class AgentToolContractTest {
         out.put("Calc", new CalcToolService(null).tools());
         out.put("Review", ReviewToolService.tools(new ReviewMaterialDto(Map.of("task/description.md", "본문"))));
         out.put("Split", SplitToolService.tools(new SplitMaterialDto("a1", true, Instant.now(), List.of(), List.of(), Map.of(), Map.of(), Map.of(), "", "", List.of(), List.of())));
+        out.put("SplitBiz", SplitToolService.tools(new SplitMaterialDto("a1", false, Instant.now(), List.of(), List.of(), Map.of(), Map.of(), Map.of("자료/a.csv", "x,y\n1,2\n"), "", "", List.of(), List.of())));
         out.put("Solo", new SoloAgentService.Tools(List.of(), new AiLimitsDto(5, 2, 1000), null, Map.of("src/Main.java", "class Main {}")).list(true));
         return out;
     }
@@ -77,6 +78,21 @@ class AgentToolContractTest {
                 for (JsonNode r : s.path("required")) assertThat(s.path("properties").has(r.asText())).as(at + " required " + r.asText()).isTrue();
             }
         }
+    }
+
+    @Test
+    @DisplayName("판정 갈림: 개발은 기록 도구만, 비개발은 search_text, csv_query, calc 를 더 받고 묶음 이름이 정의와 맞는다")
+    void splitToolsetsMatchDefinition() {
+        var biz = bundles().get("SplitBiz");
+        var dev = bundles().get("Split");
+        assertThat(biz).extracting(AgentToolDto::name).contains("read_material", "search_text", "csv_query", "calc");
+        assertThat(dev).extracting(AgentToolDto::name).doesNotContain("search_text", "csv_query", "calc");
+        var def = new com.pair.domain.agent.service.AgentDefinitionService(JSON).get("judge-split");
+        var material = new SplitMaterialDto("a1", false, Instant.now(), List.of(), List.of(), Map.of(), Map.of(), Map.of(), "", "", List.of(), List.of());
+        assertThat(def.toolsets()).containsAll(SplitToolService.toolsets(material));
+        assertThat(new com.pair.domain.agent.service.AgentDefinitionService(JSON).get("review-consistency").toolsets()).containsAll(ReviewToolService.TOOLSETS);
+        assertThat(new com.pair.domain.agent.service.AgentDefinitionService(JSON).get("solo-solver-dev").toolsets()).containsExactly("practice");
+        assertThat(new com.pair.domain.agent.service.AgentDefinitionService(JSON).get("solo-solver-biz").toolsets()).containsExactly("practice");
     }
 
     @Test

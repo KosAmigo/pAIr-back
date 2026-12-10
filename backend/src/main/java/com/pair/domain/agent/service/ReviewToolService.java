@@ -15,12 +15,17 @@ import com.pair.domain.agent.dto.ReviewMaterialDto;
 import com.pair.domain.agent.exception.AgentToolException;
 
 /**
- * 검수 에이전트의 읽기 전용 도구(list_files, read_file, search_text, csv_query). 한 번의 검수가 읽을 글(ReviewMaterialDto)을 받아 만든다.
- * 글의 출처는 저장된 과제(DB)든 생성 중인 초안이든 상관없다. 과제 글을 고치지 않고, 돌려주는 글은 자료일 뿐이다
+ * 도구 묶음 material(자료 읽기: list_files, read_file, search_text, csv_query)과 calc. 한 번의 검수가 읽을 글(ReviewMaterialDto)을 받아 만든다.
+ * 글의 출처는 저장된 과제(DB)든 생성 중인 초안이든 상관없다. 과제 글을 고치지 않고, 돌려주는 글은 자료일 뿐이다.
+ * 쓰는 곳: 일관성 검수(전부). 판정 갈림 비개발은 lookupTools 의 search_text, csv_query 와 calc 만 더 받는다
  */
 public final class ReviewToolService {
 
+    /** 실행 때 넘기는 도구 묶음 이름(정의의 toolsets) */
+    public static final List<String> TOOLSETS = List.of("material", "calc");
+
     private static final int MAX_MATCHES = 40;
+    private static final String LIST_HINT = "Use list_files to see the files.";
 
     private ReviewToolService() {
     }
@@ -34,15 +39,21 @@ public final class ReviewToolService {
                 new AgentToolDto("read_file",
                         "Read one file with line numbers (use fromLine and toLine to limit; long files are truncated). PDF text has a '--- N쪽 ---' line before each page.",
                         "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"fromLine\":{\"type\":\"integer\",\"minimum\":1},\"toLine\":{\"type\":\"integer\",\"minimum\":1}},\"required\":[\"path\"],\"additionalProperties\":false}",
-                        a -> AgentTextService.numberedLines(text(m, req(a, "path")), optInt(a, "fromLine"), optInt(a, "toLine"), DEFAULT_LIMIT * 2)),
+                        a -> AgentTextService.numberedLines(text(m, req(a, "path"), LIST_HINT),optInt(a, "fromLine"), optInt(a, "toLine"), DEFAULT_LIMIT * 2)),
+                lookupTools(m, LIST_HINT).get(0), lookupTools(m, LIST_HINT).get(1), CalcToolService.tool(m.files()));
+    }
+
+    /** 자료를 찾고 세는 도구(search_text, csv_query). 판정 갈림 에이전트도 같은 구현을 쓴다. listHint 는 없는 파일 오류에 붙는 안내 */
+    public static List<AgentToolDto> lookupTools(ReviewMaterialDto m, String listHint) {
+        return List.of(
                 new AgentToolDto("search_text",
                         "Find a phrase in every file (or one path). Case and whitespace are ignored unless regex is true. Returns path:line| text for up to " + MAX_MATCHES + " matches. Use it to find every place that mentions the same name, number or date.",
                         "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"regex\":{\"type\":\"boolean\"}},\"required\":[\"query\"],\"additionalProperties\":false}",
-                        a -> search(m, req(a, "query"), opt(a, "path"), a.path("regex").asBoolean(false))),
+                        a -> search(m, req(a, "query"), opt(a, "path"), a.path("regex").asBoolean(false), listHint)),
                 new AgentToolDto("csv_query",
                         "Compute over a CSV file deterministically (never count or add numbers yourself). Filters (column, op, value) narrow the rows; aggregate is rows (default), count, sum, avg, min, max or distinct (the last four need column); groupBy splits the result by a column. Thousands separators and units like 원 or % are ignored in numbers. Row numbers are file line numbers (header is line 1).",
                         CsvQueryService.SCHEMA,
-                        a -> CsvQueryService.query(text(m, req(a, "path")), a)));
+                        a -> CsvQueryService.query(text(m, req(a, "path"), listHint), a)));
     }
 
     public static String list(ReviewMaterialDto m) {
@@ -57,13 +68,13 @@ public final class ReviewToolService {
         return sb.toString().stripTrailing();
     }
 
-    private static String text(ReviewMaterialDto m, String path) {
+    private static String text(ReviewMaterialDto m, String path, String listHint) {
         String t = m.text(path.strip());
-        if (t == null) throw new AgentToolException("No such file: " + path + ". Use list_files to see the files.");
+        if (t == null) throw new AgentToolException("No such file: " + path + ". " + listHint);
         return t;
     }
 
-    static String search(ReviewMaterialDto m, String query, String onlyPath, boolean regex) {
+    static String search(ReviewMaterialDto m, String query, String onlyPath, boolean regex, String listHint) {
         Pattern p;
         try {
             p = regex ? Pattern.compile(query, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE) : null;
@@ -76,7 +87,7 @@ public final class ReviewToolService {
         StringBuilder sb = new StringBuilder();
         int found = 0;
         for (String path : paths) {
-            String[] lines = text(m, path).split("\\R", -1);
+            String[] lines = text(m, path, listHint).split("\\R", -1);
             for (int i = 0; i < lines.length; i++) {
                 boolean hit = regex ? p.matcher(lines[i]).find() : squash(lines[i]).contains(needle);
                 if (!hit) continue;

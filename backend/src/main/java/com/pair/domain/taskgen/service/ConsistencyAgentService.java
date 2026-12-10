@@ -51,8 +51,8 @@ public class ConsistencyAgentService {
         TaskGenProperties.Stage cfg = new TaskGenProperties.Stage(review.agentModelOr(dev, stage.model()), stage.effort(), stage.maxTokens());
         try {
             AgentDefinitionDto base = definitions.get(AGENT);
-            AgentDefinitionDto def = new AgentDefinitionDto(base.name(), cfg.model(), cfg.effort(), cfg.maxTokens(), base.tools(), base.budget(), base.verdictSchema(), base.systemPrompt());
-            AgentResultDto r = runner.run(def, input(bp, material), new AgentRunnerService.RunOptions(ReviewToolService.tools(material), null, null, null, null));
+            AgentDefinitionDto def = new AgentDefinitionDto(base.name(), cfg.model(), cfg.effort(), cfg.maxTokens(), base.tools(), base.budget(), base.verdictSchema(), base.systemPrompt(), base.toolsets());
+            AgentResultDto r = runner.run(def, input(bp, material), new AgentRunnerService.RunOptions(ReviewToolService.tools(material), null, null, null, null).withToolsets(ReviewToolService.TOOLSETS));
             if (!r.decided()) return new Result(false, r.reason(), List.of(), 0, r.inputTokens(), r.outputTokens(), r.steps(), r.toolCalls(), r.millis(), r.runId(), cfg.model(), cfg.effort());
             List<Violation> kept = checked(r.verdict(), material, bp);
             return new Result(true, null, kept, r.verdict().path("violations").size() - kept.size(), r.inputTokens(), r.outputTokens(), r.steps(), r.toolCalls(), r.millis(), r.runId(), cfg.model(), cfg.effort());

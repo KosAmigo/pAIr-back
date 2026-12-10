@@ -13,6 +13,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.pair.domain.agent.dto.AgentToolDto;
+import com.pair.domain.agent.dto.ReviewMaterialDto;
+import com.pair.domain.agent.service.CalcToolService;
+import com.pair.domain.agent.service.ReviewToolService;
 import com.pair.domain.agent.exception.AgentToolException;
 import com.pair.domain.agent.service.AgentTextService;
 import com.pair.domain.agent.service.AttemptToolService;
@@ -20,7 +23,7 @@ import com.pair.domain.attempt.dto.ChatTurnStateDto;
 import com.pair.domain.scoring.dto.SplitMaterialDto;
 
 /**
- * 판정 갈림 조사 에이전트의 읽기 전용 도구. 한 응시의 기록(SplitMaterialDto)을 받아 만든다. 기록을 고치지 않고, 돌려주는 글은 응시자와 AI 가 쓴 자료일 뿐이다.
+ * 판정 갈림 조사 에이전트의 읽기 전용 도구(응시 기록 묶음. 비개발은 자료 읽기, 계산도 더함). 한 응시의 기록(SplitMaterialDto)을 받아 만든다. 기록을 고치지 않고, 돌려주는 글은 응시자와 AI 가 쓴 자료일 뿐이다.
  * source(인용의 출처 이름)를 글로 바꾸는 text() 는 인용 확인(글자 그대로 있는지)에도 쓴다
  */
 public final class SplitToolService {
@@ -36,7 +39,22 @@ public final class SplitToolService {
     private SplitToolService() {
     }
 
+    /** 비개발이면 자료를 찾고 세는 도구(search_text, csv_query)와 calc 를 더 받는다. 숫자 판단을 머리로 세지 않게 하려는 것 */
     public static List<AgentToolDto> tools(SplitMaterialDto m) {
+        List<AgentToolDto> out = new ArrayList<>(recordTools(m));
+        if (!m.dev()) {
+            out.addAll(ReviewToolService.lookupTools(new ReviewMaterialDto(m.materials()), "Use read_material to see the files."));
+            out.add(CalcToolService.tool(m.materials()));
+        }
+        return out;
+    }
+
+    /** tools 가 넘기는 도구 묶음의 이름 */
+    public static List<String> toolsets(SplitMaterialDto m) {
+        return m.dev() ? List.of("record") : List.of("record", "material", "calc");
+    }
+
+    private static List<AgentToolDto> recordTools(SplitMaterialDto m) {
         return List.of(
                 new AgentToolDto("read_transcript",
                         "Read the chat between the candidate and the AI as numbered turns (#T01 user, #T02 ai, ...). Attachments the candidate added appear as a '첨부:' line under the user turn. Optionally limit to turns fromTurn..toTurn (inclusive).",
@@ -81,8 +99,8 @@ public final class SplitToolService {
     }
 
     static String transcript(SplitMaterialDto m, Integer from, Integer to) {
-        List<ChatTurnStateDto> shown = m.turns().stream().filter(t -> (from == null || t.turn() >= from) && (to == null || t.turn() <= to)).toList();
-        if (shown.isEmpty()) return m.turns().isEmpty() ? "(no chat turns)" : "(no turns in that range; the chat has turns 1.." + m.turns().getLast().turn() + ")";
+        List<ChatTurnStateDto> shown = AgentTextService.turnsInRange(m.turns(), from, to);
+        if (shown.isEmpty()) return AgentTextService.noTurnsText(m.turns());
         return clip(ScoringService.transcript(shown, m.startedAt()).stripTrailing(), DEFAULT_LIMIT * 3);
     }
 
@@ -121,9 +139,7 @@ public final class SplitToolService {
     }
 
     static String readFile(SplitMaterialDto m, String path, Integer from, Integer to) {
-        String content = m.files().get(path);
-        if (content == null) throw new AgentToolException("No such file in the final submission: " + path + ". Files: " + clip(String.join(", ", m.files().keySet()), 1500));
-        return AgentTextService.numberedLines(content, from, to, DEFAULT_LIMIT * 2);
+        return AgentTextService.readFile(m.files(), path, from, to, "No such file in the final submission");
     }
 
     static String diff(SplitMaterialDto m, String path) {
