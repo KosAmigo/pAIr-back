@@ -173,7 +173,8 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 List<GenCheckResultDto> wFailed = restart ? List.of() : nz(plan.byStage().get(Stage.WRITING));
                 String wFeedback = restart ? "" : TaskWritingService.writerFeedback(plan.byStage().get(Stage.WRITING), visibleText());
                 boolean shapeOnly = writing != null && !wFailed.isEmpty() && wFailed.stream().allMatch(c -> BizCheckService.isShape(c.name()));
-                writing = shapeOnly ? fixShape(wFeedback) : write(wFeedback);
+                BizWritingDto brokenFixed = fixBroken(wFailed, wFeedback);
+                writing = brokenFixed != null ? brokenFixed : shapeOnly ? fixShape(wFeedback) : write(wFeedback);
                 List<String> filler = fillerNarration();
                 if (!fillerSent && !filler.isEmpty()) {
                     fillerSent = true;
@@ -757,6 +758,34 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             return sb.toString();
         }
 
+        /** 글 깨짐 검사에 줄 작성 글: 설명과 요구사항, 후속 질문, 문서마다 하나 */
+        private java.util.Map<String, String> writtenParts() {
+            java.util.Map<String, String> parts = new java.util.LinkedHashMap<>();
+            parts.put("[작성] 설명:", String.join("\n", nz(writing.description())) + "\n" + String.join("\n", nz(writing.requirements())) + "\n" + (writing.taskFollowUp() == null ? "" : writing.taskFollowUp()));
+            writing.documents().forEach(d -> parts.put("[작성] " + BizCheckService.titleOf(d.path()) + ":", String.join("\n", nz(d.pages()))));
+            return parts;
+        }
+
+        /** 글 깨짐이 든 문서의 순번(설명과 요구사항이 깨졌으면 문서만 고쳐서는 안 되므로 null) */
+        private List<Integer> brokenDocs() {
+            java.util.Set<String> prefixes = TextIntegrityService.prefixesIn(writtenParts().values().toArray(String[]::new));
+            if (!TextIntegrityService.hits(String.join("\n", nz(writing.description())) + "\n" + String.join("\n", nz(writing.requirements())) + "\n" + writing.taskFollowUp(), prefixes).isEmpty()) return null;
+            List<Integer> idx = new ArrayList<>();
+            for (int i = 0; i < bp.docs().size(); i++) {
+                String path = bp.docs().get(i).path();
+                boolean bad = writing.documents().stream().anyMatch(d -> path.equals(d.path()) && !TextIntegrityService.hits(String.join("\n", nz(d.pages())), prefixes).isEmpty());
+                if (bad) idx.add(i);
+            }
+            return idx;
+        }
+
+        /** 작성 재시도가 글 깨짐 검사뿐이면 걸린 문서만 다시 쓴다. 그 밖이면 null */
+        private BizWritingDto fixBroken(List<GenCheckResultDto> failed, String feedback) {
+            if (writing == null || failed.isEmpty() || !failed.stream().allMatch(c -> TaskPipelineService.TEXT_CHECK.equals(c.name()))) return null;
+            List<Integer> idx = brokenDocs();
+            return idx == null || idx.isEmpty() ? null : rewriteAt(idx, feedback, writing.documents());
+        }
+
         private String visibleText() {
             if (writing == null) return "";
             StringBuilder sb = new StringBuilder(String.join("\n", writing.description())).append('\n').append(String.join("\n", writing.requirements()));
@@ -791,6 +820,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             out.add(TaskWritingService.duplicateCheck(pages, String.join("\n", writing.description()) + "\n" + String.join("\n", writing.requirements()), bp));
             String docText = documentText();
             out.add(TaskWritingService.metaCheck(docText));
+            out.add(TextIntegrityService.check(writtenParts()));
             out.add(TaskWritingService.fillerCheck(docText));
             out.add(styleWarning(TaskWritingService.circularCheck(writing.documents().stream().map(doc -> BizRecordTableService.strippedPages(doc.pages()).stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList())));
             out.add(styleWarning(neededListCheck()));
@@ -821,7 +851,8 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             onStep.accept(GenStepDto.of(GenStep.WRITING, STEP_WRITING + " (다시)"));
             String feedback = TaskWritingService.writerFeedback(failed, visibleText());
             boolean shapeOnly = failed.stream().allMatch(c -> BizCheckService.isShape(c.name()));
-            writing = polishStyle(shapeOnly ? fixShape(feedback) : write(feedback));
+            BizWritingDto brokenFixed = fixBroken(failed, feedback);
+            writing = polishStyle(brokenFixed != null ? brokenFixed : shapeOnly ? fixShape(feedback) : write(feedback));
         }
 
         /**
@@ -908,6 +939,20 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             // 관련 적은 자료는 문서마다 따로 넣는다: 검사 설명에 "제목: " 이 붙어 flaggedPaths 가 걸린 문서만 다시 쓰게 찾는다
             if (e6 && filler != null) for (var f : filler.files()) han.put("[관련 적은 자료] " + BizCheckService.titleOf(f.path()) + ":", f.content());
             out.add(TaskWritingService.hanCheck(han));
+            java.util.Map<String, String> parts = writtenParts();
+            if (questions != null) {
+                StringBuilder qs = new StringBuilder();
+                nz(questions.questions()).forEach(q -> {
+                    if (q == null) return;
+                    qs.append(q.content()).append('\n');
+                    nz(q.choices()).forEach(c -> qs.append(c).append('\n'));
+                });
+                parts.put("[문항]", qs.toString());
+            }
+            if (e6 && filler != null) for (var f : filler.files()) parts.put("[관련 적은 자료] " + BizCheckService.titleOf(f.path()) + ":", f.content());
+            BizNumbersService.csvFiles(bp).forEach(f -> parts.put("[설계도] " + f.path() + ":", f.content()));
+            out.removeIf(c -> TaskPipelineService.TEXT_CHECK.equals(c.name())); // 작성 직후 판 대신 문항, 관련 적은 자료, CSV 까지 본 판 하나만 둔다
+            out.add(TextIntegrityService.check(parts));
             out.add(pdfGlyphCheck());
             out.add(BizQuestionService.check(bp, questions));
             out.add(BizFairnessService.reportBasis(bp, form.trap(), questions));

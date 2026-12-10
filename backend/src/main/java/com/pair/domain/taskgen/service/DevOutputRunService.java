@@ -1014,7 +1014,8 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         List<GenCheckResultDto> failed = List.of(TaskWritingService.factsCheck(bp, modelText(), String.join("\n", writing.requirements())),
                 TaskWritingService.basisCheck(bp, modelText()), ArtifactService.writtenCheck(plan, bp, writing), TicketService.check(plan, bp, writing),
                 OutputQualityService.idsInText(allWrittenText()), OutputQualityService.artifactDates(writing.artifactList()),
-                OutputQualityService.hesitation(allWrittenText()), OutputQualityService.idShapeEarly(commands(), bp.api(), writing.artifactText())).stream().filter(GenCheckResultDto::needsRegeneration).toList();
+                OutputQualityService.hesitation(allWrittenText()), TextIntegrityService.check(Map.of("[작성]", allWrittenText() + "\n" + writing.taskFollowUp())),
+                OutputQualityService.idShapeEarly(commands(), bp.api(), writing.artifactText())).stream().filter(GenCheckResultDto::needsRegeneration).toList();
         if (failed.isEmpty()) return;
         blueprintFixes.add("작성 직후 검사에 걸려 시작 코드·정답 쪽을 만들기 전에 작성만 다시 함: " + failed.stream().map(GenCheckResultDto::name).collect(java.util.stream.Collectors.joining(", ")));
         writing = write(TaskWritingService.writerFeedback(failed, modelText()) + qualityDetails(failed));
@@ -1066,6 +1067,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         han.put("[사례]", StageCallService.json(cases));
         if (e6 && filler != null) han.put("[관련 적은 자료]", StageCallService.json(filler));
         out.add(TaskWritingService.hanCheck(han));
+        out.add(TextIntegrityService.check(Map.of("[작성]", allWrittenText() + "\n" + writing.taskFollowUp())));
         out.add(FeatureCheckService.check(bp, instructions, code.files()));
         out.add(OutputQualityService.caseOverlap(cases, writing.description(), writing.notes() + "\n" + writing.artifactText()));
         out.add(OutputQualityService.idsInCases(cases));

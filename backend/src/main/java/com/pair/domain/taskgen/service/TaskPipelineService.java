@@ -71,6 +71,7 @@ public interface TaskPipelineService<D> {
     String MENTION_CHECK = "설명에서 말한 파일이 실제로 있음";
     String FILLER_CHECK = "군더더기 문장 없음";
     String HAN_CHECK = "한자가 섞이지 않음";
+    String TEXT_CHECK = "글이 깨지지 않음";
 
     String CHOICE_CHECK = "보기에 다른 문항 정답·판단 지점 객관식 없음";
     String CASES_CHECK = "숨은 테스트·문항이 설계도 사례와 같음";

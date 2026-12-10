@@ -29,6 +29,7 @@ public class TaskFixCheckService {
     public static final String FORMAT = "형식";
     public static final String REQUIREMENTS = "요구사항 형식";
     public static final String SOURCES = "근거 표시";
+    public static final String TEXT = "글 깨짐";
     public static final String LEAK = "답 노출";
     public static final String ANSWER_KEY = "정답 키";
     public static final String CONSISTENCY = "일관성";
@@ -55,6 +56,7 @@ public class TaskFixCheckService {
         out.add(formatCheck(task));
         out.add(requirementsCheck(task));
         out.add(sourcesCheck(task));
+        out.add(textCheck(task));
         for (String name : PAID_NAMES) out.add(paidResult(name, task, paid != null && paid.contains(name)));
         return out;
     }
@@ -197,6 +199,14 @@ public class TaskFixCheckService {
 
     private static GenCheckResultDto sourcesCheck(TaskFixTaskDto task) {
         return result(SOURCES, sourceProblems(task), List.of(), "문항별 근거 파일 표시가 맞습니다.");
+    }
+
+    /** 글 깨짐(ID 앞 숫자, 자모, 반복, 입력 틀 라벨, 깨진 문자). 걸린 줄 원문이 상세에 들어간다 */
+    private static GenCheckResultDto textCheck(TaskFixTaskDto task) {
+        Map<String, String> parts = new java.util.LinkedHashMap<>();
+        for (var d : task.docs()) if (!d.pages().isEmpty()) parts.put(d.key() + ":", String.join("\n", d.pages()));
+        GenCheckResultDto r = TextIntegrityService.check(parts);
+        return new GenCheckResultDto(TEXT, r.ok(), r.detail());
     }
 
     // ---- 지적 하나가 풀렸는지 ----
