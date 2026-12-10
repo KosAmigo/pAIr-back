@@ -324,7 +324,6 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
             if (e6) {
                 var mats = materials(draft);
                 out.add(MaterialGateService.needed(bp, mats, limits));
-                out.add(MaterialGateService.neededMin(bp, mats, limits));
                 out.add(MaterialGateService.evidence(bp));
                 out.add(MaterialGateService.confusing(bp));
                 out.add(MaterialGateService.total(bp, mats, limits));

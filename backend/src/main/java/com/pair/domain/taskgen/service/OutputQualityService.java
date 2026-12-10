@@ -119,7 +119,7 @@ final class OutputQualityService {
         String text = forbiddenList(description, artifactText, samples, boundary);
         if (boundary.isEmpty()) return text;
         String keep = "[경계 값: 금지 값이 아니라 꼭 써야 하는 값] " + String.join(", ", boundary.stream().sorted().toList())
-                + ". 이 값은 정답이 비교하는 경계와 그 바로 이웃 값입니다. 경계를 겨누는 required_ 사례의 입력에는 경계 정각 값과 정각 바로 앞(또는 변형이 갈리는 쪽) 값을 둘 다 정확히 그 값으로 넣으세요. 다른 값(수량 말고 이름, 다른 수치)만 바꿉니다.";
+                + ". 이 값은 정답이 비교하는 경계와 그 바로 이웃 값입니다. 경계를 겨누는 required_ 사례의 입력에는 경계 정각 값(V)과 바로 앞 값(V-1), 바로 뒤 값(V+1) 중 위 목록에 있는 값은 required_ 입력 어디엔가 하나씩 정확히 그 값으로 들어가야 합니다(상수를 한 칸 옮긴 오답을 가르려면 V+1 도 있어야 합니다). 다른 값(수량 말고 이름, 다른 수치)만 바꿉니다.";
         return text.isEmpty() ? keep : text + "\n" + keep;
     }
 

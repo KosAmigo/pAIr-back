@@ -159,34 +159,6 @@ final class MaterialGateService {
         return new GenCheckResultDto(TaskPipelineService.M6_EVIDENCE_CHECK, true, "결함 위치·사례 근거가 필요한 파일 " + files.size() + "개에 나뉨: " + files, GenCheckResultDto.WARN);
     }
 
-    /** 한 문장에 이만큼의 서로 다른 값(두 자리 이상 수)이 있으면 입력과 결과를 함께 보여 주는 문장으로 본다 */
-    static final int ONE_SENTENCE_NUMBERS = 3;
-
-    /**
-     * 결함 근거 사실(flaws.evidence) 한 문장이 입력 값과 결과 값을 함께 보여 줘 그 문장 하나로 규칙이 완결되는가(M6, 경고만).
-     * 어림 검사: 두 자리 이상 서로 다른 수가 3개 이상이거나, 2개 이상이면서 "=" 나 "→" 로 결과를 잇는 문장을 낸다(5차 equipment CSV 한 행, purchase 로그 한 줄).
-     * 날짜와 시각은 세지 않는다. 걸리면 그 문장을 입력 값만 있는 기록이나 두 문서로 나눠 쓴다
-     */
-    static GenCheckResultDto oneSentence(BlueprintDto bp) {
-        List<String> hits = new ArrayList<>();
-        for (var f : nz(bp.flaws())) {
-            String e = f.evidence();
-            if (e == null || e.isBlank()) continue;
-            int n = (int) OutputQualityService.numbers(e).stream().filter(v -> v.length() >= 2).count();
-            boolean links = e.contains("=") || e.contains("→");
-            if (n >= ONE_SENTENCE_NUMBERS || (n >= 2 && links)) hits.add(clipOf(e));
-        }
-        if (hits.isEmpty()) {
-            return new GenCheckResultDto(TaskPipelineService.M6_ONE_SENTENCE_CHECK, true, "결함 근거 문장이 입력과 결과를 한꺼번에 보여 주지 않습니다.", GenCheckResultDto.WARN);
-        }
-        return new GenCheckResultDto(TaskPipelineService.M6_ONE_SENTENCE_CHECK, false, "결함 근거 문장 하나에 입력 값과 결과 값이 함께 들어 있어 그 문서 한 줄만으로 규칙이 풀릴 수 있습니다: " + String.join(" / ", hits)
-                + ". 입력 값만 있는 기록과 결과만 있는 기록으로 나눠 서로 다른 문서에 두세요", GenCheckResultDto.WARN);
-    }
-
-    private static String clipOf(String s) {
-        return s.length() > 70 ? s.substring(0, 70) + "…" : s;
-    }
-
     /** 관련 적은 자료 중앙값이 이보다 낮으면 밀도 비교를 하지 않는다 */
     static final double DENSITY_MIN_MEDIAN = 15;
     /** 필요한 문서의 숫자 밀도가 필러 중앙값의 이 배를 넘으면 경고 */

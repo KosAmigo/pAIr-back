@@ -86,22 +86,6 @@ class DevReview5Test {
         assertThat(OutputQualityService.badIdsInText("이번 달 정산은 R-1042 와 ORD-7781 건을 포함한다")).isEmpty();
     }
 
-    private static BlueprintDto withFlaw(String evidence) {
-        BlueprintDto b = OutputTaskFixtures.blueprint().toBlueprint();
-        BlueprintDto.Flaw f = new BlueprintDto.Flaw("영수증별 한도", "src/a/Need.java", evidence, "case_1");
-        return new BlueprintDto(b.title(), b.summary(), b.code(), b.category(), b.competencies(), b.scenario(), b.api(), b.facts(), b.examples(), List.of(f), b.judgments(),
-                b.trapKeywords(), b.conclusion(), b.tables(), b.figures(), b.docs(), b.questionPlan(), b.cases(), b.neededFiles(), b.fillers(), b.exampleSetups(), b.exampleNote());
-    }
-
-    @Test
-    @DisplayName("근거 한 문장에 입력과 결과 값이 함께 있으면 경고(5차 equipment CSV 한 행)이고 하나만 있으면 통과")
-    void oneSentenceEvidenceWarns() {
-        GenCheckResultDto warned = MaterialGateService.oneSentence(withFlaw("12000원과9000원 영수증 두 장, 지원액 19000원"));
-        assertThat(warned.ok()).isFalse();
-        assertThat(warned.needsRegeneration()).isFalse();
-        assertThat(MaterialGateService.oneSentence(withFlaw("김서윤이 12000원 영수증을 처리했다")).ok()).isTrue();
-    }
-
     @Test
     @DisplayName("필요한 문서의 숫자 밀도가 필러 중앙값의 2배를 넘으면 경고하고 비슷하면 통과한다")
     void densityReverseWarns() {
