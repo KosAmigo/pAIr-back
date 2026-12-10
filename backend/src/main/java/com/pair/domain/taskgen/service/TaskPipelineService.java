@@ -36,6 +36,8 @@ public interface TaskPipelineService<D> {
     String KEY_GATE = "정답 키 점검";
     String BACKING_GATE = "테스트 근거 점검";
     String ALT_GATE = "다른 풀이 실행 점검";
+    /** 일관성 에이전트가 확정한 모순(C1~C3)을 보는 개발 품질 게이트 */
+    String CONSISTENCY_GATE = "일관성 점검(에이전트)";
 
     String FILLER_GATE = "관련 적은 자료 점검(M6)";
     String M6_NEEDED_CHECK = "필요한 묶음이 맥락 한도 안(M6)";

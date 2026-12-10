@@ -118,6 +118,39 @@ class ConsistencyAgentServiceTest {
     }
 
     @Test
+    @DisplayName("게이트: 확정한 모순이 있으면 실패(글 단계), 시작 코드를 가리키면 시작 코드 단계, 위반 없음은 통과")
+    void gateFailsOnConfirmedContradiction() {
+        script.add(tool("c1", "submit_verdict", "{\"violations\":[" + violation("C2", "task/description.md", "강남 지점의 1월 매출 합계는 2,000원이다.", "data/sales.csv", "2026-01-03,강남,1200") + "]}"));
+        var failed = ConsistencyAgentService.gateResult(service.run(false, null, material()));
+        assertThat(failed.ok()).isFalse();
+        assertThat(failed.needsRegeneration()).isTrue();
+        assertThat(failed.name()).isEqualTo(TaskPipelineService.CONSISTENCY_GATE);
+        assertThat(failed.stages()).containsExactly("WRITING");
+        assertThat(DevPipelineService.owners(failed)).containsExactly(TaskPipelineService.Stage.WRITING);
+
+        var code = ConsistencyAgentService.gateResult(new ConsistencyAgentService.Result(true, null,
+                List.of(new com.pair.domain.taskgen.dto.ReviewResultDto.Violation("C1", "q", "src/Main.java:3 ↔ task/description.md:1", "w")), 0, 0, 0, 1, 1, 1, null, "m", "e"));
+        assertThat(code.stages()).containsExactly("CODE");
+
+        script.add(tool("c2", "submit_verdict", "{\"violations\":[]}"));
+        var ok = ConsistencyAgentService.gateResult(service.run(false, null, material()));
+        assertThat(ok.ok()).isTrue();
+        assertThat(ok.needsRegeneration()).isFalse();
+    }
+
+    @Test
+    @DisplayName("게이트: 에이전트 오류, 예산 초과, 판정 없음은 통과로 두고 생성을 멈추지 않는다")
+    void gatePassesWhenAgentCannotDecide() {
+        var failedRun = ConsistencyAgentService.gateResult(service.run(false, null, material())); // 스크립트가 비어 모델 호출 실패
+        assertThat(failedRun.ok()).isTrue();
+        assertThat(failedRun.needsRegeneration()).isFalse();
+        assertThat(failedRun.detail()).contains("판정하지 못해 통과");
+        for (int i = 0; i < 14; i++) script.add(tool("c" + i, "list_files", "{}"));
+        var overBudget = ConsistencyAgentService.gateResult(service.run(false, null, material()));
+        assertThat(overBudget.needsRegeneration()).isFalse();
+    }
+
+    @Test
     @DisplayName("위반이 없다는 판정은 정상이다")
     void emptyVerdict() {
         script.add(tool("c1", "submit_verdict", "{\"violations\":[]}"));
@@ -146,22 +179,23 @@ class ConsistencyAgentServiceTest {
     }
 
     @Test
-    @DisplayName("모델과 추론 강도는 직군의 품질 게이트 review 단계 설정을 따른다(개발은 다른 회사 모델)")
+    @DisplayName("추론 강도와 출력 한도는 직군의 review 단계 설정을 따르고, 모델은 에이전트 모델 설정(비면 Sonnet)이다. review 모델이 OpenAI여도 새지 않는다")
     void followsReviewStage() {
         script.add(tool("c1", "submit_verdict", "{\"violations\":[]}"));
         var r = service.run(true, null, material());
-        assertThat(r.model()).isEqualTo("gpt-6.2-sol");
+        assertThat(r.model()).isEqualTo("claude-sonnet-5-5");
         assertThat(r.effort()).isEqualTo("medium");
-        verify(model).step(eq("gpt-6.2-sol"), any(), any(), any(), eq(16000), eq("medium"));
+        verify(model).step(eq("claude-sonnet-5-5"), any(), any(), any(), eq(16000), eq("medium"));
     }
 
     @Test
-    @DisplayName("에이전트 모델을 따로 지정하면 그 모델을 쓰고, 비어 있으면 review 단계 모델")
+    @DisplayName("에이전트 모델을 따로 지정하면 그 모델을 쓰고, 비어 있거나 설정이 없으면 Sonnet(OpenAI로 넘어가지 않는다)")
     void agentModelOverride() {
-        var props = new TaskReviewProperties(null, new TaskReviewProperties.AgentModel(" claude-sonnet-5-5 ", " "));
-        assertThat(props.agentModelOr(true, "gpt-6.2-sol")).isEqualTo("claude-sonnet-5-5");
-        assertThat(props.agentModelOr(false, "claude-sonnet-5-5-biz")).isEqualTo("claude-sonnet-5-5-biz");
-        assertThat(new TaskReviewProperties(null).agentModelOr(true, "gpt-6.2-sol")).isEqualTo("gpt-6.2-sol");
+        var props = new TaskReviewProperties(null, new TaskReviewProperties.AgentModel(" claude-sonnet-5-5-x ", " "));
+        assertThat(props.agentModel(true)).isEqualTo("claude-sonnet-5-5-x");
+        assertThat(props.agentModel(false)).isEqualTo("claude-sonnet-5-5");
+        assertThat(new TaskReviewProperties(null).agentModel(true)).isEqualTo("claude-sonnet-5-5");
+        assertThat(new TaskReviewProperties(null).agentModel(false)).isEqualTo("claude-sonnet-5-5");
     }
 
     @Test
@@ -188,7 +222,15 @@ class ConsistencyAgentServiceTest {
     }
 
     @Test
-    @DisplayName("application.yml 기본값: 개발은 shadow, 비개발은 classic, 에이전트 모델은 개발만 Sonnet, 비개발은 비워 review 모델을 따른다")
+    @DisplayName("gate 는 개발에서만 켜지고, 비개발에 gate 를 적어도 classic 이다")
+    void gateOnlyForDev() {
+        var both = new TaskReviewProperties(new TaskReviewProperties.Consistency("gate", "gate"));
+        assertThat(both.consistencyMode(true)).isEqualTo("gate");
+        assertThat(both.consistencyMode(false)).isEqualTo("classic");
+    }
+
+    @Test
+    @DisplayName("application.yml 기본값: 개발은 gate, 비개발은 classic, 에이전트 모델은 두 직군 모두 Sonnet")
     void shippedDefaults() {
         var yaml = new org.springframework.beans.factory.config.YamlPropertiesFactoryBean();
         yaml.setResources(new org.springframework.core.io.ClassPathResource("application.yml"));
@@ -197,9 +239,9 @@ class ConsistencyAgentServiceTest {
                 List.of(new org.springframework.core.env.PropertiesPropertySource("yml", yaml.getObject())));
         TaskReviewProperties props = new org.springframework.boot.context.properties.bind.Binder(List.of(source), resolver)
                 .bind("pair.taskgen.review", TaskReviewProperties.class).get();
-        assertThat(props.consistencyMode(true)).isEqualTo("shadow");
+        assertThat(props.consistencyMode(true)).isEqualTo("gate");
         assertThat(props.consistencyMode(false)).isEqualTo("classic");
-        assertThat(props.agentModelOr(true, "review-dev")).isEqualTo("claude-sonnet-5-5");
-        assertThat(props.agentModelOr(false, "review-biz")).isEqualTo("review-biz");
+        assertThat(props.agentModel(true)).isEqualTo("claude-sonnet-5-5");
+        assertThat(props.agentModel(false)).isEqualTo("claude-sonnet-5-5");
     }
 }

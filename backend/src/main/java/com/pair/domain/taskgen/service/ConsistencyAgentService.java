@@ -15,6 +15,7 @@ import com.pair.domain.agent.service.AgentDefinitionService;
 import com.pair.domain.agent.service.AgentRunnerService;
 import com.pair.domain.agent.service.ReviewToolService;
 import com.pair.domain.taskgen.dto.BlueprintDto;
+import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.ReviewResultDto.Violation;
 import com.pair.global.config.TaskGenProperties;
 import com.pair.global.config.TaskReviewProperties;
@@ -48,7 +49,7 @@ public class ConsistencyAgentService {
 
     public Result run(boolean dev, BlueprintDto bp, ReviewMaterialDto material) {
         TaskGenProperties.Stage stage = props.stage(dev, "REVIEW");
-        TaskGenProperties.Stage cfg = new TaskGenProperties.Stage(review.agentModelOr(dev, stage.model()), stage.effort(), stage.maxTokens());
+        TaskGenProperties.Stage cfg = new TaskGenProperties.Stage(review.agentModel(dev), stage.effort(), stage.maxTokens());
         try {
             AgentDefinitionDto base = definitions.get(AGENT);
             AgentDefinitionDto def = new AgentDefinitionDto(base.name(), cfg.model(), cfg.effort(), cfg.maxTokens(), base.tools(), base.budget(), base.verdictSchema(), base.systemPrompt(), base.toolsets());
@@ -60,6 +61,18 @@ public class ConsistencyAgentService {
             log.warn("일관성 에이전트 실패: {}", e.toString());
             return new Result(false, "agent failed: " + e.getMessage(), List.of(), 0, 0, 0, 0, 0, 0, null, cfg.model(), cfg.effort());
         }
+    }
+
+    /**
+     * 품질 게이트 결과. 에이전트가 확정한 모순이 있으면 실패(글 단계를 다시 쓴다. 시작 코드, 테스트 파일을 가리키면 시작 코드 단계).
+     * 판정하지 못했거나(오류, 예산 초과) 위반이 없으면 통과: 이 게이트가 생성을 멈추게 하면 안 된다
+     */
+    static GenCheckResultDto gateResult(Result r) {
+        String name = TaskPipelineService.CONSISTENCY_GATE;
+        if (!r.decided()) return new GenCheckResultDto(name, true, "판정하지 못해 통과로 둠(" + r.reason() + ")", GenCheckResultDto.INFO);
+        if (r.violations().isEmpty()) return new GenCheckResultDto(name, true, "위반 없음");
+        boolean code = r.violations().stream().anyMatch(v -> v.location() != null && (v.location().contains("src/") || v.location().contains("test/")));
+        return new GenCheckResultDto(name, false, TaskReviewService.describe(r.violations())).withStages(code ? "CODE" : "WRITING");
     }
 
     /** 첫 글: 파일 목록(경로, 크기)과 상황, 의도한 결함·판단 지점. 본문은 도구로 연다 */
