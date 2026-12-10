@@ -244,6 +244,16 @@ tasks.register('transferTasks', JavaExec) {
     jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8'
 }
 
+// 저장된 과제를 과제 수정 워크플로 사본 JSON 으로 내보낸다(읽기 전용). 사용법은 TaskFixSnapshotService 주석
+tasks.register('exportTaskFixSnapshots', JavaExec) {
+    description = '저장된 과제를 과제 수정 워크플로 사본(JSON)으로 내보낸다 (관리자용, DB 읽기 전용)'
+    group = 'application'
+    dependsOn tasks.named('classes')
+    mainClass = 'com.pair.domain.taskgen.service.TaskFixSnapshotService'
+    classpath = sourceSets.main.runtimeClasspath
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8'
+}
+
 tasks.named('bootRun') {
     dependsOn archTest
     // 응시 데이터는 저장소 루트의 pilot-data/ 에 쌓는다 (.gitignore 처리됨)
