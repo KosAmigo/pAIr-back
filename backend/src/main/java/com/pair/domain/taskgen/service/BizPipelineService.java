@@ -66,6 +66,7 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 || n.equals(BizCheckService.HIDDEN_FLAW) || n.equals(BizCheckService.TRAP_QUESTION)) return EnumSet.of(Stage.ANSWER);
         if (n.equals(TaskPipelineService.MENTION_CHECK) || n.equals(TaskPipelineService.FILLER_CHECK) || n.equals(TaskPipelineService.GEN_META_CHECK)) return EnumSet.of(Stage.WRITING);
         if (n.equals(TaskWritingService.CIRCULAR_CHECK) || n.equals(TaskWritingService.NEEDED_LIST_CHECK)) return EnumSet.of(Stage.WRITING);
+        if (n.equals(BizDocDateGuardService.CHECK) || n.equals(BizMailRequestService.CHECK)) return EnumSet.of(Stage.WRITING);
         if (n.equals(DocKindService.CHECK) || n.equals(DocKindService.VOICE_CHECK) || n.equals(BizCheckService.SHAPE)) return EnumSet.of(Stage.WRITING);
         if (n.equals(TaskPipelineService.FLAW_POINTER_CHECK)) return EnumSet.of(Stage.WRITING);
         if (n.equals(BizCheckService.FOLLOW_UP) || n.equals(TaskPipelineService.DUPLICATE_CHECK) || n.equals(TaskPipelineService.META_CHECK)) return EnumSet.of(Stage.WRITING);
@@ -175,8 +176,10 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 }
                 writing = polishStyle(writing);
                 writing = withoutEmptyLines(writing);
+                writing = polishIfChanged(refillNeeded(writing));
+                writing = polishIfChanged(ensureMailRequest(writing));
                 earlyWritingGate(onStep);
-                writing = withRecords(writing);
+                writing = alignedDates(withRecords(writing));
             }
             if (st.contains(Stage.QUESTIONS)) {
                 onStep.accept(GenStepDto.of(GenStep.QUESTIONS, STEP_QUESTIONS));
@@ -503,7 +506,8 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         /** idx 문서들을 문서별 호출로 쓰고 byPath 에 넣는다(머리 정보는 코드가 채운다). 문서 순서는 설계도 순서 */
         private void callDocs(List<Integer> idx, java.util.function.IntFunction<String> feedbackFor, java.util.Map<String, BizDraftDto.DocDraft> byPath) {
             if (idx.isEmpty()) return;
-            List<String> inputs = idx.stream().map(i -> TaskWritingService.bizDocInput(bp, bp.docs().get(i), form.minutes(), feedbackFor.apply(i), DOC_CALL_MARK)).toList();
+            List<String> inputs = idx.stream().map(i -> TaskWritingService.bizDocInput(bp, bp.docs().get(i), form.minutes(),
+                    join(feedbackFor.apply(i), BizMailRequestService.noteFor(deliverable(), bp, bp.docs().get(i).path())), DOC_CALL_MARK)).toList();
             List<BizWritingDto> parts = calls.callParallel(Stage.WRITING, TaskPromptService.WRITING_BIZ_DOC, inputs, BizWritingDto.class);
             java.util.Map<String, BizDraftDto.DocDraft> fresh = new java.util.LinkedHashMap<>();
             for (int k = 0; k < idx.size(); k++) {
@@ -616,7 +620,61 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         private BizWritingDto polishStyle(BizWritingDto w) {
             Map<String, String> kinds = DocKindService.assign(bp.docs());
             List<BizDraftDto.DocDraft> docs = new ArrayList<>();
-            for (var d : w.documents()) docs.add(new BizDraftDto.DocDraft(d.path(), polishPages(Stage.WRITING, kinds.get(d.path()), d.pages(), factsAt(d.path()))));
+            for (var d : w.documents()) docs.add(new BizDraftDto.DocDraft(d.path(), polishPages(Stage.WRITING, kinds.get(d.path()), d.pages(), factsAt(d.path()), bp.neededFiles().contains(d.path()))));
+            return new BizWritingDto(w.description(), w.requirements(), docs, w.taskFollowUp());
+        }
+
+        /** 다시 쓴 문서가 있으면(글이 바뀌었으면) 새로 쓴 글에도 문장 고치기를 한 번 돌린다 */
+        private BizWritingDto polishIfChanged(BizWritingDto w) {
+            return w.equals(writing) ? writing : polishStyle(w);
+        }
+
+        /** 사람이 고칠 수 없는 날짜 문제(작성일 뒤의 일, 앞선 기한)를 필요한 문서에서 코드가 마지막으로 고친다. 기록 표를 붙인 뒤에 돈다 */
+        private BizWritingDto alignedDates(BizWritingDto w) {
+            return new BizWritingDto(w.description(), w.requirements(), BizDocDateGuardService.aligned(bp, w.documents()), w.taskFollowUp());
+        }
+
+        /**
+         * 필요한 문서의 나열 문장이 고쳐 쓴 뒤에도 기준(25%)을 넘으면 그 문서만 사건 기록으로 한 번 다시 쓴다(18차: 6개 과제 모두 재발).
+         * 새로 쓴 문서는 자기 자리 사실이 빠지지 않고 나열 문장이 줄었을 때만 받는다
+         */
+        private BizWritingDto refillNeeded(BizWritingDto w) {
+            List<Integer> idx = new ArrayList<>();
+            StringBuilder samples = new StringBuilder();
+            for (int i = 0; i < bp.docs().size(); i++) {
+                String path = bp.docs().get(i).path();
+                var d = w.documents().stream().filter(x -> path.equals(x.path())).findFirst().orElse(null);
+                if (d == null || !bp.neededFiles().contains(path)) continue;
+                Map<String, Set<String>> hits = BizSentenceFixService.neededTargets(d.pages(), factsAt(path));
+                if (hits.isEmpty()) continue;
+                idx.add(i);
+                samples.append("- ").append(BizCheckService.titleOf(path)).append(": ").append(String.join(" / ", hits.keySet().stream().limit(4).toList())).append('\n');
+            }
+            if (idx.isEmpty()) return w;
+            String feedback = "직전 글의 아래 문장은 날짜, 사람, 한 일이 없는 확인·대조 나열이다. 같은 분량을 사건 기록(날짜, 담당자, 항목, 한 일이 있는 줄이나 표 행)으로 채워 다시 쓴다. "
+                    + "새 숫자(금액, 건수)는 만들지 않는다. 사실 문장은 원문 그대로 둔다.\n" + samples;
+            BizWritingDto redone = rewriteAt(idx, feedback, w.documents());
+            List<BizDraftDto.DocDraft> docs = new ArrayList<>();
+            for (var d : w.documents()) {
+                var n = redone.documents().stream().filter(x -> d.path().equals(x.path())).findFirst().orElse(d);
+                boolean better = n != d && missingFacts(d.path(), n.pages()).isEmpty()
+                        && BizSentenceFixService.neededTargets(n.pages(), factsAt(d.path())).size() < BizSentenceFixService.neededTargets(d.pages(), factsAt(d.path())).size();
+                docs.add(better ? n : d);
+            }
+            blueprintFixes.add("필요한 문서 나열 문장이 남아 그 문서만 사건 기록으로 다시 씀: " + idx.size() + "개");
+            return new BizWritingDto(w.description(), w.requirements(), docs, w.taskFollowUp());
+        }
+
+        /** 회신 메일 과제에서 받은 메일이 요청을 하지 않으면 그 메일만 한 번 다시 쓴다(18차 local-vaccination: 받은 메일에 요청이 한 줄도 없었다) */
+        private BizWritingDto ensureMailRequest(BizWritingDto w) {
+            List<Integer> idx = BizMailRequestService.missing(deliverable(), bp, w.documents());
+            if (idx.isEmpty()) return w;
+            BizWritingDto redone = rewriteAt(idx, BizMailRequestService.NOTE, w.documents());
+            List<BizDraftDto.DocDraft> docs = new ArrayList<>();
+            for (var d : w.documents()) {
+                var n = redone.documents().stream().filter(x -> d.path().equals(x.path())).findFirst().orElse(d);
+                docs.add(n != d && missingFacts(d.path(), n.pages()).isEmpty() && BizMailRequestService.hasRequest(n.pages()) ? n : d);
+            }
             return new BizWritingDto(w.description(), w.requirements(), docs, w.taskFollowUp());
         }
 
@@ -628,19 +686,33 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                     files.add(x);
                     continue;
                 }
-                String polished = polishPages(Stage.FILLER, FillerService.kindOf(bp, x.path()), List.of(x.content()), List.of()).getFirst();
+                String polished = polishPages(Stage.FILLER, FillerService.kindOf(bp, x.path()), List.of(x.content()), List.of(), false).getFirst();
                 files.add(new DevDraftDto.FileDraft(x.path(), BizRecordTableService.appended(x.path(), List.of(polished)).getFirst()));
             }
             return new FillerDto(files);
         }
 
-        private List<String> polishPages(Stage stage, String kind, List<String> pages, List<String> facts) {
+        private List<String> polishPages(Stage stage, String kind, List<String> pages, List<String> facts, boolean needed) {
             List<String> out = pages;
             List<String> opened = BizSentenceFixService.fix(calls, stage, kindGuide(kind), out, facts);
             if (opened != null) out = opened;
             List<String> filled = BizSentenceFixService.fixEmpty(calls, stage, kindGuide(kind), out, facts);
-            // 항목 수, 긴 문단은 코드가 먼저 고친다. 문장이 바뀌어 사건 날짜가 달라졌을 수 있어 작성일을 본문에 다시 맞춘다
-            return DocKindService.redate(kind, DocShapeFixService.fixed(kind, filled != null ? filled : out));
+            if (filled != null) out = filled;
+            if (needed) {
+                // 필요한 문서의 "확인함" 나열은 지우지 않고 날짜, 사람, 항목, 한 일이 있는 사건 줄로 바꾼다
+                String docDate = BizDocDateGuardService.headDate(out);
+                List<String> recorded = BizSentenceFixService.fixNeeded(calls, stage, kindGuide(kind), out, facts, docDate, !"회의록".equals(kind), peopleLine());
+                if (recorded != null) out = recorded;
+            }
+            // 이름 조각("서 대리,")은 코드가 되살리거나 지운다. 항목 수, 긴 문단도 코드가 먼저 고친다. 문장이 바뀌어 사건 날짜가 달라졌을 수 있어 작성일을 본문에 다시 맞춘다
+            out = BizNameFragmentService.fixed(out, DocKindService.cast(bp));
+            return DocKindService.redate(kind, DocShapeFixService.fixed(kind, out));
+        }
+
+        /** 사건 줄을 쓸 때 쓸 수 있는 사람(임원 뺀 회사 인물 목록) */
+        private String peopleLine() {
+            return CompanyRosterService.roster(DocKindService.cast(bp)).stream().filter(p -> !"EXEC".equals(p.role())).map(p -> p.label() + "(" + p.dept() + ")")
+                    .collect(java.util.stream.Collectors.joining(", "));
         }
 
         private List<String> fillerNarration() {
@@ -717,6 +789,8 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             out.add(styleWarning(TaskWritingService.circularCheck(writing.documents().stream().map(doc -> BizRecordTableService.strippedPages(doc.pages()).stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList())));
             out.add(styleWarning(neededListCheck()));
             out.add(BizNumbersService.documentsCheck(bp, writing.documents()));
+            out.add(BizDocDateGuardService.check(bp, writing.documents()));
+            out.add(BizMailRequestService.check(deliverable(), bp, writing.documents()));
             // 5차 검토: 처음엔 경고로만 낸다(믿을 만하면 실패로 올린다)
             out.add(BizFairnessService.leak(writing.documents()));
             out.add(BizFairnessService.deadline(writing.documents()));

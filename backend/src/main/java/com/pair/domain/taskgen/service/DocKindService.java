@@ -326,10 +326,25 @@ public final class DocKindService {
         pages = DocDateFixService.pullFarDates(pages, old);
         String fixed = DocDateFixService.reconcile(old, pages);
         if (fixed.equals(old)) return DocDateFixService.shiftDeadlines(pages, old);
+        return moveDate(pages, meta, key, fixed);
+    }
+
+    /** 머리 정보의 작성일(메일은 보낸 날짜)을 fixed 로 옮기고 본문 날짜(튀는 날짜, 기한)를 새 작성일에 맞춘다. 회의록 일시가 옛 작성일과 같은 날이면 같이 옮긴다 */
+    private static List<String> moveDate(List<String> pages, Map<String, String> meta, String key, String fixed) {
+        String old = meta.get(key);
         meta.put(key, fixed);
         String when = meta.get("일시");
-        if (when != null && when.startsWith(old)) meta.put("일시", fixed + when.substring(old.length()));
+        if (when != null && old != null && when.startsWith(old)) meta.put("일시", fixed + when.substring(old.length()));
         return DocDateFixService.shiftDeadlines(DocDateFixService.pullStrayDates(PdfMarkdownService.withMeta(PdfMarkdownService.mergedHeadings(pages), meta, List.of("문서 종류", "회사명", "문서번호")), fixed), fixed);
+    }
+
+    /** 문서의 머리 정보 날짜(작성일, 메일은 보낸 날짜)를 newDate 로 옮긴다. 머리 정보가 없거나 이미 같으면 같은 목록 */
+    static List<String> withHeadDate(String kind, List<String> pages, String newDate) {
+        if (kind == null || pages == null || pages.isEmpty() || newDate == null) return pages;
+        Map<String, String> meta = new LinkedHashMap<>(PdfMarkdownService.parse(pages).meta());
+        String key = kind.equals("메일") ? "보낸 날짜" : "작성일";
+        if (meta.get(key) == null || meta.get(key).equals(newDate)) return pages;
+        return moveDate(pages, meta, key, newDate);
     }
 
     private static final Pattern MONTH_DAY = Pattern.compile("(?<![\\d-])(1[0-2]|[1-9])월\\s*(3[01]|[12]\\d|[1-9])일");

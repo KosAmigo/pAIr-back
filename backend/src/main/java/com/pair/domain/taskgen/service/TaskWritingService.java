@@ -814,7 +814,9 @@ final class TaskWritingService {
         if (requirements == null) return List.of();
         List<String> out = new ArrayList<>();
         boolean numbered = false, changed = false;
-        for (String r : requirements) {
+        List<String> split = splitInlineNumbers(requirements);
+        if (!split.equals(requirements)) changed = true;
+        for (String r : split) {
             if (r != null && REQUIREMENT_NUMBER.matcher(r).find()) numbered = true;
             if (r == null || !REQUIREMENT_META.matcher(r).find()) { out.add(r); continue; }
             changed = true;
@@ -827,6 +829,18 @@ final class TaskWritingService {
         List<String> renumbered = new ArrayList<>();
         for (String r : out) renumbered.add((renumbered.size() + 1) + ". " + (r == null ? "" : REQUIREMENT_NUMBER.matcher(r).replaceFirst("")));
         return renumbered;
+    }
+
+    /** 줄 안에 번호가 또 있는 꼴("3. …하고, 4. …합니다.")의 뒤쪽 번호부터 줄을 나눈다. 소수("3.5")와 번호 없는 줄은 그대로 */
+    private static final Pattern INLINE_NUMBER = Pattern.compile("[,，]?\\s+(?=\\d{1,2}\\s*[.)]\\s+[가-힣])");
+
+    static List<String> splitInlineNumbers(List<String> requirements) {
+        List<String> out = new ArrayList<>();
+        for (String r : requirements) {
+            if (r == null || !REQUIREMENT_NUMBER.matcher(r).find()) { out.add(r); continue; }
+            for (String part : INLINE_NUMBER.split(r.strip())) if (!part.isBlank()) out.add(part.strip());
+        }
+        return out;
     }
 
     private static int distinctNouns(String s) {

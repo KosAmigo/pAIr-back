@@ -47,7 +47,7 @@ final class DocDateFixService {
     /** 12차: 작성일에서 이만큼(일) 넘게 벗어난 날짜는 오류로 보고 작성일 가까이로 당긴다 */
     static final int FAR_DAYS = 90;
     /** 기한이 아닌 쓰임의 "마감": 마감본, 마감값, 마감 자료 같은 명사 */
-    private static final Pattern CLOSED_NOUN = Pattern.compile("마감\\s?(본|값|분|자료|대장|표|내역|실적|수치|결과|월|액)");
+    private static final Pattern CLOSED_NOUN = Pattern.compile("마감\\s?(본|값|분|자료|대장|표|내역|실적|수치|결과|월|액|대조|처리|확인|점검|검토|정리|작업)");
     /** "N부터 M까지" 기간 범위(앞날 말이 아니라 대상 기간) */
     private static final Pattern RANGE = Pattern.compile("부터([^\\n]{0,60}?)까지");
     private static final Pattern QUOTED = Pattern.compile("\"[^\"\\n]*\"|“[^”\\n]*”|'[^'\\n]*'|‘[^’\\n]*’|「[^」\\n]*」");
@@ -148,6 +148,34 @@ final class DocDateFixService {
             }
         }
         return new Bounds(event, deadline, periodEnd, latestPast, latestAny);
+    }
+
+    /** 앞날이나 기한을 말하는 문장(과거형 끝말이어도 그 날짜는 서술한 사건일이 아니다). "마감 대조"처럼 사건에 붙은 "마감"은 기한이 아니다 */
+    private static final Pattern FUTURE_SENTENCE = Pattern.compile("기한|까지|납기|예정|계획");
+
+    /**
+     * 과거형으로 끝나는 본문 문장(표와 머리 정보 밖)에 적힌 가장 늦은 날짜. bounds 와 달리 "접수", "제출" 같은 앞날 말이 줄에 있어도 문장이 과거형이면 센다
+     * (18차: "마감 대조에서는 2026-10-22 … 확인함"이 작성일 10-09 문서에 남았다). 기한 문장은 뺀다. 없으면 null
+     */
+    static String latestNarrated(List<String> pages) {
+        String latest = null;
+        boolean first = true;
+        for (String page : pages == null ? List.<String>of() : pages) {
+            String text = page == null ? "" : page;
+            if (first) {
+                String[] parts = text.split("\\R\\s*\\R", 2);
+                text = parts.length < 2 ? "" : parts[1];
+                first = false;
+            }
+            for (String line : text.split("\\R")) {
+                if (line.strip().startsWith("|")) continue;
+                for (String sentence : line.split("(?<=[.!?])\\s+")) {
+                    if (!PAST_END.matcher(sentence.strip()).find() || FUTURE_SENTENCE.matcher(QUOTED.matcher(sentence).replaceAll(" ")).find()) continue;
+                    for (String iso : dates(sentence)) latest = max(latest, iso);
+                }
+            }
+        }
+        return latest;
     }
 
     /** 작성일이 본문 날짜와 맞게 고친 날짜(고칠 것이 없으면 그대로) */

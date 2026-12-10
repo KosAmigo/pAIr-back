@@ -144,6 +144,76 @@ final class BizSentenceFixService {
         return out;
     }
 
+    static final String SYSTEM_RECORD = """
+            You fix list-like sentences in one NEEDED Korean business document (criteria Q2). The listed sentences only name who checked, handled or covered an item ("…를 확인함", "…를 대조했습니다", "…를 담당함") with no date, count or result, so the document reads as a plan list, not a record of events.
+            Rules:
+            - Rewrite each listed sentence into ONE record sentence that says what happened: a date (only when the input allows dates; format 2026-MM-DD, never later than the given document date and not earlier than 40 days before it), who did it (a person from the given list, written as name + title), which item (words already in the listed sentence) and what was done to it (a concrete action: 접수, 대조, 반영, 회신, 이관, 정정, 재요청 ...).
+            - Spread the dates: never put the same date on more than two rewritten sentences.
+            - Use no number except that date. Never invent an amount, count, rate, result, cause, rule or condition, and never add a deadline or a plan ("예정", "~까지"). Everything narrated is already done on or before the document date.
+            - Keep the document's voice and sentence ending. One sentence in, one sentence out. Return an empty after only when the sentence names no item at all.
+            - Return fixes: one entry per listed sentence, before = the listed sentence exactly as given, after = the rewritten sentence.
+            """ + TaskPromptService.KOREAN_STYLE;
+
+    /** 필요한 문서에서 "확인함, 대조함"으로만 이어진 나열 문장(사실 문장 제외) → 피할 말(없음). 나열이 기준 이하이면 빈 맵 */
+    static Map<String, Set<String>> neededTargets(List<String> pages, List<String> facts) {
+        Map<String, Set<String>> out = new LinkedHashMap<>();
+        String text = BizRecordTableService.strippedPages(pages).stream().map(PdfMarkdownService::plainKeepTables).collect(java.util.stream.Collectors.joining("\n"));
+        for (String s : TaskWritingService.neededListHits(text, x -> isFact(x, facts))) out.put(s, new LinkedHashSet<>());
+        return out;
+    }
+
+    /** 모델 입력: 문서 작성일(날짜를 쓰면 안 되는 문서는 null), 쓸 수 있는 사람, 번호 붙인 문장 */
+    static String recordInput(String kindGuide, Map<String, Set<String>> targets, String docDate, boolean dated, String people) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(dated && docDate != null ? "[문서 작성일] " + docDate + " (문장의 날짜는 이 날 이전)\n" : "[날짜 금지] 이 문서는 문장에 날짜를 쓰지 않는다. 항목과 한 일로 사건을 쓴다.\n");
+        sb.append("[쓸 수 있는 사람] ").append(people).append('\n');
+        return sb.append(input(kindGuide, targets)).toString();
+    }
+
+    /**
+     * 고친 문장을 쪽 글에 넣는다. before 가 대상이고, after 에 날짜 말고는 새 숫자가 없고, 날짜는 문서 작성일 이전의 ISO 날짜만(날짜 금지 문서는 날짜 없음)일 때만.
+     * 쪽 글에 문장이 그대로 없으면 넣지 않는다
+     */
+    static List<String> applyRecord(List<String> pages, BizSentenceFixDto result, Map<String, Set<String>> targets, String docDate, boolean dated) {
+        List<String> out = new ArrayList<>(pages);
+        if (result == null || result.fixes() == null) return out;
+        for (var fix : result.fixes()) {
+            if (fix == null || fix.before() == null || fix.after() == null || fix.after().isBlank()) continue;
+            String before = fix.before().strip(), after = fix.after().strip();
+            if (!targets.containsKey(before) || !BizNumbersService.numbers(before).equals(BizNumbersService.numbers(after))) continue;
+            if (!validDates(after, docDate, dated)) continue;
+            for (int i = 0; i < out.size(); i++) {
+                if (out.get(i).contains(before)) {
+                    out.set(i, out.get(i).replace(before, after));
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+    private static final java.util.regex.Pattern ISO_DATE = java.util.regex.Pattern.compile("(?<!\\d)((?:19|20)\\d{2}-\\d{2}-\\d{2})(?!\\d)");
+
+    /** 문장의 날짜가 모두 작성일 이전의 ISO 날짜인가(날짜를 쓰면 안 되는 문서이면 날짜가 없어야 한다). 날짜 꼴이 다른 "10월 3일"은 허용하지 않는다 */
+    private static boolean validDates(String sentence, String docDate, boolean dated) {
+        var m = ISO_DATE.matcher(sentence);
+        while (m.find()) {
+            if (!dated || docDate == null || m.group(1).compareTo(docDate) > 0) return false;
+        }
+        return !MONTH_DAY.matcher(sentence).find();
+    }
+
+    private static final java.util.regex.Pattern MONTH_DAY = java.util.regex.Pattern.compile("\\d{1,2}월\\s*\\d{1,2}일");
+
+    /** 필요한 문서의 나열 문장을 날짜, 사람, 항목, 한 일이 있는 사건 줄로 고친 쪽 글. 고칠 것이 없으면 null */
+    static List<String> fixNeeded(StageCallService calls, TaskPipelineService.Stage stage, String kindGuide, List<String> pages, List<String> facts,
+            String docDate, boolean dated, String people) {
+        Map<String, Set<String>> t = neededTargets(pages, facts);
+        if (t.isEmpty()) return null;
+        BizSentenceFixDto r = calls.call(stage, SYSTEM_RECORD, recordInput(kindGuide, t, docDate, dated, people), BizSentenceFixDto.class);
+        return applyRecord(pages, r, t, docDate, dated);
+    }
+
     /** 걸린 문장만 고친 쪽 글. 고칠 것이 없거나 고칠 수 없으면 null(부른 쪽이 문서를 다시 쓴다) */
     static List<String> fix(StageCallService calls, TaskPipelineService.Stage stage, String kindGuide, List<String> pages, List<String> facts) {
         Map<String, Set<String>> t = targets(pages, facts);
