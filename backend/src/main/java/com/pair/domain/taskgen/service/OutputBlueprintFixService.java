@@ -93,7 +93,7 @@ final class OutputBlueprintFixService {
         for (String w : bad) names.put(w, "R-" + (++n));
         String out = json;
         for (var e : names.entrySet().stream().sorted((a, b) -> b.getKey().length() - a.getKey().length()).toList()) {
-            out = out.replaceAll("(?<![가-힣])" + Pattern.quote(e.getKey()) + "(?![가-힣])", e.getValue());
+            out = out.replaceAll("(?<![가-힣\\d])" + Pattern.quote(e.getKey()) + "(?![가-힣])", e.getValue()); // 숫자 바로 뒤의 낱말(10명, 0원 꼴)은 ID 자리가 아니라 건드리지 않는다
         }
         try {
             DevOutputBlueprintDto fixed = READER.readValue(out, DevOutputBlueprintDto.class);

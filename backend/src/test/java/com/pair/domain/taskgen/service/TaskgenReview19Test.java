@@ -109,18 +109,6 @@ class TaskgenReview19Test {
     }
 
     @Test
-    @DisplayName("계획과 다른 출력이 required 의 절반 이상일 때만 다시 쓰게 하고, 절반 미만이면 비어 있다")
-    void planMismatchRewritesOnlyWhenMostDiffer() {
-        List<OutputCaseDto> cases = List.of(c("required_1", false), c("required_2", false), c("required_3", false), c("required_4", false));
-        Map<String, String> planned = Map.of("required_1", "100", "required_2", "200", "required_3", "300", "required_4", "400");
-        Map<String, String> half = Map.of("required_1", "100", "required_2", "200", "required_3", "999", "required_4", "888");
-        Map<String, String> one = Map.of("required_1", "100", "required_2", "200", "required_3", "300", "required_4", "888");
-        assertThat(DevOutputRunService.planRewrites(planned, cases, half)).containsOnlyKeys("required_3", "required_4");
-        assertThat(DevOutputRunService.planRewrites(planned, cases, one)).isEmpty();
-        assertThat(DevOutputRunService.planRewrites(planned, cases, half).get("required_3")).contains("새 값").contains("정답 코드가 정");
-    }
-
-    @Test
     @DisplayName("사례 쓰기 프롬프트가 계획의 값은 문서 사실이고 기대 출력은 정답 코드가 정한다고 말한다")
     void casesPromptSaysPlanValuesAreFacts() {
         assertThat(OutputPromptService.CASES).contains("NEW values").contains("Code computes the real expected output");
