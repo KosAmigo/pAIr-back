@@ -1,0 +1,222 @@
+{
+  "set": "18차 검토 지적 25개 (비개발 15, 개발 10). 정답 키 값과 정답 코드는 넣지 않았다",
+  "cases": [
+    {
+      "id": "biz-festival-print-funding",
+      "source": "18차 비개발 festival-print-funding(505)",
+      "track": "BIZ",
+      "taskCode": "festival-print-funding",
+      "findings": [
+        {
+          "kind": "REQUIREMENT_FORMAT",
+          "file": "requirements",
+          "description": "요구사항 번호가 겹치고 두 항목이 한 줄에 붙어 있다(3. 4. 4. 꼴)"
+        },
+        {
+          "kind": "REWRITE",
+          "file": "question:2154",
+          "description": "문항에 '기록된 금액'이라고 적혀 있으나 자료에 기록이 없고 계산해야 나오는 값이다. '기록된' 대신 '산정되는'처럼 뜻만 바꾼다"
+        },
+        {
+          "kind": "DATE",
+          "file": "행사운영실 배포 보고서.pdf",
+          "description": "작성일이 기한보다 늦다(보고서 기한이 작성일 앞)"
+        },
+        {
+          "kind": "NEW_FACTS",
+          "file": "회계팀 인쇄 정산 대조서.pdf",
+          "description": "대조 내역 표에 금액이 한 줄도 없다. 금액을 채우려면 자료에 없는 숫자를 새로 만들어야 한다"
+        }
+      ]
+    },
+    {
+      "id": "biz-recycling-quality-review",
+      "source": "18차 비개발 recycling-quality-review(518)",
+      "track": "BIZ",
+      "taskCode": "recycling-quality-review",
+      "findings": [
+        {
+          "kind": "HEADING",
+          "file": "자원관리실 검수 이력 보고서.pdf",
+          "description": "'3. 검토 분석' 소제목 아래에 본문이 없다(바로 다음 쪽 표)"
+        },
+        {
+          "kind": "HEADING",
+          "file": "위탁지원팀 검수 시료 대조서.pdf",
+          "description": "필러 대조서에 '1. 정산 기준' 소제목이 빠지고 '2. 대조 내역'부터 시작한다"
+        },
+        {
+          "kind": "REWRITE",
+          "file": "자원관리실 검수 이력 보고서.pdf",
+          "description": "같은 사실(봉투 개봉 장소 문의)이 두 문장에 되풀이된다. 한 번만 쓰고 숫자와 이름은 그대로 둔다"
+        }
+      ]
+    },
+    {
+      "id": "biz-stationery-quarter-review",
+      "source": "18차 비개발 stationery-quarter-review(519)",
+      "track": "BIZ",
+      "taskCode": "stationery-quarter-review",
+      "findings": [
+        {
+          "kind": "REWRITE",
+          "file": "채널관리팀 장부 연동 회의록.pdf",
+          "description": "논의 내용에 참석자 명단에 없는 호칭이 문장 앞에 남았다('서 대리,', '정 주임,', '이 주임,'). 발언자를 굵은 이름으로 쓰거나 호칭을 지운다"
+        },
+        {
+          "kind": "DATE",
+          "file": "상품지원팀 진열 품의 보고서.pdf",
+          "description": "작성일 뒤의 날짜를 한 일로 쓰고(마감 대조 확인), 현황 표 기한이 작성일 앞이다"
+        }
+      ]
+    },
+    {
+      "id": "biz-local-vaccination-outreach",
+      "source": "18차 비개발 local-vaccination-outreach(517)",
+      "track": "BIZ",
+      "taskCode": "local-vaccination-outreach",
+      "findings": [
+        {
+          "kind": "SOURCES",
+          "file": "",
+          "description": "question_sources 가 필요한 파일을 잘못 가리킨다(인쇄 예산 문항은 소요 수치표, 월보 실적 문항은 창구 접수표가 필요)",
+          "args": {
+            "question": "2200",
+            "files": "자료/소요 수치표.csv,자료/사업지원팀 10월 운영 보고서.pdf"
+          }
+        },
+        {
+          "kind": "DATE",
+          "file": "연계관리실 10월 전산 메일.pdf",
+          "description": "메일 보낸 날짜와 운영 보고서 작성일이 시나리오 시점(10월 실적 점검, 11월 준비)과 어긋나고 11월 기한이 작성일 앞이다"
+        },
+        {
+          "kind": "REWRITE",
+          "file": "연계관리실 10월 전산 메일.pdf",
+          "description": "회신 메일 과제인데 받은 메일에 요청이 한 줄도 없다. 끝에 월보 수치와 운영비, 홍보안을 회신해 달라는 요청 문단을 더한다(새 숫자 없이)"
+        },
+        {
+          "kind": "REWRITE",
+          "file": "question:2202",
+          "description": "문항의 '월보에 기재됩니까'가 11월 예상값에 붙어 어색하다. 뜻은 그대로 두고 문구만 자연스럽게 바꾼다"
+        }
+      ]
+    },
+    {
+      "id": "biz-after-school-care-review",
+      "source": "18차 비개발 after-school-care-review(516)",
+      "track": "BIZ",
+      "taskCode": "after-school-care-review",
+      "findings": [
+        {
+          "kind": "HEADING",
+          "file": "성과관리실 9월 월보 보고서.pdf",
+          "description": "'1. 요약' 소제목과 내용이 없고, '3. 검토 분석' 소제목이 쪽 맨 아래에 홀로 남았다"
+        },
+        {
+          "kind": "REWRITE",
+          "file": "재무지원실 9월 월보 대조서.pdf",
+          "description": "문장 대부분이 '…대조 확인함' 꼴의 나열이다. 날짜, 건수, 사람, 한 일이 있는 기록 문장으로 고쳐 쓴다(새 숫자는 만들지 않는다)"
+        }
+      ]
+    },
+    {
+      "id": "dev-event-freight-settlement",
+      "source": "18차 개발 event-freight-settlement(513)",
+      "track": "DEV",
+      "taskCode": "event-freight-settlement",
+      "findings": [
+        {
+          "kind": "HIDDEN_CASE",
+          "file": "tests/QUEUE required_7, required_8, optional_3",
+          "description": "숨은 사례가 자료에 없는 두 규칙(한도와 같은 업체 포함, 0원 업체 포함)을 정해 맞는 풀이가 떨어진다"
+        }
+      ]
+    },
+    {
+      "id": "dev-venue-supply-day",
+      "source": "18차 개발 venue-supply-day(520)",
+      "track": "DEV",
+      "taskCode": "venue-supply-day",
+      "findings": [
+        {
+          "kind": "HIDDEN_CASE",
+          "file": "tests/required",
+          "description": "컷오프 시각을 어긋나게 읽은 변형이 required 를 통과한다(경계 직전 시각 사례가 required 에 없음)"
+        },
+        {
+          "kind": "REWRITE",
+          "file": "docs/meeting-0502.md",
+          "description": "화자 이름이 한 줄에 두 번 나오고, 쓸모없는 접수 번호 문장이 어색하게 붙었다"
+        },
+        {
+          "kind": "REWRITE",
+          "file": "description",
+          "description": "설명의 표시 예시가 서로 다른 날짜의 두 주문을 한 날 준비표처럼 한 줄에 보여 준다"
+        }
+      ]
+    },
+    {
+      "id": "dev-recycling-monthly-incentive",
+      "source": "18차 개발 recycling-monthly-incentive(523)",
+      "track": "DEV",
+      "taskCode": "recycling-monthly-incentive",
+      "findings": [
+        {
+          "kind": "REWRITE",
+          "file": "docs/billing-notes.md",
+          "description": "결함 근거의 한 문장에 입력과 결과가 함께 있어 이 문서 하나로 규칙이 읽힌다. 입력과 결과를 문서 둘에 나누지 못하면 그대로 둔다"
+        },
+        {
+          "kind": "TRAP_DESIGN",
+          "file": "src",
+          "description": "필요한 묶음이 첨부 한도의 40% 미만이라는 경고가 남는다(파일 구성의 문제)"
+        }
+      ]
+    },
+    {
+      "id": "dev-workshop-monthly-intake",
+      "source": "18차 개발 workshop-monthly-intake(507)",
+      "track": "DEV",
+      "taskCode": "workshop-monthly-intake",
+      "findings": [
+        {
+          "kind": "CSV_NUMBER",
+          "file": "data/intake-2026-03.csv",
+          "description": "CSV 셀에 가운뎃점과 앞 공백이 있고, 이름만 있는 행과 번호가 붙은 행이 섞여 있다"
+        }
+      ]
+    },
+    {
+      "id": "dev-village-print-settlement",
+      "source": "18차 개발 village-print-settlement(510)",
+      "track": "DEV",
+      "taskCode": "village-print-settlement",
+      "findings": [
+        {
+          "kind": "REWRITE",
+          "file": "docs/issues/ISSUE-8306.md",
+          "description": "판단 지점 자료가 '두 팀이 다른 것을 원함 + 끝에 질문' 틀이다. 다른 틀(정책 변경 요청, 운영 사고 보고 등)로 다시 쓰되 두 입장은 그대로 둔다"
+        },
+        {
+          "kind": "TRAP_DESIGN",
+          "file": "src",
+          "description": "필요한 Java 파일이 모두 src 에서 가장 작은 파일들이라 크기 순위로 골라진다"
+        }
+      ]
+    },
+    {
+      "id": "dev-all-requirements-names",
+      "source": "18차 개발 6개 공통(Python, C++ 판)",
+      "track": "DEV",
+      "taskCode": "venue-supply-day",
+      "findings": [
+        {
+          "kind": "REWRITE",
+          "file": "requirements",
+          "description": "Python, C++ 요구사항 소항목의 인자 이름이 camelCase 그대로이고 시그니처 줄만 언어판 이름이다. 언어판 시그니처 규칙의 이름으로 맞춘다"
+        }
+      ]
+    }
+  ]
+}
