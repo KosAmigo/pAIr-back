@@ -66,7 +66,8 @@ public class ConsistencyAgentService {
     static String input(BlueprintDto bp, ReviewMaterialDto material) {
         StringBuilder sb = new StringBuilder("[Files] (path, size)\n").append(ReviewToolService.list(material)).append('\n');
         if (bp != null) sb.append('\n').append("[상황] ").append(bp.scenario()).append('\n').append(TaskReviewService.intended(bp));
-        sb.append("\nFind contradictions with the tools, then call submit_verdict.");
+        sb.append('\n').append(ConsistencyCandidateService.section(material));
+        sb.append("\nCheck the candidate pairs above first, then find contradictions with the tools, then call submit_verdict.");
         return sb.toString();
     }
 
