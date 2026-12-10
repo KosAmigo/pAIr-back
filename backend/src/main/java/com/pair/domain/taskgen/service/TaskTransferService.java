@@ -303,7 +303,7 @@ public class TaskTransferService {
     }
 
     /** 환경 변수 → application-secret.yml → application.yml 순서로 값을 찾는다(서버와 같은 순서) */
-    private static StandardEnvironment loadEnvironment() throws Exception {
+    static StandardEnvironment loadEnvironment() throws Exception {
         StandardEnvironment env = new StandardEnvironment();
         YamlPropertySourceLoader yaml = new YamlPropertySourceLoader();
         for (String f : List.of("application-secret.yml", "../application-secret.yml")) {
