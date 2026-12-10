@@ -70,6 +70,17 @@ class OutputSoloAndGatesTest {
     }
 
     @Test
+    @DisplayName("근거 점검 입력: 사례 단계 끝에서 고른 근거를 쓰고, 설계도의 계획 기대 결과는 보이지 않는다")
+    void backingInputUsesChosenBasis() {
+        var bp = BlueprintService.normalized(OutputTaskFixtures.blueprint().toBlueprint(), false);
+        String planned = bp.cases().getFirst().basis();
+        var chosen = OutputBasisService.withBasis(d.cases(), java.util.Map.of("required_1", "고른 근거 문장 하나"));
+        String backing = TaskReviewService.devInput(TaskReviewService.Check.BACKING, OutputTaskFixtures.FORM, bp, d.withOutput(d.commandList(), chosen, d.files(), d.hiddenTests()));
+        assertThat(backing).contains("사례 required_1 | 근거 문장: 고른 근거 문장 하나").doesNotContain("계획한 기대 결과");
+        assertThat(planned).isNotEqualTo("고른 근거 문장 하나");
+    }
+
+    @Test
     @DisplayName("검수자 다른 풀이: 결함 사례에서만 다르면 위반 아님, 다른 숨은 사례에서 다르면 M2 위반(사례 입력과 출력)")
     void reviewerAltRun() {
         var gen = new DevTaskGeneratorService(null, new TaskGenProperties(null, null, null, null, null), runner, null, null);

@@ -106,10 +106,10 @@ class DevReview13Test {
     }
 
     @Test
-    @DisplayName("'두 규칙이 같다' 주장은 CASES 로 바꾸지 않고 설계도 단계를 그대로 둔다")
-    void sameClaimKeepsBlueprint() {
+    @DisplayName("'두 규칙이 같다' 주장도 근거를 사례 단계 끝에서 다시 고르면 풀리므로 CASES 만 다시 돈다")
+    void sameClaimRoutesToCases() {
         var result = DevOutputRunService.filterBacking(List.of(hiddenCase("BLUEPRINT", "건별 버림과 합산 버림이 같은 값이라 구별할 수 없다")), n -> false, n -> true);
-        assertThat(result.kept().getFirst().stage()).isEqualTo("BLUEPRINT");
+        assertThat(result.kept().getFirst().stage()).isEqualTo("CASES");
     }
 
     @Test

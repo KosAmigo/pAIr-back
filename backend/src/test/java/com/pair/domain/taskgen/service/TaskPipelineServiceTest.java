@@ -58,6 +58,11 @@ class TaskPipelineServiceTest {
                 Output<T> clean = new Output<>((T) new com.pair.domain.taskgen.dto.ReviewResultDto(List.of()), 10, 10);
                 return clean;
             }
+            if (type == com.pair.domain.taskgen.dto.BasisPickDto.class && !script.containsKey(type)) { // 근거 고르기: 대본이 없으면 아무것도 못 골라 설계도의 근거를 그대로 둔다
+                @SuppressWarnings("unchecked")
+                Output<T> none = new Output<>((T) new com.pair.domain.taskgen.dto.BasisPickDto(List.of()), 10, 10);
+                return none;
+            }
             if (type == com.pair.domain.taskgen.dto.BlueprintPatchDto.class) { // 설계도 부분 수정: 대본이 없으면 빈 패치(덮을 것이 없어 설계도 전체를 다시 받는다)
                 patchUsers.add(user);
                 Deque<Object> q = script.get(type);

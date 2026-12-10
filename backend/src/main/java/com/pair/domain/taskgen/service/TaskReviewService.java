@@ -96,13 +96,22 @@ final class TaskReviewService {
     }
 
     Findings run(Check check, Stage stage, String input) {
-        // 테스트 근거: 설계도 사례가 있으면 사례별 점검 프롬프트, 없으면 단정별 점검 프롬프트(사례 없는 과제에서 오탐이 많았다)
+        ReviewResultDto r = calls.call(stage, check.name(), systemFor(check, input), input, ReviewResultDto.class);
+        return keep(check, input.startsWith("직군: BIZ"), r);
+    }
+
+    /** 점검 프롬프트(system). 테스트 근거: 설계도 사례가 있으면 사례별 점검 프롬프트, 없으면 단정별 점검 프롬프트(사례 없는 과제에서 오탐이 많았다) */
+    static String systemFor(Check check, String input) {
         boolean biz = input.startsWith("직군: BIZ");
         String resource = input.startsWith(OUTPUT_MODE) ? outputResource(check)
                 : check == Check.BACKING && input.contains(CASES_MARK) ? "backing-cases"
                 : check == Check.LEAK && biz ? "leak-biz" // 답 노출은 직군별 프롬프트(BIZ 만 바꿀 때 DEV 가 흔들리지 않게)
                 : check.resource;
-        ReviewResultDto r = calls.call(stage, check.name(), TaskPromptService.check(resource) + OUTPUT, input, ReviewResultDto.class);
+        return TaskPromptService.check(resource) + OUTPUT;
+    }
+
+    /** 모델이 낸 위반 중 이 점검이 맡은 항목만 남긴다 */
+    static Findings keep(Check check, boolean biz, ReviewResultDto r) {
         List<Violation> kept = nz(r.violations()).stream().filter(v -> v != null && v.item() != null && (isQ(v) || check.ids.contains(v.item().strip().toUpperCase())))
                 .filter(v -> !(check == Check.LEAK && biz && recordedDefinition(v)))
                 .filter(v -> !(check == Check.LEAK && biz && onChoice(v)))
@@ -295,8 +304,11 @@ final class TaskReviewService {
                 var bodies = OutputCaseService.caseBodies(d.cases());
                 sb.append(OUTPUT_CASES_MARK).append('\n');
                 if (bp != null && bp.cases() != null && !bp.cases().isEmpty()) {
+                    // 근거는 사례 단계 끝에서 실제 출력을 보고 고른 것(사례 목록의 basis)을 먼저 쓴다. 설계도의 계획 기대 결과는 모델 어림이라 보이지 않고, 기대 출력은 사례 본문에 있다
+                    java.util.Map<String, String> chosen = new java.util.HashMap<>();
+                    nz(d.cases()).stream().filter(c -> c.basis() != null && !c.basis().isBlank()).forEach(c -> chosen.put(c.name(), c.basis()));
                     for (var c : bp.cases()) {
-                        sb.append("사례 ").append(c.name()).append(" | 계획한 기대 결과: ").append(c.expected()).append(" | 근거 문장: ").append(c.basis()).append('\n')
+                        sb.append("사례 ").append(c.name()).append(" | 근거 문장: ").append(chosen.getOrDefault(c.name(), c.basis())).append('\n')
                                 .append(bodies.getOrDefault(c.name(), "(이 이름의 사례 없음)")).append('\n');
                     }
                 } else { // 설계도가 없으면(이미 만든 과제) 숨은 사례 전체
