@@ -1,0 +1,329 @@
+package com.pair.domain.scoring.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.pair.domain.attempt.dto.AttemptStateDto;
+import com.pair.domain.attempt.dto.ChatTurnStateDto;
+import com.pair.domain.attempt.repository.AttemptStateRepository;
+import com.pair.domain.attempt.repository.FileAttemptStateRepository;
+import com.pair.domain.scoring.dto.SplitCaseDto;
+import com.pair.domain.scoring.dto.SplitMaterialDto;
+import com.pair.domain.scoring.dto.SplitResultDto;
+import com.pair.domain.scoring.service.RubricService.Check;
+import com.pair.domain.scoring.service.ScoringService.CheckOutcome;
+import com.pair.domain.scoring.service.ScoringService.JudgeView;
+import com.pair.domain.task.dto.TaskDefDto;
+import com.pair.domain.task.repository.TaskDefRepository;
+import com.pair.global.config.PairProperties;
+import com.pair.global.config.SplitAgentProperties;
+import com.pair.infra.sandbox.CodeRunner;
+
+/**
+ * 갈림 조사 에이전트 평가(유료: 모델 호출). 사용자가 시작 신호를 준 뒤에만 돌린다. 설계와 중단 규칙은 pAIr-docs 설계/채점_판정_갈림_에이전트.md 8장.
+ * 저장된 채점 결과(3-1 runs)의 4표를 그대로 두고 갈린 체크마다 에이전트만 새로 돌려 정답 라벨과 가중 투표를 비교한다(판정 재호출 없음).
+ * 환경 변수: PAIR_SPLIT_EVAL_RUN=1, PAIR_SPLIT_EVAL_DIR(평가 폴더), PAIR_SPLIT_EVAL_PHASE(A: 라벨 있는 사례, B: 라벨 없는 갈린 체크, 기본 A),
+ * PAIR_SPLIT_EVAL_MAX_USD(이 실행의 합계 상한, 기본 10, 넘으면 멈춤), PAIR_SPLIT_EVAL_LIMIT(처리할 사례 수 상한, 시험용),
+ * 모델은 PAIR_SCORING_SPLIT_AGENT_MODEL. 응시 기록은 평가 폴더 samples/, 과제 정보는 DB(TaskDefRepository)에서 읽는다.
+ * 결과는 build/split-eval/agent-모델-단계.jsonl(이어서 돌릴 수 있음)과 report-모델.md. 커밋하지 않는다
+ */
+@SpringBootTest(properties = {"spring.main.lazy-initialization=true", "pair.scoring.recovery-enabled=false"})
+@EnabledIfEnvironmentVariable(named = "PAIR_SPLIT_EVAL_RUN", matches = "1")
+@Tag("slow")
+class SplitAgentEvalLiveTest {
+
+    static final Path OUT = Path.of("build", "split-eval").toAbsolutePath();
+    /** 표본 절반에서 결과가 분명하다고 보는 정답률 차이(%p). 설계 문서 8장 */
+    static final double CLEAR_WIN_POINTS = 15;
+    /** 가중 투표 정답률보다 이 값(%p) 이하로 앞서면 더 돌려도 소용없다고 본다 */
+    static final double NO_GAIN_POINTS = 0;
+    /** 판정 못 함 비율이 이를 넘으면 예산이 빠듯한 것이라 멈춘다 */
+    static final double MAX_UNDECIDED = 0.25;
+
+    @DynamicPropertySource
+    static void props(DynamicPropertyRegistry r) {
+        r.add("spring.ai.openai.api-key", () -> "${OPENAI_API_KEY:}");
+        r.add("spring.ai.anthropic.api-key", () -> "${ANTHROPIC_API_KEY:}");
+    }
+
+    @MockitoBean JavaMailSender mail;
+    @Autowired SplitJudgeAgentService agent;
+    @Autowired SplitAgentProperties agentProps;
+    @Autowired ScoringService scoring;
+    @Autowired TaskDefRepository tasks;
+    @Autowired PairProperties props;
+    @Autowired ObjectMapper json;
+
+    private record Item(SplitEvalSupport.Case c, JsonNode checkNode, JsonNode result) {}
+
+    @Test
+    @DisplayName("갈린 사례마다 에이전트를 돌려 정답 라벨과 가중 투표를 비교한다")
+    void run() throws Exception {
+        var cfg = SplitEvalSupport.Config.fromEnv();
+        String phase = System.getenv().getOrDefault("PAIR_SPLIT_EVAL_PHASE", "A").toUpperCase();
+        double maxUsd = Double.parseDouble(System.getenv().getOrDefault("PAIR_SPLIT_EVAL_MAX_USD", "10"));
+        int limit = Integer.parseInt(System.getenv().getOrDefault("PAIR_SPLIT_EVAL_LIMIT", "100000"));
+        String model = agentProps.modelOrDefault();
+        Files.createDirectories(OUT);
+        Path log = OUT.resolve("agent-" + model.replaceAll("[^A-Za-z0-9.]", "_") + "-" + phase + ".jsonl");
+
+        List<SplitEvalSupport.Case> allCases = SplitEvalSupport.cases(cfg);
+        // 4표를 숨기면 같은 (응시, 체크)는 회차가 달라도 에이전트 입력이 같으므로 한 번만 돌려 두 회차에 같이 쓴다
+        Map<String, Item> unique = new LinkedHashMap<>();
+        for (Item it : select(cfg, allCases, phase.equals("A"))) unique.putIfAbsent(agentKey(it.c()), it);
+        List<Item> items = new ArrayList<>(unique.values());
+        Collections.shuffle(items, new Random(12102026L));
+        Map<String, JsonNode> done = readLog(log);
+        AttemptStateRepository samples = new FileAttemptStateRepository(cfg.dir().resolve("samples"), json);
+        Map<String, SplitMaterialDto> materials = new HashMap<>();
+        double spent = done.values().stream().mapToDouble(n -> n.path("costUsd").asDouble()).sum();
+        int half = (items.size() + 1) / 2;
+        String stopped = null;
+        int processed = 0;
+        for (Item it : items) {
+            if (processed >= limit) break;
+            if (done.containsKey(agentKey(it.c()))) {
+                processed++;
+                continue;
+            }
+            if (spent >= maxUsd) {
+                stopped = "비용 상한 $" + maxUsd + " 도달";
+                break;
+            }
+            SplitMaterialDto material = materials.computeIfAbsent(it.c().attemptId(), id -> material(samples, id, it.result(), cfg));
+            CheckOutcome base = base(it.checkNode());
+            Check check = AdditiveRubricService.checksFor(it.c().dev()).stream().filter(k -> k.code().equals(it.c().code())).findFirst().orElseThrow();
+            TaskDefDto task = tasks.get(samples.load(it.c().attemptId()).taskId());
+            SplitCaseDto split = SplitReviewService.toCase(it.c().attemptId(), new SplitReviewService.Candidate(check, base, scoring.judgePrefix(task, List.of(check), null)));
+            SplitResultDto r = agent.investigate(split, material);
+            double cost = cost(model, r.inputTokens(), r.outputTokens());
+            spent += cost;
+            Map<String, Object> rec = new LinkedHashMap<>();
+            rec.put("key", agentKey(it.c()));
+            rec.put("decided", r.decided());
+            rec.put("shown", r.shown());
+            rec.put("reason", r.reason());
+            rec.put("evidence", r.evidence());
+            rec.put("droppedQuotes", r.dropped());
+            rec.put("undecided", r.undecided());
+            rec.put("inputTokens", r.inputTokens());
+            rec.put("outputTokens", r.outputTokens());
+            rec.put("steps", r.steps());
+            rec.put("toolCalls", r.toolCalls());
+            rec.put("millis", r.millis());
+            rec.put("costUsd", cost);
+            Files.writeString(log, json.writeValueAsString(rec) + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            done.put(agentKey(it.c()), json.valueToTree(rec));
+            processed++;
+            if (phase.equals("A") && processed == half) {
+                stopped = halfRule(allCases, done);
+                if (stopped != null) break;
+            }
+        }
+        String report = report(cfg, model, stopped, spent);
+        Files.writeString(OUT.resolve("report-" + model.replaceAll("[^A-Za-z0-9.]", "_") + ".md"), report, StandardCharsets.UTF_8);
+        System.out.println(report);
+        assertThat(done).isNotEmpty();
+    }
+
+    /** 단계 A: 정답 라벨이 있는 갈린 체크, B: 라벨이 없는 갈린 체크(6기준 회귀 확인용) */
+    private List<Item> select(SplitEvalSupport.Config cfg, List<SplitEvalSupport.Case> cases, boolean labeledOnly) throws IOException {
+        List<Item> out = new ArrayList<>();
+        for (Path f : SplitEvalSupport.resultFiles(cfg)) {
+            JsonNode r = SplitEvalSupport.read(f);
+            int run = SplitEvalSupport.runNumber(f);
+            for (SplitEvalSupport.Case c : cases) {
+                if (!c.attemptId().equals(r.path("attemptId").asText()) || c.run() != run || (c.label() != null) != labeledOnly) continue;
+                for (JsonNode item : r.path("items")) {
+                    for (JsonNode k : item.path("checks")) {
+                        if (k.path("code").asText().equals(c.code())) out.add(new Item(c, k, r));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private Map<String, JsonNode> readLog(Path log) throws IOException {
+        Map<String, JsonNode> m = new LinkedHashMap<>();
+        if (!Files.exists(log)) return m;
+        for (String line : Files.readAllLines(log, StandardCharsets.UTF_8)) {
+            if (!line.isBlank()) {
+                JsonNode n = json.readTree(line);
+                m.put(n.path("key").asText(), n);
+            }
+        }
+        return m;
+    }
+
+    /** 저장된 결과의 체크 하나를 기존 가중 투표 결과(CheckOutcome)로 되살린다 */
+    private static CheckOutcome base(JsonNode k) {
+        List<JudgeView> views = new ArrayList<>();
+        for (JsonNode j : k.path("judges")) {
+            List<String> ev = new ArrayList<>();
+            j.path("evidence").forEach(e -> ev.add(e.asText()));
+            views.add(new JudgeView(j.path("judge").asText(), j.path("model").asText(), j.path("violated").asBoolean(), j.path("count").asInt(), ev, j.path("reason").asText()));
+        }
+        return new CheckOutcome(k.path("code").asText(), k.path("label").asText(), k.path("method").asText(), k.path("points").asInt(), k.path("deducted").asInt(),
+                k.path("status").asText(), List.of(), k.path("reason").asText(), views);
+    }
+
+    /** ScoringService.evaluate 가 갈림 조사에 넘기는 것과 같은 기록 한 벌을 평가 폴더의 응시와 저장된 결과로 만든다 */
+    private SplitMaterialDto material(AttemptStateRepository src, String id, JsonNode result, SplitEvalSupport.Config cfg) {
+        AttemptStateDto a = src.load(id);
+        TaskDefDto task = tasks.get(a.taskId());
+        boolean dev = task.isDev();
+        List<ChatTurnStateDto> turns = src.turns(id);
+        List<JsonNode> events = src.events(id);
+        Map<String, String> files = src.readFiles(id);
+        List<CodeRunner.TestCase> hidden = new ArrayList<>();
+        result.path("hiddenTests").forEach(t -> hidden.add(new CodeRunner.TestCase(t.path("case").asText(), t.path("passed").asBoolean(), "")));
+        boolean ran = dev && !hidden.isEmpty();
+        JudgeFactsService.Facts facts = JudgeFactsService.of(turns, events, dev ? files : null, ran ? hidden : null);
+        int totalFiles = dev ? tasks.visibleFiles(task.id()).size() : tasks.materialFiles(task.id()).size();
+        var paste = dev ? java.util.Set.<Integer>of() : JudgeFactsService.taskPasteTurns(turns, ScoringService.taskText(task));
+        String codeFacts = JudgeFactsService.text(facts, totalFiles, dev) + JudgeFactsService.pasteText(paste);
+        String unit = ran && hidden.getFirst().name().matches("^(required|optional)_\\d+$") ? "입력" : "테스트";
+        String hiddenSummary = dev ? ScoringService.hiddenSummary(ran, hidden, unit) : null;
+        Map<String, String> materials = new java.util.TreeMap<>();
+        if (!dev) tasks.materialFiles(task.id()).forEach(f -> materials.put(f.path(), f.text()));
+        List<String> questions = a.followUpQuestions() != null && !a.followUpQuestions().isEmpty() ? a.followUpQuestions() : task.followUps() == null ? List.of() : task.followUps();
+        return new SplitMaterialDto(id, dev, a.startedAt(), turns, events, files, dev ? tasks.visibleFiles(task.id()) : Map.of(), materials, codeFacts, hiddenSummary,
+                questions, a.followUpAnswers() == null ? List.of() : a.followUpAnswers());
+    }
+
+    /** 에이전트 한 번의 단위: 응시와 체크(회차와 무관) */
+    static String agentKey(SplitEvalSupport.Case c) {
+        return c.attemptId() + "|" + c.code();
+    }
+
+    private double cost(String model, long in, long out) {
+        PairProperties.Price p = props.pricing() == null ? null : props.pricing().get(model);
+        return p == null ? 0 : (in * p.input() + out * p.output()) / 1_000_000.0;
+    }
+
+    /** 표본 절반에서의 중단 규칙(설계 문서 8장). 멈춰야 하면 이유, 아니면 null */
+    static String halfRule(List<SplitEvalSupport.Case> cases, Map<String, JsonNode> done) {
+        int n = 0;
+        int base = 0;
+        int sys = 0;
+        int undecided = 0;
+        for (SplitEvalSupport.Case c : cases) {
+            JsonNode d = done.get(agentKey(c));
+            if (d == null || c.label() == null) continue;
+            n++;
+            if (c.weightedShown() == c.label()) base++;
+            boolean decided = d.path("decided").asBoolean();
+            if (!decided) undecided++;
+            boolean answer = decided ? d.path("shown").asBoolean() : c.weightedShown();
+            if (answer == c.label()) sys++;
+        }
+        double diff = 100.0 * (sys - base) / n;
+        if ((double) undecided / n > MAX_UNDECIDED) return "절반(" + n + "건) 판정 못 함 " + undecided + "건이 25% 초과: 예산이나 프롬프트부터 고친다";
+        if (diff >= CLEAR_WIN_POINTS) return "절반(" + n + "건)에서 에이전트가 가중 투표보다 " + String.format("%.1f", diff) + "%p 앞서 결과가 분명함";
+        if (diff <= NO_GAIN_POINTS) return "절반(" + n + "건)에서 에이전트가 가중 투표보다 " + String.format("%.1f", diff) + "%p로 앞서지 못함";
+        return null;
+    }
+
+    private String report(SplitEvalSupport.Config cfg, String model, String stopped, double spent) throws IOException {
+        Map<String, JsonNode> all = new LinkedHashMap<>();
+        for (String ph : List.of("A", "B")) all.putAll(readLog(OUT.resolve("agent-" + model.replaceAll("[^A-Za-z0-9.]", "_") + "-" + ph + ".jsonl")));
+        var labels = SplitEvalSupport.labels(cfg.dir());
+        List<SplitEvalSupport.Case> cases = SplitEvalSupport.cases(cfg);
+        int n = 0, base = 0, agentDecided = 0, agentRight = 0, sys = 0, undecided = 0;
+        long in = 0, out = 0;
+        Map<Boolean, int[]> byTrack = new LinkedHashMap<>();
+        for (SplitEvalSupport.Case c : cases) {
+            JsonNode d = all.get(agentKey(c));
+            if (d == null || c.label() == null) continue;
+            n++;
+            boolean decided = d.path("decided").asBoolean();
+            boolean baseRight = c.weightedShown() == c.label();
+            boolean sysRight = (decided ? d.path("shown").asBoolean() : c.weightedShown()) == c.label();
+            if (baseRight) base++;
+            if (sysRight) sys++;
+            if (decided) {
+                agentDecided++;
+                if (d.path("shown").asBoolean() == c.label()) agentRight++;
+            } else {
+                undecided++;
+            }
+            int[] t = byTrack.computeIfAbsent(c.dev(), k -> new int[3]);
+            t[0]++;
+            if (baseRight) t[1]++;
+            if (sysRight) t[2]++;
+        }
+        for (JsonNode d : all.values()) {
+            in += d.path("inputTokens").asLong();
+            out += d.path("outputTokens").asLong();
+        }
+        StringBuilder sb = new StringBuilder("# 갈림 조사 에이전트 평가 결과: ").append(model).append("\n\n");
+        if (stopped != null) sb.append("**중단: ").append(stopped).append("**\n\n");
+        sb.append("| 지표 | 가중 투표(기존) | 에이전트 포함 결과(판정 못 하면 기존) |\n| --- | ---: | ---: |\n");
+        sb.append("| 갈린 사례 정답(라벨 사례 ").append(n).append("개) | ").append(base).append(" (").append(SplitEvalSupport.pct(100.0 * base / Math.max(1, n))).append(") | ")
+                .append(sys).append(" (").append(SplitEvalSupport.pct(100.0 * sys / Math.max(1, n))).append(") |\n\n");
+        sb.append("에이전트가 정한 ").append(agentDecided).append("건 중 정답 ").append(agentRight).append(", 판정 못 함 ").append(undecided).append("건\n\n");
+        byTrack.forEach((dev, t) -> sb.append("- ").append(dev ? "개발" : "비개발").append(": 사례 ").append(t[0]).append(", 가중 투표 ").append(t[1]).append(", 에이전트 포함 ").append(t[2]).append("\n"));
+        sb.append("\n토큰 입력 ").append(in).append(" / 출력 ").append(out).append(", 비용 $").append(String.format("%.3f", spent)).append(", 사례당 $").append(String.format("%.4f", spent / Math.max(1, all.size()))).append("\n\n");
+        // 6기준: 처리한 갈린 체크만 에이전트 결과(판정 못 하면 기존)로 바꾼 점수
+        List<SplitEvalCriteria.Unit> before = new ArrayList<>();
+        List<SplitEvalCriteria.Unit> after = new ArrayList<>();
+        int[] agreeBase = new int[2];
+        int[] agreeAgent = new int[2];
+        for (Path f : SplitEvalSupport.resultFiles(cfg)) {
+            JsonNode r = SplitEvalSupport.read(f);
+            int run = SplitEvalSupport.runNumber(f);
+            Map<String, Integer> override = new LinkedHashMap<>();
+            for (SplitEvalSupport.Case c : cases) {
+                JsonNode d = all.get(agentKey(c));
+                if (d == null || !d.path("decided").asBoolean() || !c.attemptId().equals(r.path("attemptId").asText()) || c.run() != run) continue;
+                boolean shown = d.path("shown").asBoolean();
+                override.put(c.code(), c.penalty() ? (shown ? c.points() : 0) : (shown ? 0 : c.points()));
+            }
+            before.add(SplitEvalCriteria.unit(r, run, Map.of()));
+            after.add(SplitEvalCriteria.unit(r, run, override));
+            var lab = labels.getOrDefault(r.path("attemptId").asText(), Map.of());
+            int[] a0 = SplitEvalCriteria.agreement(r, lab, Map.of());
+            int[] a1 = SplitEvalCriteria.agreement(r, lab, override);
+            agreeBase[0] += a0[0];
+            agreeBase[1] += a0[1];
+            agreeAgent[0] += a1[0];
+            agreeAgent[1] += a1[1];
+        }
+        var cb = SplitEvalCriteria.criteria(before, false);
+        var ca = SplitEvalCriteria.criteria(after, true);
+        sb.append("| 6기준 | 기존 | 에이전트 반영(처리한 사례만) |\n| --- | ---: | ---: |\n");
+        sb.append("| 1 순서 | ").append(cb.orderOk()).append("/").append(cb.orderOf()).append(" | ").append(ca.orderOk()).append("/").append(ca.orderOf()).append(" |\n");
+        sb.append("| 2 점수대 | ").append(cb.rangeOk()).append("/").append(cb.rangeOf()).append(" | ").append(ca.rangeOk()).append("/").append(ca.rangeOf()).append(" |\n");
+        sb.append("| 3 P8 | ").append(cb.p8Ok()).append("/").append(cb.p8Of()).append(" | ").append(ca.p8Ok()).append("/").append(ca.p8Of()).append(" |\n");
+        sb.append("| 4 P5<P6 | ").append(cb.p5Ok()).append("/").append(cb.p5Of()).append(" | ").append(ca.p5Ok()).append("/").append(ca.p5Of()).append(" |\n");
+        sb.append("| 5 흔들림 최대 | ").append(cb.maxSwing()).append(" | ").append(ca.maxSwing()).append(" |\n");
+        sb.append("| 6 판정 일치 | ").append(SplitEvalSupport.pct(100.0 * agreeBase[0] / Math.max(1, agreeBase[1]))).append(" | ").append(SplitEvalSupport.pct(100.0 * agreeAgent[0] / Math.max(1, agreeAgent[1]))).append(" |\n");
+        return sb.toString();
+    }
+}
