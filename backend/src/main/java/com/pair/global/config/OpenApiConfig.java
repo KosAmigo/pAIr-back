@@ -47,7 +47,7 @@ public class OpenApiConfig {
 
     @Bean
     public GroupedOpenApi entryGroup() {
-        return group("3-entry", "/api/entry/**", "/api/time");
+        return group("3-entry", "/api/entry/**", "/api/time", "/api/announcements/**");
     }
 
     @Bean
