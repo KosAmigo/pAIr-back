@@ -106,9 +106,14 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
         return v == null || v <= 0 ? costCap : v;
     }
 
-    /** 번역 전용 추가 예산($): costCaps 의 translate. 모든 검사를 통과한 과제를 번역 비용 때문에 버리지 않도록 생성 상한과 따로 얹는다. 키가 없으면 0 */
-    public double translationAllowance() {
-        Double v = costCaps == null ? null : costCaps.get("translate");
+    /**
+     * 번역 전용 추가 예산($): costCaps 의 translate-20·translate-40·translate-60(30분 이하 20, 50분 이하 40, 그 위 60). 모든 검사를 통과한 과제를
+     * 번역 비용 때문에 버리지 않도록 생성 상한과 따로 얹는다. 시간별 키가 없으면 translate, 그것도 없으면 0
+     */
+    public double translationAllowance(int minutes) {
+        String key = "translate-" + (minutes <= 30 ? 20 : minutes <= 50 ? 40 : 60);
+        Double v = costCaps == null ? null : costCaps.get(key);
+        if (v == null || v < 0) v = costCaps == null ? null : costCaps.get("translate");
         return v == null || v < 0 ? 0 : v;
     }
 
@@ -122,7 +127,8 @@ public record TaskGenProperties(String model, Integer maxConcurrent, String effo
      * minutes 가 없으면 60분으로 본다(관리자 콘솔의 비용 색 기준)
      */
     public double maxJobCost(boolean dev, Integer minutes, boolean nowMode) {
-        return costCap(dev, minutes == null ? 60 : minutes) * capMultiplier(nowMode) + (dev ? translationAllowance() : 0);
+        int m = minutes == null ? 60 : minutes;
+        return costCap(dev, m) * capMultiplier(nowMode) + (dev ? translationAllowance(m) : 0);
     }
 
     /** 단계 하나의 모델·추론 강도·출력 토큰 한도(생각 토큰 포함). 비운 값은 기본값으로 채운다 */

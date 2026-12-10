@@ -498,7 +498,7 @@ public abstract class TaskGeneratorService<D> {
         Map<String, Object> warnLog = new LinkedHashMap<>();
         if (gated && !gateSkipped && allPassed(finalChecks)) warnLog = addWarnings(reviewer, form, run, draft, gates, finalChecks);
         // 번역(afterChecks) 예산 = 생성 상한에서 남은 돈 + 번역 전용 추가 예산(통과한 과제를 번역 비용 때문에 버리지 않도록). AI 단독 풀이는 luna 라 몇 센트 미만이어서 빼지 않았다
-        double translationBudget = Math.max(0, budget.cap() - spent(run, reviewCalls)) + props.translationAllowance();
+        double translationBudget = Math.max(0, budget.cap() - spent(run, reviewCalls)) + props.translationAllowance(form.minutes());
         LATER_BUDGET.set(new LanguageVariantService.Budget(translationBudget, u -> StageCallService.cost(props, u)));
         Extra extra = afterChecks(form, draft, finalChecks, onStep);
         finalChecks.addAll(extra.checks());
