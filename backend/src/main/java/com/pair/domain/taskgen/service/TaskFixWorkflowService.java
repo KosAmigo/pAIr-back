@@ -236,7 +236,8 @@ public class TaskFixWorkflowService {
                 problem = guard;
                 continue;
             }
-            for (var d : g.getValue()) w.replace(d, finished(w, d, pages), "REWRITE");
+            boolean dateFix = idxs.stream().anyMatch(i -> findings.get(i).kind() == FixKindDto.DATE);
+            for (var d : g.getValue()) w.replace(d, finished(w, d, pages, dateFix), "REWRITE");
         }
         for (int i : idxs) {
             FixKindDto kind = findings.get(i).kind();
@@ -254,10 +255,10 @@ public class TaskFixWorkflowService {
         }
     }
 
-    /** 다시 쓴 뒤 코드 수선(날짜, 모양)을 한 번 더 건다 */
-    private static List<String> finished(Work w, TaskFixDocDto d, List<String> pages) {
+    /** 다시 쓴 뒤 코드 수선을 한 번 더 건다. 날짜 맞추기는 날짜 지적이 있을 때만 한다(작성일과 기한은 지적 없이 바꾸지 않는다) */
+    private static List<String> finished(Work w, TaskFixDocDto d, List<String> pages, boolean dateFix) {
         if (d.pseudo()) return d.requirements() ? TaskFixCheckService.fixedRequirements(pages) : pages;
-        List<String> p = d.kind() == null ? pages : BizDocDateGuardService.alignedPages(d.kind(), pages);
+        List<String> p = d.kind() == null || !dateFix ? pages : BizDocDateGuardService.alignedPages(d.kind(), pages);
         return DocShapeFixService.fixed(d.kind(), p, w.original.protectedTexts());
     }
 
