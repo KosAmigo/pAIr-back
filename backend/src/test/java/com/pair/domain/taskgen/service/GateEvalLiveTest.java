@@ -60,6 +60,7 @@ class GateEvalLiveTest {
     }
 
     @Autowired ConsistencyAgentService consistencyAgent;
+    @Autowired com.pair.domain.agent.repository.AgentStepRepository agentSteps;
 
     private record Item(String id, String group, GateEvalSupport.GoldTask gold, GateEvalSupport.Loaded loaded, PlantedContradictionSupport.Spot spot) {}
 
@@ -143,6 +144,7 @@ class GateEvalLiveTest {
     }
 
     private ConsistencyEvalSupport.Run evaluateOne(Item item, String method) {
+        long started = System.currentTimeMillis();
         var l = item.loaded();
         boolean dev = l.dev() != null;
         List<Violation> flags;
@@ -165,8 +167,11 @@ class GateEvalLiveTest {
             out = r.outputTokens();
             usd = StageCallService.cost(props, new com.pair.domain.taskgen.dto.StageUsageDto("AGENT", r.model(), r.effort(), in, out, 0));
             decided = r.decided();
-            note = "model calls " + r.steps() + ", tool calls " + r.toolCalls() + ", dropped " + r.dropped() + (r.decided() ? "" : ", reason: " + r.reason());
+            java.util.Map<String, Long> byTool = r.runId() == null ? java.util.Map.of() : agentSteps.findByRunIdOrderByIdAsc(r.runId()).stream().filter(s -> s.getToolName() != null)
+                    .collect(java.util.stream.Collectors.groupingBy(com.pair.domain.agent.entity.AgentStep::getToolName, java.util.TreeMap::new, java.util.stream.Collectors.counting()));
+            note = "model " + r.model() + ", model calls " + r.steps() + ", tool calls " + r.toolCalls() + ", tools " + byTool + ", ms " + r.millis() + ", dropped " + r.dropped() + (r.decided() ? "" : ", reason: " + r.reason());
         }
+        if (method.equals(ConsistencyEvalSupport.CLASSIC)) note = "model " + props.stage(dev, "REVIEW").model() + ", ms " + (System.currentTimeMillis() - started);
         var gate = method.equals(ConsistencyEvalSupport.CLASSIC) ? GateEvalSupport.EvalGate.CONSISTENCY : GateEvalSupport.EvalGate.CONSISTENCY_AGENT;
         int gold, hits;
         List<String> notes = new ArrayList<>();
