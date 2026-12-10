@@ -64,6 +64,8 @@ public final class TaskFixToolService {
     private int rewrites;
     private double rewriteCost;
     private final Set<String> dateFixed = new LinkedHashSet<>();
+    /** fix_shape 로 표 줄, 긴 문단, 목록 길이를 코드가 줄인 글(줄인 줄의 숫자는 없어지므로 숫자 대조에서 뺀다) */
+    private final Set<String> shapeFixed = new LinkedHashSet<>();
 
     public TaskFixToolService(TaskFixTaskDto original, List<TaskFixFindingDto> findings, TaskFixCheckService checks, TaskFixRewriteService rewriter,
             int maxRewrites, double rewriteCostCap) {
@@ -112,6 +114,8 @@ public final class TaskFixToolService {
                         this::rewriteSection),
                 tool("fix_dates", "Run the generator's date repair on one document: the written-date and deadlines are moved so they agree with the document kind's window. This changes dates, so use it only when a finding or run_checks reports a date problem.",
                         "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"}},\"required\":[\"file\"],\"additionalProperties\":false}", this::fixDates),
+                tool("fix_shape", "Run the generator's size repair on one document: too many table rows are cut (rows holding protected facts stay), over-long paragraphs are split, over-long lists are merged, empty headings are removed. Rows that are cut lose their numbers, so use it only when run_checks reports a size problem (분량) for this document, and read the result with show_changes.",
+                        "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"}},\"required\":[\"file\"],\"additionalProperties\":false}", this::fixShape),
                 tool("set_question_sources", "Set which task files a question cites as its sources (at least 2 different files). Files that are not in the task are refused; list_docs shows the allowed paths.",
                         "{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\"},\"files\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"question\",\"files\"],\"additionalProperties\":false}",
                         this::setSources),
@@ -340,6 +344,24 @@ public final class TaskFixToolService {
         return "OK: dates repaired in " + names(targets) + ". Changed lines:\n" + clip(String.join("\n", TaskFixWorkflowService.diff(String.join("\n\n", first.pages()), String.join("\n\n", next.get(first.key())))), 1500);
     }
 
+    private String fixShape(JsonNode a) {
+        List<TaskFixDocDto> targets = variants(req(a, "file"), null);
+        TaskFixDocDto first = targets.getFirst();
+        if (first.pseudo()) throw new AgentToolException("fix_shape works on documents, not on description, requirements or questions");
+        refuseProtected(first);
+        Map<String, List<String>> next = new LinkedHashMap<>();
+        for (var d : targets) {
+            List<String> fixed = DocShapeFixService.fixed(d.kind(), d.pages(), original.protectedTexts());
+            String problem = TaskFixGuardService.problem(d.pages(), fixed);
+            if (problem != null) throw new AgentToolException("Refused: " + problem);
+            if (!fixed.equals(d.pages())) next.put(d.key(), fixed);
+        }
+        if (next.isEmpty()) return "No change: nothing in " + first.path() + " needed the size repair (or the protected facts keep the rows)";
+        apply(next);
+        shapeFixed.addAll(next.keySet());
+        return "OK: size repair done in " + names(targets) + ". Changed lines:\n" + clip(String.join("\n", TaskFixWorkflowService.diff(String.join("\n\n", first.pages()), String.join("\n\n", next.get(first.key())))), 1500);
+    }
+
     private String setSources(JsonNode a) {
         String q = req(a, "question").strip().replaceFirst("^question:", "");
         if (!sources.containsKey(q)) throw new AgentToolException("No question '" + q + "'. Questions with source marks: " + sources.keySet());
@@ -416,8 +438,9 @@ public final class TaskFixToolService {
             TaskFixDocDto o = was.get(d.key());
             if (o == null || o.pages().equals(d.pages())) continue;
             String b = String.join("\n\n", o.pages()), n = String.join("\n\n", d.pages());
-            changes.add(new Change(d.path(), d.language(), dateFixed.contains(d.key()) ? "AGENT+DATE" : "AGENT", b, n, TaskFixWorkflowService.diff(b, n)));
-            String problem = dateFixed.contains(d.key()) ? null : safetyProblem(o, d);
+            String how = "AGENT" + (dateFixed.contains(d.key()) ? "+DATE" : "") + (shapeFixed.contains(d.key()) ? "+SHAPE" : "");
+            changes.add(new Change(d.path(), d.language(), how, b, n, TaskFixWorkflowService.diff(b, n)));
+            String problem = dateFixed.contains(d.key()) ? null : shapeFixed.contains(d.key()) ? TaskFixGuardService.problem(withoutHeadingNumbers(o.pages()), withoutHeadingNumbers(d.pages())) : safetyProblem(o, d);
             if (problem != null) {
                 reasons.add("안전망: " + label(d) + " - " + problem);
                 publish = false;
