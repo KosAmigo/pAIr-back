@@ -5,6 +5,8 @@ import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.CommandListDto;
 import com.pair.domain.taskgen.dto.OutputCaseDto;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.function.Predicate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,17 +75,22 @@ final class OutputBasisService {
      * 이름 → 다시 쓰라는 안내. optional 사례는 응시자 필수 판정에 쓰이지 않으니 세지 않는다
      */
     static Map<String, String> unstatedEdges(BasisPickDto got, List<OutputCaseDto> hidden, Set<String> limits) {
+        return unstatedEdges(got, hidden, limits, c -> v -> false);
+    }
+
+    /**
+     * zeroMatters: 사례 → (0 을 다른 값으로 바꾼 입력 → 그 입력의 출력이 원래 기대 출력과 같은가). 같으면 그 0 은 결과를 정하지 않으니 세지 않는다.
+     * 근거 사실이 빈 사례는 여기서 실패로 세지 않는다(emptyBasisNames 로 BASIS 만 다시 묻고, 그래도 비면 optional 로 내린다)
+     */
+    static Map<String, String> unstatedEdges(BasisPickDto got, List<OutputCaseDto> hidden, Set<String> limits, java.util.function.Function<OutputCaseDto, Predicate<String>> zeroMatters) {
         Map<String, String> out = new LinkedHashMap<>();
         if (got == null || got.cases() == null) return out;
         for (var item : got.cases()) {
             if (item == null || item.name() == null || !Boolean.TRUE.equals(item.edgeUnstated())) continue;
             String name = item.name().strip();
             OutputCaseDto c = hidden.stream().filter(x -> x.name().equals(name) && OutputRunService.required(name)).findFirst().orElse(null);
-            if (c == null) continue;
-            if (item.facts() == null || item.facts().isEmpty()) {
-                out.putIfAbsent(name, "이 사례를 뒷받침하는 근거 사실이 없습니다(고를 수 있는 사실 번호가 하나도 없음). 자료에 적힌 사실이 결과를 정하는 값으로 다시 쓰거나, "
-                        + "그럴 수 없으면 optional_ 사례로 내리세요");
-            } else if (hasEdgeToken(c.input(), limits)) {
+            if (c == null || item.facts() == null || item.facts().isEmpty()) continue;
+            if (hasEdgeToken(c.input(), limits, zeroMatters.apply(c))) {
                 out.putIfAbsent(name, "입력이 한도와 같은 값이나 0 값을 쓰는데, 고른 근거 사실 어디에도 그 값이 포함되는지 빠지는지 말하는 기록이 없습니다. "
                         + "이 사례는 한도보다 확실히 낮거나 높은 값, 0이 아닌 금액으로 다시 쓰세요(한도와 같은 값, 0 값은 optional_ 사례에서만 씁니다)");
             }
@@ -91,18 +98,70 @@ final class OutputBasisService {
         return out;
     }
 
+    /** 근거 사실을 하나도 못 골랐다고 한(edgeUnstated 이고 facts 가 빈) 필수 사례 이름 */
+    static List<String> emptyBasisNames(BasisPickDto got, List<OutputCaseDto> hidden) {
+        List<String> out = new ArrayList<>();
+        if (got == null || got.cases() == null) return out;
+        for (var item : got.cases()) {
+            if (item == null || item.name() == null || !Boolean.TRUE.equals(item.edgeUnstated())) continue;
+            String name = item.name().strip();
+            boolean empty = item.facts() == null || item.facts().isEmpty();
+            if (empty && !out.contains(name) && hidden.stream().anyMatch(x -> x.name().equals(name) && OutputRunService.required(name))) out.add(name);
+        }
+        return out;
+    }
+
+    /** 한도 값이 든 사실 번호 안내(BASIS 다시 묻기 힌트). 없으면 빈 문자열 */
+    static String limitFactHint(List<BlueprintDto.Fact> pool, Set<String> limits) {
+        if (limits == null || limits.isEmpty()) return "";
+        List<Integer> nums = new ArrayList<>();
+        for (int i = 0; i < pool.size(); i++) {
+            String text = pool.get(i).text().replaceAll("(?<=\\d),(?=\\d{3})", "");
+            Matcher m = INPUT_NUMBER.matcher(text);
+            while (m.find()) if (limits.contains(m.group(1).replaceFirst("^0+(?=\\d)", ""))) { nums.add(i + 1); break; }
+        }
+        return nums.isEmpty() ? "" : "한도 값이 들어 있는 사실 번호: " + nums.stream().limit(6).map(String::valueOf).collect(java.util.stream.Collectors.joining(", "));
+    }
+
+    /** 필수 사례를 optional 로 내린다(이름만 바꿈: 빈 optional 번호로) */
+    static List<OutputCaseDto> demoted(List<OutputCaseDto> list, Collection<String> names) {
+        int next = 1;
+        for (var c : list) if (c.name().startsWith(OutputCaseDto.OPTIONAL)) next = Math.max(next, 1 + parseIndex(c.name()));
+        List<OutputCaseDto> out = new ArrayList<>();
+        for (var c : list) {
+            if (names.contains(c.name()) && OutputRunService.required(c.name())) {
+                out.add(new OutputCaseDto(OutputCaseDto.OPTIONAL + next++, c.target(), c.targetsFlaw(), c.basis(), c.input(), c.expected(), c.plan()));
+            } else out.add(c);
+        }
+        return out;
+    }
+
+    private static int parseIndex(String name) {
+        Matcher m = Pattern.compile("(\\d+)$").matcher(name);
+        return m.find() ? Integer.parseInt(m.group(1)) : 0;
+    }
+
     private static final Pattern INPUT_NUMBER = Pattern.compile("(?<![\\d.])(\\d+)(?![\\d.])");
     private static final Pattern INPUT_TIME = Pattern.compile("(?<!\\d)(\\d{1,2}):(\\d{2})(?!\\d)");
 
     /** 입력에 한도(limits: 숫자, "17:20" 꼴 시각)와 같은 값이나 0 값 토큰이 실제로 있는가 */
     static boolean hasEdgeToken(String input, Set<String> limits) {
+        return hasEdgeToken(input, limits, v -> false);
+    }
+
+    /** sameOutput: 0 토큰 하나를 다른 값으로 바꾼 입력이 원래와 같은 출력을 내는가(그러면 그 0 은 결과를 바꾸지 않으니 세지 않는다) */
+    static boolean hasEdgeToken(String input, Set<String> limits, Predicate<String> sameOutput) {
         if (input == null) return false;
         Matcher t = INPUT_TIME.matcher(input);
         while (t.find()) if (limits != null && limits.contains(Integer.parseInt(t.group(1)) + ":" + t.group(2))) return true;
-        Matcher n = INPUT_NUMBER.matcher(input.replaceAll("\\d{4}-\\d{2}-\\d{2}", " "));
+        StringBuilder masked = new StringBuilder(input); // 날짜는 같은 길이의 빈칸으로 가려 자리가 어긋나지 않게 한다
+        Matcher d = Pattern.compile("\\d{4}-\\d{2}-\\d{2}").matcher(input);
+        while (d.find()) for (int i = d.start(); i < d.end(); i++) masked.setCharAt(i, ' ');
+        Matcher n = INPUT_NUMBER.matcher(masked);
         while (n.find()) {
             String digits = n.group(1).replaceFirst("^0+(?=\\d)", "");
-            if ("0".equals(digits) || (limits != null && limits.contains(digits))) return true;
+            if (limits != null && limits.contains(digits)) return true;
+            if ("0".equals(digits) && !sameOutput.test(input.substring(0, n.start(1)) + "7" + input.substring(n.end(1)))) return true;
         }
         return false;
     }
