@@ -57,7 +57,8 @@ import com.pair.infra.sandbox.CodeRunner;
 @Tag("slow")
 class SplitAgentEvalLiveTest {
 
-    static final Path OUT = Path.of("build", "split-eval").toAbsolutePath();
+    /** 결과 폴더. 워크트리를 지워도 남도록 PAIR_SPLIT_EVAL_OUT 으로 밖에 둘 수 있다 */
+    static final Path OUT = Path.of(System.getenv().getOrDefault("PAIR_SPLIT_EVAL_OUT", "build/split-eval")).toAbsolutePath();
     /** 표본 절반에서 결과가 분명하다고 보는 정답률 차이(%p). 설계 문서 8장 */
     static final double CLEAR_WIN_POINTS = 15;
     /** 가중 투표 정답률보다 이 값(%p) 이하로 앞서면 더 돌려도 소용없다고 본다 */
@@ -295,6 +296,7 @@ class SplitAgentEvalLiveTest {
         List<SplitEvalCriteria.Unit> after = new ArrayList<>();
         int[] agreeBase = new int[2];
         int[] agreeAgent = new int[2];
+        Map<Boolean, int[][]> agreeByTrack = new LinkedHashMap<>();
         for (Path f : SplitEvalSupport.resultFiles(cfg)) {
             JsonNode r = SplitEvalSupport.read(f);
             int run = SplitEvalSupport.runNumber(f);
@@ -314,6 +316,11 @@ class SplitAgentEvalLiveTest {
             agreeBase[1] += a0[1];
             agreeAgent[0] += a1[0];
             agreeAgent[1] += a1[1];
+            int[][] tr = agreeByTrack.computeIfAbsent(r.path("attemptId").asText().contains("-dev-"), k -> new int[4][1]);
+            tr[0][0] += a0[0];
+            tr[1][0] += a0[1];
+            tr[2][0] += a1[0];
+            tr[3][0] += a1[1];
         }
         var cb = SplitEvalCriteria.criteria(before, false);
         var ca = SplitEvalCriteria.criteria(after, true);
@@ -324,6 +331,18 @@ class SplitAgentEvalLiveTest {
         sb.append("| 4 P5<P6 | ").append(cb.p5Ok()).append("/").append(cb.p5Of()).append(" | ").append(ca.p5Ok()).append("/").append(ca.p5Of()).append(" |\n");
         sb.append("| 5 흔들림 최대 | ").append(cb.maxSwing()).append(" | ").append(ca.maxSwing()).append(" |\n");
         sb.append("| 6 판정 일치 | ").append(SplitEvalSupport.pct(100.0 * agreeBase[0] / Math.max(1, agreeBase[1]))).append(" | ").append(SplitEvalSupport.pct(100.0 * agreeAgent[0] / Math.max(1, agreeAgent[1]))).append(" |\n");
+        for (boolean dev : List.of(false, true)) {
+            var tb = SplitEvalCriteria.criteria(before.stream().filter(u -> u.dev() == dev).toList(), false);
+            var ta = SplitEvalCriteria.criteria(after.stream().filter(u -> u.dev() == dev).toList(), true);
+            int[][] g = agreeByTrack.getOrDefault(dev, new int[4][1]);
+            sb.append("\n").append(dev ? "개발" : "비개발").append(" 6기준\n\n| 6기준 | 기존 | 에이전트 반영 |\n| --- | ---: | ---: |\n");
+            sb.append("| 1 순서 | ").append(tb.orderOk()).append("/").append(tb.orderOf()).append(" | ").append(ta.orderOk()).append("/").append(ta.orderOf()).append(" |\n");
+            sb.append("| 2 점수대 | ").append(tb.rangeOk()).append("/").append(tb.rangeOf()).append(" | ").append(ta.rangeOk()).append("/").append(ta.rangeOf()).append(" |\n");
+            sb.append("| 3 P8 | ").append(tb.p8Ok()).append("/").append(tb.p8Of()).append(" | ").append(ta.p8Ok()).append("/").append(ta.p8Of()).append(" |\n");
+            sb.append("| 4 P5<P6 | ").append(tb.p5Ok()).append("/").append(tb.p5Of()).append(" | ").append(ta.p5Ok()).append("/").append(ta.p5Of()).append(" |\n");
+            sb.append("| 5 흔들림 최대 | ").append(tb.maxSwing()).append(" | ").append(ta.maxSwing()).append(" |\n");
+            sb.append("| 6 판정 일치 | ").append(SplitEvalSupport.pct(100.0 * g[0][0] / Math.max(1, g[1][0]))).append(" | ").append(SplitEvalSupport.pct(100.0 * g[2][0] / Math.max(1, g[3][0]))).append(" |\n");
+        }
         return sb.toString();
     }
 }

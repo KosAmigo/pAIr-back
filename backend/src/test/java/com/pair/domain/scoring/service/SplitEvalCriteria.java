@@ -102,6 +102,11 @@ final class SplitEvalCriteria {
     /** 6기준 중 점수로 정해지는 5개의 한 줄 요약(판정 일치는 따로). agent 가 true 면 에이전트 반영 점수, 아니면 저장된 점수 */
     record Criteria(int orderOk, int orderOf, int rangeOk, int rangeOf, int p8Ok, int p8Of, int p5Ok, int p5Of, int maxSwing) {}
 
+    /** 순서 기준 1(12-10 확정): 작아야 하지만, 둘 다 0점(바닥)으로 비기면 통과. 0점이 아닌 동점은 실패 */
+    static boolean below(double lower, double higher) {
+        return lower < higher || (lower == 0 && higher == 0);
+    }
+
     static Criteria criteria(List<Unit> units, boolean agent) {
         Map<String, List<Unit>> byAttempt = new TreeMap<>();
         for (Unit u : units) byAttempt.computeIfAbsent(u.attemptId(), k -> new ArrayList<>()).add(u);
@@ -122,7 +127,7 @@ final class SplitEvalCriteria {
         for (var e : byTask.entrySet()) {
             Map<String, Double> p = e.getValue();
             if (p.size() < 9) continue;
-            if (p.get("p1") < p.get("p2") && p.get("p2") < p.get("p3") && p.get("p3") < p.get("p6") && p.get("p6") < p.get("p7") && p.get("p4") < p.get("p6")) orderOk++;
+            if (below(p.get("p1"), p.get("p2")) && p.get("p2") < p.get("p3") && p.get("p3") < p.get("p6") && p.get("p6") < p.get("p7") && p.get("p4") < p.get("p6")) orderOk++;
             p8Of++;
             if (p.get("p8") >= 75 && p.get("p8") <= 95) p8Ok++;
             p5Of++;
