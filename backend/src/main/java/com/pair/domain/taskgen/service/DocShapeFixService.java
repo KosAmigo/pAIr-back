@@ -17,10 +17,16 @@ final class DocShapeFixService {
 
     /** kind 가 null 이거나 상한을 모르면 항목 합치기는 하지 않는다. 바뀐 것이 없으면 같은 목록을 돌려준다 */
     static List<String> fixed(String kind, List<String> pages) {
+        return fixed(kind, pages, List.of());
+    }
+
+    /** facts: 이 문서 자리의 설계도 사실 문장. 사실이 든 표 행은 표 줄을 줄일 때 지킨다 */
+    static List<String> fixed(String kind, List<String> pages, List<String> facts) {
         if (pages == null || pages.isEmpty()) return pages;
         List<String> out = new ArrayList<>(pages);
         DocKindService.Limit limit = DocKindService.limitOf(kind);
         if (limit != null) out = mergedItems(out, limit.items());
+        out = trimmedRows(out, facts);
         out = out.stream().map(DocShapeFixService::splitLong).toList();
         out = tidyBlanks(out);
         // 14차: 필러 회의록 안건에 글 없는 "-" 줄이 남았다(필요한 문서만 지우던 것을 모든 문서로)
@@ -111,6 +117,65 @@ final class DocShapeFixService {
         List<String> out = new ArrayList<>();
         for (StringBuilder b : built) out.add(b.toString().replaceAll("\\n{3,}", "\n\n"));
         return out;
+    }
+
+    /**
+     * 표 줄(머리줄 포함, 구분줄 제외)이 상한(DocKindService.MAX_TABLE_ROWS)을 넘으면 끝쪽 행부터 지운다(19차: 한두 줄 넘었다고 문서를 통째로 다시 썼다).
+     * 사실 문장이 든 행, 표의 머리줄, 표마다 마지막 데이터 행 하나는 지키고, 그래도 상한을 못 맞추면 있는 만큼만 줄인다. 바뀐 것이 없으면 같은 목록
+     */
+    static List<String> trimmedRows(List<String> pages, List<String> facts) {
+        if (pages == null || pages.isEmpty()) return pages;
+        List<String> lines = new ArrayList<>();
+        List<Integer> pageOf = new ArrayList<>();
+        for (int p = 0; p < pages.size(); p++) {
+            for (String l : (pages.get(p) == null ? "" : pages.get(p)).split("\n", -1)) {
+                lines.add(l);
+                pageOf.add(p);
+            }
+        }
+        int rows = 0;
+        for (String l : lines) if (isTableLine(l) && !l.contains("---")) rows++;
+        int excess = rows - DocKindService.MAX_TABLE_ROWS;
+        if (excess <= 0) return pages;
+        // 표마다 머리줄과 데이터 행의 번호를 센다
+        List<Integer> removable = new ArrayList<>();
+        int i = 0;
+        while (i < lines.size()) {
+            if (!isTableLine(lines.get(i))) { i++; continue; }
+            int end = i;
+            while (end < lines.size() && isTableLine(lines.get(end))) end++;
+            List<Integer> data = new ArrayList<>();
+            boolean sawSep = false;
+            for (int k = i; k < end; k++) {
+                if (TABLE_SEP.matcher(lines.get(k).strip()).matches()) { sawSep = true; continue; }
+                if (sawSep) data.add(k);
+            }
+            for (int d = 1; d < data.size(); d++) { // 첫 데이터 행은 남긴다
+                int k = data.get(d);
+                String plain = lines.get(k).replace("|", " ");
+                boolean fact = facts != null && facts.stream().anyMatch(f -> f != null && !f.isBlank() && GenTextService.containsLike(plain, f));
+                if (!fact) removable.add(k);
+            }
+            i = end;
+        }
+        java.util.Collections.reverse(removable); // 끝쪽 행부터
+        java.util.Set<Integer> drop = new java.util.HashSet<>();
+        for (int k : removable) {
+            if (drop.size() >= excess) break;
+            drop.add(k);
+        }
+        if (drop.isEmpty()) return pages;
+        List<StringBuilder> built = new ArrayList<>();
+        for (int p = 0; p < pages.size(); p++) built.add(new StringBuilder());
+        List<Boolean> started = new ArrayList<>(java.util.Collections.nCopies(pages.size(), false));
+        for (int k = 0; k < lines.size(); k++) {
+            if (drop.contains(k)) continue;
+            int p = pageOf.get(k);
+            if (started.get(p)) built.get(p).append('\n');
+            built.get(p).append(lines.get(k));
+            started.set(p, true);
+        }
+        return built.stream().map(StringBuilder::toString).toList();
     }
 
     private static boolean isItem(String line) {

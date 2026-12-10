@@ -213,6 +213,23 @@ final class RegenBudgetService {
         return sameFailDetail;
     }
 
+    /**
+     * 설계도를 다시 받아도 고쳐지지 않는 검사만 걸렸는가: 날짜, 문서 구조, 관련 적은 문서(필러), 자료 전체 분량.
+     * 이런 실패는 글, 필러 단계 예산을 다 쓴 뒤에도 설계도 재시작(비용이 가장 큼)으로 가지 않고 멈춘다(19차: 필러 문장 하나, 표 한 줄 초과로 설계도부터 다시 받았다)
+     */
+    static boolean softOnly(List<GenCheckResultDto> failed) {
+        return !failed.isEmpty() && failed.stream().allMatch(c -> BizDocDateGuardService.CHECK.equals(c.name()) || BizCheckService.isShape(c.name())
+                || c.name().endsWith(BizPipelineService.FILLER_SUFFIX) || TaskPipelineService.M6_TOTAL_CHECK.equals(c.name()) || c.stages().equals(List.of("FILLER")));
+    }
+
+    private String restartSkipped;
+
+    /** 설계도 재시작 대신 멈춘 이유를 report gates.budget 에 남긴다 */
+    void noteRestartSkipped(List<GenCheckResultDto> failed) {
+        restartSkipped = "예산을 다 쓴 뒤 남은 실패가 설계도로 고쳐지지 않는 종류(날짜, 문서 구조, 필러)뿐이라 설계도 재시작 없이 멈춤: "
+                + failed.stream().map(c -> c.name() + ": " + TaskGeneratorService.clip(c.detail())).collect(Collectors.joining(" / "));
+    }
+
     private boolean lifted;
     private List<String> falseAlarms = List.of();
 
@@ -263,6 +280,7 @@ final class RegenBudgetService {
         if (lifted) budget.put("lifted", true);
         if (!falseAlarms.isEmpty()) budget.put("checkFalseAlarmSuspected", falseAlarms);
         if (sameFailDetail != null) budget.put("sameFailStopped", sameFailDetail);
+        if (restartSkipped != null) budget.put("restartSkipped", restartSkipped);
         return budget;
     }
 }

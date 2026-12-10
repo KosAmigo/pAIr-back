@@ -173,7 +173,10 @@ public class BizTaskGeneratorService extends TaskGeneratorService<BizDraftDto> {
     @Override
     protected Map<String, Object> details(BizDraftDto draft) {
         Map<String, Object> m = new LinkedHashMap<>();
+        // solverModel 은 "필요한 자료만 붙인 풀이"(SOLVE)의 모델이다. 응시자 AI 흉내 풀이(에이전트, 단발)는 soloModel, 설계도 사전 풀이는 trapPresolveModel 로 따로 남긴다
         m.put("solverModel", props.solverModel());
+        if (solo != null) m.put("soloModel", solo.modelName());
+        m.put("trapPresolveModel", props.stage(false, "REVIEW2").model());
         if (draft.trap() != null) m.put("trap", draft.trap());
         m.put("trapKeywords", draft.trapKeywords());
         m.put("judgmentPoints", draft.judgmentPoints());

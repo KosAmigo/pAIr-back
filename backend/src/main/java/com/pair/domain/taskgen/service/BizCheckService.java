@@ -820,7 +820,10 @@ public final class BizCheckService {
         }
     }
 
-    public static final String SHAPE = "문단이 짧고 문장 시작이 반복되지 않음";
+    /** 구조: 긴 문단, 같은 기한 표, 소제목 틀, 분량, 표 줄. 실패하면 작성 다시 */
+    public static final String SHAPE_LAYOUT = "문서 구조(문단, 소제목, 분량, 표 줄)";
+    /** 문체: 문장 시작 반복. 늘 경고 */
+    public static final String SHAPE_STYLE = "문장 시작이 반복되지 않음";
     /** 한 문단(줄)이 이 글자 수를 넘으면 너무 긴 덩어리 */
     static final int MAX_PARAGRAPH = 300;
     /** 같은 문장 시작(날짜·불릿 뺀 앞 두 단어)이 이만큼 되풀이되면 표로 써야 하는 목록 */
@@ -939,6 +942,11 @@ public final class BizCheckService {
 
     /** 종류별 구성 문제(공문은 소제목 없이 번호 문단, 회의록 발언은 굵은 발언자로 시작하고 짧게)와 분량 상한, 없으면 null */
     static String kindProblem(String kind, List<String> pages) {
+        return kindProblem(kind, pages, 0);
+    }
+
+    /** tolerance: 분량과 표 줄 수 상한을 넘어도 이 비율 안이면 문제로 보지 않는다(sizeProblem) */
+    static String kindProblem(String kind, List<String> pages, double tolerance) {
         if (kind == null || pages == null) return null;
         boolean inTalk = false;
         int numbered = 0;
@@ -963,7 +971,7 @@ public final class BizCheckService {
             }
         }
         if (kind.equals("공문") && numbered < 2) return "공문 본문에 \"1. \", \"2. \" 번호 문단이 2개 이상 있어야 합니다";
-        return sizeProblem(kind, pages);
+        return sizeProblem(kind, pages, tolerance);
     }
 
     /** 소제목 틀을 다 갖췄다고 보는 회의록 소제목 수(안건, 논의 내용, 결정 사항. 후속 조치는 표만 있어도 된다) */
@@ -999,6 +1007,11 @@ public final class BizCheckService {
 
     /** 문서 종류별 분량 상한(DocKindService.limitOf)을 넘으면 문제, 아니면 null */
     static String sizeProblem(String kind, List<String> pages) {
+        return sizeProblem(kind, pages, 0);
+    }
+
+    /** tolerance: 글자 수와 표 줄 수가 상한을 이 비율까지 넘는 것은 문제로 보지 않는다(0.2 = 20%) */
+    static String sizeProblem(String kind, List<String> pages, double tolerance) {
         DocKindService.Limit limit = DocKindService.limitOf(kind);
         if (limit == null || pages == null) return null;
         int chars = 0, items = 0, rows = 0;
@@ -1011,9 +1024,9 @@ public final class BizCheckService {
             }
         }
         String hint = "(" + kind + "은 약 " + limit.pages() + "쪽: 항목·문단을 줄이고 같은 말을 되풀이하지 않기)";
-        if (chars > limit.chars()) return "분량이 " + chars + "자로 깁니다(" + kind + " 최대 " + limit.chars() + "자) " + hint;
+        if (chars > limit.chars() * (1 + tolerance)) return "분량이 " + chars + "자로 깁니다(" + kind + " 최대 " + limit.chars() + "자) " + hint;
         if (items > limit.items()) return "번호·목록 항목이 " + items + "개로 많습니다(" + kind + " 최대 " + limit.items() + "개) " + hint;
-        if (rows > DocKindService.MAX_TABLE_ROWS) return "표 줄이 " + rows + "개로 많습니다(머리줄 포함 최대 " + DocKindService.MAX_TABLE_ROWS + "줄) " + hint;
+        if (rows > DocKindService.MAX_TABLE_ROWS * (1 + tolerance)) return "표 줄이 " + rows + "개로 많습니다(머리줄 포함 최대 " + DocKindService.MAX_TABLE_ROWS + "줄) " + hint;
         return null;
     }
 
@@ -1028,21 +1041,51 @@ public final class BizCheckService {
 
     /** kindOf: 문서 경로 → 문서 종류(필요한 문서와 관련 적은 문서는 종류를 정하는 목록이 다르다) */
     public static GenCheckResultDto shapeCheck(List<BizDraftDto.DocDraft> docs, Function<String, String> kindOf) {
-        List<String> bad = new ArrayList<>(), style = new ArrayList<>();
+        List<GenCheckResultDto> both = shapeChecks(docs, kindOf);
+        return both.getFirst().ok() ? both.get(1) : both.getFirst();
+    }
+
+    public static List<GenCheckResultDto> shapeChecks(BlueprintDto bp, List<BizDraftDto.DocDraft> docs) {
+        Map<String, String> assigned = DocKindService.assign(bp.docs());
+        return shapeChecks(docs, assigned::get);
+    }
+
+    /** 상한을 이 비율까지 넘는 분량, 표 줄은 실패가 아니라 경고다(19차: 표 21줄, 분량 11% 초과로 문서를 통째로 다시 썼다) */
+    static final double SIZE_TOLERANCE = 0.2;
+
+    /**
+     * 구조(SHAPE_LAYOUT: 긴 문단, 같은 기한 표, 소제목 틀, 분량, 표 줄)와 문체(SHAPE_STYLE: 문장 시작 반복) 두 결과로 나눠 돌려준다.
+     * 구조는 상한을 20%까지 넘는 분량, 표 줄만 경고이고 나머지는 실패다. 문체는 늘 경고다. 소제목 아래 본문은 코드가 붙인 기록 표를 포함해 본다
+     */
+    public static List<GenCheckResultDto> shapeChecks(List<BizDraftDto.DocDraft> docs, Function<String, String> kindOf) {
+        List<String> bad = new ArrayList<>(), soft = new ArrayList<>(), style = new ArrayList<>();
         for (var d : docs == null ? List.<BizDraftDto.DocDraft>of() : docs) {
             if (d.pages() == null) continue;
             List<String> pages = BizRecordTableService.strippedPages(d.pages()); // 코드가 붙인 기록 표는 모양, 분량, 표 줄 수에 세지 않는다
+            String kind = kindOf.apply(d.path());
             String problem = layoutProblem(pages);
-            if (problem == null) problem = kindProblem(kindOf.apply(d.path()), pages);
-            if (problem == null) problem = frameProblem(kindOf.apply(d.path()), pages);
+            if (problem == null) problem = kindProblem(kind, pages, SIZE_TOLERANCE);
+            if (problem == null) problem = frameProblem(kind, d.pages());
             if (problem != null) bad.add(titleOf(d.path()) + ": " + problem);
+            else {
+                String over = kindProblem(kind, pages);
+                if (over != null) soft.add(titleOf(d.path()) + ": " + over);
+            }
             String start = startProblem(openings(pages));
             if (start != null) style.add(titleOf(d.path()) + ": " + start);
         }
-        if (bad.isEmpty() && style.isEmpty()) return new GenCheckResultDto(SHAPE, true, "문단이 짧고 반복되는 줄이 없고 종류별 구성·분량이 맞습니다.");
-        if (bad.isEmpty()) return new GenCheckResultDto(SHAPE, false, String.join(" / ", style), GenCheckResultDto.WARN);
-        bad.addAll(style);
-        return new GenCheckResultDto(SHAPE, false, String.join(" / ", bad));
+        GenCheckResultDto layout;
+        if (!bad.isEmpty()) layout = new GenCheckResultDto(SHAPE_LAYOUT, false, String.join(" / ", bad));
+        else if (!soft.isEmpty()) layout = new GenCheckResultDto(SHAPE_LAYOUT, false, "상한을 20% 이내로 넘음: " + String.join(" / ", soft), GenCheckResultDto.WARN);
+        else layout = new GenCheckResultDto(SHAPE_LAYOUT, true, "문단이 짧고 종류별 구성·분량이 맞습니다.");
+        GenCheckResultDto styleResult = style.isEmpty() ? new GenCheckResultDto(SHAPE_STYLE, true, "문장 시작이 반복되지 않습니다.")
+                : new GenCheckResultDto(SHAPE_STYLE, false, String.join(" / ", style), GenCheckResultDto.WARN);
+        return List.of(layout, styleResult);
+    }
+
+    /** 구조(shapeChecks 의 첫째)나 문체 검사 이름인가 */
+    static boolean isShape(String name) {
+        return SHAPE_LAYOUT.equals(name) || SHAPE_STYLE.equals(name);
     }
 
     public static String titleOf(String path) {

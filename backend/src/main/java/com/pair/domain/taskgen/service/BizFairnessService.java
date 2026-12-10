@@ -317,7 +317,6 @@ final class BizFairnessService {
     }
 
     private static final Pattern ISO = Pattern.compile("(?<!\\d)((?:19|20)\\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01]))(?!\\d)");
-    private static final Pattern DEADLINE_LINE = Pattern.compile("기한|마감|까지|납기");
 
     /** 본문 줄에 적힌 기한 날짜가 문서 작성일(또는 보낸 날짜)보다 앞서면 문서 이름과 줄을 돌려준다(5차 subscription: 작성일 07-20, 기한 06-27) */
     static List<String> deadlineHits(List<BizDraftDto.DocDraft> docs) {
@@ -338,7 +337,8 @@ final class BizFairnessService {
                     first = false;
                 }
                 for (String line : text.split("\\R")) {
-                    if (!DEADLINE_LINE.matcher(line).find()) continue;
+                    // 지난 사건 문장("마감 검토에서 …구분함."), 기간("7월부터 10월까지"), 마감용·마감 반영 같은 말은 기한이 아니다(19차: 5개 중 3개가 오탐)
+                    if (!DocDateFixService.isDeadlineText(line)) continue;
                     Matcher m = ISO.matcher(line);
                     while (m.find()) {
                         if (m.group(1).compareTo(written) < 0) {
@@ -350,6 +350,19 @@ final class BizFairnessService {
             }
         }
         return hits;
+    }
+
+    static final String REQUIREMENT_END = "요구사항 줄이 문장으로 끝남";
+    /** 줄 끝이 연결어미(…하고, …하며, …해서, …이고)이거나 쉼표인 요구사항: 다음 줄과 이어지는 끊긴 문장(19차 housing: "3. …일치시키고"). 번호 뒤 본문 끝만 본다 */
+    private static final Pattern DANGLING_END = Pattern.compile("(?:하고|시키고|하며|하여|해서|이고|이며|으며|면서|한 뒤|한 후|[,，、])\\s*$");
+
+    /** 연결어미로 끊긴 요구사항 줄을 경고로 낸다(다음 줄과 이어 읽어야 해서 응시자가 요구를 잘못 읽는다) */
+    static GenCheckResultDto requirementEnds(List<String> requirements) {
+        List<String> bad = new ArrayList<>();
+        for (String r : nz(requirements)) {
+            if (r != null && DANGLING_END.matcher(r.strip()).find()) bad.add(shorten(r));
+        }
+        return warnOrOk(REQUIREMENT_END, bad, "요구사항 줄이 모두 문장으로 끝납니다.");
     }
 
     static GenCheckResultDto deadline(List<BizDraftDto.DocDraft> docs) {
