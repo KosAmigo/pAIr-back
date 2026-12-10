@@ -25,10 +25,12 @@ name: Deploy
 #     EC2_KNOWN_HOSTS  서버 호스트 키 한 줄. `ssh-keyscan -t ed25519 <주소>` 결과에서 # 로 시작하지 않는 줄
 #     APP_SECRET_YML   서버의 application-secret.yml 전체 내용
 #     SLACK_WEBHOOK_URL  경고 알림을 보낼 Slack Incoming Webhook 주소(https://hooks.slack.com/services/...). 비우면 경고가 Slack 으로 가지 않는다
+#     PAIR_PUSH_PUBLIC_KEY, PAIR_PUSH_PRIVATE_KEY  웹 푸시 VAPID 키(npx web-push generate-vapid-keys). 둘 다 있어야 켜지고, 바꾸면 켜 둔 브라우저 구독이 못 쓰게 된다
 #   production 환경의 Variables(선택, 비밀 아닌 설정. 따옴표 없이 값만): 아래 이름만 서버로 넘어간다(다른 이름은 읽지 않는다).
 #     PAIR_VISION_RUNPOD_GPU_IDS   추론 서버 GPU 시도 순서(쉼표로 구분)
 #     PAIR_SERVER_VISION_ENABLED   서버 추론 감독 사용(true). 꺼져 있으면 응시자 입장이 거절된다
 #     PAIR_VISION_INFERENCE_REGISTRATION  추론 서버가 켜질 때 자기 주소를 /internal/vision/register 로 등록(true). 꺼져 있으면 등록이 404 로 거절된다
+#     PAIR_PUSH_SUBJECT            웹 푸시 연락처(mailto:주소). 비우면 백엔드 기본값(mailto:no-reply@pair.test)
 #     같은 이름을 APP_SECRET_YML 에도 두지 않는다. 추론 서버 이미지(기본 ghcr.io/kosamigo/pair-vision:gpu)·볼륨·레지스트리 인증은 설정하지 않는다
 #     (APP_SECRET_YML 에 PAIR_VISION_RUNPOD_IMAGE, _GLOBAL_VOLUME_ID, _REGISTRY_AUTH_ID 가 있으면 지운다: 기본 동작을 덮어쓴다).
 #     GRAFANA_ADMIN_PASSWORD  Grafana 관리자(admin) 비밀번호. 영문·숫자만 쓴다 (.env 에서 $ 나 따옴표가 있으면 값이 바뀐다). 충분히 길게 정한다
@@ -111,6 +113,10 @@ jobs:
           PAIR_VISION_RUNPOD_GPU_IDS: ${{ vars.PAIR_VISION_RUNPOD_GPU_IDS }}
           PAIR_SERVER_VISION_ENABLED: ${{ vars.PAIR_SERVER_VISION_ENABLED }}
           PAIR_VISION_INFERENCE_REGISTRATION: ${{ vars.PAIR_VISION_INFERENCE_REGISTRATION }}
+          # 웹 푸시(브라우저 알림) VAPID 키. 키는 시크릿, 연락처(mailto:)는 Variables. 둘 다 있어야 푸시가 켜진다
+          PAIR_PUSH_PUBLIC_KEY: ${{ secrets.PAIR_PUSH_PUBLIC_KEY }}
+          PAIR_PUSH_PRIVATE_KEY: ${{ secrets.PAIR_PUSH_PRIVATE_KEY }}
+          PAIR_PUSH_SUBJECT: ${{ vars.PAIR_PUSH_SUBJECT }}
         run: |
           SSH="ssh -i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes $EC2_USER@$EC2_HOST"
           # 서버의 incoming/ 에 먼저 올린다. 제자리로 옮기는 일은 아래 단계에서 잠금을 잡고 한 번에 한다
@@ -133,7 +139,7 @@ jobs:
           # 위 Variables 중 값이 있는 것만 vision.env 에 쓴다(백엔드 컨테이너 환경변수). 없으면 빈 파일이라 백엔드 기본값이 쓰인다.
           # 값 양쪽의 따옴표·공백과 \r 은 지운다
           : > vision.env.tmp
-          for NAME in PAIR_VISION_RUNPOD_GPU_IDS PAIR_SERVER_VISION_ENABLED PAIR_VISION_INFERENCE_REGISTRATION; do
+          for NAME in PAIR_VISION_RUNPOD_GPU_IDS PAIR_SERVER_VISION_ENABLED PAIR_VISION_INFERENCE_REGISTRATION PAIR_PUSH_PUBLIC_KEY PAIR_PUSH_PRIVATE_KEY PAIR_PUSH_SUBJECT; do
             VALUE=$(printf '%s' "${!NAME}" | tr -d '\r\n' | sed -e 's/^[[:space:]"'"'"']*//' -e 's/[[:space:]"'"'"']*$//')
             if [ -n "$VALUE" ]; then printf '%s=%s\n' "$NAME" "$VALUE" >> vision.env.tmp; fi
           done
