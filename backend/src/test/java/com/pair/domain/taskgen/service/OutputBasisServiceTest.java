@@ -60,6 +60,30 @@ class OutputBasisServiceTest {
     }
 
     @Test
+    @DisplayName("한도와 같은 값, 0 값을 쓰는데 근거가 결과를 말하지 않는다고 표시된 필수 사례만 걸리고 optional, 표시 없음은 안 걸린다")
+    void unstatedEdgesOnlyForRequired() {
+        var hidden = List.of(new OutputCaseDto("required_1", "t", true, "b", "in", "out"), new OutputCaseDto("required_2", "t", true, "b", "in", "out"),
+                new OutputCaseDto("optional_1", "t", false, "b", "in", "out"));
+        var got = new BasisPickDto(List.of(
+                new BasisPickDto.Item("required_1", List.of(1), "c", true),
+                new BasisPickDto.Item("required_2", List.of(1), "c", false),
+                new BasisPickDto.Item("optional_1", List.of(1), "c", true),
+                new BasisPickDto.Item("required_9", List.of(1), "c", true)));
+        assertThat(OutputBasisService.unstatedEdges(got, hidden)).containsOnlyKeys("required_1");
+        assertThat(OutputBasisService.unstatedEdges(new BasisPickDto(List.of(new BasisPickDto.Item("required_1", List.of(1), "c"))), hidden)).isEmpty();
+        assertThat(OutputBasisService.unstatedEdges(null, hidden)).isEmpty();
+        assertThat(OutputBasisService.unstatedEdges(got, hidden).get("required_1")).contains("optional_");
+    }
+
+    @Test
+    @DisplayName("근거 고르기 프롬프트와 사례 쓰기 프롬프트가 경계 요구(V-1, V, V+1)와 한도와 같은 값, 0 값 규칙을 담는다")
+    void promptsCarryEdgeRules() {
+        assertThat(OutputPromptService.BASIS).contains("edgeUnstated");
+        assertThat(OutputPromptService.CASES).contains("V-1, V and V+1").contains("Edge values");
+        assertThat(OutputQualityService.forbiddenValues(List.of(), "", List.of(), java.util.Set.of("300000"))).contains("V+1");
+    }
+
+    @Test
     @DisplayName("모델 입력에 번호 붙은 사실, 사례의 입력과 실제 기대 출력이 들어간다")
     void inputListsNumberedFactsAndCases() {
         var pool = OutputBasisService.pool(FACTS);

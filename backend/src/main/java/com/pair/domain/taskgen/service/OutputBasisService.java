@@ -20,6 +20,9 @@ final class OutputBasisService {
     /** 호출 기록 이름(CASES:BASIS) */
     static final String LABEL = "BASIS";
 
+    /** 한도와 같은 값, 0 값을 쓰는 필수 사례는 근거 사실이 그 결과를 말해야 한다(실패하면 사례 단계를 다시 돈다) */
+    static final String EDGE_CHECK = "필수 사례의 한도와 같은 값, 0 값은 근거가 결과를 말함";
+
     private OutputBasisService() {}
 
     /** 근거로 고를 수 있는 사실: 업무 자료(경로가 있는 곳)에 적힌 기록. 설명(description)의 사실은 응시자가 이미 읽는 글이라 숨은 사례의 근거가 아니다 */
@@ -58,6 +61,23 @@ final class OutputBasisService {
             List<String> texts = item.facts().stream().filter(Objects::nonNull).filter(n -> n >= 1 && n <= pool.size()).distinct().limit(2)
                     .map(n -> pool.get(n - 1).text()).toList();
             if (!texts.isEmpty()) out.putIfAbsent(item.name().strip(), String.join("\n", texts)); // 한 줄에 사실 하나: 글에 그대로 있는지는 줄마다 본다
+        }
+        return out;
+    }
+
+    /**
+     * 한도와 같은 값이나 0 값을 쓰는데 고른 사실이 그 결과를 말하지 않는 필수(required) 사례(M1, Q3: 18차 event-freight 의 "한도와 같으면 포함", "0원 업체 포함").
+     * 이름 → 다시 쓰라는 안내. optional 사례는 응시자 필수 판정에 쓰이지 않으니 세지 않는다
+     */
+    static Map<String, String> unstatedEdges(BasisPickDto got, List<OutputCaseDto> hidden) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (got == null || got.cases() == null) return out;
+        for (var item : got.cases()) {
+            if (item == null || item.name() == null || !Boolean.TRUE.equals(item.edgeUnstated())) continue;
+            String name = item.name().strip();
+            if (hidden.stream().noneMatch(c -> c.name().equals(name) && OutputRunService.required(name))) continue;
+            out.putIfAbsent(name, "입력이 한도와 같은 값이나 0 값을 쓰는데, 고른 근거 사실 어디에도 그 값이 포함되는지 빠지는지 말하는 기록이 없습니다. "
+                    + "이 사례는 한도보다 확실히 낮거나 높은 값, 0이 아닌 금액으로 다시 쓰세요(한도와 같은 값, 0 값은 optional_ 사례에서만 씁니다)");
         }
         return out;
     }
