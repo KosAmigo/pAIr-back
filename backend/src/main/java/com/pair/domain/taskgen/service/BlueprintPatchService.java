@@ -38,6 +38,7 @@ final class BlueprintPatchService {
                 + "- op: set(그 칸을 json 값으로 바꿈. 목록 길이와 같은 번호면 끝에 더함) 또는 remove(목록 원소를 뺌. 여러 개면 뒤 번호부터)\n"
                 + "- json: 새 값의 JSON 글(문자열은 큰따옴표까지, 객체·목록도 그대로). remove 면 빈 글\n"
                 + "문제와 상관없는 칸은 건드리지 않습니다. 한 칸을 고쳐 다른 칸이 어긋나면(사례 이름을 가리키는 caughtBy·separatedBy, 명령 이름이 든 사례 situation 등) 그 칸도 같이 바꿉니다. "
+                + "여러 조건으로 정해지는 기준의 결합 방식(모두 충족, 하나만 충족)을 적은 사실은 결론이 아니므로 remove 하지 않습니다. 문제가 그 사실의 말투면 기록 말투(설정표나 회의록에 '모두 충족'이라고 적혀 있다)로 set 합니다.\n"
                 + "위 설계도 규칙과 체크리스트는 그대로 지킵니다.\n\n"
                 + "[이전 설계도]\n" + StageCallService.json(previous) + "\n\n[고칠 문제]\n- " + String.join("\n- ", problems);
     }

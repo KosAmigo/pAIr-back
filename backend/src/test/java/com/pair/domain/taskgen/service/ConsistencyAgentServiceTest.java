@@ -146,7 +146,7 @@ class ConsistencyAgentServiceTest {
     }
 
     @Test
-    @DisplayName("모델과 추론 강도는 직군의 관문 review 단계 설정을 따른다(개발은 다른 회사 모델)")
+    @DisplayName("모델과 추론 강도는 직군의 품질 게이트 review 단계 설정을 따른다(개발은 다른 회사 모델)")
     void followsReviewStage() {
         script.add(tool("c1", "submit_verdict", "{\"violations\":[]}"));
         var r = service.run(true, null, material());

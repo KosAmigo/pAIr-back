@@ -11,7 +11,7 @@ import java.util.Set;
 /**
  * 정답 쪽이 설계도의 사례 목록(cases)만 구현했는지(M2). 설계도가 숨은 테스트·문항이 확인할 사례와 그 근거(자료의 사실·예)를 정해 두므로,
  * 목록에 없는 테스트 메서드나 문항은 자료에 근거가 없는 동작을 요구하는 것이다(예: 자료에 없는 upcoming(0)==[]).
- * 한 메서드 안의 단정이 근거가 있는지는 관문의 "테스트 근거" 점검이 본다. BIZ 는 문항 글 단계의 BizQuestionService.check 가 같은 일을 한다.
+ * 한 메서드 안의 단정이 근거가 있는지는 품질 게이트의 "테스트 근거" 점검이 본다. BIZ 는 문항 글 단계의 BizQuestionService.check 가 같은 일을 한다.
  */
 final class CaseCheckService {
 

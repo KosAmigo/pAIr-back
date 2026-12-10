@@ -22,6 +22,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.ToDoubleFunction;
+import java.util.function.ToIntFunction;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -45,6 +46,7 @@ import com.pair.domain.grader.dto.PromptVersionStateDto;
 import com.pair.infra.sandbox.CodeRunner;
 import com.pair.infra.sandbox.OutputCases;
 import com.pair.infra.sandbox.SourceLanguage;
+import com.pair.domain.scoring.dto.SplitMaterialDto;
 import com.pair.domain.scoring.service.RubricService.Check;
 import com.pair.domain.scoring.service.RubricService.Method;
 import com.pair.domain.task.dto.TaskDefDto;
@@ -94,6 +96,8 @@ public class ScoringService {
     /** 코칭·평가 문장(값싼 모델 한 번). 실패해도 채점은 계속된다 */
     private final ReportNarrativeService narratives;
     private final ScoringMetricsService metrics;
+    /** 4표가 갈린 체크를 조사 에이전트에게 넘긴다(기본 꺼짐) */
+    private final SplitReviewService splitReviews;
     /** 생존 신호 간격. 채점 중(RUNNING)인 기록의 heartbeat_at 을 이 간격으로 갱신한다 */
     public static final Duration HEARTBEAT = Duration.ofSeconds(30);
     /** 생존 신호가 이만큼 끊기면 채점하던 서버가 죽은 것으로 보고 다른 서버가 다시 맡는다 */
@@ -120,16 +124,18 @@ public class ScoringService {
     @Autowired
     private ObjectProvider<ScoringBatchService> liveBatches;
 
+    @SuppressWarnings("java:S9352") // 구현 빈은 @ConditionalOnProperty 로 하나만 등록된다
     public ScoringService(AttemptStateRepository store, TaskDefRepository tasks, CodeRunner runner,
                           ModelClient models, PairProperties props,
                           PromptVersionStateRepository prompts, ReferenceDocService referenceDocs, ScoringResultRepository records,
                           com.pair.domain.question.service.QuestionService questions,
                           ObjectProvider<ScoringQueueService> queues,
                           ObjectProvider<com.pair.domain.rating.service.RatingService> ratings,
-                          ReportNarrativeService narratives, ScoringMetricsService metrics,
+                          ReportNarrativeService narratives, ScoringMetricsService metrics, SplitReviewService splitReviews,
                           @Value("${pair.scoring.shutdown-wait:90s}") Duration shutdownWait,
                           @Value("${pair.env-name:local}") String env) {
         this.workerId = env + ":" + UUID.randomUUID().toString().substring(0, 8);
+        this.splitReviews = splitReviews;
         this.narratives = narratives;
         this.metrics = metrics;
         this.queues = queues;
@@ -651,10 +657,10 @@ public class ScoringService {
         List<Check> followUpChecks = dev ? List.of() : judgeChecks.stream().filter(c -> AdditiveRubricService.BIZ_FOLLOW_UP_ONLY.contains(c.code())).toList();
         List<Check> mainChecks = judgeChecks.stream().filter(c -> !followUpChecks.contains(c)).toList();
         List<String> questions = a.followUpQuestions() != null && !a.followUpQuestions().isEmpty() ? a.followUpQuestions() : nz(task.followUps());
+        String codeFacts = facts == null ? null : JudgeFactsService.text(facts, totalFiles, dev) + JudgeFactsService.pasteText(pasteTurns);
         String prefix = judgePrefix(task, mainChecks, prefixReference);
         String body = judgeBody(task, mainChecks, transcript(turns, a.startedAt()), files, reference,
-                questions, a.followUpAnswers(), eventSummary(events, a.startedAt()), hiddenSummary,
-                facts == null ? null : JudgeFactsService.text(facts, totalFiles, dev) + JudgeFactsService.pasteText(pasteTurns));
+                questions, a.followUpAnswers(), eventSummary(events, a.startedAt()), hiddenSummary, codeFacts);
         String followUpPrefix = followUpChecks.isEmpty() ? null : judgePrefix(task, followUpChecks, null);
         String followUpBody = followUpChecks.isEmpty() ? null : followUpBody(followUpChecks, questions, a.followUpAnswers());
         // 두 채점 모델을 동시에 부른다. 한쪽이 실패하면 남은 한쪽으로만 판정한다.
@@ -726,6 +732,8 @@ public class ScoringService {
         for (Check c : judgeChecks) {
             results.put(c.code(), combineAdditive(c, followUpChecks.contains(c) ? byJudgeFollowUp : byJudge, ScoringService::voteWeight));
         }
+        reviewSplits(a, task, judgeChecks, results, extras, new SplitRecord(turns, events, files, codeFacts, hiddenSummary, questions),
+                c -> (followUpChecks.contains(c) ? byJudgeFollowUp : byJudge).size());
         if (dev && !prNote) {
             // F4 를 적용하지 않는 과제: 같은 항목의 다른 체크에서 받은 비율로 F4 배점을 환산해 항목 배점 합(15)을 지킨다
             Check f4 = check(checks, AdditiveRubricService.PR_NOTE);
@@ -799,6 +807,35 @@ public class ScoringService {
         return report;
     }
 
+    /** 갈림 조사에 넘길 응시 기록(채점 중 이미 만든 것) */
+    private record SplitRecord(List<ChatTurnStateDto> turns, List<JsonNode> events, Map<String, String> files, String codeFacts, String hiddenSummary,
+                               List<String> questions) {}
+
+    /**
+     * 4표가 갈린 체크(SPLIT)를 조사 에이전트에게 넘긴다(스위치 pair.scoring.split-agent.mode, 기본 off). shadow 는 리포트(splitAgent)에만 기록하고,
+     * agent 는 에이전트가 정한 체크의 결과를 바꾼다. 응시 기록은 갈린 항목이 있을 때만 모은다
+     */
+    private void reviewSplits(AttemptStateDto a, TaskDefDto task, List<Check> judgeChecks, Map<String, CheckOutcome> results, Map<String, Object> extras, SplitRecord rec,
+                              ToIntFunction<Check> expectedVotes) {
+        if (!splitReviews.enabled(task.isDev())) return;
+        // 배치 채점의 중간 단계처럼 일부 판정만 모인 결과는 조사하지 않는다(표가 모두 모인 SPLIT 만)
+        List<SplitReviewService.Candidate> candidates = judgeChecks.stream()
+                .filter(c -> SplitReviewService.isSplit(results.get(c.code())) && results.get(c.code()).judges().size() == expectedVotes.applyAsInt(c))
+                .map(c -> new SplitReviewService.Candidate(c, results.get(c.code()), judgePrefix(task, List.of(c), null))).toList();
+        if (candidates.isEmpty()) return;
+        Map<String, String> materials = new java.util.TreeMap<>();
+        if (!task.isDev()) tasks.materialFiles(task.id()).forEach(f -> materials.put(f.path(), f.text()));
+        SplitMaterialDto material = new SplitMaterialDto(a.id(), task.isDev(), a.startedAt(), rec.turns(), rec.events(), rec.files(),
+                task.isDev() ? tasks.visibleFiles(task.id()) : Map.of(), materials, rec.codeFacts(), rec.hiddenSummary(), rec.questions(),
+                a.followUpAnswers() == null ? List.of() : a.followUpAnswers());
+        List<Map<String, Object>> log = new ArrayList<>();
+        splitReviews.review(a.id(), candidates, material).forEach((code, r) -> {
+            results.put(code, r.outcome());
+            log.add(r.log());
+        });
+        extras.put("splitAgent", log);
+    }
+
     /** 같은 채점 모델을 여러 번 부를 때 호출마다 다른 이름(claude#2)을 붙인다. 토큰은 원래 모델 이름으로 모은다. */
     record Repeated(Judge base, int n) implements Judge {
         public String name() {
@@ -820,7 +857,7 @@ public class ScoringService {
     }
 
     /** 응시와 관계없이 같은 앞부분(과제, 숨은 정답, 체크 항목). 프롬프트 캐시로 재사용된다. */
-    String judgePrefix(TaskDefDto task, List<Check> checks, String reference) {
+    public String judgePrefix(TaskDefDto task, List<Check> checks, String reference) {
         StringBuilder sb = new StringBuilder();
         sb.append("# 과제\n").append(task.title()).append(" (").append(task.isDev() ? "개발" : "비개발").append(")\n");
         task.description().forEach(d -> sb.append(d).append("\n"));
@@ -1123,7 +1160,7 @@ public class ScoringService {
         String kind = !m.matches() ? name : (m.group(1).equals("required") ? "필수 사례 " : "선택 사례 ") + m.group(2);
         String first = input == null ? "" : input.lines().map(String::strip).filter(l -> !l.isEmpty()).findFirst().orElse("");
         boolean comment = first.startsWith("#") || first.startsWith("//");
-        String text = comment ? first.replaceFirst("^(#|//)+\\s*", "") : first;
+        String text = comment ? first.replaceFirst("^(?:#|//)++\\s*", "") : first;
         if (text.isEmpty()) return kind;
         if (text.length() > CASE_LABEL_MAX) text = text.substring(0, CASE_LABEL_MAX) + "…";
         return kind + ": " + (comment ? text : "입력 " + text);

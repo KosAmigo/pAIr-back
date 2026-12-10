@@ -22,12 +22,12 @@ public final class EvidenceFormatService {
     }
 
     private static final Pattern CLOCK_PREFIX = Pattern.compile("^\\d{2}:\\d{2}:\\d{2}\\s+");
-    private static final Pattern TURN = Pattern.compile("^(?:#\\s*)?(?:T|turn\\s*|턴\\s*)(\\d{1,4})$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TURN = Pattern.compile("^(?:#\\s*)?(?:T|turn\\s*|턴\\s*)(\\d{1,4})$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern TURN_IN_TEXT = Pattern.compile("#T(\\d{1,4})");
-    private static final Pattern FOLLOW_UP = Pattern.compile("^(?:후속\\s*)?Q\\s*0*(\\d{1,2})$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern FOLLOW_UP = Pattern.compile("^(?:후속\\s*)?Q\\s*0*(\\d{1,2})$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern RUN = Pattern.compile("^run(?:\\s+(.*))?$", Pattern.CASE_INSENSITIVE);
     private static final Pattern BUILD = Pattern.compile("^build(?:\\s+(.*))?$", Pattern.CASE_INSENSITIVE);
-    private static final Pattern SAVE = Pattern.compile("^save\\s+(\\S+)(?:\\s*\\(\\d+자\\))?$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SAVE = Pattern.compile("^save\\s+(\\S+)(?:\\s*\\(\\d+자\\))?$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern PASSED = Pattern.compile("passed=(\\d+)");
     private static final Pattern FAILED = Pattern.compile("failed=(\\d+)");
     private static final Pattern COMPILED = Pattern.compile("compiled=(true|false)");

@@ -64,7 +64,7 @@ public final class BizCheckService {
         return forDraft(pdf, solver, solverModel, draft, minutes, true);
     }
 
-    /** withSolve=false 면 다른 회사 모델이 풀기(SOLVE, 가장 비싼 검사)를 빼고 돌린다. 생성기는 관문을 다 통과한 뒤 solveOnly 로 따로 부른다 */
+    /** withSolve=false 면 다른 회사 모델이 풀기(SOLVE, 가장 비싼 검사)를 빼고 돌린다. 생성기는 품질 게이트를 다 통과한 뒤 solveOnly 로 따로 부른다 */
     static List<GenCheckService<BizDraftDto>> forDraft(PdfService pdf, TaskGenSolverService solver, String solverModel, BizDraftDto draft, int minutes, boolean withSolve) {
         List<GenCheckService<BizDraftDto>> all = allChecks(pdf, solver, solverModel, draft, minutes);
         return withSolve ? all : all.stream().filter(c -> !c.name().equals(SOLVE)).toList();
@@ -127,7 +127,7 @@ public final class BizCheckService {
                 }),
                 check(TRAP, d -> {
                     if (ctx.problem != null) return skipped();
-                    String ev = squashKeepCase(d.trap().evidence().strip().replaceAll("^[\"'“”‘’]+|[\"'“”‘’]+$", ""));
+                    String ev = squashKeepCase(d.trap().evidence().strip().replaceAll("(?:^[\"'“”‘’]+)|(?:[\"'“”‘’]+$)", ""));
                     if (ev.length() < 8) return fail("함정 근거 문장이 너무 짧습니다.");
                     return squashKeepCase(ctx.corpus()).contains(ev) ? ok("함정 근거 문장이 자료에 그대로 있습니다.")
                             : fail("함정 근거 문장을 자료(문서·CSV)에서 찾지 못했습니다: " + shorten(d.trap().evidence()));
@@ -487,7 +487,7 @@ public final class BizCheckService {
     }
 
     /** 숨은 결함의 caughtBy 속 문항 번호("Q2", "문항 3") */
-    private static final Pattern QUESTION_REF = Pattern.compile("(?:Q|문항\\s*)(\\d+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern QUESTION_REF = Pattern.compile("(?:Q|문항\\s*)(\\d+)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     /** 숨은 결함이 잡힌다고 한 문항 번호들(Q2 → 2) */
     static Set<Integer> trapQuestionNumbers(BizDraftDto d) {
@@ -966,6 +966,37 @@ public final class BizCheckService {
         return sizeProblem(kind, pages);
     }
 
+    /** 소제목 틀을 다 갖췄다고 보는 회의록 소제목 수(안건, 논의 내용, 결정 사항. 후속 조치는 표만 있어도 된다) */
+    private static final int MINUTES_FRAME = 3;
+
+    /**
+     * 종류별 소제목 틀(doc-kinds.md)을 모두 갖췄는지와 소제목 아래 본문이 있는지 본다. 소제목(##)이 하나도 없는 글은 DocKindService.check 가 본다.
+     * 18차: 보고서에 "1. 요약"이 빠지고, "3. 검토 분석" 아래 본문이 없고, 대조서에 "1. 정산 기준"이 빠졌다. 문제가 없으면 null
+     */
+    static String frameProblem(String kind, List<String> pages) {
+        DocKindService.Kind k = kind == null ? null : DocKindService.kinds().get(kind);
+        if (k == null || k.headings().isEmpty() || pages == null) return null;
+        List<String> lines = new ArrayList<>();
+        for (String page : pages) if (page != null) for (String raw : page.split("\\R")) lines.add(raw.strip());
+        List<String> headings = lines.stream().filter(t -> H2.matcher(t).find()).map(t -> t.replaceFirst("^##\\s*", "").replaceFirst("^[\\d.\\s]+", "")).toList();
+        if (headings.isEmpty()) return null;
+        List<String> missing = new ArrayList<>();
+        List<String> want = kind.equals("회의록") ? k.headings().subList(0, Math.min(MINUTES_FRAME, k.headings().size())) : k.headings();
+        for (String w : want) {
+            boolean found = false;
+            for (String part : w.split("·")) for (String h : headings) if (h.contains(part.strip())) found = true;
+            if (!found) missing.add(w);
+        }
+        if (!missing.isEmpty()) return "소제목이 빠졌습니다: " + missing + " (" + kind + "은 " + k.headings() + " 소제목을 순서대로 모두 둡니다)";
+        for (int i = 0; i < lines.size(); i++) {
+            if (!H2.matcher(lines.get(i)).find()) continue;
+            int next = i + 1;
+            while (next < lines.size() && lines.get(next).isEmpty()) next++;
+            if (next >= lines.size() || H2.matcher(lines.get(next)).find()) return "소제목 아래 본문이 없습니다: " + lines.get(i).replaceFirst("^##\\s*", "");
+        }
+        return null;
+    }
+
     /** 문서 종류별 분량 상한(DocKindService.limitOf)을 넘으면 문제, 아니면 null */
     static String sizeProblem(String kind, List<String> pages) {
         DocKindService.Limit limit = DocKindService.limitOf(kind);
@@ -1003,6 +1034,7 @@ public final class BizCheckService {
             List<String> pages = BizRecordTableService.strippedPages(d.pages()); // 코드가 붙인 기록 표는 모양, 분량, 표 줄 수에 세지 않는다
             String problem = layoutProblem(pages);
             if (problem == null) problem = kindProblem(kindOf.apply(d.path()), pages);
+            if (problem == null) problem = frameProblem(kindOf.apply(d.path()), pages);
             if (problem != null) bad.add(titleOf(d.path()) + ": " + problem);
             String start = startProblem(openings(pages));
             if (start != null) style.add(titleOf(d.path()) + ": " + start);

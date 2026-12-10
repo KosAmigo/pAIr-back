@@ -52,8 +52,22 @@ public class AgentRunnerService {
     private static final String NUDGE = "You must finish by calling the %s tool (or use another tool first). Do not answer in free text.";
 
     /** beforeTools 는 한 모델 답의 도구들을 돌리기 직전마다 호출 목록과 함께 불린다(한 턴에 몇 개 열었는지 세는 용도). rules 가 null 이면 RULES */
-    public record RunOptions(List<AgentToolDto> tools, String verdictTool, String verdictDescription, String rules, java.util.function.Consumer<List<ModelClient.ToolCall>> beforeTools) {
+    public record RunOptions(List<AgentToolDto> tools, String verdictTool, String verdictDescription, String rules, java.util.function.Consumer<List<ModelClient.ToolCall>> beforeTools,
+            List<String> toolsets) {
         public static final RunOptions NONE = new RunOptions(List.of(), VERDICT_TOOL, null, null, null);
+
+        public RunOptions(List<AgentToolDto> tools, String verdictTool, String verdictDescription, String rules, java.util.function.Consumer<List<ModelClient.ToolCall>> beforeTools) {
+            this(tools, verdictTool, verdictDescription, rules, beforeTools, List.of());
+        }
+
+        /** 이 실행이 넘긴 도구 묶음의 이름. 정의(toolsets)에 적힌 것이어야 한다 */
+        public RunOptions withToolsets(String... names) {
+            return withToolsets(List.of(names));
+        }
+
+        public RunOptions withToolsets(List<String> names) {
+            return new RunOptions(tools, verdictTool, verdictDescription, rules, beforeTools, names);
+        }
     }
 
     private final AgentDefinitionService definitions;
@@ -109,6 +123,8 @@ public class AgentRunnerService {
             if (t == null) throw new AgentDefinitionException(def.name() + ": 없는 도구입니다: " + name + " (있는 도구: " + String.join(", ", registry.keySet()) + ")");
             allowed.add(t);
         }
+        List<String> undeclared = opts.toolsets().stream().filter(s -> !def.toolsets().contains(s)).toList();
+        if (!undeclared.isEmpty()) throw new AgentDefinitionException(def.name() + ": 실행이 넘긴 도구 묶음 " + undeclared + " 이 정의의 toolsets " + def.toolsets() + " 에 없습니다");
         allowed.addAll(opts.tools());
         Map<String, AgentToolDto> byName = new LinkedHashMap<>();
         allowed.forEach(t -> byName.put(t.name(), t));
@@ -186,7 +202,19 @@ public class AgentRunnerService {
                     results.add(new ModelClient.ToolResult(verdictCall.id(), verdictCall.name(), o.text, true));
                 }
 
-                List<ModelClient.ToolCall> others = r.toolCalls().stream().filter(c -> c != verdictCall).toList();
+                List<ModelClient.ToolCall> others = new ArrayList<>();
+                for (ModelClient.ToolCall c : r.toolCalls()) {
+                    if (c == verdictCall) continue;
+                    if (verdictName.equals(c.name())) {
+                        // 한 턴에 판정을 두 번 낸 경우: 첫 번째만 본다
+                        Outcome dup = new Outcome(c, "Already submitted in this turn; only the first " + verdictName + " call counts.", true, 0, null);
+                        steps.save(step(run, stepNo, c, dup, null, 0));
+                        toolCalls++;
+                        results.add(new ModelClient.ToolResult(c.id(), c.name(), dup.text, true));
+                    } else {
+                        others.add(c);
+                    }
+                }
                 if (toolCalls + others.size() > budget.maxToolCalls()) {
                     undecided = "tool call budget exceeded (" + budget.maxToolCalls() + " calls)";
                     break;
@@ -238,6 +266,7 @@ public class AgentRunnerService {
         } catch (Exception e) {
             return new Outcome(call, "Invalid JSON in arguments: " + e.getMessage() + ". Call " + verdictName + " again with valid JSON.", true, ms(t), null);
         }
+        args = schemas.unwrap(def.verdictSchema(), args);
         List<String> errors = schemas.check(def.verdictSchema(), args);
         if (!errors.isEmpty()) {
             return new Outcome(call, "The verdict does not match the schema: " + String.join("; ", errors) + ". Fix it and call " + verdictName + " again.", true, ms(t), null);
@@ -276,7 +305,9 @@ public class AgentRunnerService {
         } catch (Exception e) {
             return new Outcome(c, "Invalid JSON in arguments: " + e.getMessage(), true, ms(t), null);
         }
-        List<String> errors = schemas.check(parseSchema(tool), args);
+        JsonNode schema = parseSchema(tool);
+        args = schemas.unwrap(schema, args);
+        List<String> errors = schemas.check(schema, args);
         if (!errors.isEmpty()) return new Outcome(c, "Invalid arguments: " + String.join("; ", errors), true, ms(t), null);
         try {
             return new Outcome(c, AgentTextService.clip(tool.handler().apply(args), OUTPUT_HARD_LIMIT), false, ms(t), null);

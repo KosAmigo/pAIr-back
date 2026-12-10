@@ -60,6 +60,18 @@ class ArtifactServiceTest {
     }
 
     @Test
+    @DisplayName("판단 지점 틀: 설계도 입력에도 코드가 고른 틀이 들어가고, 틀 목록은 정책 변경 요청, 사고 보고, 감사 지적, 인수 메모를 포함하며 확신 없음 말투는 없다")
+    void judgmentFrameReachesBlueprint() {
+        String style = ArtifactService.JUDGMENT_STYLES.get(2);
+        var names = new ArtifactService.Names(java.util.Map.of("issue", "issues/ISSUE-9.md"), "03-12", style);
+        assertThat(ArtifactService.blueprintLine(List.of("issue"), names)).contains("Judgment frame chosen by code", style);
+        assertThat(ArtifactService.blueprintLine(List.of("issue"), ArtifactService.Names.NONE)).doesNotContain("Judgment frame");
+        String all = String.join("\n", ArtifactService.JUDGMENT_STYLES);
+        assertThat(all).contains("policy change request", "incident report", "audit finding", "handover memo").doesNotContain("unsure");
+        assertThat(ArtifactService.JUDGMENT_STYLES).doesNotHaveDuplicates().hasSizeGreaterThanOrEqualTo(6);
+    }
+
+    @Test
     @DisplayName("경로 모양: 형태마다 현업 저장소 꼴이고 형태와 어긋나면 알아본다")
     void pathShapes() {
         assertThat(ArtifactService.kindOf("issues/ISSUE-142.md")).isEqualTo(ArtifactService.ISSUE);

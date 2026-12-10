@@ -14,7 +14,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 출력 비교형 업무 티켓: 모양, 코드가 정하는 칸, 수용 기준 검사(결함 단서 없음), 노출 관문 입력, 조립 */
+/** 출력 비교형 업무 티켓: 모양, 코드가 정하는 칸, 수용 기준 검사(결함 단서 없음), 노출 품질 게이트 입력, 조립 */
 class TicketServiceTest {
 
     private static final DevOutputBlueprintDto PLAN = OutputTaskFixtures.blueprint();
@@ -105,7 +105,7 @@ class TicketServiceTest {
     }
 
     @Test
-    @DisplayName("조립된 과제에 티켓이 실리고, 노출 관문 입력(응시자에게 보이는 글)에도 티켓 글이 들어간다. 요구사항·기술 메모는 그대로")
+    @DisplayName("조립된 과제에 티켓이 실리고, 노출 품질 게이트 입력(응시자에게 보이는 글)에도 티켓 글이 들어간다. 요구사항·기술 메모는 그대로")
     void draftCarriesTicketAndGateSeesIt() {
         FakeRunner runner = new FakeRunner();
         DevDraftDto d = OutputCheckServiceTest.draft(runner);

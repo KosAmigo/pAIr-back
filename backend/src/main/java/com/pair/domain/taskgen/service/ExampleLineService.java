@@ -37,7 +37,7 @@ final class ExampleLineService {
     private static final Pattern OFFSET = Pattern.compile("\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:[+-]\\d{2}:?\\d{2}|Z)(?!\\w)");
     private static final Pattern FEATURE_LINE = Pattern.compile("^\\s*만들 기능\\s*:");
     /** 작성 모델이 쓴 예 줄: "예:"·"예시" 로 시작하거나 화살표가 있는 줄 */
-    private static final Pattern WRITER_EXAMPLE = Pattern.compile("^\\s*(?:[-*]\\s*)?(?:예시|예\\s*\\d*\\s*[:)])|→");
+    private static final Pattern WRITER_EXAMPLE = Pattern.compile("(?:^\\s*(?:[-*]\\s*)?(?:예시|예\\s*\\d*\\s*[:)]))|→");
     private static final Pattern API_METHOD = Pattern.compile("([A-Z]\\w*)\\.([A-Za-z_]\\w*)\\s*\\(");
 
     private ExampleLineService() {}
@@ -232,7 +232,7 @@ final class ExampleLineService {
 
     static final String MISMATCH_RULE = "표시값은 input의 값을 그대로 짧게 쓴 것이어야 한다(이름·숫자 일치)";
     private static final Pattern NUMBER = Pattern.compile("\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?");
-    private static final Pattern STRING_LITERAL = Pattern.compile("\"((?:[^\"\\\\]|\\\\.)*)\"");
+    private static final Pattern STRING_LITERAL = Pattern.compile("\"([^\"\\\\]*+(?:\\\\.[^\"\\\\]*+)*+)\"");
 
     /**
      * 화면 표시값·준비 문장이 숨은 테스트용 input 과 어긋나는 곳(형식 실패).

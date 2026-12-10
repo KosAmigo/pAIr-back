@@ -21,7 +21,7 @@ class StageCallServiceTest {
     }
 
     @Test
-    @DisplayName("직군마다 단계 모델 설정을 따른다: DEV 는 sol 이 만들고 sol 이 관문, 답 노출 2차는 Sonnet. BIZ 는 sol 이 만들고 Sonnet 이 관문, 2차도 Sonnet")
+    @DisplayName("직군마다 단계 모델 설정을 따른다: DEV 는 sol 이 만들고 sol 이 품질 게이트, 답 노출 2차는 Sonnet. BIZ 는 sol 이 만들고 Sonnet 이 품질 게이트, 2차도 Sonnet")
     void routesModelsPerTrack() {
         assertThat(modelsFor(true, Stage.BLUEPRINT, Stage.WRITING, Stage.CODE, Stage.ANSWER, Stage.REVIEW, Stage.REVIEW2))
                 .containsExactly("gpt-6.2-sol", "gpt-6.2-sol", "gpt-6.2-sol", "gpt-6.2-sol", "gpt-6.2-sol", "claude-sonnet-5-5");

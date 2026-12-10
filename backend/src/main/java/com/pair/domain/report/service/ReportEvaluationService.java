@@ -129,25 +129,38 @@ public class ReportEvaluationService {
         for (JsonNode t : report.path("transcript")) turns.put(t.path("turn").asInt(), t.path("text").asText(""));
         List<EvaluationResponse.Item> out = new ArrayList<>();
         for (JsonNode it : report.path("items")) {
-            Set<Integer> seen = new LinkedHashSet<>();
-            List<EvaluationResponse.Evidence> evidence = new ArrayList<>();
             boolean split = false;
-            for (JsonNode c : it.path("checks")) {
-                if ("SPLIT".equals(c.path("status").asText())) split = true;
-                if (c.path("deducted").asInt() <= 0) continue;
-                for (JsonNode e : c.path("evidence")) {
-                    Matcher m = TURN.matcher(e.asText());
-                    if (!m.matches()) continue;
-                    int turn = Integer.parseInt(m.group(1));
-                    if (evidence.size() < MAX_EVIDENCE && turns.containsKey(turn) && seen.add(turn)) {
-                        evidence.add(new EvaluationResponse.Evidence(turn, quote(turns.get(turn))));
-                    }
-                }
-            }
-            out.add(new EvaluationResponse.Item(it.path("key").asText(), it.path("score").asInt(), it.path("max").asInt(), evidence,
+            for (JsonNode c : it.path("checks")) if ("SPLIT".equals(c.path("status").asText())) split = true;
+            out.add(new EvaluationResponse.Item(it.path("key").asText(), it.path("score").asInt(), it.path("max").asInt(), evidence(it, turns),
                     split ? "SPLIT" : "AGREE"));
         }
         return out;
+    }
+
+    /**
+     * 역량 하나의 근거 인용. 점수를 깎은 체크의 턴을 먼저 쓰고, 깎인 체크가 없거나 근거가 없으면(만점인 역량) 점수를 받은 체크의 턴을 쓴다.
+     * 인용문은 모델이 쓴 글이 아니라 저장된 대화 원문에서 꺼내고, 원문에 없는 턴 번호는 버린다.
+     */
+    static List<EvaluationResponse.Evidence> evidence(JsonNode item, Map<Integer, String> turns) {
+        List<EvaluationResponse.Evidence> evidence = collect(item, turns, true);
+        return evidence.isEmpty() ? collect(item, turns, false) : evidence;
+    }
+
+    private static List<EvaluationResponse.Evidence> collect(JsonNode item, Map<Integer, String> turns, boolean deductedOnly) {
+        Set<Integer> seen = new LinkedHashSet<>();
+        List<EvaluationResponse.Evidence> evidence = new ArrayList<>();
+        for (JsonNode c : item.path("checks")) {
+            if (deductedOnly && c.path("deducted").asInt() <= 0) continue;
+            for (JsonNode e : c.path("evidence")) {
+                Matcher m = TURN.matcher(e.asText());
+                if (!m.matches()) continue;
+                int turn = Integer.parseInt(m.group(1));
+                if (evidence.size() < MAX_EVIDENCE && turns.containsKey(turn) && seen.add(turn)) {
+                    evidence.add(new EvaluationResponse.Evidence(turn, quote(turns.get(turn))));
+                }
+            }
+        }
+        return evidence;
     }
 
     private static String quote(String text) {

@@ -30,6 +30,7 @@ import com.pair.domain.agent.exception.AgentDefinitionException;
  * effort: low                 # 선택. 추론 강도 (OpenAI 모델은 도구와 같이 못 써서 무시된다)
  * maxOutputTokens: 4000       # 선택. 모델 호출 한 번의 출력 한도
  * tools: [read_transcript]    # 허용 도구 이름. 여기 없는 도구는 모델에게 보이지 않는다
+ * toolsets: [record, calc]    # 선택. 실행 때 코드가 넘기는 도구 묶음(TOOLSETS). 넘긴 묶음이 여기 없으면 러너가 거부한다
  * budget: {maxSteps: 12, maxToolCalls: 30, maxTokens: 200000, maxSeconds: 180}   # 선택
  * verdictSchema: {type: object, ...}   # submit_verdict 입력 스키마(JSON Schema, 엄격)
  * ---
@@ -39,6 +40,9 @@ import com.pair.domain.agent.exception.AgentDefinitionException;
 @Service
 @RequiredArgsConstructor
 public class AgentDefinitionService {
+
+    /** 도구 묶음 이름: material(자료 읽기), record(응시 기록), calc(계산), task(과제 읽기), practice(응시 흉내) */
+    public static final java.util.Set<String> TOOLSETS = java.util.Set.of("material", "record", "calc", "task", "practice");
 
     private final ObjectMapper json;
     private volatile Map<String, AgentDefinitionDto> all;
@@ -97,6 +101,12 @@ public class AgentDefinitionService {
         List<String> tools = new ArrayList<>();
         h.get("tools").forEach(x -> tools.add(x.asText()));
         if (tools.contains("submit_verdict")) throw new AgentDefinitionException(file + ".md: submit_verdict 는 자동으로 더해집니다. tools 에 적지 않습니다");
+        List<String> toolsets = new ArrayList<>();
+        if (h.has("toolsets") && !h.get("toolsets").isArray()) throw new AgentDefinitionException(file + ".md: toolsets 는 묶음 이름 목록이어야 합니다");
+        h.path("toolsets").forEach(x -> toolsets.add(x.asText()));
+        for (String s : toolsets) {
+            if (!TOOLSETS.contains(s)) throw new AgentDefinitionException(file + ".md: 없는 도구 묶음입니다: " + s + " (있는 묶음: " + String.join(", ", TOOLSETS) + ")");
+        }
         JsonNode schema = h.path("verdictSchema");
         if (!schema.isObject() || !"object".equals(schema.path("type").asText())) throw new AgentDefinitionException(file + ".md: verdictSchema 는 type: object 인 JSON Schema 여야 합니다");
         if (body.isBlank()) throw new AgentDefinitionException(file + ".md: 시스템 글(머리말 아래)이 비어 있습니다");
@@ -105,6 +115,6 @@ public class AgentDefinitionService {
         AgentBudgetDto budget = new AgentBudgetDto(b.path("maxSteps").asInt(d0.maxSteps()), b.path("maxToolCalls").asInt(d0.maxToolCalls()),
                 b.path("maxTokens").asLong(d0.maxTokens()), b.path("maxSeconds").asInt(d0.maxSeconds()));
         String effort = h.path("effort").asText("");
-        return new AgentDefinitionDto(name, model, effort.isBlank() ? null : effort, h.path("maxOutputTokens").asInt(4000), tools, budget, schema, body);
+        return new AgentDefinitionDto(name, model, effort.isBlank() ? null : effort, h.path("maxOutputTokens").asInt(4000), tools, budget, schema, body, toolsets);
     }
 }

@@ -36,9 +36,9 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
- * 출력 비교형 개발 과제의 검수 관문 평가(비용 발생, 직접 호출). 폴더(PAIR_OUTPUT_EVAL_DIR)의 과제를 출력 비교형으로 읽어
+ * 출력 비교형 개발 과제의 검수 품질 게이트 평가(비용 발생, 직접 호출). 폴더(PAIR_OUTPUT_EVAL_DIR)의 과제를 출력 비교형으로 읽어
  * 답 노출(LEAK), 테스트 근거(BACKING), 설계도 조기 점검(BLUEPRINT)을 돌리고 지적 원문을 PAIR_EVAL_RAW_DIR 에 쓴다.
- * 모든 과제를 깨끗하다고 가정하지 않는다: 점수는 매기지 않고 지적만 모은다. 관문은 PAIR_EVAL_GATES(LEAK,BACKING,BLUEPRINT)로 고른다.
+ * 모든 과제를 깨끗하다고 가정하지 않는다: 점수는 매기지 않고 지적만 모은다. 품질 게이트는 PAIR_EVAL_GATES(LEAK,BACKING,BLUEPRINT)로 고른다.
  */
 @SpringBootTest
 @ActiveProfiles("examtest")

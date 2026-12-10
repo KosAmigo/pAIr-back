@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
-import java.util.stream.Collectors;
 
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
@@ -46,6 +45,7 @@ import lombok.extern.slf4j.Slf4j;
  * 안 옮기는 것: 생성 작업 기록(task_gen_jobs, task_gen_calls), 비용, 응시, 별점, 신고, 실력 점수.
  */
 @Slf4j
+@SuppressWarnings("java:S2077") // 표·칸 이름은 상수, 값은 모두 바인딩 변수
 public class TaskTransferService {
 
     private record Table(String name, String pk) {}
@@ -116,8 +116,7 @@ public class TaskTransferService {
             return skipped(baseCode, "실전 복사본(parent_task_id)은 옮기지 않습니다. 원본 과제를 옮기세요");
         }
         List<String> codes = members.stream().map(m -> (String) m.get("code")).toList();
-        String codeList = codes.stream().map(c -> "'" + c.replace("'", "''") + "'").collect(Collectors.joining(","));
-        List<String> existing = target.queryForList("select code from tasks where code in (" + codeList + ")", String.class);
+        List<String> existing = target.queryForList("select code from tasks where code in (" + marks(codes.size()) + ")", String.class, codes.toArray());
         if (!existing.isEmpty()) {
             return skipped(baseCode, "RDS 에 같은 code 가 이미 있어 건너뜁니다: " + existing);
         }
@@ -135,9 +134,9 @@ public class TaskTransferService {
     }
 
     private TaskTransferDto plan(String baseCode, List<Long> oldIds) {
-        String ids = joined(oldIds);
+        List<Long> ids = oldIds;
         Map<String, Integer> rows = new LinkedHashMap<>();
-        for (Table t : ORDER) rows.put(t.name(), (int) count(source, "select count(*) from " + t.name() + " where " + where(t, ids)));
+        for (Table t : ORDER) rows.put(t.name(), (int) count(source, "select count(*) from " + t.name() + " where " + where(t, ids.size()), ids.toArray()));
         List<String> keys = fileKeys(ids);
         long missing = keys.stream().filter(k -> sourceFiles.get(k).isEmpty()).count();
         String msg = missing == 0 ? "옮길 수 있습니다 (쓰지 않음)" : "로컬 파일 " + missing + "개가 없어 실제 실행은 실패합니다";
@@ -145,7 +144,7 @@ public class TaskTransferService {
     }
 
     private TaskTransferDto move(String baseCode, List<Long> oldIds, long adminId) {
-        String ids = joined(oldIds);
+        List<Long> ids = oldIds;
         List<String> uploaded = new ArrayList<>();
         try {
             return tx.execute(status -> {
@@ -206,13 +205,13 @@ public class TaskTransferService {
         return key;
     }
 
-    private List<String> fileKeys(String ids) {
-        return source.queryForList("select storage_key from task_files where task_id in (" + ids + ") and storage_key is not null", String.class);
+    private List<String> fileKeys(List<Long> ids) {
+        return source.queryForList("select storage_key from task_files where task_id in (" + marks(ids.size()) + ") and storage_key is not null", String.class, ids.toArray());
     }
 
     /** 한 표의 행을 읽어 고친 뒤 RDS 에 넣는다. pk 가 있으면 새 번호를 받아 idMap(옛 번호 → 새 번호)에 적는다 */
-    private int copy(Table t, String ids, Map<Long, Long> idMap, Consumer<Map<String, Object>> fix) {
-        List<Map<String, Object>> rows = source.query("select * from " + t.name() + " where " + where(t, ids) + orderBy(t), rs -> {
+    private int copy(Table t, List<Long> ids, Map<Long, Long> idMap, Consumer<Map<String, Object>> fix) {
+        List<Map<String, Object>> rows = source.query("select * from " + t.name() + " where " + where(t, ids.size()) + orderBy(t), rs -> {
             List<Map<String, Object>> list = new ArrayList<>();
             ResultSetMetaData md = rs.getMetaData();
             while (rs.next()) {
@@ -221,7 +220,7 @@ public class TaskTransferService {
                 list.add(row);
             }
             return list;
-        });
+        }, ids.toArray());
         for (Map<String, Object> row : rows) {
             Long oldId = t.pk() == null ? null : ((Number) row.get(t.pk())).longValue();
             if (t.pk() != null) row.remove(t.pk());
@@ -248,14 +247,16 @@ public class TaskTransferService {
         return t.pk() == null ? "" : " order by " + t.pk();
     }
 
-    private static String where(Table t, String ids) {
-        if (t == TASKS || t == FILES || t == QUESTIONS) return "task_id in (" + ids + ")";
-        if (t == PAGES || t == CHUNKS) return "task_file_id in (" + FILE_IDS.formatted(ids) + ")";
-        return "question_id in (" + QUESTION_IDS.formatted(ids) + ")";
+    private static String where(Table t, int idCount) {
+        String marks = marks(idCount);
+        if (t == TASKS || t == FILES || t == QUESTIONS) return "task_id in (" + marks + ")";
+        if (t == PAGES || t == CHUNKS) return "task_file_id in (" + FILE_IDS.formatted(marks) + ")";
+        return "question_id in (" + QUESTION_IDS.formatted(marks) + ")";
     }
 
-    private static String joined(List<Long> ids) {
-        return ids.stream().map(String::valueOf).collect(Collectors.joining(","));
+    /** 값은 모두 바인딩 변수로 넘긴다. 표 이름은 위의 상수만 쓴다 */
+    private static String marks(int n) {
+        return String.join(",", java.util.Collections.nCopies(n, "?"));
     }
 
     private static long count(JdbcTemplate db, String sql, Object... args) {

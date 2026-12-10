@@ -49,8 +49,9 @@ class BizRecordTableServiceTest {
 
     /** 15차 culture-instructor-month-end 관련 적은 문서와 같은 꼴: 모델이 쓴 표 16줄(머리줄 포함)에 코드 표 5줄이 붙어 21줄이 된다 */
     private static String reportWithRows(int dataRows) {
-        StringBuilder sb = new StringBuilder("## 1. 회차별 출연비 점검\n\n| 회차 | 출연자 | 금액 |\n|---|---|---|");
+        StringBuilder sb = new StringBuilder("## 1. 요약\n회차별 출연비를 점검함.\n\n## 2. 현황\n\n| 회차 | 출연자 | 금액 |\n|---|---|---|");
         for (int i = 1; i <= dataRows; i++) sb.append("\n| ").append(i).append("회차 | 출연자").append(i).append(" | ").append(10000 + i * 500).append(" |");
+        sb.append("\n\n## 3. 검토·분석\n출연비 항목을 대조함.\n\n## 4. 건의\n다음 점검을 진행함.");
         return sb.toString();
     }
 

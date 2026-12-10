@@ -119,7 +119,7 @@ final class OutputQualityService {
         String text = forbiddenList(description, artifactText, samples, boundary);
         if (boundary.isEmpty()) return text;
         String keep = "[경계 값: 금지 값이 아니라 꼭 써야 하는 값] " + String.join(", ", boundary.stream().sorted().toList())
-                + ". 이 값은 정답이 비교하는 경계와 그 바로 이웃 값입니다. 경계를 겨누는 required_ 사례의 입력에는 경계 정각 값과 정각 바로 앞(또는 변형이 갈리는 쪽) 값을 둘 다 정확히 그 값으로 넣으세요. 다른 값(수량 말고 이름, 다른 수치)만 바꿉니다.";
+                + ". 이 값은 정답이 비교하는 경계와 그 바로 이웃 값입니다. 경계를 겨누는 required_ 사례의 입력에는 경계 정각 값(V)과 바로 앞 값(V-1), 바로 뒤 값(V+1) 중 위 목록에 있는 값은 required_ 입력 어디엔가 하나씩 정확히 그 값으로 들어가야 합니다(상수를 한 칸 옮긴 오답을 가르려면 V+1 도 있어야 합니다). 다른 값(수량 말고 이름, 다른 수치)만 바꿉니다.";
         return text.isEmpty() ? keep : text + "\n" + keep;
     }
 
@@ -297,7 +297,7 @@ final class OutputQualityService {
             boolean rowLike = line.chars().filter(c -> c == ',').count() >= 2 || line.strip().startsWith("|");
             if (!rowLike) continue;
             for (String cell : line.split("[,|]")) {
-                String c = cell.strip().replaceAll("^[`'\"]+|[`'\"]+$", "");
+                String c = cell.strip().replaceAll("(?:^[`'\"]+)|(?:[`'\"]+$)", "");
                 if (labelSequenced(c) && !bad.contains(c)) bad.add(c);
             }
         }
@@ -561,6 +561,21 @@ final class OutputQualityService {
             if (prefixes.contains(a.group(1))) return new GenCheckResultDto(ID_SHAPE_CHECK, true, "업무 자료에 명령과 같은 꼴의 ID 가 있습니다.", GenCheckResultDto.WARN);
         }
         return new GenCheckResultDto(ID_SHAPE_CHECK, false, "명령은 " + prefixes.stream().map(p -> p + "-NNNN").toList() + " 꼴 ID 를 받는데 업무 자료에는 그 꼴의 ID 가 없습니다(이름이나 다른 꼴로 적혀 응시자가 기록과 명령의 대상을 잇지 못함). "
+                + "자료의 기록이 가리키는 대상을 같은 꼴의 ID 로 적게 하세요").withStages("WRITING");
+    }
+
+    /**
+     * 작성 직후 판 ID 꼴 검사: 사례가 아직 없어도 접두어는 OutputIdService.prefixOf 로 정해져 있으므로, 업무 자료에 그 접두어의 번호 꼴 ID 가 하나라도 있는지 본다.
+     * 명령에 ID 값을 받는 인자가 없으면 통과. 사례 단계 뒤의 idShape 가 마지막으로 다시 본다
+     */
+    static GenCheckResultDto idShapeEarly(CommandListDto list, List<String> api, String artifactText) {
+        if (OutputIdService.idArgs(list, api).isEmpty()) return new GenCheckResultDto(ID_SHAPE_CHECK, true, "명령에 ID 값을 받는 인자가 없습니다.", GenCheckResultDto.WARN);
+        String prefix = OutputIdService.prefixOf(list);
+        Matcher a = REAL_ID.matcher(artifactText == null ? "" : artifactText);
+        while (a.find()) {
+            if (prefix.equals(a.group(1))) return new GenCheckResultDto(ID_SHAPE_CHECK, true, "업무 자료에 명령과 같은 꼴의 ID 가 있습니다.", GenCheckResultDto.WARN);
+        }
+        return new GenCheckResultDto(ID_SHAPE_CHECK, false, "명령은 [" + prefix + "-NNNN] 꼴 ID 를 받는데 업무 자료에는 그 꼴의 ID 가 없습니다(이름이나 다른 꼴로 적혀 응시자가 기록과 명령의 대상을 잇지 못함). "
                 + "자료의 기록이 가리키는 대상을 같은 꼴의 ID 로 적게 하세요").withStages("WRITING");
     }
 

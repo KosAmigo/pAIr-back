@@ -64,7 +64,7 @@ final class BizBlueprintService {
     }
 
     private static final Pattern ONE_HANGUL = Pattern.compile("^\\p{IsHangul}$");
-    private static final Pattern ID_COLUMN = Pattern.compile("(?i)\\bid\\b|ID|아이디|코드|번호|거래처|식별");
+    private static final Pattern ID_COLUMN = Pattern.compile("(?iu)\\bid\\b|ID|아이디|코드|번호|거래처|식별");
 
     /** CSV 의 식별 칸(거래 ID·코드)이 한 글자 한글("가", "나", "다")이면 응시자가 문항과 답에서 계속 그 글자를 본다(기준 Q8). 표 하나에 칸이 한 글자 한글인 곳이 있으면 문제 */
     static List<String> oneLetterIdProblems(BlueprintDto b) {

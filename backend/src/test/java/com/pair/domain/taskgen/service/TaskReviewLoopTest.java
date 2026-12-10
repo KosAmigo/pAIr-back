@@ -23,7 +23,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 관문 검사(답 노출 이중·정답 키·테스트 근거·다른 풀이 실행), 실패 라우팅, 다시 만들기 예산, 관문 전체 재검사, 경고, 값 비교, 기계적 수정,
+ * 품질 게이트 검사(답 노출 이중·정답 키·테스트 근거·다른 풀이 실행), 실패 라우팅, 다시 만들기 예산, 품질 게이트 전체 재검사, 경고, 값 비교, 기계적 수정,
  * 문항 글 단계의 입력을 AI 없이 확인한다.
  * DEV 한 라운드의 모델 호출 순서: 답 노출(Sonnet), 답 노출(terra), 테스트 근거, 다른 풀이 작성(실행은 코드), 마지막에 일관성 경고
  */
@@ -215,7 +215,7 @@ class TaskReviewLoopTest {
     }
 
     @Test
-    @DisplayName("한 라운드: DEV 관문은 답 노출 2번(Sonnet, terra)·테스트 근거·다른 풀이이고 일관성은 마지막에 한 번(경고). 단계별 모델·토큰이 report 에 남고 최상위 model 에 쓴 모델이 모두 적힌다")
+    @DisplayName("한 라운드: DEV 품질 게이트는 답 노출 2번(Sonnet, terra)·테스트 근거·다른 풀이이고 일관성은 마지막에 한 번(경고). 단계별 모델·토큰이 report 에 남고 최상위 model 에 쓴 모델이 모두 적힌다")
     void devRoundRunsGates() {
         var ai = ai(CLEAN);
         var h = new Harness(ai, new FakeRun(List.of(draft(OK))), null);
@@ -300,7 +300,7 @@ class TaskReviewLoopTest {
         assertThat(regens.getFirst()).containsKey("stages").containsKey("because").containsKey("seconds").containsKey("costUsd");
         assertThat(regens).allSatisfy(m -> assertThat(((Number) m.get("costUsd")).doubleValue()).isGreaterThanOrEqualTo(0));
         assertThat(gatesReport(h).get("budget")).isEqualTo(Map.of("textRegens", 2, "maxTextRegens", 2, "testRegens", 0, "maxTestRegens", 2, "stageRegens", 2, "restarts", 1, "maxRestarts", 1));
-        // 답 노출이 먼저 걸리면 나머지 AI 관문은 그 라운드에 돌지 않는다: 시도마다 관문 호출은 1번뿐
+        // 답 노출이 먼저 걸리면 나머지 AI 품질 게이트는 그 라운드에 돌지 않는다: 시도마다 품질 게이트 호출은 1번뿐
         assertThat(calls(ai, ReviewResultDto.class)).isEqualTo(4);
         assertThat(calls(ai, AltSolutionDto.class)).isZero();
         @SuppressWarnings("unchecked")
@@ -446,7 +446,7 @@ class TaskReviewLoopTest {
     }
 
     @Test
-    @DisplayName("다시 만들 때마다 관문을 처음부터 다시 돈다: 1차는 답 노출 1차가 걸려 거기서 멈추고, 2차는 4개 모두 돌고, 통과하면 멈춘다")
+    @DisplayName("다시 만들 때마다 품질 게이트를 처음부터 다시 돈다: 1차는 답 노출 1차가 걸려 거기서 멈추고, 2차는 4개 모두 돌고, 통과하면 멈춘다")
     void fullGatesAfterEveryRegeneration() {
         var ai = ai(found(m5()), CLEAN);
         var run = new FakeRun(List.of(draft(BAD), draft(OK)));
@@ -456,7 +456,7 @@ class TaskReviewLoopTest {
         assertThat(o.passed()).isTrue();
         assertThat(run.redos).hasSize(1);
         // 1차: 답 노출 2 + 근거 1 + 다른 풀이 1, 2차: 같은 4개, 마지막 일관성 1
-        // 1차: 답 노출 1차가 걸리면 거기서 멈춤(관문 1개), 2차: 4개 + 일관성 1
+        // 1차: 답 노출 1차가 걸리면 거기서 멈춤(품질 게이트 1개), 2차: 4개 + 일관성 1
         assertThat(calls(ai, ReviewResultDto.class)).isEqualTo(1 + 3 + 1);
         assertThat(calls(ai, AltSolutionDto.class)).isEqualTo(1);
         @SuppressWarnings("unchecked")
@@ -468,7 +468,7 @@ class TaskReviewLoopTest {
     }
 
     @Test
-    @DisplayName("코드 검사가 실패하면 AI 관문은 돌리지 않고(비용) 그 단계부터 다시, 기록에 '돌리지 않음'이 남는다")
+    @DisplayName("코드 검사가 실패하면 AI 품질 게이트는 돌리지 않고(비용) 그 단계부터 다시, 기록에 '돌리지 않음'이 남는다")
     void noGatesWhenCodeChecksFail() {
         var ai = ai(CLEAN);
         var run = new FakeRun(List.of(draft(BAD), draft(OK)));
@@ -485,7 +485,7 @@ class TaskReviewLoopTest {
     }
 
     @Test
-    @DisplayName("일관성(C)·품질(Q)은 경고만: 관문을 통과하고 경고 검사로 남는다. 맡지 않은 항목(점검 밖의 M5, 문체 C6)은 버린다")
+    @DisplayName("일관성(C)·품질(Q)은 경고만: 품질 게이트를 통과하고 경고 검사로 남는다. 맡지 않은 항목(점검 밖의 M5, 문체 C6)은 버린다")
     void warningsNeverFail() {
         var ai = ai(CLEAN, CLEAN, found(new Violation("Q1", "채움 문장", "description", "줄인다"), new Violation("M5", "x", "description", "y")),
                 found(new Violation("C2", "숫자 불일치", "description", "맞춘다"), new Violation("C6", "문체", "description", "고친다")));
@@ -503,7 +503,7 @@ class TaskReviewLoopTest {
     }
 
     @Test
-    @DisplayName("다른 풀이 실행: 검수자의 풀이가 숨은 테스트에서 떨어지면 정답 쪽 실패(M2), 통과하면 관문 통과. 실행한 풀이는 report 에 남는다")
+    @DisplayName("다른 풀이 실행: 검수자의 풀이가 숨은 테스트에서 떨어지면 정답 쪽 실패(M2), 통과하면 품질 게이트 통과. 실행한 풀이는 report 에 남는다")
     void alternativeSolutionRun() {
         var ai = ai(CLEAN);
         var run = new FakeRun(List.of(draft(OK), draft(OK)));
@@ -521,7 +521,7 @@ class TaskReviewLoopTest {
     }
 
     @Test
-    @DisplayName("관문 호출이 실패하면 과제를 버리지 않고 경고로 남긴다(통과 여부는 코드 검사가 정함)")
+    @DisplayName("품질 게이트 호출이 실패하면 과제를 버리지 않고 경고로 남긴다(통과 여부는 코드 검사가 정함)")
     void gateCallFailureIsAWarning() {
         var ai = new TaskPipelineServiceTest.StageAi() {
             @Override
@@ -534,7 +534,7 @@ class TaskReviewLoopTest {
 
         assertThat(o.passed()).isTrue();
         assertThat(h.report.checks()).anyMatch(c -> c.name().equals(TaskGeneratorService.GATE_SKIPPED) && !c.needsRegeneration());
-        assertThat(h.report.retryError()).contains("관문 검사 호출 실패");
+        assertThat(h.report.retryError()).contains("품질 게이트 검사 호출 실패");
     }
 
     @Test

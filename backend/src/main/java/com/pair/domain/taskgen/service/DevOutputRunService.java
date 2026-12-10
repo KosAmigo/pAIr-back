@@ -2,6 +2,7 @@ package com.pair.domain.taskgen.service;
 
 import static com.pair.domain.taskgen.service.GenTextService.nz;
 
+import com.pair.domain.taskgen.dto.BasisPickDto;
 import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.CaseInputDto;
 import com.pair.domain.taskgen.dto.CommandListDto;
@@ -64,6 +65,10 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
     private FillerDto filler;
     private List<OutputCaseDto> cases;
     private List<GenCheckResultDto> caseChecks = List.of();
+    /** 근거 고르기가 찾은 "한도와 같은 값, 0 값인데 근거가 결과를 말하지 않는" 필수 사례 점검 결과(없으면 null) */
+    private GenCheckResultDto edgeLeft;
+    /** 앞 시도에서 경계 변형이 필수 사례를 모두 통과해 요구한 경계 안내(다음 시도의 사례 쓰기가 이어받는다) */
+    private String boundaryCarry = "";
 
     DevOutputRunService(TaskGenRequest form, StageCallService calls, boolean e6, CodeRunner runner, OutputMainService mains) {
         super(form, calls, e6);
@@ -84,9 +89,11 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
 
     /** 출력 비교형 검사 → 다시 돌릴 단계. 모르는 이름은 테스트형 규칙(DevPipelineService.owners)을 따른다 */
     static Set<Stage> owners(GenCheckResultDto c, List<String> fillers) {
+        if (fillerCompileFailure(c, fillers)) return EnumSet.of(Stage.FILLER);
         Set<Stage> s = EnumSet.noneOf(Stage.class);
         s.addAll(switch (c.name()) {
-            case OutputCaseService.CASE_INPUT_CHECK, OutputQualityService.CASE_OVERLAP, OutputQualityService.ID_CASE_CHECK, BoundaryMutantService.CHECK -> EnumSet.of(Stage.CASES);
+            case OutputCaseService.CASE_INPUT_CHECK, OutputQualityService.CASE_OVERLAP, OutputQualityService.ID_CASE_CHECK, BoundaryMutantService.CHECK,
+                    OutputBasisService.EDGE_CHECK -> EnumSet.of(Stage.CASES);
             case OutputQualityService.ID_TEXT_CHECK, OutputQualityService.DEMO_CHECK -> EnumSet.of(Stage.WRITING);
             case AnswerScopeService.CHECK, OutputCaseService.ANSWER_RUN_CHECK, OutputCaseService.REPRO_CHECK, OutputCaseService.ORDER_CHECK -> EnumSet.of(Stage.ANSWER);
             case OutputCaseService.START_COMPILE_CHECK -> EnumSet.of(Stage.CODE);
@@ -99,6 +106,16 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         // 기대 출력은 시작 코드·정답에서 나오므로 둘 중 하나를 다시 만들면 사례 단계(기대 출력 다시 만들기)도 계획에 넣는다(진행 표시가 실제와 같게)
         if (s.contains(Stage.CODE) || s.contains(Stage.ANSWER)) s.add(Stage.CASES);
         return s;
+    }
+
+    /**
+     * 시작 코드, 정답, 오답, 다른 풀이를 돌리는 검사가 컴파일 오류로 실패했고 그 오류가 필러 파일을 가리키면 범인은 필러다.
+     * 시작 코드와 정답을 다시 써도 같은 필러가 남아 같은 실패가 되풀이되므로 필러 단계로 보낸다
+     */
+    private static boolean fillerCompileFailure(GenCheckResultDto c, List<String> fillers) {
+        String d = c.detail();
+        if (d == null || !d.contains("컴파일되지") || fillers.stream().noneMatch(d::contains)) return false;
+        return OutputCheckService.CODE_OWNED.contains(c.name()) || OutputCheckService.ANSWER_OWNED.contains(c.name()) || OutputCaseService.START_COMPILE_CHECK.equals(c.name());
     }
 
     @Override
@@ -139,13 +156,14 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             answer = answer(restart ? "" : StageRouteService.feedback(p.byStage().get(Stage.ANSWER)));
         }
         // 기대 출력은 정답·시작 코드·명령 목록에 달려 있어 그중 하나라도 다시 만들면 사례 단계도 다시 돈다(입력은 설계도·사례 단계가 다시 돌 때만 새로 쓴다)
+        if (st.contains(Stage.BLUEPRINT) || st.contains(Stage.CODE) || st.contains(Stage.ANSWER)) boundaryCarry = ""; // 변형은 정답과 시작 코드에서 나오므로 이들이 바뀌면 앞의 안내는 낡았다
         boolean casesRan = st.contains(Stage.CASES) || st.contains(Stage.CODE) || st.contains(Stage.ANSWER) || cases == null;
         if (casesRan) {
             onStep.accept(GenStepDto.of(GenStep.CASES, TaskPipelineService.STEP_CASES));
             List<GenCheckResultDto> inputFailed = p == null ? List.of() : p.byStage().getOrDefault(Stage.CASES, List.of()).stream()
                     .filter(c -> c.name().equals(OutputCaseService.CASE_INPUT_CHECK) || c.name().equals(OutputQualityService.CASE_OVERLAP)
                             || c.name().equals(OutputQualityService.ID_CASE_CHECK) || c.name().equals(BoundaryMutantService.CHECK)
-                            || c.name().equals(TaskPipelineService.BACKING_GATE)).toList();
+                            || c.name().equals(OutputBasisService.EDGE_CHECK) || c.name().equals(TaskPipelineService.BACKING_GATE)).toList();
             boolean onlyCases = st.contains(Stage.CASES) && !st.contains(Stage.CODE) && !st.contains(Stage.ANSWER); // 사례 단계부터 이어 만들기 등
             // 사례가 오답이나 결함을 못 가려 탈락했는데 CODE, ANSWER 만 다시 쓰면 같은 사례 입력을 다시 써서 같은 이유로 또 탈락한다(10차 검토 food 2차, 4차).
             // 그 검사가 걸렸으면 사례 입력도 그 이유를 알려 다시 쓴다(피드백이 달라 호출 캐시도 쓰지 않는다)
@@ -155,7 +173,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             why.addAll(caseCaused);
             cases(rewrite, restart || why.isEmpty() ? "" : StageRouteService.feedback(why));
         }
-        // 근거와 사례 판별 점검(테스트 근거 관문)을 관련 적은 자료를 쓰기 전에 돌린다: 걸리면 그 비싼 단계와 뒤의 관문 검사를 하지 않고 바로 다시 만든다
+        // 근거와 사례 판별 점검(테스트 근거 품질 게이트)를 관련 적은 자료를 쓰기 전에 돌린다: 걸리면 그 비싼 단계와 뒤의 품질 게이트 검사를 하지 않고 바로 다시 만든다
         tidyText();
         if (casesRan || st.contains(Stage.WRITING) || st.contains(Stage.BLUEPRINT)) earlyBackingReview();
         // 사례 검사가 이미 실패했으면 이 시도는 어차피 다시 만들어지므로 비싼 필러 단계를 건너뛴다(11차 검토 workshop: 필러 5호출 약 1시간)
@@ -178,7 +196,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
 
     /** 사례 단계 직후의 테스트 근거 점검 결과(통과 한 줄과 경고들, 실패 한 줄). 점검을 못 했으면 비어 있다 */
     private List<GenCheckResultDto> earlyBacking = List.of();
-    /** earlyBacking 이 통과했다: 마지막 관문 단계에서 같은 점검을 다시 하지 않는다 */
+    /** earlyBacking 이 통과했다: 마지막 품질 게이트 단계에서 같은 점검을 다시 하지 않는다 */
     private boolean backingChecked;
 
     @Override
@@ -188,8 +206,8 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
 
     /**
      * 근거 문장이 사례의 기대 결과를 정하는지(정답 규칙과 그럴듯한 오답 규칙을 가르는지) 모델이 보는 점검(REVIEW/BACKING)을 사례 단계 직후에 한 번 돈다.
-     * 예전에는 관련 적은 자료와 답 노출 관문 뒤에서야 돌아, 설계도가 원인인 실패가 이미 만든 글, 정답, 사례, 자료를 모두 버리게 했다(7차 검토 carrier 시도 1).
-     * 점검 호출이 실패하면 결과 없이 두고 마지막 관문이 다시 본다
+     * 예전에는 관련 적은 자료와 답 노출 품질 게이트 뒤에서야 돌아, 설계도가 원인인 실패가 이미 만든 글, 정답, 사례, 자료를 모두 버리게 했다(7차 검토 carrier 시도 1).
+     * 점검 호출이 실패하면 결과 없이 두고 마지막 품질 게이트가 다시 본다
      */
     private void earlyBackingReview() {
         backingChecked = false;
@@ -210,7 +228,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             earlyBacking = out;
             backingChecked = gate.ok();
         } catch (RuntimeException e) {
-            blueprintFixes.add("사례 단계 직후 테스트 근거 점검 호출 실패(마지막 관문이 다시 본다): " + e.getMessage());
+            blueprintFixes.add("사례 단계 직후 테스트 근거 점검 호출 실패(마지막 품질 게이트가 다시 본다): " + e.getMessage());
         }
     }
 
@@ -255,7 +273,8 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
                 dropped.add(v);
             } else if ("required".equals(m.group(1)) && v.location().contains("hiddenCase") && !sameResult && !altDiffers.test(m.group())) {
                 dropped.add(v);
-            } else if ("required".equals(m.group(1)) && v.location().contains("hiddenCase") && !sameResult && "BLUEPRINT".equalsIgnoreCase(Objects.requireNonNullElse(v.stage(), "").strip())) {
+            } else if ("required".equals(m.group(1)) && v.location().contains("hiddenCase") && "BLUEPRINT".equalsIgnoreCase(Objects.requireNonNullElse(v.stage(), "").strip())) {
+                // 근거가 사례를 못 가르는 것(두 규칙의 결과가 같음 포함)도 근거를 사례 단계 끝에서 다시 고르면 풀리므로 설계도부터 다시 돌지 않는다
                 kept.add(new ReviewResultDto.Violation(v.item(), v.quote(), v.location(), v.fix(), "CASES"));
             } else {
                 kept.add(v);
@@ -304,7 +323,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
                         w.ticket().acceptance() == null ? List.of() : w.ticket().acceptance().stream().map(a -> GateSentenceFixService.replaced(a, fixes)).toList(), w.ticket().links()));
         if (nw.equals(w)) return null;
         writing = nw;
-        backingChecked = false; // 글이 바뀌었으니 마지막 관문이 테스트 근거 점검을 다시 본다
+        backingChecked = false; // 글이 바뀌었으니 마지막 품질 게이트가 테스트 근거 점검을 다시 본다
         earlyBacking = List.of();
         return build();
     }
@@ -507,6 +526,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             boundaryLeft = null;
             if (problems.isEmpty()) {
                 List<BoundaryMutantService.Mutant> surviving = survivingMutants(current, run, main);
+                if (!surviving.isEmpty()) boundaryCarry = BoundaryMutantService.feedback(surviving);
                 if (!surviving.isEmpty() && round < CASE_REWRITES) {
                     // 살아남은 변형마다 (겹치지 않게) 필수 사례 하나씩 경계 값으로 다시 쓴다
                     List<BoundaryMutantService.Mutant> shown = surviving.stream().limit(BoundaryMutantService.MAX_FEEDBACK).toList();
@@ -538,10 +558,39 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             found.add(planMatch(current));
             found.add(listOrder(current, first));
             if (boundaryLeft != null) found.add(new GenCheckResultDto(BoundaryMutantService.CHECK, false, boundaryLeft));
+            edgeLeft = null;
+            current = chooseBasis(current, feedback);
+            if (edgeLeft != null) found.add(edgeLeft);
         }
         found.add(startCompiles(main, current));
         cases = current;
         caseChecks = found;
+    }
+
+    /**
+     * 근거 고르기: 사례 입력과 실제 기대 출력이 나온 뒤에, 설계도 사실 목록(글에 그대로 있는 업무 자료 사실)에서 사례마다 근거 사실을 번호로 고른다.
+     * 설계도가 입력과 출력을 모르는 채 미리 정한 근거는 실제 출력과 어긋나 근거 점검(BACKING)이 걸리는 가장 큰 이유였다(첫 시도 실패의 77%).
+     * 못 고른 사례는 설계도가 정한 근거를 그대로 둔다. 근거 점검이 근거가 안 가른다고 하면 이 단계(CASES)만 다시 돌고, 그때 지적을 같이 준다
+     */
+    private List<OutputCaseDto> chooseBasis(List<OutputCaseDto> current, String feedback) {
+        List<OutputCaseDto> hidden = OutputBasisService.hidden(current);
+        String written = modelText();
+        List<BlueprintDto.Fact> pool = OutputBasisService.pool(bp.facts()).stream().filter(f -> GenTextService.containsLike(written, f.text())).toList();
+        if (hidden.isEmpty() || pool.isEmpty()) return current;
+        try {
+            String input = OutputBasisService.input(commands(), bp.flaws(), pool, hidden) + (feedback.isEmpty() ? "" : "\n\n[이전 점검 지적]\n" + feedback);
+            BasisPickDto pick = calls.call(Stage.CASES, OutputBasisService.LABEL, OutputPromptService.BASIS, input, BasisPickDto.class);
+            Map<String, String> picked = OutputBasisService.basisByCase(pick, pool);
+            Map<String, String> edges = OutputBasisService.unstatedEdges(pick, hidden);
+            if (!edges.isEmpty()) {
+                edgeLeft = new GenCheckResultDto(OutputBasisService.EDGE_CHECK, false, edges.entrySet().stream().map(e -> e.getKey() + ": " + e.getValue()).collect(java.util.stream.Collectors.joining(" / ")));
+            }
+            if (picked.size() < hidden.size()) blueprintFixes.add("근거 고르기에서 " + (hidden.size() - picked.size()) + "개 사례는 못 골라 설계도의 근거를 그대로 둠");
+            return OutputBasisService.withBasis(current, picked);
+        } catch (com.pair.infra.ai.AiUnavailableException e) {
+            blueprintFixes.add("근거 고르기 호출 실패, 설계도의 근거를 그대로 둠: " + e.getMessage());
+            return current;
+        }
     }
 
     /**
@@ -665,6 +714,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
                 all.stream().filter(OutputCaseDto::sample).toList(), BoundaryMutantService.thresholds(code.files(), answer.solution(), boundaryText()));
         if (!forbidden.isEmpty()) sb.append('\n').append(forbidden).append('\n');
         if (!feedback.isEmpty()) sb.append("\n\n").append(feedback);
+        if (!boundaryCarry.isEmpty() && !feedback.contains(boundaryCarry)) sb.append("\n\n[앞 시도에서 경계 변형이 살아남아 요구한 것: 이번에도 필수 사례가 함께 지켜야 합니다]\n").append(boundaryCarry);
         return calls.call(Stage.CASES, OutputPromptService.CASES, sb.toString(), CaseInputDto.class);
     }
 
@@ -772,6 +822,43 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
             result = FillerService.replaced(result, fresh, bp);
             sizeRewrites++;
         }
+        return compilableFiller(result);
+    }
+
+    /** 필러(src 클래스)를 시작 코드, 생성 Main 과 함께 컴파일하다가 실패하면 다시 쓰는 최대 횟수 */
+    static final int FILLER_COMPILE_REWRITES = 2;
+
+    /**
+     * 필러가 막 나온 같은 시도 안에서, 시작 코드와 필러를 생성 Main 과 함께 컴파일해 본다(produce-sorting: 필러 파일의 '\n\n' 문자 리터럴이 컴파일되지 않아
+     * 시도 1, 2가 같은 실패를 되풀이했다. 시작 코드 컴파일 확인은 필러가 나오기 전이라 이 파일을 못 봤다).
+     * 컴파일 오류에 이름이 나온 필러 파일만 오류 문구를 알려 다시 쓰고(최대 FILLER_COMPILE_REWRITES 번), 그래도 안 되면 뒤의 검사가 잡는다
+     */
+    private FillerDto compilableFiller(FillerDto first) {
+        FillerDto result = first;
+        if (code == null) return result;
+        String main = mains.javaMain(commands());
+        for (int i = 0; i < FILLER_COMPILE_REWRITES; i++) {
+            String problem;
+            try {
+                List<FileDraft> classes = new ArrayList<>(code.files());
+                classes.addAll(FillerService.devFiles(result).stream().filter(f -> f.path() != null && f.path().startsWith("src/") && f.path().endsWith(".java")).toList());
+                OutputCaseService.Outputs r = OutputCaseService.run(runner, classes, List.of(), main, List.of(new OutputCaseDto("sample_0", "", false, "", "", null, null)));
+                if (r.compiled()) return result;
+                problem = r.compileProblem();
+            } catch (RuntimeException e) {
+                return result; // 실행기를 쓸 수 없으면 확인하지 못한 채 두고 뒤의 검사가 본다
+            }
+            Set<String> bad = FillerService.pathsNamedIn(result, problem);
+            if (bad.isEmpty()) return result; // 오류가 필러 파일이 아니다: 시작 코드 쪽이라 이 단계가 풀 일이 아니다
+            blueprintFixes.add("필러가 시작 코드와 함께 컴파일되지 않아 걸린 파일만 다시 씀: " + bad + " (" + problem + ")");
+            Map<String, Integer> targets = new LinkedHashMap<>();
+            FillerService.devFiles(result).stream().filter(f -> bad.contains(f.path())).forEach(f -> targets.put(f.path(), FillerService.lengthOf(f)));
+            String note = "앞서 쓴 이 파일이 시작 코드와 함께 컴파일되지 않았습니다: " + problem
+                    + ". 자바 문법을 지켜 같은 내용으로 다시 쓰세요(문자 리터럴 '' 안에는 글자 하나나 이스케이프 하나만, 줄바꿈 둘은 문자열 \"\\n\\n\"로).";
+            FillerDto fresh = FillerService.sanitized(FillerService.merge(calls.callParallel(Stage.FILLER, TaskPromptService.filler(false),
+                    FillerService.inputs(bp, targets, note, bad, bad), FillerDto.class)), bp);
+            result = FillerService.replaced(result, fresh, bp);
+        }
         return result;
     }
 
@@ -836,7 +923,7 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         List<GenCheckResultDto> failed = List.of(TaskWritingService.factsCheck(bp, modelText(), String.join("\n", writing.requirements())),
                 TaskWritingService.basisCheck(bp, modelText()), ArtifactService.writtenCheck(plan, bp, writing), TicketService.check(plan, bp, writing),
                 OutputQualityService.idsInText(allWrittenText()), OutputQualityService.artifactDates(writing.artifactList()),
-                OutputQualityService.hesitation(allWrittenText())).stream().filter(GenCheckResultDto::needsRegeneration).toList();
+                OutputQualityService.hesitation(allWrittenText()), OutputQualityService.idShapeEarly(commands(), bp.api(), writing.artifactText())).stream().filter(GenCheckResultDto::needsRegeneration).toList();
         if (failed.isEmpty()) return;
         blueprintFixes.add("작성 직후 검사에 걸려 시작 코드·정답 쪽을 만들기 전에 작성만 다시 함: " + failed.stream().map(GenCheckResultDto::name).collect(java.util.stream.Collectors.joining(", ")));
         writing = write(TaskWritingService.writerFeedback(failed, modelText()) + qualityDetails(failed));
@@ -903,10 +990,8 @@ final class DevOutputRunService extends StagedRunService<DevDraftDto> {
         if (e6) {
             var mats = materials(draft);
             out.add(MaterialGateService.needed(bp, mats, limits));
-            out.add(MaterialGateService.neededMin(bp, mats, limits));
             out.add(MaterialGateService.evidence(bp));
             out.add(MaterialGateService.confusing(bp));
-            out.add(MaterialGateService.oneSentence(bp));
             out.add(MaterialGateService.density(bp, mats));
             if (filler != null) { // 근거 점검에 걸려 관련 적은 자료를 아직 안 썼으면 자료 총량·필러 크기는 볼 수 없다(다시 만든 뒤에 본다)
                 out.add(MaterialGateService.total(bp, mats, limits));

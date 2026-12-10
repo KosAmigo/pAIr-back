@@ -54,10 +54,11 @@ import jakarta.annotation.PreDestroy;
  *  감독관·응시자 PC ↔ view-rtc {channel, signal[, viewer]}  (형식 검사 뒤 반대편으로 그대로 전달, 서버가 viewer 를 정한다)
  *  감독관 → unwatch (연결이 끊겨도 같다). 응시자 1명당 동시에 MAX_VIEWERS_PER_PARTICIPANT 명까지.
  */
-@SuppressWarnings("resource")
 @Component
 @Slf4j
 @RequiredArgsConstructor
+// S6906: 프레임 전달은 짧은 작업이다
+@SuppressWarnings({"resource", "java:S6906"})
 public class ProctorRelayService extends AbstractWebSocketHandler {
     private static final Pattern PAIR_CODE = Pattern.compile("[A-Za-z0-9_-]{16,64}");
     /** 사전 테스트(연습) 키: 이 브라우저가 만든 값이라 입장 토큰 확인 없이 붙는다. 어떤 기록도 저장하지 않는다 */

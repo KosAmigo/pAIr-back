@@ -91,6 +91,7 @@ public class RunPodInferenceClient implements InferenceClient {
         try {
             ws.sendBinary(frame, true).get(REQUEST_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
         } catch (Exception e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             socket.compareAndSet(ws, null);
             throw new InferenceRequestException("Inference frame send failed", 0, e);
         }
@@ -105,6 +106,7 @@ public class RunPodInferenceClient implements InferenceClient {
             JsonNode body = json.readTree(response.body());
             return body.path("modelsLoaded").asBoolean(false) && connectedSocket() != null;
         } catch (Exception e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             return false;
         }
     }
@@ -129,6 +131,7 @@ public class RunPodInferenceClient implements InferenceClient {
         } catch (InferenceRequestException e) {
             throw e;
         } catch (Exception e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             throw new InferenceRequestException("Inference request failed", 0, e);
         }
     }
@@ -164,6 +167,7 @@ public class RunPodInferenceClient implements InferenceClient {
             socketBase = base;
             return created;
         } catch (Exception e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             throw new InferenceRequestException("Inference stream unavailable", 0, e);
         }
     }

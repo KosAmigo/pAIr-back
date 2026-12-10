@@ -351,6 +351,14 @@ final class FillerService {
         return String.join("\n", lines);
     }
 
+    /** 컴파일 오류 문구에 이름이 나온 필러 파일 경로들(문구가 필러 경로를 하나도 안 가리키면 빈 집합) */
+    static Set<String> pathsNamedIn(FillerDto f, String problem) {
+        Set<String> out = new LinkedHashSet<>();
+        if (problem == null) return out;
+        for (var file : devFiles(f)) if (file.path() != null && problem.contains(file.path())) out.add(file.path());
+        return out;
+    }
+
     /** DEV: 관련 적은 자료 파일(경로 → 글) */
     static List<DevDraftDto.FileDraft> devFiles(FillerDto f) {
         return f == null ? List.of() : nz(f.files());
@@ -397,7 +405,7 @@ final class FillerService {
     }
 
     /**
-     * BIZ: 관련 적은 문서·CSV 를 뺀 과제(필요한 자료만). 관련 적은 자료는 따로 점검(FILLER 관문)하므로 답 노출·정답 키·일관성·풀이 점검은 이것만 읽는다.
+     * BIZ: 관련 적은 문서·CSV 를 뺀 과제(필요한 자료만). 관련 적은 자료는 따로 점검(FILLER 품질 게이트)하므로 답 노출·정답 키·일관성·풀이 점검은 이것만 읽는다.
      * 자료 글자의 약 3/4 이 관련 적은 자료라 점검 입력이 크게 준다
      */
     static BizDraftDto withoutFillers(BizDraftDto d, BlueprintDto bp) {

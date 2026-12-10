@@ -52,7 +52,7 @@ final class DocDateService {
         return TIMES.get(Math.floorMod((path + "t").hashCode(), TIMES.size()));
     }
 
-    private static LocalDate[] window(BlueprintDto bp) {
+    static LocalDate[] window(BlueprintDto bp) {
         StringBuilder text = new StringBuilder(String.valueOf(bp.scenario()));
         nz(bp.facts()).forEach(f -> text.append(' ').append(f.text()));
         int min = 13, max = 0;

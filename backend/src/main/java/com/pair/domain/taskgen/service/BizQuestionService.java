@@ -241,8 +241,11 @@ final class BizQuestionService {
         wanted.remove("");
         // 계산에 쓰인 문서 값: 문항 상황과 검산식의 숫자 중 CSV 칸이 아닌 값(기준·상한·지난 합계)이 든 사실의 문서
         Set<String> used = new java.util.LinkedHashSet<>(BizBlueprintService.valueNumbers(c.situation()));
-        if (calc != null) used.addAll(BizBlueprintService.valueNumbers(CALC_QUOTED.matcher(calc).replaceAll(" ")));
+        Set<String> literals = calc == null ? Set.of() : calcLiterals(calc);
+        used.addAll(literals);
         used.removeAll(BizNumbersService.tableNumbers(b));
+        // 검산식에 직접 적힌 숫자는 CSV 에서 읽은 값이 아니라 문서에서 가져온 기준·상한이다(표에 같은 숫자가 있어도 문서가 근거: festival Q2153 대조서 빠짐)
+        used.addAll(literals);
         used.removeIf(n -> n.length() < 2 && !n.contains("."));
         List<BlueprintDto.Fact> out = new ArrayList<>();
         for (var f : nz(b.facts())) {
@@ -254,6 +257,35 @@ final class BizQuestionService {
     }
 
     private static final Pattern CALC_QUOTED = Pattern.compile("\"[^\"]*\"");
+
+    /** 검산식에 직접 적힌 값 숫자(따옴표 안 파일·열 이름, 10의 거듭제곱 단위 100·1000, round 자릿수 같은 한 자리 숫자는 뺀다) */
+    static Set<String> calcLiterals(String calc) {
+        Set<String> out = new java.util.LinkedHashSet<>();
+        for (String n : BizBlueprintService.valueNumbers(CALC_QUOTED.matcher(calc).replaceAll(" "))) {
+            boolean unit = n.matches("10+");
+            if (!unit && (n.length() >= 3 || n.contains("."))) out.add(n);
+        }
+        return out;
+    }
+
+    /** 검산식이 읽는 CSV 경로를 실제 표 경로로 맞춘다(띄어쓰기, 자료/ 앞부분, 확장자 차이). 표에 없으면 적힌 그대로 */
+    private static String tablePath(BlueprintDto b, String written) {
+        String real = TaskAssemblyService.resolvePath(written, nz(b.tables()).stream().map(BlueprintDto.Table::path).toList());
+        return real == null ? written : real;
+    }
+
+    /** 검산식이 없는 문항(객관식)이 읽는 표: 문항 상황·질문에 열 이름이나 표 이름이 나오는 표, 없으면 null */
+    private static List<String> tablesNamedIn(BlueprintDto b, BlueprintDto.Case c) {
+        String text = GenTextService.squash(String.valueOf(c.situation()) + " " + String.valueOf(c.ask()));
+        List<String> out = new ArrayList<>();
+        for (var t : nz(b.tables())) {
+            String name = GenTextService.squash(BizCheckService.titleOf(t.path()));
+            boolean named = !name.isEmpty() && text.contains(name);
+            boolean column = nz(t.columns()).stream().map(GenTextService::squash).anyMatch(col -> col.length() >= 2 && text.contains(col));
+            if (named || column) out.add(t.path());
+        }
+        return out;
+    }
 
     /** 설계도 단계 검사: 문항마다 근거 파일이 서로 다른 2개 이상이어야 한다(근거 사실이 놓인 문서 + 숫자표 1개). 근거 사실이 문서 자리에 있지 않으면(설명 자리, 없는 문서) 근거를 정할 수 없다 */
     static List<String> sourceProblems(BlueprintDto b) {
@@ -286,7 +318,12 @@ final class BizQuestionService {
         pages.forEach((path, nums) -> out.add(new BizDraftDto.Source(path, nums.isEmpty() ? "1" : nums.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(",")))));
         if (calc != null) {
             Matcher m = CALC_CSV.matcher(calc);
-            while (m.find()) if (out.stream().noneMatch(s -> s.path().equals(m.group(1)))) out.add(new BizDraftDto.Source(m.group(1), ""));
+            while (m.find()) {
+                String path = tablePath(b, m.group(1));
+                if (out.stream().noneMatch(s -> s.path().equals(path))) out.add(new BizDraftDto.Source(path, ""));
+            }
+        } else {
+            for (String path : tablesNamedIn(b, c)) if (out.stream().noneMatch(s -> s.path().equals(path))) out.add(new BizDraftDto.Source(path, ""));
         }
         // 근거가 한 자료뿐이면 문항 숫자가 나온 첫 표를 더한다(객관식은 검산식이 없다)
         if (out.size() < 2 && !nz(b.tables()).isEmpty() && out.stream().noneMatch(s -> s.path().equals(b.tables().getFirst().path()))) {

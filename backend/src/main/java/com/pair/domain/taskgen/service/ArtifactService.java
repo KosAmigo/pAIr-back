@@ -66,7 +66,9 @@ final class ArtifactService {
             LOG, "logs/2026-06-orders.log — an operations log: one event per line \"2026-06-12 14:03:11 INFO  [reward] …\" with a time and a level (INFO, WARN, ERROR). "
                     + "A fact sentence sits verbatim inside one line's message. Lines about other events are the noise.",
             DATA_CSV, "data/settlement-2026-06.csv — a data export: a header line of column names, then one row per record. A fact IS one row, written verbatim "
-                    + "(values separated by commas, no spaces after commas); the header names the columns of those rows. Other rows are the noise.",
+                    + "(values separated by commas, no spaces after commas); the header names the columns of those rows. Other rows are the noise. "
+                    + "A value that itself contains a comma is wrapped in double quotes (\"a, b\"); never replace the comma with the middle dot (·) or a semicolon. "
+                    + "Every row has the same layout: a column holds the same kind of value in every row (if one row names a record by an id, every row does), no space after a comma.",
             POLICY_DOC, "docs/support-policy.md — a policy or guide document: \"# title\", \"## \" sections and numbered clauses (1.1, 1.2). Clauses about other topics are the noise.",
             MEETING, "docs/meeting-0612.md — meeting minutes: a title with date and attendees, \"## 안건\", speaker remarks and 결정/남은 질문 items. Other agenda items are the noise.",
             CHANGELOG, "CHANGELOG.md — a change history: \"## v1.4.2 (2026-06-03)\" sections with bullet items (추가/수정/제거). Unrelated entries are the noise.");
@@ -129,12 +131,22 @@ final class ArtifactService {
     }
 
     /** 판단 지점(열린 질문)을 자료에 놓는 방식. 과제마다 하나를 코드가 골라 "한 팀 요청, 다른 팀 반대, 다음 회의 안건" 3줄 틀이 되풀이되지 않게 한다 */
-    private static final List<String> JUDGMENT_STYLES = List.of(
+    static final List<String> JUDGMENT_STYLES = List.of(
             "one person asks a question in the thread and nobody answers it before the entries end (no agenda, no next meeting)",
             "a clause for a neighbouring situation that is silent about this case (the rule for this case is simply absent; no footnote saying that rules differ by case or are not settled)",
-            "one operator's remark that they handled a case by hand once and are unsure it was right, with no reply",
+            "a policy change request: one entry asks the rule owner to change or define the handling of this case, quoting how it is handled today, with no decision recorded",
+            "an operations incident report: the entry records one real case that hit this situation, what was done to close it, and that the written rules say nothing about it",
+            "an audit finding: the entry notes that two records of this situation were treated differently and that no rule decides which is right, with no owner answer",
+            "a handover memo from the previous owner: the entry lists what the owner did in this situation for two cases and says the choice was never written down",
             "two entries that were handled differently by two people on different days, each without comment on the other",
             "a partner's request that conflicts with the internal habit, mentioned in a single line without a decision");
+
+    /** 코드가 고른 판단 지점 틀을 설계도 단계에도 알리는 줄(판단 지점의 질문과 선택지, 사실을 이 틀로 짠다) */
+    static String judgmentFrameLine(String style) {
+        if (style == null) return "";
+        return "\nJudgment frame chosen by code: build this task's judgment point (question, options and their facts) in this frame: " + style
+                + ". Never the frame \"two teams ask for different things, then a closing question\" unless the frame above says so.\n";
+    }
 
     /** 이 경로의 형태(경로 모양이 맞는 첫 형태). 없으면 null */
     static String kindOf(String path) {
@@ -156,6 +168,7 @@ final class ArtifactService {
             sb.append("Artifact paths chosen by code: use exactly these paths for the first file of each kind (the example paths below only show the shape; never copy them): ")
                     .append(String.join(", ", kinds.stream().map(k -> names.paths().get(k)).toList())).append(". Entries inside the files are dated around ").append(names.monthDay()).append(".\n");
         }
+        sb.append(judgmentFrameLine(names.judgmentStyle()));
         sb.append("Plan artifacts: ").append(MIN_ARTIFACTS).append("–").append(MAX_ARTIFACTS).append(" files using only these kinds (every kind at least once; a kind may repeat with another file name). "
                 + "Each artifact is {path, kind, role} with a realistic path of its kind; paths are unique:\n");
         for (String k : kinds) sb.append("- ").append(k).append(": ").append(GUIDE.get(k)).append('\n');
@@ -391,9 +404,55 @@ final class ArtifactService {
 
     private static String csvProblem(List<String> lines) {
         if (lines.size() < 5 || !lines.getFirst().contains(",")) return "데이터는 칸 이름 줄과 행 4개 이상이어야 합니다";
-        long cols = lines.getFirst().chars().filter(c -> c == ',').count();
-        long off = lines.stream().skip(1).filter(l -> l.chars().filter(c -> c == ',').count() != cols).count();
+        int cols = csvCells(lines.getFirst()).size();
+        long off = lines.stream().skip(1).filter(l -> csvCells(l).size() != cols).count();
         return off == 0 ? null : "행 " + off + "개의 칸 수가 칸 이름 줄과 다릅니다";
+    }
+
+    /** CSV 한 줄의 칸들(큰따옴표로 감싼 칸 안의 쉼표는 칸을 가르지 않고, "" 는 따옴표 한 글자). 칸 값은 따옴표를 벗긴 그대로 */
+    static List<String> csvCells(String line) {
+        List<String> cells = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        boolean quoted = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (quoted) {
+                if (c == '"' && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                    cur.append('"');
+                    i++;
+                } else if (c == '"') quoted = false;
+                else cur.append(c);
+            } else if (c == '"') quoted = true;
+            else if (c == ',') {
+                cells.add(cur.toString());
+                cur.setLength(0);
+            } else cur.append(c);
+        }
+        cells.add(cur.toString());
+        return cells;
+    }
+
+    /** 칸 하나를 CSV 로 쓴다: 쉼표·큰따옴표·줄바꿈이 있으면 큰따옴표로 감싸고 안의 큰따옴표는 두 번 쓴다 */
+    private static String csvCell(String cell) {
+        return cell.contains(",") || cell.contains("\"") || cell.contains("\n") ? "\"" + cell.replace("\"", "\"\"") + "\"" : cell;
+    }
+
+    /**
+     * CSV 자료 말끔히 하기(18차 검토 8번): 칸마다 앞뒤 공백을 떼고, 칸 안의 가운데점(·)은 쉼표로 바꾼 뒤 그 칸을 따옴표로 감싼다(칸 수는 그대로).
+     * 쉼표를 가운데점으로 바꿔 쓴 칸이 응시 화면에 · 로 남지 않게 한다. 모델이 쓴 큰따옴표 칸은 그대로 읽어 같은 규칙으로 다시 쓴다
+     */
+    static String tidyCsv(String content) {
+        if (content == null) return null;
+        StringBuilder sb = new StringBuilder();
+        for (String line : content.replace("\r\n", "\n").split("\n", -1)) {
+            if (sb.length() > 0) sb.append('\n');
+            if (line.isBlank()) {
+                sb.append(line);
+                continue;
+            }
+            sb.append(csvCells(line).stream().map(c -> csvCell(c.replaceAll("\\s*·\\s*", ", ").strip())).collect(java.util.stream.Collectors.joining(",")));
+        }
+        return sb.toString();
     }
 
     /** 설계도 artifacts 의 경로 목록(작성 결과를 이 경로로만 거른다) */
@@ -406,7 +465,7 @@ final class ArtifactService {
         List<String> allowed = pathsOf(o);
         Map<String, DevWritingDto.Artifact> out = new LinkedHashMap<>();
         for (var a : w.artifactList()) {
-            if (a.content() != null && !a.content().isBlank() && allowed.contains(a.path())) out.putIfAbsent(a.path(), new DevWritingDto.Artifact(a.path(), withIssueTitle(a.path(), a.content())));
+            if (a.content() != null && !a.content().isBlank() && allowed.contains(a.path())) out.putIfAbsent(a.path(), new DevWritingDto.Artifact(a.path(), a.path().endsWith(".csv") ? tidyCsv(a.content()) : withIssueTitle(a.path(), a.content())));
         }
         return List.copyOf(out.values());
     }

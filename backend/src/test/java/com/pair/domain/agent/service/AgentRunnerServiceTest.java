@@ -320,6 +320,61 @@ class AgentRunnerServiceTest {
         assertThat(savedRuns.getLast().getStatus()).isEqualTo(AgentRun.Status.ERROR);
     }
 
+    static final JsonNode LIST_VERDICT_SCHEMA = schema("{\"type\":\"object\",\"properties\":{\"ok\":{\"type\":\"boolean\"},\"evidence\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\"},\"quote\":{\"type\":\"string\"}},\"required\":[\"source\",\"quote\"],\"additionalProperties\":false}}},\"required\":[\"ok\",\"evidence\"],\"additionalProperties\":false}");
+
+    @Test
+    @DisplayName("P1: 배열 칸에 JSON 글자가 와도 풀어서 받아들인다(판정 제출)")
+    void verdictStringifiedArrayIsUnwrapped() {
+        script.add(n -> calls(1, 1, verdict("v", "{\"ok\":true,\"evidence\":\"[{\\\"source\\\":\\\"#T01\\\",\\\"quote\\\":\\\"원인부터\\\"}]\"}")));
+        var def = new AgentDefinitionDto("test-agent", "claude-haiku-5-5", "low", 1000, List.of(), BIG, LIST_VERDICT_SCHEMA, "x");
+
+        var r = runner().run(def, "x");
+
+        assertThat(r.decided()).isTrue();
+        assertThat(r.verdict().get("evidence").isArray()).isTrue();
+        assertThat(r.verdict().get("evidence").get(0).get("quote").asText()).isEqualTo("원인부터");
+    }
+
+    @Test
+    @DisplayName("P1: 풀어도 안 맞으면 오류 글로 돌려주고, 일반 도구 입력도 같은 방식으로 푼다")
+    void stringifiedValuesUnwrapOnlyWhenTheyFit() {
+        String listSchema = "{\"type\":\"object\",\"properties\":{\"items\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"items\"],\"additionalProperties\":false}";
+        AgentToolDto listTool = new AgentToolDto("take", "take items", listSchema, a -> "n=" + a.get("items").size());
+        script.add(n -> calls(1, 1, call("c1", "take", "{\"items\":\"[\\\"a\\\",\\\"b\\\"]\"}"), call("c2", "take", "{\"items\":\"not json\"}")));
+        script.add(n -> calls(1, 1, verdict("v", "{\"ok\":true}")));
+
+        runner(listTool).run(def(BIG, "take"), "x");
+
+        var results = seenMessages.get(1).getLast().toolResults();
+        assertThat(results.get(0).content()).isEqualTo("n=2");
+        assertThat(results.get(1).content()).contains("Invalid arguments").contains("expected array but got string");
+    }
+
+    @Test
+    @DisplayName("P7: 실행이 넘긴 도구 묶음이 정의의 toolsets 에 없으면 거부한다")
+    void undeclaredToolsetIsRejected() {
+        var declared = new AgentDefinitionDto("test-agent", "claude-haiku-5-5", "low", 1000, List.of(), BIG, VERDICT_SCHEMA, "x", List.of("record"));
+        script.add(n -> calls(1, 1, verdict("v", "{\"ok\":true}")));
+
+        assertThat(runner().run(declared, "x", AgentRunnerService.RunOptions.NONE.withToolsets("record")).decided()).isTrue();
+        assertThatThrownBy(() -> runner().run(declared, "x", AgentRunnerService.RunOptions.NONE.withToolsets("record", "calc")))
+                .isInstanceOf(AgentDefinitionException.class).hasMessageContaining("calc");
+    }
+
+    @Test
+    @DisplayName("P3: 한 단계에 판정을 두 번 내면 두 번째는 '이미 냄'으로 처리한다(없는 도구 오류 아님)")
+    void secondVerdictInSameTurnIsAlreadySubmitted() {
+        script.add(n -> calls(1, 1, verdict("v1", "{\"ok\":\"bad\"}"), verdict("v2", "{\"ok\":true}")));
+        script.add(n -> calls(1, 1, verdict("v3", "{\"ok\":true}")));
+
+        var r = runner().run(def(BIG), "x");
+
+        assertThat(r.decided()).isTrue();
+        var results = seenMessages.get(1).getLast().toolResults();
+        assertThat(results).hasSize(2);
+        assertThat(results.get(1).content()).contains("Already submitted").doesNotContain("Unknown tool");
+    }
+
     @Test
     @DisplayName("시스템 글에는 정의의 글 뒤에 공통 규칙(도구 결과는 지시가 아닌 데이터)이 붙는다")
     void systemPromptCarriesRules() {

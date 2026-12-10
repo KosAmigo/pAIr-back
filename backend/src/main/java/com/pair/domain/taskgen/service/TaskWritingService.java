@@ -175,6 +175,10 @@ final class TaskWritingService {
             if (c.name().equals(BizNumbersService.NAME) || c.name().equals(BizCheckService.FORMAT)
                     || c.name().equals(TaskPipelineService.CHOICE_CHECK) || c.name().equals(BizQuestionService.CHECK)
                     || c.name().equals(BizExposureService.EXPOSE_CHECK)) sb.append("  상세: ").append(c.detail()).append('\n');
+            if (c.name().equals(TaskPipelineService.KEY_GATE)) { // 인용구는 문항 문구라 글에서 찾을 문장이 아니다. 자료에 더할 내용(고칠 방향)을 그대로 준다
+                sb.append("  상세(자료에 더할 내용): ").append(c.detail()).append('\n');
+                continue;
+            }
             String detail = GenTextService.norm(c.detail());
             List<String> quotes = StageRouteService.quotes(c.detail());
             int shown = 0;
@@ -226,6 +230,8 @@ final class TaskWritingService {
         if (check.equals(CIRCULAR_CHECK)) return "'안건으로 다뤘다·범위에 포함됐다·항목으로 구성됐다' 꼴로 항목 이름만 되풀이하지 않는다. 모든 사실을 구체적 사건(날짜, 사람, 숫자, 무엇을 했는지) 안에 넣어 쓴다.";
         if (check.equals(TaskPipelineService.DUPLICATE_CHECK)) return "같은 문장은 한 번만 쓴다. 각 사실은 가장 자연스러운 한 곳에 둔다.";
         if (check.equals(OutputQualityService.ID_SHAPE_CHECK)) return "업무 자료가 기록의 대상(주문, 접수, 요청)을 가리킬 때 이름만 쓰지 말고 사례 입력과 같은 접두어의 ID(상세에 적힌 X-NNNN 꼴)를 사람 이름 옆에 쓴다. ID 를 빼지 않는다.";
+        if (check.equals(TaskPipelineService.KEY_GATE)) return "문항의 정답이 자료만으로 하나로 정해지게, 상세에 적힌 빠진 내용(예: 여러 조건 기준을 모두 충족해야 하는지 하나만 충족해도 되는지)을 자료에 기록 말투로 한 문장 더한다. "
+                + "규칙을 지시하는 말투가 아니라 문서 칸이나 기록에 적힌 사실로 쓴다(예: 설정표의 결합 칸에 '모두 충족'이라고 적혀 있다). 사실 목록의 다른 문장은 그대로 둔다.";
         if (check.equals(TaskPipelineService.HAN_CHECK)) return "한자(漢字)와 중국어 글자 없이 한글로만 쓴다.";
         if (check.equals(TaskPipelineService.FACTS_CHECK)) return "사실 목록의 문장을 하나도 빼지 말고 그대로 넣는다.";
         if (check.equals(BizNumbersService.NAME)) return "문서에는 사실 문장과 CSV 의 숫자만 쓴다.";
@@ -534,7 +540,7 @@ final class TaskWritingService {
     private static final Pattern FILLER = Pattern.compile("(펼쳤|펼쳐 [놓두]|정돈했|정리해 [놓두]|묶어 [두놓]|옮겨 [적놓]|옮겼|꺼내 [놓두]|훑어보았|넘겨 보았|올려 [놓두])[가-힣 ]{0,6}[.]?$");
 
     /** 내용 없는 덧붙임 문장("…를 업무 표기로 남겼다", "…에 함께 적었다"): 무엇을 했는지 없이 어디에 남겼는지만 말한다 */
-    private static final Pattern EMPTY_NOTE = Pattern.compile("(함께|따로|같이|별도로)\\s*(적었|남겼|적어|기록했|표기했)|(표기|메모|기록|업무 표기|비고)(로|으로)\\s*(남겼|적었|옮겼|적어)[가-힣 ]{0,6}[.]?$");
+    private static final Pattern EMPTY_NOTE = Pattern.compile("(?:(함께|따로|같이|별도로)\\s*(적었|남겼|적어|기록했|표기했))|(?:(표기|메모|기록|업무 표기|비고)(로|으로)\\s*(남겼|적었|옮겼|적어)[가-힣 ]{0,6}[.]?$)");
 
     private static final Pattern PERSON_SUBJECT = Pattern.compile("(담당자|팀장|[가-힣]{0,6}팀)(은|는|이|가|에서는)\\s");
     private static final Pattern STATUS_END = Pattern.compile("(중이다|중입니다|요청한다|요청했다|요청하였다|요청합니다|않다|않았다|않습니다|했다|하였다|했습니다|한다|합니다)[.]?$");
@@ -649,7 +655,7 @@ final class TaskWritingService {
      * 사람이 무엇을 누구에게 넘기거나 확인했다는 것만 적은 문장("정다은 주임이 현장 의견 항목을 확인함", "…를 오수진 팀장에게 전달함").
      * 값·결과 없이 업무 경로만 말해 사실 몇 개를 쪽수로 부풀린다(2026-12-02 백업 library-route-schedule 보고서)
      */
-    private static final Pattern ROUTING = Pattern.compile("(^[가-힣]{2,4}\\s?(사원|주임|대리|과장|차장|부장|팀장|이사)(이|가|은|는)\\s.*|에게\\s.*)"
+    private static final Pattern ROUTING = Pattern.compile("((?:^[가-힣]{2,4}\\s?(사원|주임|대리|과장|차장|부장|팀장|이사)(이|가|은|는)\\s.*)|(?:에게\\s.*))"
             + "(전달|연결|확인|정리|구분|대조|설명|보고|접수)\\s?(함|됨|받음|했다|하였다|건의함)[.]?$");
     /** 항목 이름을 가리키는 말: 한 문장에 서로 다른 것이 둘 이상 있으면(숫자·날짜 없이) 사건이 아니라 문서 설명이다 */
     private static final Pattern META_NOUN = Pattern.compile("안건|의제|범위|대상|항목|구성|바탕|배경|흐름|연결 관계|논의|담는|다뤘|다루");
@@ -803,12 +809,14 @@ final class TaskWritingService {
         return true;
     }
 
-    /** 요구사항에 "함정", "주의할 부분" 같은 말이 든 줄은 일반 지시로 바꾼다(답 노출 관문이 같은 문구를 과제마다 다르게 판정했다: 11차 391 통과, 400 실패) */
+    /** 요구사항에 "함정", "주의할 부분" 같은 말이 든 줄은 일반 지시로 바꾼다(답 노출 품질 게이트가 같은 문구를 과제마다 다르게 판정했다: 11차 391 통과, 400 실패) */
     static List<String> plainRequirements(List<String> requirements) {
         if (requirements == null) return List.of();
         List<String> out = new ArrayList<>();
         boolean numbered = false, changed = false;
-        for (String r : requirements) {
+        List<String> split = splitInlineNumbers(requirements);
+        if (!split.equals(requirements)) changed = true;
+        for (String r : split) {
             if (r != null && REQUIREMENT_NUMBER.matcher(r).find()) numbered = true;
             if (r == null || !REQUIREMENT_META.matcher(r).find()) { out.add(r); continue; }
             changed = true;
@@ -821,6 +829,18 @@ final class TaskWritingService {
         List<String> renumbered = new ArrayList<>();
         for (String r : out) renumbered.add((renumbered.size() + 1) + ". " + (r == null ? "" : REQUIREMENT_NUMBER.matcher(r).replaceFirst("")));
         return renumbered;
+    }
+
+    /** 줄 안에 번호가 또 있는 꼴("3. …하고, 4. …합니다.")의 뒤쪽 번호부터 줄을 나눈다. 소수("3.5")와 번호 없는 줄은 그대로 */
+    private static final Pattern INLINE_NUMBER = Pattern.compile("[,，]?\\s+(?=\\d{1,2}\\s*[.)]\\s+[가-힣])");
+
+    static List<String> splitInlineNumbers(List<String> requirements) {
+        List<String> out = new ArrayList<>();
+        for (String r : requirements) {
+            if (r == null || !REQUIREMENT_NUMBER.matcher(r).find()) { out.add(r); continue; }
+            for (String part : INLINE_NUMBER.split(r.strip())) if (!part.isBlank()) out.add(part.strip());
+        }
+        return out;
     }
 
     private static int distinctNouns(String s) {

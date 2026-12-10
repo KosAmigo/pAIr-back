@@ -33,6 +33,7 @@ public class SandboxRunController {
     private final CodeRunner runner;
     private final byte[] expected;
 
+    @SuppressWarnings("java:S9352") // 구현 빈은 @ConditionalOnProperty 로 하나만 등록된다
     public SandboxRunController(CodeRunner runner, PairProperties props) {
         String token = props.run() == null ? null : props.run().remoteToken();
         if (token == null || token.isBlank()) {

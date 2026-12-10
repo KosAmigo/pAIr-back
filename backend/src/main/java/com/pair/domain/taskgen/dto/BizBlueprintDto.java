@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * BIZ 설계도 단계가 모델에게 받는 모양. DEV 칸(공개 API·예·오답 방식)이 없다.
- * 받은 뒤 toBlueprint() 로 공통 BlueprintDto 로 바꿔 뒤 단계·관문이 그대로 쓴다
+ * 받은 뒤 toBlueprint() 로 공통 BlueprintDto 로 바꿔 뒤 단계·품질 게이트가 그대로 쓴다
  */
 public record BizBlueprintDto(
         String title,

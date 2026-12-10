@@ -12,7 +12,7 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 출력 비교형 AI 단독 풀이 판정, 검수자 다른 풀이 실행, 관문 입력·프롬프트(가짜 실행기) */
+/** 출력 비교형 AI 단독 풀이 판정, 검수자 다른 풀이 실행, 품질 게이트 입력·프롬프트(가짜 실행기) */
 class OutputSoloAndGatesTest {
 
     private final FakeRunner runner = new FakeRunner();
@@ -52,7 +52,7 @@ class OutputSoloAndGatesTest {
     }
 
     @Test
-    @DisplayName("관문 입력: 출력 비교형 머리, 사례 입력과 기대 출력(테스트 본문 없음), 출력 비교형 프롬프트를 고른다")
+    @DisplayName("품질 게이트 입력: 출력 비교형 머리, 사례 입력과 기대 출력(테스트 본문 없음), 출력 비교형 프롬프트를 고른다")
     void gateInputs() {
         var bp = BlueprintService.normalized(OutputTaskFixtures.blueprint().toBlueprint(), false);
         String backing = TaskReviewService.devInput(TaskReviewService.Check.BACKING, OutputTaskFixtures.FORM, bp, d);
@@ -67,6 +67,17 @@ class OutputSoloAndGatesTest {
             assertThat(prompt).as(c.name()).isNotBlank().doesNotContain("숨은 테스트", "공개 테스트");
         }
         assertThat(TaskReviewService.outputResource(TaskReviewService.Check.CONSISTENCY)).isEqualTo(TaskReviewService.Check.CONSISTENCY.resource);
+    }
+
+    @Test
+    @DisplayName("근거 점검 입력: 사례 단계 끝에서 고른 근거를 쓰고, 설계도의 계획 기대 결과는 보이지 않는다")
+    void backingInputUsesChosenBasis() {
+        var bp = BlueprintService.normalized(OutputTaskFixtures.blueprint().toBlueprint(), false);
+        String planned = bp.cases().getFirst().basis();
+        var chosen = OutputBasisService.withBasis(d.cases(), java.util.Map.of("required_1", "고른 근거 문장 하나"));
+        String backing = TaskReviewService.devInput(TaskReviewService.Check.BACKING, OutputTaskFixtures.FORM, bp, d.withOutput(d.commandList(), chosen, d.files(), d.hiddenTests()));
+        assertThat(backing).contains("사례 required_1 | 근거 문장: 고른 근거 문장 하나").doesNotContain("계획한 기대 결과");
+        assertThat(planned).isNotEqualTo("고른 근거 문장 하나");
     }
 
     @Test

@@ -15,6 +15,11 @@ java {
     }
 }
 
+// 의존성 버전을 gradle.lockfile 로 고정한다(갱신: ./gradlew dependencies --write-locks)
+dependencyLocking {
+    lockAllConfigurations()
+}
+
 repositories {
     mavenCentral()
 }
@@ -69,6 +74,13 @@ dependencies {
     implementation 'net.javacrumbs.shedlock:shedlock-provider-jdbc-template:6.11.0'
     // 초대 메일 (개발 중에는 docker-compose 의 Mailpit 이 받는다)
     implementation 'org.springframework.boot:spring-boot-starter-mail'
+
+    // 웹 푸시(VAPID 서명, 메시지 암호화)
+    implementation 'nl.martijndwars:web-push:5.1.2'
+    // PushService.send 의 반환·예외 타입(HttpResponse, JoseException)이 컴파일에 보여야 해서 직접 건다
+    implementation 'org.apache.httpcomponents:httpcore:4.4.16'
+    implementation 'org.bitbucket.b_c:jose4j:0.7.9'
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.81.1' // web-push 가 쓰지만 라이브러리가 끌어오지 않아 직접 건다(Gradle 캐시에 있는 버전)
     // 채점 큐(Redis 스트림). pair.scoring-queue.enabled=true 일 때만 연결을 쓴다
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     // 회차 결과·대상자 양식을 꾸민 엑셀(.xlsx)로 내보내고 읽는다

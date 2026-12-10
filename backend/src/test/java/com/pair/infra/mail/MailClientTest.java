@@ -43,6 +43,21 @@ class MailClientTest {
     }
 
     @Test
+    void attachesCalendarWithMethodWhenGiven() throws Exception {
+        when(sender.createMimeMessage()).thenReturn(new MimeMessage((Session) null));
+
+        client.send("from@pair.test", "to@x.com", "s", "t", "h", "BEGIN:VCALENDAR".getBytes(), "CANCEL");
+
+        ArgumentCaptor<MimeMessage> sent = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(sender).send(sent.capture());
+        sent.getValue().saveChanges();
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        sent.getValue().writeTo(out);
+        String raw = out.toString(java.nio.charset.StandardCharsets.ISO_8859_1);
+        assertThat(raw).contains("text/calendar").contains("method=CANCEL").contains("pAIr-exam.ics");
+    }
+
+    @Test
     void messagingExceptionBecomesMailPreparationException() {
         when(sender.createMimeMessage()).thenReturn(new MimeMessage((Session) null));
 

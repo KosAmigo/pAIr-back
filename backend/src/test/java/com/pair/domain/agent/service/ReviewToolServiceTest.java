@@ -94,7 +94,7 @@ class ReviewToolServiceTest {
     @DisplayName("도구는 읽기 전용이다: 이름이 읽기 동작뿐이고 글 모음은 바뀌지 않는다")
     void readOnly() {
         ReviewMaterialDto m = material();
-        assertThat(ReviewToolService.tools(m)).extracting(AgentToolDto::name).containsExactly("list_files", "read_file", "search_text", "csv_query");
+        assertThat(ReviewToolService.tools(m)).extracting(AgentToolDto::name).containsExactly("list_files", "read_file", "search_text", "csv_query", "calc");
         assertThatThrownBy(() -> m.files().put("x", "y")).isInstanceOf(UnsupportedOperationException.class);
     }
 }

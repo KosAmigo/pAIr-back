@@ -14,12 +14,12 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 관문 검사(AI)의 모델 호출과 입력 만들기(설계 4장).
+ * 품질 게이트 검사(AI)의 모델 호출과 입력 만들기(설계 4장).
  * 점검마다 필요한 입력만 받고 질문 하나만 한다.
  */
 final class TaskReviewService {
 
-    /** 점검 목록. ids: 이 점검이 낼 수 있는 항목 번호. gate 는 실패하면 단계를 다시 돌리는 관문, 아니면 경고만 */
+    /** 점검 목록. ids: 이 점검이 낼 수 있는 항목 번호. gate 는 실패하면 단계를 다시 돌리는 품질 게이트, 아니면 경고만 */
     enum Check {
         LEAK("leak-dev", true, true, Set.of("M5"), true),
         BACKING("backing", true, false, Set.of("M2"), true),
@@ -57,10 +57,10 @@ final class TaskReviewService {
         }).toList();
     }
 
-    /** 관문 하나: 결과에 붙는 이름, 점검, 부르는 단계(모델). 답 노출은 두 모델이 따로 본다 */
+    /** 품질 게이트 하나: 결과에 붙는 이름, 점검, 부르는 단계(모델). 답 노출은 두 모델이 따로 본다 */
     record Gate(String name, Check check, Stage stage) {}
 
-    /** 테스트 근거 점검 관문(출력 비교형은 사례 단계 직후에 단계 안에서도 부른다) */
+    /** 테스트 근거 점검 품질 게이트(출력 비교형은 사례 단계 직후에 단계 안에서도 부른다) */
     static final Gate BACKING_GATE = new Gate(TaskPipelineService.BACKING_GATE, Check.BACKING, Stage.REVIEW);
 
     static List<Gate> gates(boolean dev) {
@@ -96,13 +96,22 @@ final class TaskReviewService {
     }
 
     Findings run(Check check, Stage stage, String input) {
-        // 테스트 근거: 설계도 사례가 있으면 사례별 점검 프롬프트, 없으면 단정별 점검 프롬프트(사례 없는 과제에서 오탐이 많았다)
+        ReviewResultDto r = calls.call(stage, check.name(), systemFor(check, input), input, ReviewResultDto.class);
+        return keep(check, input.startsWith("직군: BIZ"), r);
+    }
+
+    /** 점검 프롬프트(system). 테스트 근거: 설계도 사례가 있으면 사례별 점검 프롬프트, 없으면 단정별 점검 프롬프트(사례 없는 과제에서 오탐이 많았다) */
+    static String systemFor(Check check, String input) {
         boolean biz = input.startsWith("직군: BIZ");
         String resource = input.startsWith(OUTPUT_MODE) ? outputResource(check)
                 : check == Check.BACKING && input.contains(CASES_MARK) ? "backing-cases"
                 : check == Check.LEAK && biz ? "leak-biz" // 답 노출은 직군별 프롬프트(BIZ 만 바꿀 때 DEV 가 흔들리지 않게)
                 : check.resource;
-        ReviewResultDto r = calls.call(stage, check.name(), TaskPromptService.check(resource) + OUTPUT, input, ReviewResultDto.class);
+        return TaskPromptService.check(resource) + OUTPUT;
+    }
+
+    /** 모델이 낸 위반 중 이 점검이 맡은 항목만 남긴다 */
+    static Findings keep(Check check, boolean biz, ReviewResultDto r) {
         List<Violation> kept = nz(r.violations()).stream().filter(v -> v != null && v.item() != null && (isQ(v) || check.ids.contains(v.item().strip().toUpperCase())))
                 .filter(v -> !(check == Check.LEAK && biz && recordedDefinition(v)))
                 .filter(v -> !(check == Check.LEAK && biz && onChoice(v)))
@@ -154,9 +163,9 @@ final class TaskReviewService {
     /** 설계도를 만든 직후 부르는 싼 점검: 응시자 글에 그대로 들어갈 문장이 규칙·절차를 말하거나 판단 지점을 한 선택으로 못 박는지. 고쳐야 할 점을 글로 돌려준다 */
     List<String> blueprintProblems(BlueprintDto bp) {
         StringBuilder sb = new StringBuilder("[숨은 결함(출제자만 아는 정보)]\n").append(flaws(bp)).append("[응시자 글에 그대로 들어갈 사실]\n");
-        bp.facts().forEach(f -> sb.append("- ").append(f.text()).append('\n'));
+        nz(bp.facts()).forEach(f -> sb.append("- ").append(f.text()).append('\n'));
         sb.append("[판단 지점]\n");
-        bp.judgments().forEach(j -> {
+        nz(bp.judgments()).forEach(j -> {
             sb.append("- 질문: ").append(j.question()).append(" | 근거: ").append(j.basis()).append('\n');
             j.options().forEach(o -> sb.append("  선택지: ").append(o.text()).append(" | 근거 문장: ").append(o.fact()).append('\n'));
         });
@@ -177,9 +186,9 @@ final class TaskReviewService {
      */
     List<String> outputBlueprintProblems(BlueprintDto bp, List<com.pair.domain.taskgen.dto.DevOutputBlueprintDto.CasePlan> samples) {
         StringBuilder sb = new StringBuilder(OUTPUT_MODE).append('\n').append("[숨은 결함(출제자만 아는 정보, 근거 문장과 함정에 빠진 기대 오답 포함)]\n").append(flawsDetailed(bp)).append("[응시자 글에 그대로 들어갈 사실]\n");
-        bp.facts().forEach(f -> sb.append("- ").append(f.text()).append('\n'));
+        nz(bp.facts()).forEach(f -> sb.append("- ").append(f.text()).append('\n'));
         sb.append("[판단 지점]\n");
-        bp.judgments().forEach(j -> {
+        nz(bp.judgments()).forEach(j -> {
             sb.append("- 질문: ").append(j.question()).append(" | 근거: ").append(j.basis()).append('\n');
             j.options().forEach(o -> sb.append("  선택지: ").append(o.text()).append(" | 근거 문장: ").append(o.fact()).append('\n'));
         });
@@ -225,7 +234,7 @@ final class TaskReviewService {
         return nz(r.files());
     }
 
-    /** 관문 결과: 꼭 고칠 위반(M·C)이 있으면 실패, 없으면 통과. 위반 글에는 위치가 들어 있어 어느 단계 탓인지 가를 수 있다 */
+    /** 품질 게이트 결과: 꼭 고칠 위반(M·C)이 있으면 실패, 없으면 통과. 위반 글에는 위치가 들어 있어 어느 단계 탓인지 가를 수 있다 */
     static GenCheckResultDto result(Gate g, List<Violation> violations) {
         List<Violation> must = violations.stream().filter(Violation::mustFix).toList();
         if (must.isEmpty()) return new GenCheckResultDto(g.name(), true, "위반 없음");
@@ -295,8 +304,11 @@ final class TaskReviewService {
                 var bodies = OutputCaseService.caseBodies(d.cases());
                 sb.append(OUTPUT_CASES_MARK).append('\n');
                 if (bp != null && bp.cases() != null && !bp.cases().isEmpty()) {
+                    // 근거는 사례 단계 끝에서 실제 출력을 보고 고른 것(사례 목록의 basis)을 먼저 쓴다. 설계도의 계획 기대 결과는 모델 어림이라 보이지 않고, 기대 출력은 사례 본문에 있다
+                    java.util.Map<String, String> chosen = new java.util.HashMap<>();
+                    nz(d.cases()).stream().filter(c -> c.basis() != null && !c.basis().isBlank()).forEach(c -> chosen.put(c.name(), c.basis()));
                     for (var c : bp.cases()) {
-                        sb.append("사례 ").append(c.name()).append(" | 계획한 기대 결과: ").append(c.expected()).append(" | 근거 문장: ").append(c.basis()).append('\n')
+                        sb.append("사례 ").append(c.name()).append(" | 근거 문장: ").append(chosen.getOrDefault(c.name(), c.basis())).append('\n')
                                 .append(bodies.getOrDefault(c.name(), "(이 이름의 사례 없음)")).append('\n');
                     }
                 } else { // 설계도가 없으면(이미 만든 과제) 숨은 사례 전체
@@ -425,7 +437,7 @@ final class TaskReviewService {
     /** 일관성 경고용: 출제자가 일부러 넣은 것(모순으로 보지 않게 알린다) */
     static String intended(BlueprintDto bp) {
         StringBuilder sb = new StringBuilder("[의도한 결함(모순으로 보지 않음)]\n").append(flawsDetailed(bp)).append("[판단 지점(의도한 모호함)]\n");
-        for (var j : bp.judgments()) sb.append("- ").append(j.question()).append('\n');
+        for (var j : nz(bp.judgments())) sb.append("- ").append(j.question()).append('\n');
         return sb.toString();
     }
 

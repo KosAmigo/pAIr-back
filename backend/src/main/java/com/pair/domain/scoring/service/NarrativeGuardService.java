@@ -66,7 +66,26 @@ public final class NarrativeGuardService {
      * @param regenerated 어긋난 문장이 있어 한 번 다시 만들었는지
      * @param tokens 문장을 만든 호출의 토큰 합 {입력, 출력, 캐시 읽기}. 검수 호출은 포함하지 않는다
      */
-    public record Checked<T>(ModelClient.Result<T> result, List<Contradiction> remaining, boolean regenerated, long[] tokens) {}
+    public record Checked<T>(ModelClient.Result<T> result, List<Contradiction> remaining, boolean regenerated, long[] tokens) {
+        private Object[] parts() {
+            return new Object[] {result, remaining, regenerated, tokens};
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Checked<?> other && java.util.Arrays.deepEquals(parts(), other.parts());
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Arrays.deepHashCode(parts());
+        }
+
+        @Override
+        public String toString() {
+            return "Checked" + java.util.Arrays.deepToString(parts());
+        }
+    }
 
     /**
      * 문장을 만들고(call) 검수한 뒤, 어긋난 문장이 있으면 그 이유를 덧붙여 한 번만 다시 만들어 다시 검수한다.

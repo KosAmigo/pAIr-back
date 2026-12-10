@@ -44,8 +44,8 @@ final class DevRunService {
     private List<AltRun> altRuns;
 
     DevRunService(CodeRunner runner, DevDraftDto draft) {
-        this.runner = runner;
-        this.draft = draft;
+        this.runner = java.util.Objects.requireNonNull(runner);
+        this.draft = java.util.Objects.requireNonNull(draft);
     }
 
     /** 형식 검사 규칙. 문제가 없으면 null. 실행해도 안전한지(경로가 폴더 밖으로 나가지 않는지)도 겸한다 */

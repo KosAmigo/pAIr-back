@@ -112,7 +112,7 @@ final class StageCallService {
         try {
             out = ai.generate(cfg.model(), system, user, type, cfg.maxTokens(), cfg.effort(), cacheKey);
         } catch (com.pair.infra.ai.OutputLimitException e) {
-            // 추론 강도를 낮춰도 출력 한도에서 끊김: 버린 토큰도 비용으로 남기고, 생성 단계면 단계 실패로 넘겨 그 단계부터 다시 만들게 한다(관문 단계는 예전처럼)
+            // 추론 강도를 낮춰도 출력 한도에서 끊김: 버린 토큰도 비용으로 남기고, 생성 단계면 단계 실패로 넘겨 그 단계부터 다시 만들게 한다(품질 게이트 단계는 예전처럼)
             usage.add(new StageUsageDto(name, cfg.model(), cfg.effort(), e.inputTokens(), e.outputTokens(), Math.round((System.nanoTime() - started) / 1e9), OUTPUT_LIMIT_FAILED));
             String msg = "[단계 " + name + ", " + cfg.model() + ", 출력 한도 " + cfg.maxTokens() + "] " + e.getMessage();
             if (GENERATION.contains(stage)) throw new com.pair.domain.taskgen.exception.StageOutputLimitException(stage.name(), msg, e);
@@ -138,7 +138,7 @@ final class StageCallService {
     static final String OUTPUT_LIMIT_LOWERED = "lowered";
     static final String OUTPUT_LIMIT_FAILED = "failed";
 
-    /** 출력 한도 끊김을 단계 실패로 넘기는 생성 단계(관문·점검 단계는 넘기지 않는다) */
+    /** 출력 한도 끊김을 단계 실패로 넘기는 생성 단계(품질 게이트·점검 단계는 넘기지 않는다) */
     private static final java.util.Set<TaskPipelineService.Stage> GENERATION = java.util.EnumSet.of(TaskPipelineService.Stage.BLUEPRINT, TaskPipelineService.Stage.WRITING,
             TaskPipelineService.Stage.CODE, TaskPipelineService.Stage.QUESTIONS, TaskPipelineService.Stage.ANSWER, TaskPipelineService.Stage.CASES,
             TaskPipelineService.Stage.FILLER);

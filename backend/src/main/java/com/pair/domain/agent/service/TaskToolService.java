@@ -32,7 +32,7 @@ import com.pair.domain.task.repository.TaskFileRepository;
 import com.pair.domain.task.repository.TaskQuestionRepository;
 import com.pair.domain.task.repository.TaskRepository;
 
-/** taskCode 는 과제 원본 code(응시 기록의 taskId 가 그 값). get_answer_key 는 채점·생성 전용 */
+/** 과제 읽기 묶음(등록 도구). 운영 에이전트 4개는 안 쓴다. 수정 에이전트(예정)와 attempt-reader-test 가 쓴다. taskCode 는 과제 원본 code(응시 기록의 taskId 가 그 값). get_answer_key 는 채점·생성 전용 */
 @Service
 @RequiredArgsConstructor
 public class TaskToolService implements AgentToolService {

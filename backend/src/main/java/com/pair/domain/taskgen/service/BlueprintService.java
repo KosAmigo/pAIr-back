@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 /** 설계도(1단계) 결과를 코드로 다듬고 확인한다. 모델을 부르지 않는다 */
 final class BlueprintService {
 
-    private static final Pattern CODE = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
+    private static final Pattern CODE = Pattern.compile("[a-z0-9]++(?:-[a-z0-9]++)*+");
     static final Pattern CSV_PATH = Pattern.compile("자료/[\\p{L}\\p{N}_ ()\\-]+\\.csv");
     static final String DESCRIPTION = "description";
     static final String NOTES = "notes";

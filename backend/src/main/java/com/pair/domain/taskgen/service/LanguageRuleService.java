@@ -26,8 +26,8 @@ final class LanguageRuleService {
     private static final Pattern CPP_TEST = Pattern.compile("(?m)^\\s*TEST(?:_F|_P)?\\s*\\(\\s*\\w+\\s*,\\s*(\\w+)\\s*\\)");
 
     private static final String HINT_WORDS = "(버그|bug|TODO|FIXME|함정|일부러|잘못된|문제가 있)";
-    private static final Pattern SLASH_HINT = Pattern.compile("(//|/\\*|\\*).*" + HINT_WORDS, Pattern.CASE_INSENSITIVE);
-    private static final Pattern HASH_HINT = Pattern.compile("#.*" + HINT_WORDS, Pattern.CASE_INSENSITIVE);
+    private static final Pattern SLASH_HINT = Pattern.compile("(//|/\\*|\\*).*" + HINT_WORDS, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern HASH_HINT = Pattern.compile("#.*" + HINT_WORDS, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     /** 번역 프롬프트에 그대로 들어가는 언어별 규칙 표(설계 4절) */
     static final String RULES_TABLE = """
@@ -75,7 +75,7 @@ final class LanguageRuleService {
             + "파일·클래스는 확장자 없이 이름만 말하고, 날짜 표시는 2026-03-01 처럼 언어 중립으로 씁니다.";
 
     private static final Pattern LANGUAGE_NAME = Pattern.compile("(?<![A-Za-z])(?:java|python|c\\+\\+)(?![A-Za-z+])(?:으로|로)?\\s*|(?:자바(?!스크립트)|파이썬)(?:으로|로)?\\s*",
-            Pattern.CASE_INSENSITIVE);
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     private LanguageRuleService() {}
 

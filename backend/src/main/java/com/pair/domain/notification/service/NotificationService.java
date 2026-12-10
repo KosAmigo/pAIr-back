@@ -7,11 +7,13 @@ import java.util.List;
 import java.util.Set;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.pair.domain.notification.dto.NotificationCreatedDto;
 import com.pair.domain.notification.dto.NotificationListResponse;
 import com.pair.domain.notification.dto.NotificationResponse;
 import com.pair.domain.notification.entity.Notification;
@@ -27,6 +29,7 @@ public class NotificationService {
 
     private final NotificationRepository notifications;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     @Transactional(readOnly = true)
     public NotificationListResponse list(Long userId) {
@@ -50,7 +53,7 @@ public class NotificationService {
 
     /**
      * 사용자들에게 같은 알림을 만든다. dedupeKey 가 있으면 이미 그 키로 받은 사용자는 건너뛴다(없으면 매번 새로 만든다).
-     * 새로 만든 알림 수를 돌려준다.
+     * 새로 만든 알림 수를 돌려준다. 만든 뒤 커밋되면 웹 푸시로도 보낸다(WebPushService).
      */
     @Transactional
     public int createForUsers(Collection<Long> userIds, String type, String title, String body, String link, String dedupeKey) {
@@ -59,6 +62,7 @@ public class NotificationService {
         if (dedupeKey != null) targets.removeAll(notifications.findUserIdsWithDedupeKey(dedupeKey, targets));
         var now = clock.instant();
         notifications.saveAll(targets.stream().map(id -> new Notification(id, type, title, body, link, dedupeKey, now)).toList());
+        if (!targets.isEmpty()) events.publishEvent(new NotificationCreatedDto(Set.copyOf(targets), title, body, link));
         return targets.size();
     }
 }

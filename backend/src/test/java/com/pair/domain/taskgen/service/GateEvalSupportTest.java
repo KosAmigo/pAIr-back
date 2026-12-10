@@ -16,7 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** 관문 평가의 정답 세트·과제 폴더 읽기와 채점을 AI 없이 확인한다(모델 호출은 가짜) */
+/** 품질 게이트 평가의 정답 세트·과제 폴더 읽기와 채점을 AI 없이 확인한다(모델 호출은 가짜) */
 class GateEvalSupportTest {
 
     private static final String LEAK_QUOTE = "월말에서 다음 달로 날짜를 옮길 때 말일이 유지되도록 마지막 날짜를 기준으로 계산해야 합니다.";
@@ -59,7 +59,7 @@ class GateEvalSupportTest {
     }
 
     @Test
-    @DisplayName("저장된 DEV 과제 폴더를 관문 입력용 Draft 로 읽는다: 보이는 파일·숨은 테스트·정답 풀이·후속 질문, 숨은 결함은 report.json 에서")
+    @DisplayName("저장된 DEV 과제 폴더를 품질 게이트 입력용 Draft 로 읽는다: 보이는 파일·숨은 테스트·정답 풀이·후속 질문, 숨은 결함은 report.json 에서")
     void loadsDevTaskFolder(@TempDir Path tmp) throws Exception {
         Path files = tmp.resolve("files");
         Files.createDirectories(files.resolve("src/shop"));

@@ -208,7 +208,7 @@ final class GenTextService {
     private static final Pattern POINTER = Pattern.compile("(사례|기록|자료|내역)[가는도]?\\s*(모두\\s*)?있|정해지지\\s*않|정해져\\s*있지|다를\\s*수\\s*있|따라\\s*다르");
     private static final Pattern CONCRETE = Pattern.compile("\\d|[`\"'“”‘’]");
     /** "자료/검토 메모.pdf 2쪽" 처럼 문장이 아니라 위치만 적은 evidence */
-    private static final Pattern LOCATION = Pattern.compile("^[^.!?]{0,60}(\\.(pdf|csv|md|java)|\\d\\s*(쪽|페이지|p\\b))\\s*(\\d+\\s*(쪽|페이지))?\\s*$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern LOCATION = Pattern.compile("^[^.!?]{0,60}(\\.(pdf|csv|md|java)|\\d\\s*(쪽|페이지|p\\b))\\s*(\\d+\\s*(쪽|페이지))?\\s*$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     /**
      * M4: 선택지마다 근거 사실이 자료에 있는지. 문제가 없으면 null.
@@ -219,7 +219,7 @@ final class GenTextService {
         if (ev.isEmpty()) return required ? "에 선택지별 근거 사실(evidence)이 없습니다" : null;
         List<String> sentences = new ArrayList<>();
         for (String e : ev) {
-            String t = e.strip().replaceAll("^[\"'“”‘’]+|[\"'“”‘’]+$", "");
+            String t = e.strip().replaceAll("(?:^[\"'“”‘’]+)|(?:[\"'“”‘’]+$)", "");
             if (!all.contains(norm(t)) && LOCATION.matcher(t).find()) warns.add("판단 지점 " + no + "의 근거(evidence)가 문장이 아니라 위치입니다: " + clip(e));
             else sentences.add(t);
         }

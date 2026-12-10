@@ -47,7 +47,7 @@ class DevReview7Test {
     // ---- 1. 근거 점검을 사례 단계 직후로 ----
 
     @Test
-    @DisplayName("사례 단계 직후 테스트 근거 점검이 돌고, 통과하면 마지막 관문이 같은 점검을 다시 하지 않는다")
+    @DisplayName("사례 단계 직후 테스트 근거 점검이 돌고, 통과하면 마지막 품질 게이트가 같은 점검을 다시 하지 않는다")
     void earlyBackingPassSkipsLateGate() {
         var run = run(ai(OutputTaskFixtures.caseInputs(Map.of())));
 
@@ -58,8 +58,25 @@ class DevReview7Test {
     }
 
     @Test
-    @DisplayName("근거 점검이 설계도 탓이라고 하면 같은 시도 안에서 설계도부터 다시 가리킨다(이름이 같아 마지막 관문과 같은 경로로 간다)")
-    void earlyBackingFailureRoutesToBlueprint() {
+    @DisplayName("사례 단계 끝에서 고른 근거가 사례의 근거가 되고, 근거 점검 입력에 그 근거가 들어간다")
+    void chosenBasisReplacesPlannedBasis() {
+        var pool = OutputBasisService.pool(OutputTaskFixtures.blueprint().facts());
+        var cases = OutputTaskFixtures.blueprint().plans().stream().filter(c -> !c.name().startsWith(OutputCaseDto.SAMPLE)).toList();
+        StageAi ai = ai(OutputTaskFixtures.caseInputs(Map.of()));
+        ai.add(com.pair.domain.taskgen.dto.BasisPickDto.class, new com.pair.domain.taskgen.dto.BasisPickDto(
+                cases.stream().map(c -> new com.pair.domain.taskgen.dto.BasisPickDto.Item(c.name(), List.of(1), "calc")).toList()));
+        var run = run(ai);
+
+        DevDraftDto draft = run.create(s -> {});
+
+        assertThat(draft.cases().stream().filter(c -> !c.sample())).extracting(OutputCaseDto::basis).containsOnly(pool.getFirst().text());
+        var bp = BlueprintService.normalized(OutputTaskFixtures.blueprint().toBlueprint(), false);
+        assertThat(TaskReviewService.devInput(TaskReviewService.Check.BACKING, OutputTaskFixtures.FORM, bp, draft)).contains("근거 문장: " + pool.getFirst().text());
+    }
+
+    @Test
+    @DisplayName("근거 점검이 근거가 안 가른다고 하면 설계도부터가 아니라 사례 단계만 다시 가리킨다(근거는 사례 단계 끝에서 다시 고른다)")
+    void earlyBackingFailureRoutesToCases() {
         StageAi ai = ai(OutputTaskFixtures.caseInputs(Map.of()));
         ai.add(ReviewResultDto.class, new ReviewResultDto(List.of())); // 설계도 조기 점검
         ai.add(ReviewResultDto.class, new ReviewResultDto(List.of(new ReviewResultDto.Violation("M2", "ADD 모자 15550 1", "hiddenCase:required_2",
@@ -72,7 +89,7 @@ class DevReview7Test {
         assertThat(gate.ok()).isFalse();
         assertThat(gate.needsRegeneration()).isTrue();
         assertThat(run.backingChecked()).isFalse();
-        assertThat(DevOutputRunService.owners(gate, List.of())).contains(TaskPipelineService.Stage.BLUEPRINT);
+        assertThat(DevOutputRunService.owners(gate, List.of())).contains(TaskPipelineService.Stage.CASES).doesNotContain(TaskPipelineService.Stage.BLUEPRINT);
     }
 
     @Test
@@ -89,7 +106,8 @@ class DevReview7Test {
         assertThat(problems).isEmpty(); // 설계도 조기 점검의 M2 는 경고로만 둔다(실제 출력으로 하는 근거 점검이 마지막)
         assertThat(reviewer.earlyWarnings()).hasSize(1).first().asString().contains("M2");
         assertThat(ai.users.getFirst()).contains("근거 문장:", "함정에 빠진 기대 오답:");
-        assertThat(TaskPromptService.check("blueprint-leak-output")).contains("M2", "직접 계산");
+        // 근거 판정은 사례 단계 끝에서 근거를 고른 뒤 실제 출력으로 하는 근거 점검이 맡는다: 프롬프트는 설계도의 어림 기대 값으로 M2 를 계산시키지 않는다
+        assertThat(TaskPromptService.check("blueprint-leak-output")).contains("(M2)는 여기서 보지 않습니다").doesNotContain("직접 계산");
     }
 
     // ---- 2. 사례 값 충돌을 사례 단계 안에서 ----

@@ -506,24 +506,46 @@ public class TranslationService {
         files.add(target == SourceLanguage.PYTHON ? new DevDraftDto.FileDraft("src/main.py", mains.pythonMain(list)) : new DevDraftDto.FileDraft("src/main.cpp", mains.cppMain(list)));
         nz(java.files()).stream().filter(f -> f != null && f.path() != null && !SourceLanguage.isAnySource(f.path())).forEach(files::add);
         files = distinctByPath(files);
-        DevDraftDto assembled = new DevDraftDto(java.title(), java.summary(), java.code(), java.category(), java.description(), ioLines(java.requirements(), list, target), java.answer(),
+        DevDraftDto assembled = new DevDraftDto(java.title(), java.summary(), java.code(), java.category(), java.description(), ioLines(java.requirements(), list, target, files), java.answer(),
                 files, java.hiddenTests(), solution, java.difficulty(), java.competencies(), java.trapKeywords(),
                 List.of(), java.taskFollowUp(), List.of(), java.judgmentPoints(), java.hiddenFlaws());
         return VariantTextService.localize(assembled, target).withOutputFields(list, java.cases());
     }
 
     /** 요구사항 끝 입출력 형식 줄("입력 형식:" 부터)의 `method(` 를 그 언어 Main 이 부르는 이름으로(Python snake_case) */
-    static List<String> ioLines(List<String> requirements, CommandListDto list, SourceLanguage target) {
-        if (requirements == null || target != SourceLanguage.PYTHON) return requirements;
+    static List<String> ioLines(List<String> requirements, CommandListDto list, SourceLanguage target, List<DevDraftDto.FileDraft> files) {
+        if (requirements == null || target == SourceLanguage.JAVA) return requirements;
+        List<VariantTextService.Decl> decls = VariantTextService.declarations(files, target);
         List<String> out = new ArrayList<>();
         boolean io = false;
         for (String r : requirements) {
             if (r != null && r.startsWith("입력 형식:")) io = true;
             String line = r;
-            if (io && line != null) for (var c : nz(list.commands())) line = line.replace("`" + c.method() + "(", "`" + OutputMainService.snake(c.method()) + "(");
+            if (io && line != null) {
+                line = commandLineParams(line, decls);
+                if (target == SourceLanguage.PYTHON) for (var c : nz(list.commands())) line = line.replace("`" + c.method() + "(", "`" + OutputMainService.snake(c.method()) + "(");
+            }
             out.add(line);
         }
         return out;
+    }
+
+    private static final java.util.regex.Pattern COMMAND_LINE = java.util.regex.Pattern.compile("^(- `[A-Z][A-Z0-9_]*)((?: [^`]+)?)(`: `)(\\w+)\\(([^)]*)\\)(`.*)$", java.util.regex.Pattern.DOTALL);
+
+    /**
+     * 명령 줄("- `ADD receiptId amount`: `recordOrder(receiptId, amount)` 을 부릅니다 …")의 인자 이름을 그 언어판 선언의 인자 이름으로 바꾼다
+     * (Python 은 receipt_id). 선언을 못 찾거나 인자 수가 다르면 그대로 둔다
+     */
+    static String commandLineParams(String line, List<VariantTextService.Decl> decls) {
+        var m = COMMAND_LINE.matcher(line);
+        if (!m.matches()) return line;
+        String method = m.group(4).replace("_", "").toLowerCase(java.util.Locale.ROOT);
+        List<String> javaNames = m.group(5).isBlank() ? List.of() : java.util.Arrays.stream(m.group(5).split(",")).map(String::strip).toList();
+        var decl = decls.stream().filter(d -> d.name().replace("_", "").toLowerCase(java.util.Locale.ROOT).equals(method) && d.paramNames().size() == javaNames.size()).findFirst().orElse(null);
+        if (decl == null || javaNames.isEmpty()) return line;
+        List<String> usage = m.group(2).isBlank() ? new ArrayList<>() : new ArrayList<>(java.util.Arrays.asList(m.group(2).strip().split(" ")));
+        for (int i = 0; i < javaNames.size() && i < usage.size(); i++) if (usage.get(i).equals(javaNames.get(i))) usage.set(i, decl.paramNames().get(i));
+        return m.group(1) + (usage.isEmpty() ? "" : " " + String.join(" ", usage)) + m.group(3) + m.group(4) + "(" + String.join(", ", decl.paramNames()) + ")" + m.group(6);
     }
 
     /**

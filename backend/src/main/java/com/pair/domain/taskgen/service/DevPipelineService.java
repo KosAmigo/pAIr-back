@@ -84,7 +84,7 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
     static Set<Stage> owners(GenCheckResultDto c, List<String> fillerPaths) {
         Set<Stage> gate = StageRouteService.gateOwners(c, false);
         if (gate != null) return gate;
-        String n = c.name(), d = c.detail() == null ? "" : c.detail();
+        String n = TaskPipelineService.canonicalName(c.name()), d =c.detail() == null ? "" : c.detail();
         if (n.equals(TaskPipelineService.M6_TOTAL_CHECK)) return EnumSet.of(Stage.FILLER);
         if (!fillerPaths.isEmpty() && fillerPaths.stream().anyMatch(d::contains)
                 && (n.equals(DevCheckService.START_PASSES) || n.equals(DevCheckService.HIDDEN_CATCHES) || n.equals(DevCheckService.SOLVED_PASSES)
@@ -324,7 +324,6 @@ public class DevPipelineService implements TaskPipelineService<DevDraftDto> {
             if (e6) {
                 var mats = materials(draft);
                 out.add(MaterialGateService.needed(bp, mats, limits));
-                out.add(MaterialGateService.neededMin(bp, mats, limits));
                 out.add(MaterialGateService.evidence(bp));
                 out.add(MaterialGateService.confusing(bp));
                 out.add(MaterialGateService.total(bp, mats, limits));

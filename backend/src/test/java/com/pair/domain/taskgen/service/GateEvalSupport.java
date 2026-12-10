@@ -24,7 +24,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 
 /**
- * 관문 평가(GateEvalLiveTest)의 로딩과 채점. 정답 세트(gold-final.json)와 이미 만들어 둔 과제 폴더를 읽고, 관문을 돌린 결과를 정답과 맞춰
+ * 품질 게이트 평가(GateEvalLiveTest)의 로딩과 채점. 정답 세트(gold-final.json)와 이미 만들어 둔 과제 폴더를 읽고, 품질 게이트를 돌린 결과를 정답과 맞춰
  * 놓침·오탐·적중률을 센다. AI 호출은 Reviewer 로 빼 두어 모델 없이 시험할 수 있다. 과제를 만들지 않는다.
  */
 final class GateEvalSupport {
@@ -33,7 +33,7 @@ final class GateEvalSupport {
 
     private GateEvalSupport() {}
 
-    /** 평가하는 관문. goldGate 는 정답 세트의 gate 이름. LEAK_ANY 는 두 눈 중 하나라도 건 것(실제 관문의 규칙) */
+    /** 평가하는 품질 게이트. goldGate 는 정답 세트의 gate 이름. LEAK_ANY 는 두 눈 중 하나라도 건 것(실제 품질 게이트의 규칙) */
     enum EvalGate {
         LEAK_A("LEAK", TaskReviewService.Check.LEAK, Stage.REVIEW, true, true),
         LEAK_B("LEAK", TaskReviewService.Check.LEAK, Stage.REVIEW2, true, true),
@@ -68,7 +68,7 @@ final class GateEvalSupport {
         }
     }
 
-    /** 관문 하나를 한 번 돌린다(실제는 모델 호출, 시험은 가짜) */
+    /** 품질 게이트 하나를 한 번 돌린다(실제는 모델 호출, 시험은 가짜) */
     interface Reviewer {
         List<Violation> run(TaskReviewService.Check check, Stage stage, String input);
     }
@@ -110,7 +110,7 @@ final class GateEvalSupport {
 
     record Loaded(String track, int minutes, BlueprintDto bp, DevDraftDto dev, BizDraftDto biz) {}
 
-    /** 저장된 과제 폴더(task.json, files.json, questions.json, files/, report.json, request.json)를 관문 입력용 Draft 로 읽는다 */
+    /** 저장된 과제 폴더(task.json, files.json, questions.json, files/, report.json, request.json)를 품질 게이트 입력용 Draft 로 읽는다 */
     static Loaded loadTask(Path dir) throws IOException {
         JsonNode task = read(dir.resolve("task.json"));
         JsonNode filesJson = read(dir.resolve("files.json"));
@@ -172,7 +172,7 @@ final class GateEvalSupport {
         return new Loaded(track, task.path("timeLimitMin").asInt(20), bp, null, biz);
     }
 
-    /** 설계도는 저장돼 있지 않아, report.json 에 남은 숨은 결함·판단 지점·결론과 요청의 함정 문장으로 관문 입력에 필요한 만큼만 채운다 */
+    /** 설계도는 저장돼 있지 않아, report.json 에 남은 숨은 결함·판단 지점·결론과 요청의 함정 문장으로 품질 게이트 입력에 필요한 만큼만 채운다 */
     private static BlueprintDto blueprint(JsonNode task, JsonNode report, JsonNode request, boolean biz) {
         JsonNode details = report.path("details");
         List<BlueprintDto.Flaw> flaws = new ArrayList<>();
@@ -215,7 +215,7 @@ final class GateEvalSupport {
         return pages;
     }
 
-    /** 과제 하나에 평가 관문을 돌려, 관문별로 건 위반(Q 제외)을 모은다. 이 직군에 안 맞는 관문은 넣지 않는다 */
+    /** 과제 하나에 평가 품질 게이트를 돌려, 품질 게이트별로 건 위반(Q 제외)을 모은다. 이 직군에 안 맞는 품질 게이트는 넣지 않는다 */
     static Map<EvalGate, List<Violation>> runGates(Loaded t, Reviewer reviewer) {
         return runGates(t, reviewer, x -> List.of());
     }
@@ -276,7 +276,7 @@ final class GateEvalSupport {
         return out;
     }
 
-    /** 한 과제·한 관문의 채점. hits/misses 는 정답 위반 기준, falsePositives 는 건 것 중 정답도 uncertain 도 아닌 것 */
+    /** 한 과제·한 품질 게이트의 채점. hits/misses 는 정답 위반 기준, falsePositives 는 건 것 중 정답도 uncertain 도 아닌 것 */
     record TaskScore(String path, String kind, EvalGate gate, int gold, List<GoldItem> misses, int hits, List<Violation> falsePositives, int uncertainFlags) {}
 
     static TaskScore score(GoldTask t, EvalGate g, List<Violation> flags) {
@@ -306,7 +306,7 @@ final class GateEvalSupport {
         return new TaskScore(t.path().toString(), t.kind(), g, gold.size(), misses, hits, fps, uncertainFlags);
     }
 
-    /** 관문·종류별 합계 */
+    /** 품질 게이트·종류별 합계 */
     record Total(int tasks, int gold, int hits, int misses, int falsePositives, int uncertainFlags) {
         double hitRate() {
             return gold == 0 ? Double.NaN : (double) hits / gold;
@@ -327,7 +327,7 @@ final class GateEvalSupport {
     /** 결과 글: 핵심 숫자(planted 놓침, clean 오탐) → 종류별 표 → 놓침·오탐 목록 */
     static String markdown(List<TaskScore> scores, int taskCount) {
         var totals = totals(scores);
-        StringBuilder md = new StringBuilder("# 관문 평가 결과\n\n과제 ").append(taskCount).append("개에 관문만 돌렸다(생성 없음). uncertain 은 오탐도 적중도 아니다.\n\n");
+        StringBuilder md = new StringBuilder("# 품질 게이트 평가 결과\n\n과제 ").append(taskCount).append("개에 품질 게이트만 돌렸다(생성 없음). uncertain 은 오탐도 적중도 아니다.\n\n");
         md.append("## 핵심\n\n");
         for (EvalGate g : EvalGate.values()) {
             Total p = totals.get("planted").get(g), c = totals.get("clean").get(g);
@@ -335,16 +335,16 @@ final class GateEvalSupport {
         }
         for (var kind : totals.entrySet()) {
             if (kind.getValue().isEmpty()) continue;
-            md.append("\n## ").append(kind.getKey()).append("\n\n| 관문 | 과제 | 정답 위반 | 적중 | 놓침 | 오탐 | 적중률 |\n| --- | --- | --- | --- | --- | --- | --- |\n");
+            md.append("\n## ").append(kind.getKey()).append("\n\n| 품질 게이트 | 과제 | 정답 위반 | 적중 | 놓침 | 오탐 | 적중률 |\n| --- | --- | --- | --- | --- | --- | --- |\n");
             for (var e : kind.getValue().entrySet()) {
                 Total t = e.getValue();
                 md.append("| ").append(e.getKey()).append(" | ").append(t.tasks()).append(" | ").append(t.gold()).append(" | ").append(t.hits()).append(" | ").append(t.misses()).append(" | ")
                         .append(t.falsePositives()).append(" | ").append(Double.isNaN(t.hitRate()) ? "-" : Math.round(t.hitRate() * 100) + "%").append(" |\n");
             }
         }
-        md.append("\n## 놓침 (정답에 있는데 관문이 통과시킨 것)\n\n");
+        md.append("\n## 놓침 (정답에 있는데 품질 게이트가 통과시킨 것)\n\n");
         for (TaskScore s : scores) for (GoldItem m : s.misses()) md.append("- [").append(s.kind()).append("] ").append(s.gate()).append(' ').append(shortPath(s.path())).append(": ").append(clip(m.quote())).append(" (").append(m.location()).append(")\n");
-        md.append("\n## 오탐 (관문이 걸었는데 정답에 없는 것)\n\n");
+        md.append("\n## 오탐 (품질 게이트가 걸었는데 정답에 없는 것)\n\n");
         for (TaskScore s : scores) for (Violation f : s.falsePositives()) md.append("- [").append(s.kind()).append("] ").append(s.gate()).append(' ').append(shortPath(s.path())).append(": ").append(clip(f.quote())).append(" → ").append(clip(f.fix())).append('\n');
         return md.toString();
     }

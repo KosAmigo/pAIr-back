@@ -27,7 +27,7 @@ final class BizNumbersService {
     private static final Pattern NUMBER = Pattern.compile("(?<![\\d,])\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?(?!\\d|,\\d)|\\d+(?:\\.\\d+)?");
     private static final Pattern PLAIN = Pattern.compile("\\d+(?:\\.\\d+)?");
     /** 공백 없는 칸이 쉼표로 이어진 줄(CSV 행): 칸마다 읽는다("1000,100,5000000"은 세 수) */
-    private static final Pattern CSV_ROW = Pattern.compile("^\\s*[^\\s,]+(,[^\\s,]+){2,}\\s*$");
+    private static final Pattern CSV_ROW = Pattern.compile("^\\s*+[^\\s,]++(?:,[^\\s,]++){2,}+\\s*+$");
     /** 날짜·쪽·차례·시각·사람 수·조항·팀 수 같은 숫자는 수치가 아니다 */
     private static final Pattern NOT_A_FIGURE = Pattern.compile("^\\s*(월|일|년|분기|쪽|페이지|번째|차\\b|시|명|개|조|호|팀|곳|가지)");
     /** 설계도 사실 숫자 검사에서 빼는 날짜·쪽·차례 숫자 */
@@ -47,7 +47,7 @@ final class BizNumbersService {
             + "|(?<![\\d.])\\d{1,2}\\s*월\\s*\\d{1,2}\\s*일"
             + "|(?<![\\d.:])\\d{1,2}:\\d{2}(?::\\d{2})?(?![\\d:])"
             + "|(?<![\\d.])(?:19|20)\\d{2}-(?:0[1-9]|1[0-2])(?![\\d-])"
-            + "|[\\p{L}]+(?:-[\\p{L}]+)*-(?:19|20)\\d{2}-\\d{2,6}");
+            + "|\\p{L}++(?:-\\p{L}++)*+-(?:19|20)\\d{2}-\\d{2,6}");
 
     private BizNumbersService() {}
 

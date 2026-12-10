@@ -1,7 +1,5 @@
 package com.pair.domain.agent.service;
 
-import static com.pair.domain.agent.service.AgentTextService.DEFAULT_LIMIT;
-import static com.pair.domain.agent.service.AgentTextService.clip;
 import static com.pair.domain.agent.service.AgentTextService.opt;
 import static com.pair.domain.agent.service.AgentTextService.req;
 
@@ -15,6 +13,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.pair.domain.agent.dto.AgentToolDto;
 import com.pair.domain.agent.exception.AgentToolException;
 import com.pair.domain.task.exception.TaskNotFoundException;
@@ -23,12 +24,18 @@ import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.service.BizTableService;
 import com.pair.domain.taskgen.service.CalcParserService;
 
-/** 생성 때와 같은 방식으로 다시 계산하려고 CalcParserService 와 BizTableService 를 그대로 쓴다 */
+/**
+ * 도구 묶음 calc. 생성 때와 같은 방식으로 다시 계산하려고 CalcParserService 와 BizTableService 를 그대로 쓴다.
+ * 쓰는 곳: 수정 에이전트(예정)와 시험용 attempt-reader-test 의 등록 도구(taskCode 로 과제를 찾음), 검수와 판정 갈림 에이전트의 실행 때 넘기는 calc(tool(materials), 이미 가진 자료로 계산).
+ * 등록 도구 query_csv 는 수정 에이전트용이고 계산은 CsvQueryService 와 같다
+ */
 @Service
 @RequiredArgsConstructor
 public class CalcToolService implements AgentToolService {
 
     private static final int ROWS_MAX = 40;
+    private static final String DESCRIPTION = "Evaluate an arithmetic expression exactly. Supports numbers, + - * /, parentheses, round(x) / round(x, digits), and v(\"자료/file.csv\", \"col=val;col=val\", \"column\") which reads one numeric cell of the task's CSV.";
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final TaskDefRepository defs;
 
@@ -39,69 +46,43 @@ public class CalcToolService implements AgentToolService {
                         "Look up rows in a CSV material of the task. 'where' is conditions joined by ';' like \"product=A;month=2026-10\" (exact match on trimmed cells; empty means all rows). With 'column' it also lists that column's values and their sum.",
                         "{\"type\":\"object\",\"properties\":{\"taskCode\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"where\":{\"type\":\"string\"},\"column\":{\"type\":\"string\"}},\"required\":[\"taskCode\",\"path\"],\"additionalProperties\":false}",
                         this::queryCsv),
-                new AgentToolDto("calc",
-                        "Evaluate an arithmetic expression exactly. Supports numbers, + - * /, parentheses, round(x) / round(x, digits), and v(\"자료/file.csv\", \"col=val;col=val\", \"column\") which reads one numeric cell of the task's CSV.",
+                new AgentToolDto("calc", DESCRIPTION,
                         "{\"type\":\"object\",\"properties\":{\"taskCode\":{\"type\":\"string\"},\"expr\":{\"type\":\"string\"}},\"required\":[\"taskCode\",\"expr\"],\"additionalProperties\":false}",
                         this::calc));
     }
 
     String queryCsv(JsonNode args) {
-        String path = req(args, "path");
         String where = opt(args, "where");
         String column = opt(args, "column");
-        List<List<String>> rows = BizTableService.parseCsv(csvText(req(args, "taskCode"), path));
-        if (rows.isEmpty()) return "(empty file)";
-        List<String> head = rows.getFirst().stream().map(String::strip).toList();
-        List<int[]> cols = new ArrayList<>();
-        List<String> vals = new ArrayList<>();
+        String csv = csvText(req(args, "taskCode"), req(args, "path"));
+        ObjectNode q = JSON.createObjectNode().put("limit", ROWS_MAX);
+        ArrayNode filters = q.putArray("filters");
         for (String cond : where == null ? new String[0] : where.split(";")) {
             if (cond.isBlank()) continue;
             String[] kv = cond.split("=", 2);
             if (kv.length != 2) throw new AgentToolException("Bad condition (use col=value): " + cond);
-            int k = head.indexOf(kv[0].strip());
-            if (k < 0) throw new AgentToolException("No such column '" + kv[0].strip() + "'. Columns: " + String.join(", ", head));
-            cols.add(new int[] {k});
-            vals.add(kv[1].strip());
+            filters.addObject().put("column", kv[0].strip()).put("op", "=").put("value", kv[1].strip());
         }
-        int target = -1;
-        if (column != null) {
-            target = head.indexOf(column.strip());
-            if (target < 0) throw new AgentToolException("No such column '" + column.strip() + "'. Columns: " + String.join(", ", head));
-        }
-        StringBuilder sb = new StringBuilder("columns: " + String.join(" | ", head) + "\n");
-        int hits = 0;
-        double sum = 0;
-        int numeric = 0;
-        List<String> values = new ArrayList<>();
-        for (int r = 1; r < rows.size(); r++) {
-            List<String> row = rows.get(r);
-            boolean ok = true;
-            for (int i = 0; i < cols.size() && ok; i++) ok = cols.get(i)[0] < row.size() && row.get(cols.get(i)[0]).strip().equals(vals.get(i));
-            if (!ok) continue;
-            hits++;
-            if (hits <= ROWS_MAX) sb.append("row ").append(r).append(": ").append(String.join(" | ", row)).append('\n');
-            if (target >= 0 && target < row.size()) {
-                values.add(row.get(target).strip());
-                Double n = BizTableService.num(row.get(target));
-                if (n != null) {
-                    sum += n;
-                    numeric++;
-                }
-            }
-        }
-        sb.append(hits).append(" matching row(s)").append(hits > ROWS_MAX ? " (first " + ROWS_MAX + " shown)" : "").append('\n');
-        if (target >= 0) {
-            sb.append("'").append(column.strip()).append("' values: ").append(clip(String.join(", ", values), 1500)).append('\n');
-            if (numeric > 0) sb.append("numeric count=").append(numeric).append(" sum=").append(plain(sum)).append('\n');
-        }
-        return clip(sb.toString().stripTrailing(), DEFAULT_LIMIT);
+        String rows = CsvQueryService.query(csv, q);
+        if (column == null) return rows;
+        q.put("column", column.strip()).put("aggregate", "sum");
+        return rows + "\n" + CsvQueryService.query(csv, q);
     }
 
     String calc(JsonNode args) {
-        String code = req(args, "taskCode");
-        String expr = req(args, "expr");
+        return evaluate(req(args, "expr"), materials(req(args, "taskCode")));
+    }
+
+    /** 과제 코드 없이, 이미 가진 자료(경로 → 본문)로 계산하는 calc. 검수와 판정 갈림 에이전트가 쓴다 */
+    public static AgentToolDto tool(Map<String, String> materials) {
+        return new AgentToolDto("calc", DESCRIPTION,
+                "{\"type\":\"object\",\"properties\":{\"expr\":{\"type\":\"string\"}},\"required\":[\"expr\"],\"additionalProperties\":false}",
+                a -> evaluate(req(a, "expr"), materials));
+    }
+
+    private static String evaluate(String expr, Map<String, String> materials) {
         List<DevDraftDto.FileDraft> csv = new ArrayList<>();
-        for (Map.Entry<String, String> e : materials(code).entrySet()) {
+        for (Map.Entry<String, String> e : materials.entrySet()) {
             if (e.getKey().toLowerCase().endsWith(".csv")) csv.add(new DevDraftDto.FileDraft(e.getKey(), e.getValue()));
         }
         try {

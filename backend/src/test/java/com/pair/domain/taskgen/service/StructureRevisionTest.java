@@ -101,7 +101,7 @@ class StructureRevisionTest {
     // ---- A3 ----
 
     @Test
-    @DisplayName("A3: 답 노출 관문이 지적한 글이 설계도 사실 문장 그대로면 재시작 예산을 쓰지 않고 그 사실만 고친다. 다른 글이면 이 경로가 아니라 지적한 단계만")
+    @DisplayName("A3: 답 노출 품질 게이트가 지적한 글이 설계도 사실 문장 그대로면 재시작 예산을 쓰지 않고 그 사실만 고친다. 다른 글이면 이 경로가 아니라 지적한 단계만")
     void factLeakDoesNotRestart() {
         StageAi ai = new StageAi().add(BlueprintDto.class, TaskPipelineServiceTest.bizBlueprint()).add(BizWritingDto.class, TaskPipelineServiceTest.bizWriting(""))
                 .add(BizQuestionsDto.class, TaskPipelineServiceTest.bizQuestions()).add(BizAnswerDto.class, TaskPipelineServiceTest.bizAnswer());

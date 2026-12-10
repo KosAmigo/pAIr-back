@@ -174,7 +174,7 @@ class TaskTextCheckTest {
     }
 
     @Test
-    @DisplayName("관문이 지적한 문장이 설계도의 사실·근거 문장이면 글 단계가 아니라 설계도로 보낸다(이유 안내 포함). 설계도 밖의 문장이면 그대로")
+    @DisplayName("품질 게이트가 지적한 문장이 설계도의 사실·근거 문장이면 글 단계가 아니라 설계도로 보낸다(이유 안내 포함). 설계도 밖의 문장이면 그대로")
     void gateOnBlueprintSentenceGoesToBlueprint() {
         BlueprintDto b = TaskPipelineServiceTest.devBlueprint();
         var onBlueprint = leak(TaskPipelineServiceTest.F_SETTLE);
@@ -209,7 +209,7 @@ class TaskTextCheckTest {
     }
 
     @Test
-    @DisplayName("Run 이 직접: 설계도 문장이 걸린 관문 실패는 설계도부터 다시 돌리고, 같은 이유로 2번 걸리면 두 번째에 설계도로 올라간다")
+    @DisplayName("Run 이 직접: 설계도 문장이 걸린 품질 게이트 실패는 설계도부터 다시 돌리고, 같은 이유로 2번 걸리면 두 번째에 설계도로 올라간다")
     void runRestartsFromBlueprint() {
         var ai = new TaskPipelineServiceTest.StageAi().add(BlueprintDto.class, TaskPipelineServiceTest.devBlueprint())
                 .add(com.pair.domain.taskgen.dto.DevWritingDto.class, TaskPipelineServiceTest.devWriting())
@@ -335,7 +335,7 @@ class TaskTextCheckTest {
     }
 
     @Test
-    @DisplayName("C-4: 관문이 적은 단계(WRITING·BLUEPRINT·ANSWER·QUESTIONS)로 보낸다. 안 적으면 테스트 근거 WRITING, 정답 키 ANSWER, 다른 풀이 BLUEPRINT")
+    @DisplayName("C-4: 품질 게이트가 적은 단계(WRITING·BLUEPRINT·ANSWER·QUESTIONS)로 보낸다. 안 적으면 테스트 근거 WRITING, 정답 키 ANSWER, 다른 풀이 BLUEPRINT")
     void c4_gateRoutingByStage() {
         var backingMarked = new com.pair.domain.taskgen.dto.GenCheckResultDto(TaskPipelineService.BACKING_GATE, false, "M2 [hiddenTest:H x] 단정 줄 → 사례를 바꾼다 [단계:BLUEPRINT]");
         assertThat(DevPipelineService.owners(backingMarked)).containsExactly(TaskPipelineService.Stage.BLUEPRINT);
@@ -387,7 +387,7 @@ class TaskTextCheckTest {
     }
 
     @Test
-    @DisplayName("C-5: 정답 키 관문에서 '판단 지점 문항의 모든 보기가 정답' 규칙을 없애고, 판단 지점 객관식 자체를 위반(문항 글 단계)으로 본다")
+    @DisplayName("C-5: 정답 키 품질 게이트에서 '판단 지점 문항의 모든 보기가 정답' 규칙을 없애고, 판단 지점 객관식 자체를 위반(문항 글 단계)으로 본다")
     void c5_judgmentMcqIsAViolation() {
         String p = TaskPromptService.check("answer-key");
         assertThat(p).doesNotContain("모든 보기가 정답이어야").contains("판단 지점을 객관식으로 물음").contains("QUESTIONS");
@@ -494,7 +494,7 @@ class TaskTextCheckTest {
     }
 
     @Test
-    @DisplayName("g1-3: 설계도 프롬프트는 여러 조건 기준의 결합 방식을 사실로 적게 하고, 정답 키 관문은 자료(문서·CSV)를 받아 결합 방식이 적혀 있는지 본다")
+    @DisplayName("g1-3: 설계도 프롬프트는 여러 조건 기준의 결합 방식을 사실로 적게 하고, 정답 키 품질 게이트는 자료(문서·CSV)를 받아 결합 방식이 적혀 있는지 본다")
     void g1_combinationWording() {
         assertThat(TaskPromptService.blueprint(true, 40, "깊이", false)).contains("두 조건을 모두 충족한 건만 표시되어 있다").contains("how they combine");
         assertThat(TaskPromptService.check("answer-key")).contains("여러 조건 기준의 결합 방식이 자료에 없음").contains("모두 충족해야");

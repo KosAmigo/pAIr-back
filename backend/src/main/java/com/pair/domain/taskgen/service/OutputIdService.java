@@ -87,8 +87,11 @@ final class OutputIdService {
         if (idArgs(list, api).isEmpty()) return "";
         String prefix = prefixOf(list);
         return "\nIDs: some commands take an id value, and code gives every such id the shape " + prefix + "-NNNN (NNNN = four digits, e.g. " + prefix + "-1042). "
-                + "When an artifact refers to one of those records (an order, a receipt, a member, a request), write its id in that same shape (" + prefix + "-NNNN, other digits are fine) next to the people's names, "
-                + "never by a name or a word alone, so the candidate can match the artifacts to the case inputs.\n";
+                + "When an artifact refers to one of those records (an order, a receipt, a member, a request), write its id in that same shape (" + prefix + "-NNNN, other digits are fine), "
+                + "never by a name or a word alone, so the candidate can match the artifacts to the case inputs. "
+                + "Put the id inside a sentence or row the artifact already has about that record (\"AP-1042 접수 건은 4월 27일 17시 20분에 들어와 …\"); "
+                + "never start a speaker's remark with the id and then repeat the speaker's name in the same line, never add a separate sentence whose only content is an id "
+                + "(no \"아래에 보관한 화면의 접수 번호는 …이다\"), and in a data table every row names its record the same way (an id column, or the id and name in the same layout in every row, never an id in some rows and a bare name in others).\n";
     }
 
     /** ID 인자의 값을 번호 꼴로 바꾼 사례들(모든 사례에서 같은 값은 같은 번호). ID 인자가 없으면 그대로 */
