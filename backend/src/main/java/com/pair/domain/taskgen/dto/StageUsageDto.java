@@ -9,12 +9,20 @@ import com.pair.infra.ai.TokenUsage;
  * cachedInputTokens: 입력 중 캐시에서 읽은 토큰(inputTokens 에 포함, 할인 가격)
  * cacheWriteTokens: 입력 중 캐시에 쓴 토큰(Anthropic 만, inputTokens 에 포함, 할증 가격)
  * directReason: 배치 작업인데 바로 호출로 부른 이유(wait 대기 초과, deadline 마감, length 출력 한도 끊김, failed 배치 실패). 아니면 ""
+ * note: failed 일 때 배치 응답의 stop_reason 과 원문 앞 200자(왜 못 읽었는지 나중에 보려고). 아니면 ""
  */
 public record StageUsageDto(String stage, String model, String effort, long inputTokens, long outputTokens, long seconds, String outputLimit,
-        String via, long waitedMs, String directReason, long cachedInputTokens, long cacheWriteTokens) {
+        String via, long waitedMs, String directReason, long cachedInputTokens, long cacheWriteTokens,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY) String note) {
 
     public static final String DIRECT = "DIRECT";
     public static final String BATCH = "BATCH";
+
+    /** 배치 응답을 못 읽어 바로 호출로 바꾼 호출에서 원인을 나중에 볼 수 있게 남기는 글 없이 만든다 */
+    public StageUsageDto(String stage, String model, String effort, long inputTokens, long outputTokens, long seconds, String outputLimit,
+            String via, long waitedMs, String directReason, long cachedInputTokens, long cacheWriteTokens) {
+        this(stage, model, effort, inputTokens, outputTokens, seconds, outputLimit, via, waitedMs, directReason, cachedInputTokens, cacheWriteTokens, "");
+    }
 
     public StageUsageDto(String stage, String model, String effort, long inputTokens, long outputTokens, long seconds, String outputLimit,
             String via, long waitedMs, String directReason, long cachedInputTokens) {

@@ -109,13 +109,16 @@ class DevReview11Test {
     }
 
     @Test
-    @DisplayName("15차 course-intake: 형식 검사 메시지가 찾는 낱말(정각, 정확히, 직전, 바로 앞 ...)을 밝히고, 숫자 시각만 적은 사실은 계속 실패한다")
-    void thresholdMessageNamesTheWords() {
+    @DisplayName("course-intake: 낱말이 없어도 경계 양쪽 값의 결과가 다른 두 기록이면 통과하고, 한쪽 값만 있으면 숫자로 설명하는 메시지로 실패한다")
+    void thresholdIsJudgedByNumbers() {
         Flaw flaw = new Flaw("17시 20분 정각부터 다음 영업일인데 시작 코드는 접수 날짜 그대로", "IntakeDayPolicy", "금요일 17:20 접수는 월요일 처리", "required_day_1", "17시 20분 초과만 이월", "required_day_2");
-        BlueprintDto onlyNumbers = blueprint(List.of(new Fact("금요일 17:20 접수는 월요일 처리", "data/ledger.csv"), new Fact("금요일 17:19 접수는 금요일 처리", "issues/ISSUE-1.md")), List.of(flaw));
-        List<String> problems = OutputCaseService.thresholdFactProblems(onlyNumbers);
+        BlueprintDto bothSides = blueprint(List.of(new Fact("금요일 17:20 접수는 월요일 처리", "data/ledger.csv"), new Fact("금요일 17:19 접수는 금요일 처리", "issues/ISSUE-1.md")), List.of(flaw));
+        assertThat(OutputCaseService.thresholdFactProblems(bothSides)).isEmpty();
+
+        BlueprintDto oneSide = blueprint(List.of(new Fact("금요일 17:20 접수는 월요일 처리", "data/ledger.csv"), new Fact("금요일 17:30 접수는 월요일 처리", "issues/ISSUE-1.md")), List.of(flaw));
+        List<String> problems = OutputCaseService.thresholdFactProblems(oneSide);
         assertThat(problems).hasSize(1);
-        assertThat(problems.getFirst()).contains("정각", "정확히", "직전", "바로 앞", "바로 전", "전까지", "미만");
+        assertThat(problems.getFirst()).contains("숫자").contains("다른 건의 기록").doesNotContain("글자 그대로");
     }
 
     @Test

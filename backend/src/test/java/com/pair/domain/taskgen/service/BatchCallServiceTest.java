@@ -239,6 +239,7 @@ class BatchCallServiceTest {
         clock.advance(Duration.ofSeconds(30));
         svc.tick();
         assertThat(failed.join().fallback()).isEqualTo(BatchCallService.FAILED);
+        assertThat(failed.join().note()).contains("stop_reason=none").contains("expired");
 
         batch.answerFor = id -> new BatchClient.Answer(true, "이건 JSON 이 아님", 10, 10, 0, "stop", null);
         var garbage = submit("job-1", "gpt-6.2-sol", false, "b");
@@ -248,6 +249,7 @@ class BatchCallServiceTest {
         clock.advance(Duration.ofSeconds(30));
         svc.tick();
         assertThat(garbage.join().fallback()).isEqualTo(BatchCallService.FAILED);
+        assertThat(garbage.join().note()).contains("stop_reason=stop").contains("이건 JSON 이 아님"); // 9: 못 읽은 이유를 나중에 볼 수 있다
 
         batch.failCreate = true;
         var noBatch = submit("job-1", "gpt-6.2-sol", false, "c");

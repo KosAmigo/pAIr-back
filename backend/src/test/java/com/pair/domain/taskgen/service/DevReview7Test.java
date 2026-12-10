@@ -83,9 +83,11 @@ class DevReview7Test {
         ai.add(ReviewResultDto.class, new ReviewResultDto(List.of(new ReviewResultDto.Violation("M2", "근거", "case:required_1", "근거를 두 규칙이 갈리는 값으로 바꾼다"))));
         var bp = BlueprintService.normalized(OutputTaskFixtures.blueprint().toBlueprint(), false);
 
-        List<String> problems = new TaskReviewService(new StageCallService(ai, PROPS, true)).outputBlueprintProblems(bp, List.of());
+        TaskReviewService reviewer = new TaskReviewService(new StageCallService(ai, PROPS, true));
+        List<String> problems = reviewer.outputBlueprintProblems(bp, List.of());
 
-        assertThat(problems).hasSize(1).first().asString().contains("M2");
+        assertThat(problems).isEmpty(); // 설계도 조기 점검의 M2 는 경고로만 둔다(실제 출력으로 하는 근거 점검이 마지막)
+        assertThat(reviewer.earlyWarnings()).hasSize(1).first().asString().contains("M2");
         assertThat(ai.users.getFirst()).contains("근거 문장:", "함정에 빠진 기대 오답:");
         assertThat(TaskPromptService.check("blueprint-leak-output")).contains("M2", "직접 계산");
     }

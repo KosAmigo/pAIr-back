@@ -265,13 +265,43 @@ final class OutputCaseService {
     private static final Pattern THRESHOLD_WORDS = Pattern.compile("(?<![\\d,.])[1-9][\\d,.]*\\s*[가-힣]{0,3}\\s*(이상|초과|이하|미만)(?!으로)|정각|정확히");
     private static final Pattern THRESHOLD_TAG = Pattern.compile("\\[R[12][\\s\\]]");
     private static final Pattern ANY_TAG = Pattern.compile("\\[R\\d+[\\s\\]]");
-    private static final Pattern ON_THE_DOT = Pattern.compile("정각|정확히");
     private static final Pattern JUST_BEFORE = Pattern.compile("직전|바로 앞|바로 전|전까지|미만");
+    private static final Pattern HOUR_ONLY = Pattern.compile("(\\d{1,2})시(?!간)(?:\\s*(\\d{1,2})분)?");
+
+    /** 사실 속 숫자 하나: clock 이면 하루 중 분(17:20 → 1040), 아니면 그대로 읽은 수 */
+    private record Num(boolean clock, double value) {}
 
     /**
-     * M2(11차 검토 workshop 1차): 임계값(정각, 이상 대 초과) 결함은 사실(facts)이 "정각 값의 결과"와 "바로 앞 값의 결과"를 둘 다 말해야 한다.
-     * 한쪽만 있으면 `>=` 와 `>`(또는 정각 경계 한 칸)를 근거 문서가 못 가르고, 사례가 정각을 써도 근거 점검에 걸린다.
-     * 정각을 말하는 사실이 둘 이상이거나, 정각을 말하는 사실 하나와 직전·미만을 말하는 사실 하나가 있으면 통과
+     * 문장 속 숫자들. 시각(17:20, 17시 20분, 17시)은 분으로, 그 밖의 수(콤마 허용)는 그대로 읽는다. "72시간" 의 시는 시각이 아니다.
+     * 직전·바로 앞·미만이 든 문장의 값은 그 값보다 조금 작은 쪽으로 본다("17시 직전" 은 17시 바로 앞)
+     */
+    private static List<Num> numbers(String text) {
+        String s = nzs(text);
+        double eps = JUST_BEFORE.matcher(s).find() ? 0.001 : 0;
+        List<Num> out = new ArrayList<>();
+        Matcher c = CLOCK.matcher(s);
+        while (c.find()) out.add(new Num(true, Integer.parseInt(c.group(1)) * 60 + Integer.parseInt(c.group(2)) - eps));
+        s = CLOCK.matcher(s).replaceAll(" ");
+        Matcher h = HOUR_ONLY.matcher(s);
+        while (h.find()) out.add(new Num(true, Integer.parseInt(h.group(1)) * 60 + (h.group(2) == null ? 0 : Integer.parseInt(h.group(2))) - eps));
+        s = HOUR_ONLY.matcher(s).replaceAll(" ");
+        Matcher n = AMOUNT.matcher(s);
+        while (n.find()) out.add(new Num(false, Double.parseDouble(n.group(1).replace(",", "")) - eps));
+        return out;
+    }
+
+    /** 숫자를 # 로 바꾼 문장(두 사실의 결과 말이 같은지 보려고) */
+    private static String masked(String text) {
+        String s = CLOCK.matcher(nzs(text)).replaceAll("#");
+        s = HOUR_ONLY.matcher(s).replaceAll("#");
+        return AMOUNT.matcher(s).replaceAll("#").replaceAll("\\s+", " ").strip();
+    }
+
+    /**
+     * M2: 임계값(정각, 이상 대 초과) 결함은 근거 사실 중에 경계 양쪽 값의 결과가 서로 다른 두 사실이 있어야 한다. 한쪽만 있으면 `>=` 와 `>` 를 근거 문서가 못 가른다.
+     * 낱말(정각, 직전)을 찾지 않고 숫자로 본다: 결함 문장에서 경계 값(17시 → 17:00)을 읽고, 사실 하나는 경계 값 이상이고 다른 하나는 그보다 작으며(직전·미만 문장은 작은 쪽)
+     * 두 사실의 결과 말(숫자를 뺀 문장)이 다르면 통과. 경계 값을 못 읽으면 숫자가 다르고 결과 말이 다른 두 사실이면 통과.
+     * 그래서 "17시 정각부터 다음 날이다" 같은 규칙 문장(M5 위반) 말고 "17:00 접수 건은 다음 날 처리되었다 / 16:59 접수 건은 당일 처리되었다" 같은 다른 건의 기록으로 통과한다
      */
     static List<String> thresholdFactProblems(BlueprintDto b) {
         return thresholdFactProblems(b, "");
@@ -285,11 +315,31 @@ final class OutputCaseService {
             return THRESHOLD_FLAW.matcher(text).find() || (!ROUNDING_FLAW.matcher(text).find() && THRESHOLD_WORDS.matcher(text).find());
         });
         if (!threshold) return List.of();
-        List<String> texts = nz(b.facts()).stream().map(f -> nzs(f.text())).distinct().toList();
-        long dot = texts.stream().filter(t -> ON_THE_DOT.matcher(t).find()).count();
-        boolean before = texts.stream().anyMatch(t -> JUST_BEFORE.matcher(t).find());
-        if (dot >= 2 || (dot >= 1 && before)) return List.of();
-        return List.of("임계값(정각) 결함의 근거 사실이 부족합니다: facts 에 \"정각 값의 결과\"(예: 17시 정각은 다음 영업일)와 \"바로 앞 값의 결과\"(예: 16시 정각은 당일 또는 17시 직전은 당일)를 각각 한 문장씩 넣으세요. 한쪽만 있으면 이상과 초과를 근거로 가를 수 없습니다. 이 검사는 낱말을 글자 그대로 찾습니다: \"정각\" 또는 \"정확히\"가 들어간 사실 문장 하나와, \"직전\", \"바로 앞\", \"바로 전\", \"전까지\", \"미만\" 중 하나가 들어간 사실 문장 하나(또는 \"정각\"/\"정확히\"가 들어간 사실 문장 둘)가 있어야 합니다. 숫자 시각만 적으면 통과하지 못합니다");
+        List<String> texts = new ArrayList<>(nz(b.facts()).stream().map(f -> nzs(f.text())).distinct().toList());
+        nz(b.cases()).stream().map(c -> nzs(c.basis())).filter(t -> !t.isBlank() && !texts.contains(t)).forEach(texts::add);
+        List<Num> cuts = new ArrayList<>();
+        nz(b.flaws()).forEach(f -> cuts.addAll(numbers(nzs(f.what()) + " " + nzs(f.wrongAnswer())).stream().map(n -> new Num(n.clock(), Math.rint(n.value()))).toList()));
+        if (straddles(texts, cuts)) return List.of();
+        return List.of("임계값(정각) 결함의 근거 사실이 부족합니다: facts 에 경계 값 이상인 값의 결과와 경계 값보다 작은 값(바로 앞 값)의 결과를 각각 한 건의 기록으로 넣으세요(예: \"17:00 접수 건은 다음 날 처리되었다\"와 \"16:59 접수 건은 당일 처리되었다\"). "
+                + "한쪽만 있거나 두 값이 경계의 같은 쪽이거나 두 기록의 결과가 같으면 이상과 초과를 근거로 가를 수 없습니다. 이 검사는 낱말이 아니라 숫자를 봅니다: 사실 하나의 값은 결함 문장의 경계 값 이상, 다른 사실의 값은 그보다 작고 두 사실의 결과 말은 달라야 합니다. "
+                + "정각 값의 결과를 \"17시 정각부터는 다음 날이다\" 같은 규칙으로 쓰지 말고 다른 건의 기록으로 쓰세요(규칙 문장은 답을 알려 줍니다, M5)");
+    }
+
+    /** 결과 말이 다른 두 사실이 있고, 한 사실의 값이 경계 값(cuts) 이상, 다른 사실의 값이 그보다 작은가. cuts 가 비면 숫자가 다른 두 사실이면 된다 */
+    private static boolean straddles(List<String> texts, List<Num> cuts) {
+        for (int i = 0; i < texts.size(); i++) {
+            for (int j = 0; j < texts.size(); j++) {
+                if (i == j || masked(texts.get(i)).equals(masked(texts.get(j)))) continue;
+                for (Num hi : numbers(texts.get(i))) {
+                    for (Num lo : numbers(texts.get(j))) {
+                        if (hi.clock() != lo.clock() || hi.value() <= lo.value()) continue;
+                        boolean cut = cuts.isEmpty() || cuts.stream().anyMatch(c -> c.clock() == hi.clock() && hi.value() >= c.value() && lo.value() < c.value());
+                        if (cut) return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static final Pattern CLOCK = Pattern.compile("(?<!\\d)(\\d{1,2}):(\\d{2})(?!\\d)");

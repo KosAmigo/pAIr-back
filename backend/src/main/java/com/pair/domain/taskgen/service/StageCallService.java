@@ -59,7 +59,7 @@ final class StageCallService {
         String name = label == null ? stage.name() : stage.name() + ":" + label;
         String hash = null;
         int nth = 0;
-        String cacheKey = cacheKey(stage);
+        String cacheKey = cacheOff(stage, cfg.model()) ? com.pair.infra.ai.ModelClient.CacheHint.OFF_KEY : cacheKey(stage);
         if (saved != null) saved.throwIfCanceled(); // 단계 사이와 재시도 직전: 취소됐으면 다음 AI 호출을 보내지 않는다
         if (saved != null) {
             hash = JobCallService.hash(cfg.model(), cfg.effort(), cfg.maxTokens(), system, user, type.getName());
@@ -78,6 +78,7 @@ final class StageCallService {
             }
         }
         String directReason = "";
+        String fallbackNote = "";
         long waitedMs = 0;
         BatchCallService window = saved == null ? null : saved.window();
         if (window != null) {
@@ -99,9 +100,10 @@ final class StageCallService {
                 if (BatchCallService.CANCELED.equals(reply.fallback())) throw new com.pair.domain.taskgen.exception.JobCanceledException(saved.jobId());
                 directReason = reply.fallback();
                 waitedMs = reply.waitedMs();
+                fallbackNote = reply.note() == null ? "" : reply.note();
                 if (reply.inputTokens() + reply.outputTokens() > 0) { // 끊기거나 못 읽은 배치 호출도 돈이 들었다
                     var wasted = new StageUsageDto(name, cfg.model(), cfg.effort(), reply.inputTokens(), reply.outputTokens(), Math.round(reply.waitedMs() / 1000.0),
-                            "", StageUsageDto.BATCH, reply.waitedMs(), directReason, reply.cachedInputTokens(), reply.cacheWriteTokens());
+                            "", StageUsageDto.BATCH, reply.waitedMs(), directReason, reply.cachedInputTokens(), reply.cacheWriteTokens(), fallbackNote);
                     usage.add(wasted);
                     saved.addCost(cost(props, wasted));
                 }
@@ -123,7 +125,7 @@ final class StageCallService {
         }
         var direct = new StageUsageDto(name, cfg.model(), cfg.effort(), out.inputTokens(), out.outputTokens(),
                 Math.round((System.nanoTime() - started) / 1e9), out.effortLowered() ? OUTPUT_LIMIT_LOWERED : "", StageUsageDto.DIRECT, waitedMs, directReason,
-                out.cachedInputTokens(), out.cacheWriteTokens());
+                out.cachedInputTokens(), out.cacheWriteTokens(), fallbackNote);
         usage.add(direct);
         if (saved != null) {
             saved.addCost(cost(props, direct));
@@ -166,6 +168,15 @@ final class StageCallService {
         if (stage == TaskPipelineService.Stage.BLUEPRINT) return dev ? "bp-dev" : "bp-biz";
         if (!dev && BIZ_SHARED_KEY_STAGES.contains(stage)) return "biz-" + stage.name().toLowerCase(java.util.Locale.ROOT);
         return saved == null ? null : saved.jobId();
+    }
+
+    /** 개발의 코드, 정답, 사례 단계: 입력의 앞부분(system)이 한 작업에서 한 번만 쓰여 캐시 읽기가 거의 없고 쓰기 값(1.25배)만 든다(Sonnet 시기 읽기 0~15%, 쓰기 18~33%) */
+    private static final java.util.Set<TaskPipelineService.Stage> CACHE_OFF_DEV_STAGES = java.util.EnumSet.of(TaskPipelineService.Stage.CODE, TaskPipelineService.Stage.ANSWER,
+            TaskPipelineService.Stage.CASES);
+
+    /** Anthropic 모델로 부르는 개발 코드, 정답, 사례 단계면 캐시 표시를 끈다. 설계도와 글은 그대로(OpenAI 는 키로만 캐시하고 쓰기 값이 따로 없어 그대로) */
+    boolean cacheOff(TaskPipelineService.Stage stage, String model) {
+        return dev && CACHE_OFF_DEV_STAGES.contains(stage) && model != null && model.startsWith("claude-");
     }
 
     /** 시스템 앞부분이 모든 작업에서 같아 키를 나눠 쓰는 BIZ 단계 */

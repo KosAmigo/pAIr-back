@@ -164,7 +164,8 @@
         "regenUsd" : 0.012,
         "checkUsd" : 0.0022,
         "spentUsd" : 0.4142,
-        "estimateUsd" : 0.0142
+        "estimateUsd" : 0.0142,
+        "blueprintExcludedUsd" : 0.4
       } ],
       "byStageUsd" : {
         "BLUEPRINT" : 0.4,
