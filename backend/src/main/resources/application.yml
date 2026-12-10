@@ -556,7 +556,8 @@ pair:
     split-agent:
       mode: ${PAIR_SCORING_SPLIT_AGENT_MODE:off}
       # 직군별로 따로 켠다(개발과 비개발은 따로 평가). 비우면 mode 를 따른다
-      mode-dev: ${PAIR_SCORING_SPLIT_AGENT_MODE_DEV:}
+      # 12-11: 애매했던 5체크 라벨을 다시 정하니 개발 갈린 사례 정답률이 가중 투표 25/31, 에이전트 29/31로 올라 shadow 로 시작(점수는 안 바꾸고 기록만)
+      mode-dev: ${PAIR_SCORING_SPLIT_AGENT_MODE_DEV:shadow}
       # 12-10: 비개발 갈린 사례 정답률 37%에서 91%로 올라 shadow 로 시작(점수는 안 바꾸고 리포트에만 기록). 개발은 흔들림이 7로 커져 off
       mode-biz: ${PAIR_SCORING_SPLIT_AGENT_MODE_BIZ:shadow}
       model: ${PAIR_SCORING_SPLIT_AGENT_MODEL:claude-sonnet-5-5}
