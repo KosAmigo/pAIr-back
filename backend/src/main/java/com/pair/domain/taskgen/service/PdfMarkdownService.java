@@ -161,6 +161,11 @@ public final class PdfMarkdownService {
         return new ArrayList<>(List.of(s.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1)));
     }
 
+    /** 글 맨 앞에서 이어지는 머리 정보 줄 수 */
+    static int metaLines(String page) {
+        return metaLineCount(lines(page == null ? "" : page));
+    }
+
     private static int metaLineCount(List<String> ls) {
         int n = 0;
         while (n < ls.size() && !ls.get(n).isBlank() && keyOf(ls.get(n)) != null) n++;

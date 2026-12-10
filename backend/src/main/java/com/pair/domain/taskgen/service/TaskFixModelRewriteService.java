@@ -17,7 +17,7 @@ public class TaskFixModelRewriteService implements TaskFixRewriteService {
             - Fix only the listed problems. Keep everything else, the headings, the head-information block, the voice and the sentence endings exactly as they are.
             - Never add, drop or change a number, a date, a name, a unit or a fact, and never add a rule or a result the text does not already state. The numbers in your text must be exactly the numbers in the current text.
             - Never reveal an answer, a calculation step or a trap. If a problem cannot be fixed without a new fact, leave that part unchanged.
-            - Return only the fixed text with the same page separators. No explanation, no code fence.
+            - Return only the fixed text with the same page separators. No explanation, no code fence, and never repeat the labels "PROBLEMS:" or "CURRENT TEXT:" or any note about what you changed.
             """.formatted(PAGE_MARK) + TaskPromptService.KOREAN_STYLE;
 
     private static final int MAX_TOKENS = 8000;
@@ -34,7 +34,7 @@ public class TaskFixModelRewriteService implements TaskFixRewriteService {
 
     @Override
     public Rewritten rewrite(String instruction, String text) {
-        ModelClient.TextResult r = client.text(model, SYSTEM, "[문제]\n" + instruction + "\n\n[지금 글]\n" + text, MAX_TOKENS, null);
+        ModelClient.TextResult r = client.text(model, SYSTEM, "PROBLEMS:\n" + instruction + "\n\nCURRENT TEXT:\n" + text, MAX_TOKENS, null);
         Map<String, TaskGenProperties.Price> prices = props.pricing();
         TaskGenProperties.Price p = prices == null ? null : prices.get(model);
         double cost = p == null ? 0 : (r.inputTokens() * p.input() + r.outputTokens() * p.output()) / 1_000_000.0;
