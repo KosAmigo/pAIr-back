@@ -159,6 +159,12 @@ pair:
   # 이 서버의 환경 이름. 공용 DB 의 AI 과제 생성 작업(task_gen_jobs.env)을 서버별로 나눈다: 서버는 자기 env 의 작업만 줍는다.
   # 운영은 PAIR_ENV_NAME=prod 로 정한다(docker-compose.prod.yml). 정하지 않으면 local-<컴퓨터 이름>(팀원 PC 의 OS 사용자 이름이 같을 수 있어 컴퓨터 이름을 쓴다)
   env-name: ${PAIR_ENV_NAME:local-${COMPUTERNAME:${HOSTNAME:dev}}}
+  push:
+    # 웹 푸시(브라우저 알림) VAPID 키. 둘 다 있어야 켜진다. 만들기: npx web-push generate-vapid-keys
+    # 키를 바꾸면 이미 등록된 브라우저 구독은 못 쓰게 된다(다시 켜야 함)
+    public-key: ${PAIR_PUSH_PUBLIC_KEY:}
+    private-key: ${PAIR_PUSH_PRIVATE_KEY:}
+    subject: ${PAIR_PUSH_SUBJECT:mailto:no-reply@pair.test}
   retention:
     # 탈퇴한 회원의 응시 기록(채팅·편집 코드·채점 설명 등 내용)을 탈퇴 뒤 이 기간 동안 보관하고 비운다(WithdrawnRecordPurgeService).
     # 점수·크레딧 원장·MMR 기록은 남긴다. 기획: 탈퇴 시 개인정보만 익명화, 기록 1년 보관
