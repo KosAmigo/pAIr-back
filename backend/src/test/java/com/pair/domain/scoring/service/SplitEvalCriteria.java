@@ -81,7 +81,7 @@ final class SplitEvalCriteria {
 
     static {
         RANGE.put("p1", new int[] {0, 10});
-        RANGE.put("p2", new int[] {10, 25});
+        RANGE.put("p2", new int[] {0, 15});
         RANGE.put("p3", new int[] {25, 45});
         RANGE.put("p4", new int[] {30, 50});
         RANGE.put("p5", new int[] {30, 45});
@@ -91,9 +91,8 @@ final class SplitEvalCriteria {
         RANGE.put("p9", new int[] {35, 50});
     }
 
-    /** 확정 점수대(3-1): 비개발 P2 0~15, P5 10~30, 개발 P4 10~30 */
+    /** 확정 점수대: 개발과 비개발 모두 P2 0~15(12-11), 비개발 P5 10~30, 개발 P4 10~30 */
     static int[] range(boolean dev, String profile) {
-        if (!dev && profile.equals("p2")) return new int[] {0, 15};
         if (!dev && profile.equals("p5")) return new int[] {10, 30};
         if (dev && profile.equals("p4")) return new int[] {10, 30};
         return RANGE.get(profile);
