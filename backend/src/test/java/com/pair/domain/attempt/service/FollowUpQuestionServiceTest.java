@@ -98,6 +98,21 @@ class FollowUpQuestionServiceTest {
     }
 
     @Test
+    void 트랜잭션_안에서_부르면_커밋_뒤에야_생성을_시작한다() throws Exception {
+        when(store.load("1")).thenReturn(followUpState(Instant.now()));
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        try {
+            service(8000).startAsync("1");
+            Thread.sleep(300);
+            verify(store, never()).load("1"); // 아직 커밋 전: 생성 스레드가 옛 상태를 읽으면 안 된다
+            for (var s : org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()) s.afterCommit();
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+        }
+        verify(store, org.mockito.Mockito.timeout(3000).atLeastOnce()).load("1");
+    }
+
+    @Test
     void 생성에_성공하면_결정과_확인은_대화에서_뽑고_한계는_고정_질문이다() {
         when(store.turns("1")).thenReturn(turns(3));
         modelReturns(draft(
