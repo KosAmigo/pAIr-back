@@ -66,9 +66,13 @@ public class SplitReviewService {
         if (!enabled(material.dev()) || candidates.isEmpty()) return out;
         boolean adopt = SplitAgentProperties.AGENT.equals(props.modeOrOff(material.dev()));
         int cap = props.maxCasesPerAttemptOr();
+        // 상한을 넘을 때 항상 보내는 체크가 먼저 들어가도록 앞으로 보낸다(나머지 순서는 그대로)
+        List<Candidate> ordered = candidates.stream()
+                .sorted(java.util.Comparator.comparing((Candidate c) -> !props.alwaysChecks(material.dev()).contains(c.check().code())))
+                .toList();
         Map<String, CompletableFuture<Reviewed>> futures = new LinkedHashMap<>();
-        for (int i = 0; i < candidates.size(); i++) {
-            Candidate c = candidates.get(i);
+        for (int i = 0; i < ordered.size(); i++) {
+            Candidate c = ordered.get(i);
             SplitCaseDto split = toCase(attemptId, c);
             if (i >= cap) {
                 out.put(c.check().code(), new Reviewed(c.base(), log(split, c.base(), SplitResultDto.failed("case cap per attempt (" + cap + ")", props.modelOrDefault(), props.effortOrMedium()), false)));
