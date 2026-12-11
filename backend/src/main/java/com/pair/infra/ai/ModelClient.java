@@ -33,7 +33,9 @@ import org.springframework.stereotype.Component;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import com.pair.domain.taskgen.service.TaskGenAiService;
 import com.pair.domain.taskgen.service.TaskGenSolverService;
@@ -80,7 +82,12 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         }
     }
 
-    public record ToolSpec(String name, String description, String inputSchema) {}
+    /** strict: Anthropic 에 엄격한 도구 입력(strict)을 요청한다. 스키마가 조건을 못 맞추면 조용히 끄고 일반 도구로 보낸다. OpenAI 는 무시한다 */
+    public record ToolSpec(String name, String description, String inputSchema, boolean strict) {
+        public ToolSpec(String name, String description, String inputSchema) {
+            this(name, description, inputSchema, false);
+        }
+    }
 
     public record ToolCall(String id, String name, String arguments) {}
 
@@ -661,7 +668,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         public StepResult step(String model, String system, List<StepMessage> messages, List<ToolSpec> tools, int maxTokens, String effort) {
             ChatModel chat = chatModel(effort);
             AnthropicChatOptions.Builder options = AnthropicChatOptions.builder().model(model).maxTokens(maxTokens)
-                    .toolCallbacks(toolCallbacks(tools)).internalToolExecutionEnabled(false);
+                    .toolCallbacks(toolCallbacks(strictMarked(tools))).internalToolExecutionEnabled(false);
             // 도구 정의와 시스템 글은 루프 동안 바뀌지 않으므로 캐시한다(대화 기록은 AnthropicEffortInterceptor 의 자동 캐시)
             options.cacheOptions(AnthropicCacheOptions.builder().strategy(AnthropicCacheStrategy.SYSTEM_AND_TOOLS).build());
             Prompt prompt = new Prompt(stepMessages(system, messages), options.build());
@@ -736,6 +743,58 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         public String call(@NonNull String toolInput) {
             throw new IllegalStateException("도구는 ModelClient 가 실행하지 않습니다: " + definition.name());
         }
+    }
+
+    /**
+     * strict 를 원하는 도구의 스키마 맨 위에 표시(AnthropicEffortInterceptor.STRICT_MARK)를 단다. 인터셉터가 표시를 떼고 도구에 strict:true 를 넣는다.
+     * Anthropic 엄격 모드는 모든 객체에 additionalProperties:false 가 있어야 하고 minimum, maxLength 같은 제약을 받지 않아서, 못 맞추는 스키마는 표시하지 않는다
+     */
+    static List<ToolSpec> strictMarked(List<ToolSpec> tools) {
+        if (tools == null) return List.of();
+        List<ToolSpec> out = new ArrayList<>();
+        for (ToolSpec t : tools) {
+            if (!t.strict()) {
+                out.add(t);
+                continue;
+            }
+            try {
+                JsonNode schema = SCHEMA_PARSER.readTree(t.inputSchema());
+                if (schema instanceof ObjectNode root && strictCompatible(root)) {
+                    root.put(AnthropicEffortInterceptor.STRICT_MARK, true);
+                    out.add(new ToolSpec(t.name(), t.description(), root.toString(), true));
+                    continue;
+                }
+                log.warn("도구 {} 의 스키마가 엄격 모드 조건을 못 맞춰 일반 도구로 보냅니다", t.name());
+            } catch (java.io.IOException e) {
+                log.warn("도구 {} 의 스키마를 읽지 못해 일반 도구로 보냅니다: {}", t.name(), e.getMessage());
+            }
+            out.add(t);
+        }
+        return out;
+    }
+
+    private static final ObjectMapper SCHEMA_PARSER = new ObjectMapper();
+    private static final java.util.Set<String> STRICT_FORBIDDEN = java.util.Set.of(
+            "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength", "maxItems", "pattern", "$ref", "oneOf", "allOf", "not");
+
+    /** 모든 객체가 additionalProperties:false 이고, 엄격 모드가 받지 않는 키워드가 없고, required 가 빠지지 않았는지 */
+    static boolean strictCompatible(JsonNode schema) {
+        if (schema == null || !schema.isObject()) return true;
+        for (String k : STRICT_FORBIDDEN) if (schema.has(k)) return false;
+        if (schema.has("minItems") && schema.get("minItems").asInt() > 1) return false;
+        if ("object".equals(schema.path("type").asText())) {
+            if (!schema.path("additionalProperties").isBoolean() || schema.get("additionalProperties").asBoolean()) return false;
+            JsonNode props = schema.path("properties");
+            JsonNode required = schema.path("required");
+            for (java.util.Iterator<String> it = props.fieldNames(); it.hasNext();) {
+                String f = it.next();
+                boolean listed = false;
+                for (JsonNode r : required) listed |= f.equals(r.asText());
+                if (!listed) return false;
+                if (!strictCompatible(props.get(f))) return false;
+            }
+        }
+        return strictCompatible(schema.get("items"));
     }
 
     static List<ToolCallback> toolCallbacks(List<ToolSpec> tools) {

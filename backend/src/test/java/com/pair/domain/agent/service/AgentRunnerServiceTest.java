@@ -362,17 +362,40 @@ class AgentRunnerServiceTest {
     }
 
     @Test
-    @DisplayName("P3: 한 단계에 판정을 두 번 내면 두 번째는 '이미 냄'으로 처리한다(없는 도구 오류 아님)")
-    void secondVerdictInSameTurnIsAlreadySubmitted() {
+    @DisplayName("P3: 한 단계에 판정을 두 번 냈을 때 첫 번째가 틀리면 두 번째를 받아들이고 바로 끝낸다")
+    void secondVerdictInSameTurnIsAcceptedWhenFirstIsInvalid() {
         script.add(n -> calls(1, 1, verdict("v1", "{\"ok\":\"bad\"}"), verdict("v2", "{\"ok\":true}")));
-        script.add(n -> calls(1, 1, verdict("v3", "{\"ok\":true}")));
 
         var r = runner().run(def(BIG), "x");
 
         assertThat(r.decided()).isTrue();
-        var results = seenMessages.get(1).getLast().toolResults();
-        assertThat(results).hasSize(2);
-        assertThat(results.get(1).content()).contains("Already submitted").doesNotContain("Unknown tool");
+        assertThat(r.steps()).isEqualTo(1);
+        assertThat(r.verdict().get("ok").asBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("P3: 첫 번째 판정이 받아들여지면 두 번째는 보지 않고 끝낸다")
+    void secondVerdictIsIgnoredWhenFirstIsAccepted() {
+        script.add(n -> calls(1, 1, verdict("v1", "{\"ok\":false}"), verdict("v2", "{\"ok\":true}")));
+
+        var r = runner().run(def(BIG), "x");
+
+        assertThat(r.decided()).isTrue();
+        assertThat(r.steps()).isEqualTo(1);
+        assertThat(r.verdict().get("ok").asBoolean()).isFalse();
+    }
+
+    @Test
+    @DisplayName("P1: 깨진 글자가 배열 칸에 오면 오류로 돌려주고 다시 내게 한다")
+    void brokenStringifiedArrayIsRejected() {
+        script.add(n -> calls(1, 1, verdict("v1", "{\"ok\":true,\"evidence\":\"[{\\\"source\\\":\"}")));
+        script.add(n -> calls(1, 1, verdict("v2", "{\"ok\":true,\"evidence\":[]}")));
+        var def = new AgentDefinitionDto("test-agent", "claude-haiku-5-5", "low", 1000, List.of(), BIG, LIST_VERDICT_SCHEMA, "x");
+
+        var r = runner().run(def, "x");
+
+        assertThat(seenMessages.get(1).getLast().toolResults().getFirst().content()).contains("expected array but got string");
+        assertThat(r.decided()).isTrue();
     }
 
     @Test

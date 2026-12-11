@@ -136,7 +136,7 @@ public class AgentRunnerService {
         List<ModelClient.ToolSpec> specs = new ArrayList<>();
         allowed.forEach(t -> specs.add(new ModelClient.ToolSpec(t.name(), t.description(), t.inputSchema())));
         specs.add(new ModelClient.ToolSpec(verdictName, opts.verdictDescription() == null ? "Submit your final answer and end the run. Call exactly once, when you have enough evidence." : opts.verdictDescription(),
-                def.verdictSchema().toString()));
+                def.verdictSchema().toString(), true));
 
         AgentBudgetDto budget = def.budget();
         String system = def.systemPrompt() + (opts.rules() == null ? RULES : opts.rules());
@@ -193,10 +193,15 @@ public class AgentRunnerService {
                 // 같은 턴의 다른 도구는 실행하지 않는다
                 List<ModelClient.ToolResult> results = new ArrayList<>();
                 boolean first = true;
-                ModelClient.ToolCall verdictCall = r.toolCalls().stream().filter(c -> verdictName.equals(c.name())).findFirst().orElse(null);
-                if (verdictCall != null) {
-                    Outcome o = checkVerdict(def, verdictCall, verdictName, opts.verdictGate());
-                    steps.save(step(run, stepNo, verdictCall, o, r, modelMs));
+                // 한 턴에 판정을 여러 번 낸 경우: 먼저 낸 것이 틀리면 다음 것을 보고, 받아들여지면 거기서 끝낸다
+                List<ModelClient.ToolCall> others = new ArrayList<>();
+                for (ModelClient.ToolCall c : r.toolCalls()) {
+                    if (!verdictName.equals(c.name())) {
+                        others.add(c);
+                        continue;
+                    }
+                    Outcome o = checkVerdict(def, c, verdictName, opts.verdictGate());
+                    steps.save(step(run, stepNo, c, o, first ? r : null, first ? modelMs : 0));
                     first = false;
                     toolCalls++;
                     if (o.verdict != null) {
@@ -204,22 +209,9 @@ public class AgentRunnerService {
                         status = AgentRun.Status.DECIDED;
                         break;
                     }
-                    results.add(new ModelClient.ToolResult(verdictCall.id(), verdictCall.name(), o.text, true));
+                    results.add(new ModelClient.ToolResult(c.id(), c.name(), o.text, true));
                 }
-
-                List<ModelClient.ToolCall> others = new ArrayList<>();
-                for (ModelClient.ToolCall c : r.toolCalls()) {
-                    if (c == verdictCall) continue;
-                    if (verdictName.equals(c.name())) {
-                        // 한 턴에 판정을 두 번 낸 경우: 첫 번째만 본다
-                        Outcome dup = new Outcome(c, "Already submitted in this turn; only the first " + verdictName + " call counts.", true, 0, null);
-                        steps.save(step(run, stepNo, c, dup, null, 0));
-                        toolCalls++;
-                        results.add(new ModelClient.ToolResult(c.id(), c.name(), dup.text, true));
-                    } else {
-                        others.add(c);
-                    }
-                }
+                if (verdict != null) break;
                 if (toolCalls + others.size() > budget.maxToolCalls()) {
                     undecided = "tool call budget exceeded (" + budget.maxToolCalls() + " calls)";
                     break;
