@@ -41,13 +41,29 @@ public record TaskReviewProperties(Consistency consistency, AgentModel agentMode
     /** 에이전트가 확정한 모순을 품질 게이트로 쓴다(개발만. 비개발에 설정해도 classic) */
     public static final String GATE = "gate";
 
+    /** 비개발 전용 방식 pairs: 도구 없이 후보 쌍을 모델이 한 번에 판정한다. pairs 는 결과를 경고로(agent 처럼), pairs-gate 는 확정 모순을 품질 게이트로 쓴다 */
+    public static final String PAIRS = "pairs";
+    public static final String PAIRS_GATE = "pairs-gate";
+
     public record Consistency(String dev, String biz) {}
 
-    /** 이 직군의 일관성 검수 방식. 비었거나 모르는 값은 classic. gate 는 개발에서만 */
-    public String consistencyMode(boolean dev) {
+    private String raw(boolean dev) {
         String m = consistency == null ? null : dev ? consistency.dev() : consistency.biz();
-        m = m == null ? "" : m.strip().toLowerCase(Locale.ROOT);
+        return m == null ? "" : m.strip().toLowerCase(Locale.ROOT);
+    }
+
+    /** 이 직군의 일관성 검수 방식(쓰는 방법). 비었거나 모르는 값은 classic. gate 는 개발에서만, pairs 와 pairs-gate 는 비개발에서만(각각 agent, gate 와 같게 쓴다) */
+    public String consistencyMode(boolean dev) {
+        String m = raw(dev);
+        if (!dev && PAIRS.equals(m)) return AGENT;
+        if (!dev && PAIRS_GATE.equals(m)) return GATE;
         if (GATE.equals(m)) return dev ? GATE : CLASSIC;
         return Set.of(SHADOW, AGENT).contains(m) ? m : CLASSIC;
+    }
+
+    /** 이 직군의 일관성 검수가 후보 쌍 한 번 판정(pairs)인가. 아니면 도구 에이전트 */
+    public boolean usesPairs(boolean dev) {
+        String m = raw(dev);
+        return !dev && (PAIRS.equals(m) || PAIRS_GATE.equals(m));
     }
 }

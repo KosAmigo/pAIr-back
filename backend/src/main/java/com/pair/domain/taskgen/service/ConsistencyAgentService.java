@@ -49,12 +49,18 @@ public class ConsistencyAgentService {
     private final AgentDefinitionService definitions;
     private final TaskGenProperties props;
     private final TaskReviewProperties review;
+    private final ConsistencyPairService pairs;
 
     public String mode(boolean dev) {
         return review.consistencyMode(dev);
     }
 
     public Result run(boolean dev, BlueprintDto bp, ReviewMaterialDto material) {
+        return review.usesPairs(dev) ? pairs.run(dev, bp, material) : runAgent(dev, bp, material);
+    }
+
+    /** 도구 루프 에이전트로 돈다(평가에서 설정과 상관없이 이 방식을 고를 때도 쓴다) */
+    public Result runAgent(boolean dev, BlueprintDto bp, ReviewMaterialDto material) {
         TaskGenProperties.Stage stage = props.stage(dev, "REVIEW");
         TaskGenProperties.Stage cfg = new TaskGenProperties.Stage(review.agentModel(dev), stage.effort(), stage.maxTokens());
         try {

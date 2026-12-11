@@ -60,6 +60,7 @@ class GateEvalLiveTest {
     }
 
     @Autowired ConsistencyAgentService consistencyAgent;
+    @Autowired ConsistencyPairService consistencyPairs;
     @Autowired com.pair.domain.agent.repository.AgentStepRepository agentSteps;
 
     private record Item(String id, String group, GateEvalSupport.GoldTask gold, GateEvalSupport.Loaded loaded, PlantedContradictionSupport.Spot spot) {}
@@ -162,7 +163,8 @@ class GateEvalLiveTest {
             out = calls.usage().stream().mapToLong(com.pair.domain.taskgen.dto.StageUsageDto::outputTokens).sum();
             usd = calls.cost();
         } else {
-            var r = consistencyAgent.run(dev, l.bp(), PlantedContradictionSupport.material(l));
+            boolean pairsMethod = method.equals(ConsistencyEvalSupport.PAIRS);
+            var r = pairsMethod ? consistencyPairs.run(dev, l.bp(), PlantedContradictionSupport.material(l)) : consistencyAgent.runAgent(dev, l.bp(), PlantedContradictionSupport.material(l));
             flags = r.violations();
             in = r.inputTokens();
             out = r.outputTokens();

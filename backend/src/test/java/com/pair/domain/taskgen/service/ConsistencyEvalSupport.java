@@ -12,6 +12,8 @@ final class ConsistencyEvalSupport {
 
     static final String CLASSIC = "classic";
     static final String AGENT = "agent";
+    /** 비개발 후보 쌍 한 번 판정(도구 없음) */
+    static final String PAIRS = "pairs";
 
     private ConsistencyEvalSupport() {}
 
@@ -32,7 +34,7 @@ final class ConsistencyEvalSupport {
     static String markdown(List<Run> runs, String label) {
         StringBuilder md = new StringBuilder("# 일관성 검수 평가 (").append(label).append(")\n\n");
         md.append("| 방식 | 원래 위반 적중 | 심은 모순 적중 | 위반 적중 합계 | 깨끗한 과제 오탐(과제) | 심은 과제의 다른 지적 | 판정 못 함 | 과제당 토큰(입력/출력) | 과제당 비용 |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
-        for (String method : List.of(CLASSIC, AGENT)) {
+        for (String method : List.of(CLASSIC, AGENT, PAIRS)) {
             List<Run> v = pick(runs, method, "violation"), p = pick(runs, method, "planted"), c = pick(runs, method, "clean");
             List<Run> all = runs.stream().filter(r -> r.method().equals(method)).toList();
             if (all.isEmpty()) continue;
@@ -45,7 +47,8 @@ final class ConsistencyEvalSupport {
                     all.stream().mapToLong(Run::inputTokens).sum() / n, all.stream().mapToLong(Run::outputTokens).sum() / n, all.stream().mapToDouble(Run::usd).sum() / n));
         }
         md.append("\n합계 비용: classic $").append(String.format(Locale.ROOT, "%.4f", total(runs, r -> r.method().equals(CLASSIC)))).append(", agent $")
-                .append(String.format(Locale.ROOT, "%.4f", total(runs, r -> r.method().equals(AGENT)))).append("\n\n## 과제별\n\n");
+                .append(String.format(Locale.ROOT, "%.4f", total(runs, r -> r.method().equals(AGENT)))).append(", pairs $")
+                .append(String.format(Locale.ROOT, "%.4f", total(runs, r -> r.method().equals(PAIRS)))).append("\n\n## 과제별\n\n");
         for (Run r : runs) {
             md.append("- ").append(r.method()).append(' ').append(r.group()).append(' ').append(r.task()).append(": 적중 ").append(r.hits()).append('/').append(r.gold()).append(", 지적 ").append(r.flags())
                     .append(r.decided() ? "" : ", 판정 못 함").append(", 토큰 ").append(r.inputTokens()).append('/').append(r.outputTokens()).append('\n');

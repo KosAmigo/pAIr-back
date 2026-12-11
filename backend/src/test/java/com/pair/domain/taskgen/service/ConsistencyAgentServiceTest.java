@@ -58,7 +58,8 @@ class ConsistencyAgentServiceTest {
         TaskGenProperties.Track dev = new TaskGenProperties.Track(null, null, null, null, null, new TaskGenProperties.Stage("gpt-6.2-sol", "medium", 16000), null);
         TaskGenProperties props = new TaskGenProperties(null, null, null, null, null, null, null, null, null, null, null, null, new TaskGenProperties.Stages(dev, biz),
                 null, null, null, null, null, null, 0);
-        service = new ConsistencyAgentService(runner, new AgentDefinitionService(JSON), props, new TaskReviewProperties(new TaskReviewProperties.Consistency("agent", "shadow")));
+        var reviewProps = new TaskReviewProperties(new TaskReviewProperties.Consistency("agent", "shadow"));
+        service = new ConsistencyAgentService(runner, new AgentDefinitionService(JSON), props, reviewProps, new ConsistencyPairService(model, props, reviewProps));
     }
 
     static ReviewMaterialDto material() {
