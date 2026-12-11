@@ -576,9 +576,9 @@ pair:
       show-votes: false
 
   # 리포트 근거 질문 에이전트(설계: pAIr-docs 설계/리포트_근거_질문_에이전트.md). 관리자가 응시 리포트에 묻고, 채점 결과와 과제에서 인용해 답한다.
-  # mode: off(기본, API가 막힘) / on. 평가 결과를 보고 켠다. 모델은 claude-* 만(비면 Sonnet), effort 는 low, medium 만
+  # mode: on(기본) / off(API가 막힘). 12-11 평가 결과를 보고 기본을 켰다. 끄려면 PAIR_REPORT_QA_MODE=off. 모델은 claude-* 만(비면 Sonnet), effort 는 low, medium 만
   report-qa:
-    mode: ${PAIR_REPORT_QA_MODE:off}
+    mode: ${PAIR_REPORT_QA_MODE:on}
     model: ${PAIR_REPORT_QA_MODEL:claude-sonnet-5-5}
     effort: ${PAIR_REPORT_QA_EFFORT:low}
     max-steps: 6

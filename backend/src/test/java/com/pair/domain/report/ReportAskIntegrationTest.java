@@ -95,15 +95,13 @@ class ReportAskIntegrationTest extends BearerIntegrationTest {
     }
 
     @Test
-    void 스위치가_꺼져_있으면_404이고_리포트의_reportAsk는_꺼짐() throws Exception {
+    void 스위치_기본값은_켜짐이라_자가진단_리포트의_reportAsk가_켜짐() throws Exception {
         AuthResponse user = signup("USER", null);
         String id = selfAttempt(user);
 
-        mvc.perform(post("/api/attempts/{id}/report/ask", id).header("Authorization", "Bearer " + user.token())
-                .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isNotFound());
         mvc.perform(get("/api/attempts/{id}/report", id).header("Authorization", "Bearer " + user.token()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.reportAsk.enabled").value(false));
+                .andExpect(jsonPath("$.reportAsk.enabled").value(true));
     }
 
     @Test
