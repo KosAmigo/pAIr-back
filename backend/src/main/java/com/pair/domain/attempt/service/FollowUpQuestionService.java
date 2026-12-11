@@ -18,6 +18,8 @@ import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -106,8 +108,24 @@ public class FollowUpQuestionService {
         pool.shutdownNow();
     }
 
-    /** 제출 직후 부른다. 기다리지 않고 바로 돌아온다. 못 만들면 상태를 읽을 때 고정 질문으로 채운다 */
+    /**
+     * 제출 직후 부른다. 기다리지 않고 바로 돌아온다. 못 만들면 상태를 읽을 때 고정 질문으로 채운다.
+     * 호출한 쪽이 트랜잭션 안이면 커밋 뒤에 시작한다(커밋 전에 생성 스레드가 읽으면 아직 풀이 중으로 보고 아무것도 만들지 않는다).
+     */
     public void startAsync(String attemptId) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    enqueue(attemptId);
+                }
+            });
+        } else {
+            enqueue(attemptId);
+        }
+    }
+
+    private void enqueue(String attemptId) {
         long start = System.nanoTime();
         try {
             pool.execute(() -> generate(attemptId, start));

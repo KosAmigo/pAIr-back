@@ -101,6 +101,10 @@ public class ConnectionGraceService {
 
     private void expire(ExamParticipant p, Instant last, Instant now) {
         p.expireLink(now);
+        recordExpired(p, last, now);
+    }
+
+    private void recordExpired(ExamParticipant p, Instant last, Instant now) {
         events.save(new ProctorEvent(p.getId(), ProctorEvent.Type.LINK_EXPIRED, last.plus(GRACE), (int) Duration.between(last, now).toMillis(), null,
                 "{\"graceMinutes\":" + GRACE.toMinutes() + "}", now));
     }
@@ -165,7 +169,8 @@ public class ConnectionGraceService {
         int n = 0;
         for (ExamParticipant p : late) {
             if (progress.of(p).finished()) continue; // 이미 다 제출한 응시자는 대상이 아니다
-            expire(p, graceBase(p, serverStartedAt), now);
+            if (participants.expireIfAbsent(p.getId(), cutoff, now) == 0) continue; // 그 사이 신호가 와서 만료시키지 않는다
+            recordExpired(p, graceBase(p, serverStartedAt), now);
             n++;
         }
         return n;

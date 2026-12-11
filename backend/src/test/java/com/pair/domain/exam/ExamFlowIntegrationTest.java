@@ -486,6 +486,22 @@ class ExamFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("연결 유예: 주기 점검이 읽은 뒤 신호가 들어오면 만료시키지도, 신호를 덮어쓰지도 않는다")
+    void sweepKeepsHeartbeatThatArrivedAfterRead() {
+        String token = startedParticipant(124L, "beat@test.dev");
+        Long id = participant(sessionIdOf(token), "beat@test.dev").getId();
+        clock.advance(java.time.Duration.ofMinutes(4));
+        // 점검이 이 대상자를 "마지막 신호가 오래됨"으로 읽어 둔 뒤, 하트비트가 새 신호를 남겼다
+        entry.heartbeat(token);
+        java.time.Instant cutoff = clock.instant().minus(java.time.Duration.ofMinutes(1)); // 점검이 읽을 때 정한 기준
+
+        assertThat(participants.expireIfAbsent(id, cutoff, clock.instant())).isZero();
+        ExamParticipant fresh = participants.findById(id).orElseThrow();
+        assertThat(fresh.getLinkExpiredAt()).isNull();
+        assertThat(fresh.getLastSeenAt()).isEqualTo(clock.instant());
+    }
+
+    @Test
     @DisplayName("연결 신호와 연결 끊김 기록은 응시자 화면이 보내는 이벤트로는 받지 않는다")
     void serverOnlyEventTypes() {
         String token = startedParticipant(121L, "forge@test.dev");

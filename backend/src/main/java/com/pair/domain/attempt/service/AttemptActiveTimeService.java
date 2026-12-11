@@ -30,8 +30,11 @@ public class AttemptActiveTimeService {
     public long touch(long attemptId) {
         Attempt a = attempts.findById(attemptId).orElseThrow(() -> new AttemptNotFoundException("없는 응시입니다."));
         Instant now = clock.instant();
-        if (counts(a)) a.touchActive(now, MAX_GAP);
-        return elapsed(a, now);
+        if (!counts(a)) return elapsed(a, now);
+        // 행 전체를 저장하면 그 사이 제출한 상태를 되돌린다: 풀이 시간 두 칸만 바꾸고, 제출했으면 쓰지 않는다
+        long seconds = a.activeSecondsAfter(now, MAX_GAP);
+        if (attempts.updateActive(attemptId, seconds, now) == 0) return elapsed(attemptId);
+        return seconds;
     }
 
     /** 응시 화면에 보여 줄 지금까지 푼 시간(초) */

@@ -12,6 +12,17 @@ class AttemptActiveTimeTest {
     private static final Duration MAX_GAP = Duration.ofSeconds(90);
 
     @Test
+    void syncNeverMovesStatusBackward() {
+        Instant t = Instant.parse("2026-11-30T03:00:00Z");
+        Attempt a = Attempt.self(1L, 1L, "m", t);
+        a.sync(com.pair.domain.attempt.dto.AttemptStateDto.Status.FOLLOWUP, t, null);
+        a.sync(com.pair.domain.attempt.dto.AttemptStateDto.Status.SCORING, null, t);
+        a.sync(com.pair.domain.attempt.dto.AttemptStateDto.Status.SOLVING, null, null);
+        a.sync(com.pair.domain.attempt.dto.AttemptStateDto.Status.FOLLOWUP, t, null);
+        assertThat(a.getStatus()).isEqualTo(com.pair.domain.attempt.dto.AttemptStateDto.Status.SCORING);
+    }
+
+    @Test
     void countsOnlyTimeBetweenCloseSignals() {
         Instant t0 = Instant.parse("2026-11-30T03:00:00Z");
         Attempt a = Attempt.self(1L, 1L, "m", t0.minus(Duration.ofDays(3)));   // 사흘 전에 시작

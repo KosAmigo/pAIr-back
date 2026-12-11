@@ -513,7 +513,11 @@ public class AttemptService {
     public AttemptStateDto submit(String id) {
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
         AttemptStateDto next = a.withSubmitted(Instant.now());
-        store.save(next);
+        // 읽은 뒤 다른 요청이 먼저 제출했을 수 있으니 DB 에서 "풀이 중일 때만" 바꾼다. 진 쪽은 기록도 후속 질문 생성도 하지 않는다
+        if (!registry.submit(id, next.submittedAt())) {
+            throw new AttemptStateException("이미 제출한 응시입니다.");
+        }
+        if (AttemptRegistryService.parse(id) == null) store.save(next);
         store.appendEvent(id, "submit", Map.of());
         followUpQuestions.startAsync(id);
         return next;
@@ -541,7 +545,12 @@ public class AttemptService {
 
     private void markFirstValid(AttemptStateDto a) {
         if (a.firstValidAt() != null) return;
-        store.save(a.withFirstValid(Instant.now()));
+        Instant at = Instant.now();
+        if (AttemptRegistryService.parse(a.id()) == null) {
+            store.save(a.withFirstValid(at));
+        } else if (!registry.markFirstValid(a.id(), at)) {
+            return; // 그 사이 다른 요청이 이미 적었다
+        }
         store.appendEvent(a.id(), "firstValid", Map.of());
     }
 
