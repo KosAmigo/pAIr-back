@@ -60,6 +60,15 @@ class AnthropicEffortInterceptorTest {
     }
 
     @Test
+    void strictMarkBecomesStrictFieldOnTool() throws Exception {
+        JsonNode out = send("{\"model\":\"m\",\"tools\":[{\"name\":\"submit_verdict\",\"input_schema\":{\"type\":\"object\",\"x-pair-strict\":true}},{\"name\":\"other\",\"input_schema\":{\"type\":\"object\"}}]}");
+        JsonNode verdict = out.path("tools").get(0);
+        assertEquals(true, verdict.path("strict").asBoolean());
+        assertFalse(verdict.path("input_schema").has("x-pair-strict"));
+        assertFalse(out.path("tools").get(1).has("strict"));
+    }
+
+    @Test
     void noAutoCacheWithEmptyTools() throws Exception {
         assertFalse(send("{\"model\":\"m\",\"tools\":[]}").has("cache_control"));
     }

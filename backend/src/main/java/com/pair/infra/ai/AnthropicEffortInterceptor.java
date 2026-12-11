@@ -21,6 +21,9 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  */
 final class AnthropicEffortInterceptor implements ClientHttpRequestInterceptor {
 
+    /** ModelClient 가 strict 를 원하는 도구의 스키마에 다는 임시 표시. 요청에서는 지운다 */
+    static final String STRICT_MARK = "x-pair-strict";
+
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final String effort;
@@ -45,8 +48,20 @@ final class AnthropicEffortInterceptor implements ClientHttpRequestInterceptor {
         if (tools != null && tools.isArray() && !tools.isEmpty() && !obj.has("cache_control")) {
             obj.putObject("cache_control").put("type", "ephemeral");
         }
+        markStrictTools(tools);
         byte[] next = JSON.writeValueAsBytes(obj);
         request.getHeaders().setContentLength(next.length);
         return execution.execute(request, next);
+    }
+
+    /** 스키마 맨 위에 STRICT_MARK 가 달린 도구는 표시를 떼고 도구에 strict:true 를 넣는다(Anthropic 엄격한 도구 입력, 베타 헤더 없음) */
+    private static void markStrictTools(JsonNode tools) {
+        if (tools == null || !tools.isArray()) return;
+        for (JsonNode t : tools) {
+            if (t instanceof ObjectNode tool && tool.path("input_schema") instanceof ObjectNode schema && schema.path(STRICT_MARK).asBoolean(false)) {
+                schema.remove(STRICT_MARK);
+                tool.put("strict", true);
+            }
+        }
     }
 }

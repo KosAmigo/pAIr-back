@@ -165,6 +165,23 @@ class ModelClientStepTest {
     }
 
     @Test
+    @DisplayName("strict 도구는 조건을 맞출 때만 스키마에 표시가 달리고, 못 맞추면 일반 도구로 남는다")
+    void strictMarkOnlyWhenSchemaFits() {
+        String ok = "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"string\"}},\"required\":[\"q\"],\"additionalProperties\":false}}},\"required\":[\"a\"],\"additionalProperties\":false}";
+        String ranged = "{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\",\"minimum\":0}},\"required\":[\"n\"],\"additionalProperties\":false}";
+        String open = "{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"string\"}},\"required\":[\"n\"]}";
+        var out = ModelClient.strictMarked(List.of(
+                new ModelClient.ToolSpec("v", "d", ok, true),
+                new ModelClient.ToolSpec("r", "d", ranged, true),
+                new ModelClient.ToolSpec("o", "d", open, true),
+                new ModelClient.ToolSpec("plain", "d", ok)));
+        assertThat(out.get(0).inputSchema()).contains(AnthropicEffortInterceptor.STRICT_MARK);
+        assertThat(out.get(1).inputSchema()).doesNotContain(AnthropicEffortInterceptor.STRICT_MARK);
+        assertThat(out.get(2).inputSchema()).doesNotContain(AnthropicEffortInterceptor.STRICT_MARK);
+        assertThat(out.get(3).inputSchema()).doesNotContain(AnthropicEffortInterceptor.STRICT_MARK);
+    }
+
+    @Test
     @DisplayName("도구 정의 껍데기는 실행하지 않는다(실수로 불리면 오류)")
     void schemaOnlyToolRefusesToRun() {
         var cb = ModelClient.toolCallbacks(TOOLS).getFirst();
