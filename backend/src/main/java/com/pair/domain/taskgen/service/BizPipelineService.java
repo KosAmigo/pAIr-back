@@ -10,6 +10,7 @@ import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.dto.FillerDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
+import com.pair.domain.taskgen.dto.GenFixOutcomeDto;
 import com.pair.domain.taskgen.dto.GenStepDto;
 import com.pair.domain.taskgen.entity.GenStep;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
@@ -241,6 +242,25 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             writing = nw;
             questions = nq;
             return build();
+        }
+
+        /** 품질 게이트 실패를 과제 수정 에이전트가 고친다. 고친 글을 이 실행의 글 단계, 문항 글 결과에 되돌려 써서 뒤의 다시 만들기도 고친 글에서 이어 간다 */
+        @Override
+        public GenFixOutcomeDto<BizDraftDto> fixWithAgent(List<GenCheckResultDto> failed, double budgetUsd, GenFixService fixer) {
+            if (fixer == null || !fixer.enabled("BIZ") || writing == null) return null;
+            GenFixService.Attempt a = fixer.attempt(GenFixService.toTask("generated", writing, questions), failed, budgetUsd);
+            if (a == null) return null;
+            if (a.fixed() == null) return new GenFixOutcomeDto<>(null, a.costUsd(), a.record());
+            BizWritingDto nw = GenFixService.applyWriting(writing, a.fixed());
+            BizQuestionsDto nq = GenFixService.applyQuestions(questions, a.fixed());
+            if (nw.equals(writing) && java.util.Objects.equals(nq, questions)) {
+                a.record().put("outcome", "handedOver");
+                a.record().put("note", "고쳤다고 했지만 바뀐 글이 없음");
+                return new GenFixOutcomeDto<>(null, a.costUsd(), a.record());
+            }
+            writing = nw;
+            questions = nq;
+            return new GenFixOutcomeDto<>(build(), a.costUsd(), a.record());
         }
 
         /**

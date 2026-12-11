@@ -108,6 +108,14 @@ public interface TaskPipelineService<D> {
             return null;
         }
 
+        /**
+         * 품질 게이트 실패를 단계를 다시 만들지 않고 과제 수정 에이전트가 사본에서 고친다(GenFixService). budgetUsd: 남은 생성 비용.
+         * 이 직군이 안 쓰거나(스위치 꺼짐), 못 고치는 지적이 있거나, 비용이 모자라 안 돌렸으면 null. 돌렸으면 못 고친 경우에도 쓴 비용과 기록을 담아 돌려준다(draft 가 null)
+         */
+        default com.pair.domain.taskgen.dto.GenFixOutcomeDto<D> fixWithAgent(List<GenCheckResultDto> failed, double budgetUsd, GenFixService fixer) {
+            return null;
+        }
+
         /** 출력 한도 끊김(StageOutputLimitException)으로 stage 에서 멈췄을 때 그 단계부터 끝까지 이어 만든다. 단계별 생성이 아니면 지원하지 않는다 */
         default D resumeFrom(Stage stage, Consumer<GenStepDto> onStep) {
             throw new UnsupportedOperationException("단계별 생성만 이어 만들 수 있습니다");

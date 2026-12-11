@@ -9,6 +9,7 @@ import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.TaskFixFindingDto;
 import com.pair.domain.taskgen.dto.TaskFixOptionsDto;
 import com.pair.domain.taskgen.dto.TaskFixResultDto;
+import com.pair.domain.taskgen.dto.TaskFixRunDto;
 import com.pair.domain.taskgen.dto.TaskFixTaskDto;
 import com.pair.global.config.TaskGenProperties;
 import java.util.List;
@@ -66,6 +67,11 @@ public class TaskFixAgentService {
     }
 
     public TaskFixResultDto run(TaskFixTaskDto task, List<TaskFixFindingDto> findings, TaskFixOptionsDto options) {
+        return runWithCopy(task, findings, options).result();
+    }
+
+    /** run 과 같되 고친 뒤의 과제 사본도 돌려준다 */
+    public TaskFixRunDto runWithCopy(TaskFixTaskDto task, List<TaskFixFindingDto> findings, TaskFixOptionsDto options) {
         TaskFixOptionsDto opt = options == null ? TaskFixOptionsDto.defaults() : options;
         int steps = opt.maxSteps() == null ? maxSteps : opt.maxSteps();
         double cap = opt.agentMaxCostUsd() == null ? maxCostUsd : opt.agentMaxCostUsd();
@@ -80,11 +86,12 @@ public class TaskFixAgentService {
                     .withToolsets(TaskFixToolService.TOOLSETS).withVerdictGate(tools::gate));
         } catch (RuntimeException e) {
             log.warn("과제 수정 에이전트 실패: {}", e.toString());
-            return tools.conclude(null, "agent failed: " + e.getMessage(), before, new TaskFixResultDto.Agent(null, 0, 0, 0, 0, 0, null, false, null), 0);
+            return new TaskFixRunDto(tools.conclude(null, "agent failed: " + e.getMessage(), before, new TaskFixResultDto.Agent(null, 0, 0, 0, 0, 0, null, false, null), 0), tools.task());
         }
         double cost = props.cost(def.model(), r.inputTokens(), r.outputTokens(), r.cachedInputTokens(), r.cacheWriteInputTokens());
         var agent = new TaskFixResultDto.Agent(r.runId(), r.steps(), r.toolCalls(), r.inputTokens(), r.outputTokens(), cost, null, r.decided(), r.reason());
-        return tools.conclude(r.decided() ? r.verdict() : null, r.reason(), before, agent, cost);
+        TaskFixResultDto result = tools.conclude(r.decided() ? r.verdict() : null, r.reason(), before, agent, cost);
+        return new TaskFixRunDto(result, tools.task());
     }
 
     /** 첫 글: 과제 정보, 지적, 고치기 전 검사 결과. 글 내용은 도구로 연다 */
