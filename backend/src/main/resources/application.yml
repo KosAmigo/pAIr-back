@@ -349,6 +349,10 @@ pair:
   taskgen:
     # 이 서버에서 과제 생성을 하는지. false 면 생성 API 는 409 로 거절하고 워커도 작업을 줍지 않는다(운영 서버: 생성기 코드 실행이 응시자 실행 자리를 뺏지 않게)
     enabled: ${PAIR_TASKGEN_ENABLED:true}
+    # 생성 중 품질 게이트가 떨어졌을 때 고치는 방식. rewrite = 실패한 단계 글을 통째로 다시 쓴다(지금 그대로), agent = 고칠 수 있는 글 지적은 과제 수정 에이전트가 사본에서 고치고
+    # 못 고치는 지적(정답, 숨은 사례, 함정, 새 사실)이 있거나 에이전트가 못 고치면 rewrite 로 넘어간다. 개발 과제는 코드 지적을 못 고쳐 아직 없다(비개발만)
+    fix-mode:
+      biz: ${PAIR_TASKGEN_FIX_MODE_BIZ:rewrite}
     # 응시자 샌드박스를 같이 쓰는 서버(pair.run.mode=remote)에서 실전 회차가 진행 중이거나 70분 안에 시작하면 새 작업을 집지 않고 대기열에 둔다(도는 작업은 끝까지).
     # docker·local 모드(개발용 컴퓨터)는 자기 샌드박스라 대기하지 않는다. false 면 회차와 상관없이 집는다
     pause-during-exams: ${PAIR_TASKGEN_PAUSE_DURING_EXAMS:true}

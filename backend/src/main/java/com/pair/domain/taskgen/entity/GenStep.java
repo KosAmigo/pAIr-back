@@ -13,6 +13,8 @@ public enum GenStep {
     FILLER("관련 자료", Group.BUILD),
     CODE_CHECK("코드 검사", Group.CHECK),
     GATE("AI 검사", Group.CHECK),
+    /** 품질 게이트 실패를 과제 수정 에이전트가 고치는 중(켜 둔 직군만, 단계 계획에는 없고 그때만 나온다) */
+    FIX("에이전트 수정", Group.CHECK),
     SOLO("AI 단독 풀이", Group.CHECK),
     TRANSLATE("세 언어 번역", Group.CHECK),
     SAVE("저장", Group.SAVE);
