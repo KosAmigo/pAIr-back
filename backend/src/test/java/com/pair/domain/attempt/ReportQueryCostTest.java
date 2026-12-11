@@ -50,6 +50,7 @@ class ReportQueryCostTest extends BearerIntegrationTest {
     @Autowired TaskRepository taskRecords;
     @Autowired TaskFileRepository taskFiles;
     @Autowired TaskQuestionRepository taskQuestions;
+    @Autowired com.pair.domain.credit.repository.CreditLedgerRepository creditLedger;
     @Autowired MockMvc mvc;
     @Autowired AttemptRepository records;
     @Autowired CheckpointRepository checkpoints;
@@ -161,6 +162,8 @@ class ReportQueryCostTest extends BearerIntegrationTest {
         int n = 5;
         var signup = AuthTestSupport.signup(auth, mail, "대시보드", UUID.randomUUID() + "@pair.test");
         String bearer = signup.token();
+        // 응시 5번(500)이 가입 지급(300)보다 크니 잔액을 채워 둔다
+        creditLedger.save(new com.pair.domain.credit.entity.CreditLedger(signup.user().id(), 200, 500, "ADJUST", null, null));
         List<String> ids = new java.util.ArrayList<>();
         for (int i = 0; i < n; i++) {
             String id = attempts.startSelf(TestTasks.SELF_DEV, signup.user().id()).id();
