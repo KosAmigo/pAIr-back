@@ -33,4 +33,17 @@ class ReportQaMaterialServiceTest {
         assertThat(applicant).contains("우편번호를 정리하는 과제").contains("5자리로 맞춘다").contains("U1").contains("(배점 4)");
         assertThat(ReportQaMaterialService.taskText(task())).isEqualTo(full);
     }
+
+    @Test
+    @DisplayName("채점 결과 글의 상태는 한국어로 나간다")
+    void scoresTextUsesKoreanStatus() throws Exception {
+        String report = "{\"attemptId\":1,\"total\":9,\"max\":100,\"items\":[{\"key\":\"usage\",\"name\":\"AI 활용력\",\"score\":3,\"max\":20,\"checks\":["
+                + "{\"code\":\"A1\",\"label\":\"목표를 밝힘\",\"status\":\"NOT_SHOWN\",\"points\":4,\"earned\":0},"
+                + "{\"code\":\"S2\",\"label\":\"큰 감점\",\"status\":\"DEDUCTED\",\"points\":4,\"earned\":0},"
+                + "{\"code\":\"A3\",\"label\":\"형식을 정함\",\"status\":\"AWARDED\",\"points\":3,\"earned\":3}]}]}";
+        String text = ReportQaMaterialService.scoresText(new com.fasterxml.jackson.databind.ObjectMapper().readTree(report));
+
+        assertThat(text).contains("A1 목표를 밝힘 | 상태 안 보임").contains("S2 큰 감점 | 상태 감점").contains("A3 형식을 정함 | 상태 받음");
+        assertThat(text).doesNotContain("NOT_SHOWN").doesNotContain("DEDUCTED").doesNotContain("AWARDED");
+    }
 }

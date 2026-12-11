@@ -31,7 +31,7 @@ class ReportQaAgentServiceTest {
 
     static final ObjectMapper JSON = new ObjectMapper();
     static final ReportQaMaterialDto MATERIAL = new ReportQaMaterialDto(
-            "총점 62 / 100\n[항목 usage] AI 활용력 14/20\n- U1 첫 질문에서 무엇을 하려는지(목표)를 밝히지 않음 | 상태 AWARDED | 사유: 첫 질문에 목표가 드러남 | 근거 #T01",
+            "총점 62 / 100\n[항목 usage] AI 활용력 14/20\n- U1 첫 질문에서 무엇을 하려는지(목표)를 밝히지 않음 | 상태 받음 | 사유: 첫 질문에 목표가 드러남 | 근거 #T01",
             "과제 T-1: 우편번호 정리\n[채점 기준표]\nU1 첫 질문에서 무엇을 하려는지(목표)를 밝히지 않음 (배점 4)");
 
     Deque<ModelClient.StepResult> script;
@@ -203,6 +203,38 @@ class ReportQaAgentServiceTest {
         assertThat(r.creditsCharged()).isEqualTo(20);
         assertThat(r.balance()).isEqualTo(180);
         assertThat(r.status()).isEqualTo(ReportQaResponse.ANSWERED);
+    }
+
+    @Test
+    @DisplayName("인용 카드: 다른 인용에 들어 있거나 답 본문에 그대로 옮겨진 인용은 뺀다")
+    void dedupeDropsContainedAndCopiedCitations() {
+        var line = new com.pair.domain.report.dto.ReportQaCitationDto("scores", "A1 목표, 독자 형태를 밝힘 | 상태 안 보임 | 배점 4 받은 점수 0");
+        var inner = new com.pair.domain.report.dto.ReportQaCitationDto("scores", "상태 안 보임 | 배점 4");
+        var reason = new com.pair.domain.report.dto.ReportQaCitationDto("scores", "첫 요청에서 출시 여부라는 목표는 드러났지만, 독자나 산출물 형태는 명확하지 않아 판정하지 않았습니다.");
+        String answer = "A1(배점 4)은 안 보임이라 0점입니다. 첫 요청에서 출시 여부라는 목표는 드러났지만, 독자나 산출물 형태는 명확하지 않아 판정하지 않았습니다.";
+        assertThat(ReportQaAgentService.dedupe(MATERIAL, List.of(line, inner, reason), answer)).containsExactly(line);
+    }
+
+    @Test
+    @DisplayName("인용 카드: 같은 체크 줄에서 사유를 따로 뽑은 인용은 줄 앞쪽 하나만 남긴다")
+    void dedupeKeepsFirstOfSameLine() {
+        var head = new com.pair.domain.report.dto.ReportQaCitationDto("scores", "U1 첫 질문에서 무엇을 하려는지(목표)를 밝히지 않음 | 상태 받음");
+        var why = new com.pair.domain.report.dto.ReportQaCitationDto("scores", "첫 질문에 목표가 드러남");
+        assertThat(ReportQaAgentService.dedupe(MATERIAL, List.of(why, head), "U1은 받음입니다.")).containsExactly(head);
+        assertThat(ReportQaAgentService.dedupe(MATERIAL, List.of(why), "U1은 받음입니다.")).containsExactly(why);
+    }
+
+    @Test
+    @DisplayName("인용 카드: 전부 답과 겹쳐도 하나는 남긴다")
+    void dedupeKeepsOne() {
+        var reason = new com.pair.domain.report.dto.ReportQaCitationDto("scores", "첫 요청에서 출시 여부라는 목표는 드러났지만, 독자나 산출물 형태는 명확하지 않아 판정하지 않았습니다.");
+        assertThat(ReportQaAgentService.dedupe(MATERIAL, List.of(reason), reason.quote())).containsExactly(reason);
+    }
+
+    @Test
+    @DisplayName("답 본문의 가운데점은 쉼표로, 「 」 인용 안은 그대로")
+    void middleDotReplacedOutsideQuotes() {
+        assertThat(ReportQaAgentService.noMiddleDots("메일·메모 형태가 없고 「메일·메모」 라고 적힘")).isEqualTo("메일, 메모 형태가 없고 「메일·메모」 라고 적힘");
     }
 
     static com.fasterxml.jackson.databind.JsonNode json(String s) {
