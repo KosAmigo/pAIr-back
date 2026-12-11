@@ -38,9 +38,9 @@ public class GenFixService {
     public static final String MODE_ON = "on";
     /** 관련 적은 문서의 검사 이름 꼬리표(BizPipelineService.FILLER_SUFFIX) */
     private static final String FILLER_SUFFIX = BizPipelineService.FILLER_SUFFIX;
-    /** 기본 목록: 코드만 보는 글 검사(문서 구조, 문장 시작 반복, 같은 문장, 사건 없는 나열, 자료 분량, 숫자 밀도) */
+    /** 기본 목록: 글만 다시 써서 고칠 수 있는 코드 검사(문서 구조, 문장 시작 반복, 같은 문장, 사건 없는 나열). 자료 분량과 숫자 밀도는 새 사실이 필요해 뺐다 */
     static final List<String> DEFAULT_CHECKS = List.of(BizCheckService.SHAPE_LAYOUT, BizCheckService.SHAPE_STYLE, TaskPipelineService.DUPLICATE_CHECK,
-            TaskWritingService.CIRCULAR_CHECK, TaskPipelineService.M6_TOTAL_CHECK, BizDensityService.NAME);
+            TaskWritingService.CIRCULAR_CHECK);
     private static final Pattern TITLED_NAME = Pattern.compile("[가-힣]{2,4}\\s?(?:대표|이사|부장|차장|과장|팀장|대리|주임|사원|매니저|님)");
 
     private final TaskFixAgentService agent;
@@ -162,6 +162,17 @@ public class GenFixService {
         return sum;
     }
 
+    /** 생성기 검사 이름을 에이전트 도구(run_checks)의 검사 이름으로 바꾼다. 구조와 문체만 이름이 다르다 */
+    static Set<String> agentNames(Set<String> generatorChecks) {
+        Set<String> out = new LinkedHashSet<>();
+        for (String n : generatorChecks) {
+            if (BizCheckService.SHAPE_LAYOUT.equals(n)) out.add(TaskFixCheckService.SHAPE_LAYOUT);
+            else if (BizCheckService.SHAPE_STYLE.equals(n)) out.add(TaskFixCheckService.SHAPE_STYLE);
+            else out.add(n);
+        }
+        return out;
+    }
+
     /** 에이전트 한 번의 결과: fixed 는 에이전트가 모두 고쳤다고 했을 때만 있다 */
     public record Attempt(TaskFixTaskDto fixed, double costUsd, Map<String, Object> record) {}
 
@@ -170,7 +181,7 @@ public class GenFixService {
         Map<String, Object> record = new LinkedHashMap<>();
         record.put("findings", failed.stream().map(GenCheckResultDto::name).toList());
         try {
-            TaskFixRunDto run = agent.runWithCopy(task, findings(failed), TaskFixOptionsDto.defaults());
+            TaskFixRunDto run = agent.runWithCopy(task, findings(failed), TaskFixOptionsDto.defaults().withFocus(agentNames(checks)));
             TaskFixResultDto r = run.result();
             record.put("outcome", r.publishable() ? "fixed" : "handedOver");
             record.put("verdict", r.verdict());

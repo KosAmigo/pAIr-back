@@ -215,6 +215,20 @@ class GenFixTest {
     }
 
     @Test
+    @DisplayName("에이전트 도구는 허용 목록 검사만 막는 실패로 보고 나머지는 경고로 낮춘다(저장 직전 코드 재검사는 따로 모든 fail 을 본다)")
+    void agentSeesOnlyAllowListAsBlocking() {
+        var date = new GenCheckResultDto("날짜", false, "d");
+        var shape = new GenCheckResultDto(TaskFixCheckService.SHAPE_LAYOUT, false, "s");
+
+        var scoped = TaskFixToolService.scoped(java.util.Set.of(TaskFixCheckService.SHAPE_LAYOUT), List.of(date, shape));
+
+        assertThat(scoped).extracting(GenCheckResultDto::needsRegeneration).containsExactly(false, true);
+        assertThat(TaskFixToolService.scoped(java.util.Set.of(), List.of(date, shape))).extracting(GenCheckResultDto::needsRegeneration).containsExactly(true, true);
+        assertThat(GenFixService.agentNames(java.util.Set.of(BizCheckService.SHAPE_LAYOUT, BizCheckService.SHAPE_STYLE)))
+                .containsExactlyInAnyOrder(TaskFixCheckService.SHAPE_LAYOUT, TaskFixCheckService.SHAPE_STYLE);
+    }
+
+    @Test
     @DisplayName("꺼져 있거나 남은 fail 이 목록 밖이면 에이전트를 부르지 않고 지금과 똑같이 저장한다")
     void notCalledWhenOffOrIneligible() {
         var fixed = new GenFixOutcomeDto<>(draft("확인하세요."), 0.1, Map.of("outcome", "fixed"));

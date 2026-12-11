@@ -75,8 +75,8 @@ public class TaskFixAgentService {
         TaskFixOptionsDto opt = options == null ? TaskFixOptionsDto.defaults() : options;
         int steps = opt.maxSteps() == null ? maxSteps : opt.maxSteps();
         double cap = opt.agentMaxCostUsd() == null ? maxCostUsd : opt.agentMaxCostUsd();
-        List<GenCheckResultDto> before = checks.run(task, Set.of());
-        TaskFixToolService tools = new TaskFixToolService(task, findings, checks, rewriter, maxRewrites, Math.min(rewriteCostCap, cap));
+        List<GenCheckResultDto> before = TaskFixToolService.scoped(opt.focus(), checks.run(task, Set.of()));
+        TaskFixToolService tools = new TaskFixToolService(task, findings, checks, rewriter, maxRewrites, Math.min(rewriteCostCap, cap), opt.focus());
         AgentDefinitionDto base = definitions.get(AGENT);
         AgentBudgetDto budget = new AgentBudgetDto(steps, steps * 4, (long) (cap / USD_PER_MILLION_TOKENS * 1_000_000), MAX_SECONDS);
         AgentDefinitionDto def = new AgentDefinitionDto(base.name(), base.model(), base.effort(), base.maxOutputTokens(), base.tools(), budget, base.verdictSchema(), base.systemPrompt(), base.toolsets());

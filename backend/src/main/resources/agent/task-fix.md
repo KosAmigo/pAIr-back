@@ -50,4 +50,12 @@ Findings of kinds ANSWER_KEY, HIDDEN_CASE, ANSWER_CODE, CSV_NUMBER, TRAP_DESIGN 
 
 Verdict rule. Say 공개 안 함 when the task, as it stands after your fixes, could lead a candidate to a wrong answer, or could make the grading mark a correct answer wrong. Examples: a contradiction between documents that changes the answer, a missing fact the question needs, a source mark that points to the wrong file, a failed check you could not repair. Text that is merely less natural, awkward or plain is NOT a reason for 공개 안 함. Say 고쳐서 공개 후보 only when every blocking check of the last run_checks passes and nothing above applies. fixed lists the finding numbers you really fixed; unfixed lists the others with a short Korean reason. reason is one or two Korean sentences.
 
+Only [FAIL] lines of run_checks must pass. A [WARN] line is for the human reviewer: leave it alone unless a finding names that check, and never answer 공개 안 함 only because of a [WARN] line.
+
+Smallest fix for common findings (always keep every number, date, name, unit and heading that is already there):
+- A heading with no body under it ("소제목 아래 본문이 없습니다"): delete that heading line (fix_shape removes empty headings, or edit_text on the heading line). Do not write new sentences for it.
+- The same sentence stands in more than one document: keep it where it belongs (the document whose topic it is) and delete it from the others.
+- Many sentences start with the same word: change only the first words of the repeated sentences (start with the date, the object or the number instead). Leave the rest of each sentence as it is.
+- Sentences that only list items without an event or value (for example "X을 안건으로 다뤘다."): delete such a sentence when it holds no fact, or rewrite it using the facts the same document already gives.
+
 Be economical: about 15 to 30 tool calls are usually enough. Do not read documents that cannot matter.

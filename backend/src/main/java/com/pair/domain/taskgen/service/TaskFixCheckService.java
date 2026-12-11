@@ -52,6 +52,7 @@ public class TaskFixCheckService {
         List<GenCheckResultDto> out = new ArrayList<>();
         out.add(dateCheck(task));
         out.addAll(shapeChecks(task));
+        if ("BIZ".equals(task.track())) out.addAll(textChecks(task));
         out.add(sizeCheck(task));
         out.add(formatCheck(task));
         out.add(requirementsCheck(task));
@@ -110,6 +111,20 @@ public class TaskFixCheckService {
         }
         return List.of(result(SHAPE_LAYOUT, fail, List.of(), "긴 문단, 소제목 틀, 머리 정보가 맞습니다."),
                 result(SHAPE_STYLE, List.of(), warn, "문장 시작 반복이 없습니다."));
+    }
+
+    /**
+     * 비개발 글 검사 둘(생성기와 같은 함수): 같은 문장이 자료에 한 번만 나옴, 사건 없이 항목만 나열하지 않음.
+     * 나열 검사는 생성기에서도 고쳐 쓴 뒤에 남으면 경고라서 여기서도 경고로 낮춘다
+     */
+    private static List<GenCheckResultDto> textChecks(TaskFixTaskDto task) {
+        List<TaskFixDocDto> docs = documents(task);
+        List<String> pages = docs.stream().flatMap(d -> d.pages().stream()).map(PdfMarkdownService::plain).toList();
+        String brief = task.docs().stream().filter(TaskFixDocDto::pseudo).flatMap(d -> d.pages().stream()).collect(java.util.stream.Collectors.joining("\n"));
+        GenCheckResultDto circular = TaskWritingService.circularCheck(docs.stream()
+                .map(d -> BizRecordTableService.strippedPages(d.pages()).stream().map(PdfMarkdownService::plain).collect(java.util.stream.Collectors.joining("\n"))).toList());
+        return List.of(TaskWritingService.duplicateCheck(pages, brief, null),
+                circular.ok() ? circular : new GenCheckResultDto(circular.name(), false, circular.detail(), GenCheckResultDto.WARN));
     }
 
     private static GenCheckResultDto sizeCheck(TaskFixTaskDto task) {
