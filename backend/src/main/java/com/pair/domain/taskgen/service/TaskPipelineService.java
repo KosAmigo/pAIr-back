@@ -109,10 +109,10 @@ public interface TaskPipelineService<D> {
         }
 
         /**
-         * 품질 게이트 실패를 단계를 다시 만들지 않고 과제 수정 에이전트가 사본에서 고친다(GenFixService). budgetUsd: 남은 생성 비용.
-         * 이 직군이 안 쓰거나(스위치 꺼짐), 못 고치는 지적이 있거나, 비용이 모자라 안 돌렸으면 null. 돌렸으면 못 고친 경우에도 쓴 비용과 기록을 담아 돌려준다(draft 가 null)
+         * 마지막 실패 직전 마무리 수정(GenFixService): 남은 실패가 모두 고칠 수 있는 코드 검사일 때 과제 수정 에이전트가 draft 의 글을 사본에서 고친다.
+         * 이 직군이 안 쓰거나 안 돌렸으면 null. 돌렸으면 못 고친 경우에도 쓴 비용과 기록을 담아 돌려준다(draft 가 null). 고쳤으면 이 실행의 글 상태도 고친 글로 바꾸고 검사를 새로 만든다
          */
-        default com.pair.domain.taskgen.dto.GenFixOutcomeDto<D> fixWithAgent(List<GenCheckResultDto> failed, double budgetUsd, GenFixService fixer) {
+        default com.pair.domain.taskgen.dto.GenFixOutcomeDto<D> finalFix(D draft, List<GenCheckResultDto> failed, GenFixService fixer) {
             return null;
         }
 

@@ -1,8 +1,9 @@
 package com.pair.domain.taskgen.service;
 
 import com.pair.domain.taskgen.dto.BizDraftDto;
-import com.pair.domain.taskgen.dto.BizQuestionsDto;
 import com.pair.domain.taskgen.dto.BizWritingDto;
+import com.pair.domain.taskgen.dto.DevDraftDto;
+import com.pair.domain.taskgen.dto.FillerDto;
 import com.pair.domain.taskgen.dto.FixKindDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.TaskFixDocDto;
@@ -11,65 +12,61 @@ import com.pair.domain.taskgen.dto.TaskFixOptionsDto;
 import com.pair.domain.taskgen.dto.TaskFixResultDto;
 import com.pair.domain.taskgen.dto.TaskFixRunDto;
 import com.pair.domain.taskgen.dto.TaskFixTaskDto;
-import com.pair.domain.taskgen.service.TaskPipelineService.Stage;
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
- * 생성 중 품질 게이트가 떨어졌을 때, 워크플로가 그 단계 글을 통째로 다시 쓰는 대신 과제 수정 에이전트(TaskFixAgentService)가 사본에서 고치게 하는 자리.
- * 스위치: pair.taskgen.fix-mode.biz = rewrite(기본, 지금 그대로) 또는 agent. 개발 과제는 코드 지적을 에이전트가 못 고쳐 아직 쓰지 않는다.
- * 에이전트가 고칠 수 있는 지적(글 단계 WRITING, QUESTIONS 가 주인인 것)만 있을 때만 부르고, 정답 키, 숨은 사례, 함정, 새 사실, 풀이 지적이 하나라도 있으면
- * 부르지 않는다. 에이전트가 모두 고친 것(공개 후보)이 아니면 고친 글을 버리고 호출한 쪽이 기존 다시 쓰기로 넘어간다
+ * 마지막 실패 직전 마무리 수정: 생성이 끝났는데 코드 검사 실패가 남아 "검사 실패"로 저장될 비개발 과제에서, 남은 fail 이 모두 고칠 수 있는 코드 검사일 때만
+ * 과제 수정 에이전트(TaskFixAgentService)를 한 번 불러 글을 사본에서 고친다. 기존 다시 만들기 흐름은 건드리지 않는다.
+ * 스위치: pair.taskgen.final-fix.biz = off(기본) 또는 on. 고칠 수 있는 검사 목록: pair.taskgen.final-fix.checks(세미콜론으로 구분, 검사 이름에 쉼표가 있어서. 비우면 기본 목록).
+ * 고친 글은 호출한 쪽이 코드 검사를 다시 돌려 모두 통과하고 사실(숫자, 날짜, 이름, 소제목)이 그대로일 때만 쓴다. 아니면 원래 실패본을 저장한다.
+ * AI 검사(품질 게이트, AI 단독 풀이)는 다시 돌리지 않는다: 이 검사들은 모두 설명, 요구사항, 문서, 문항 글을 읽으므로 고친 글에는 효력이 없다(report 와 경고 검사로 알린다)
  */
 @Service
 @Slf4j
 public class GenFixService {
 
-    public static final String MODE_REWRITE = "rewrite";
-    public static final String MODE_AGENT = "agent";
-    /** 남은 비용이 이보다 적으면 에이전트를 부르지 않는다($) */
-    static final double MIN_BUDGET_USD = 0.08;
-    private static final int DETAIL_CHARS = 700;
-
-    /** 에이전트가 고칠 수 없는 검사: 답, 함정, 사실, 풀이 쪽 */
-    private static final Set<String> NEVER = Set.of(BizCheckService.TRAP, BizCheckService.SOLVE, BizCheckService.TRAP_QUESTION, BizCheckService.HIDDEN_FLAW,
-            BizCheckService.JUDGMENT, BizCheckService.CONCLUSION, BizCheckService.TRAP_REPEAT, TaskPipelineService.FACTS_CHECK, TaskPipelineService.BASIS_CHECK,
-            TaskPipelineService.KEY_GATE, TaskPipelineService.BACKING_GATE, TaskPipelineService.ALT_GATE, BizNumbersService.NAME, BizSoloSolveService.NO_DATA_NAME,
-            BizSoloSolveService.TRAP_DODGED_NAME);
-    private static final Set<Stage> TEXT_STAGES = EnumSet.of(Stage.WRITING, Stage.QUESTIONS);
+    public static final String MODE_ON = "on";
+    /** 관련 적은 문서의 검사 이름 꼬리표(BizPipelineService.FILLER_SUFFIX) */
+    private static final String FILLER_SUFFIX = BizPipelineService.FILLER_SUFFIX;
+    /** 기본 목록: 코드만 보는 글 검사(문서 구조, 문장 시작 반복, 같은 문장, 사건 없는 나열, 자료 분량, 숫자 밀도) */
+    static final List<String> DEFAULT_CHECKS = List.of(BizCheckService.SHAPE_LAYOUT, BizCheckService.SHAPE_STYLE, TaskPipelineService.DUPLICATE_CHECK,
+            TaskWritingService.CIRCULAR_CHECK, TaskPipelineService.M6_TOTAL_CHECK, BizDensityService.NAME);
+    private static final Pattern TITLED_NAME = Pattern.compile("[가-힣]{2,4}\\s?(?:대표|이사|부장|차장|과장|팀장|대리|주임|사원|매니저|님)");
 
     private final TaskFixAgentService agent;
-    private final String bizMode;
-    private final double agentMaxCostUsd;
+    private final boolean finalFix;
+    private final Set<String> checks;
 
-    public GenFixService(TaskFixAgentService agent, @Value("${pair.taskgen.fix-mode.biz:rewrite}") String bizMode,
-            @Value("${pair.task-fix.agent.max-cost-usd:0.6}") double agentMaxCostUsd) {
+    public GenFixService(TaskFixAgentService agent, @Value("${pair.taskgen.final-fix.biz:off}") String finalFix,
+            @Value("${pair.taskgen.final-fix.checks:}") String checks) {
         this.agent = agent;
-        this.bizMode = bizMode;
-        this.agentMaxCostUsd = agentMaxCostUsd;
+        this.finalFix = MODE_ON.equalsIgnoreCase(finalFix == null ? "" : finalFix.strip());
+        List<String> given = checks == null ? List.of() : java.util.Arrays.stream(checks.split(";")).map(String::strip).filter(s -> !s.isEmpty()).toList();
+        this.checks = new LinkedHashSet<>(given.isEmpty() ? DEFAULT_CHECKS : given);
     }
 
-    /** 이 직군의 생성 중 수정 방식이 에이전트인가(지금은 비개발만) */
-    public boolean enabled(String track) {
-        return "BIZ".equals(track) && MODE_AGENT.equals(bizMode);
+    /** 비개발 마무리 수정이 켜져 있는가 */
+    public boolean finalFixOn() {
+        return finalFix;
     }
 
-    /** 실패한 검사가 모두 에이전트가 고칠 수 있는 글 지적인가 */
-    static boolean fixable(List<GenCheckResultDto> failed) {
-        return !failed.isEmpty() && failed.stream().allMatch(GenFixService::fixable);
+    /** 남은 fail 이 모두 고칠 수 있는 코드 검사 목록 안에 있는가(비어 있으면 false) */
+    boolean eligible(List<GenCheckResultDto> failed) {
+        return !failed.isEmpty() && failed.stream().allMatch(c -> checks.contains(baseName(c.name())));
     }
 
-    private static boolean fixable(GenCheckResultDto c) {
-        if (NEVER.contains(TaskPipelineService.canonicalName(c.name()))) return false;
-        Set<Stage> owners = BizPipelineService.owners(c);
-        return !owners.isEmpty() && TEXT_STAGES.containsAll(owners);
+    private static String baseName(String name) {
+        return name.endsWith(FILLER_SUFFIX) ? name.substring(0, name.length() - FILLER_SUFFIX.length()) : name;
     }
 
     /** 실패한 검사를 에이전트가 읽는 지적으로 옮긴다: 날짜 검사는 DATE, 나머지는 글 다시 쓰기 */
@@ -78,66 +75,110 @@ public class GenFixService {
         for (GenCheckResultDto c : failed) {
             FixKindDto kind = BizDocDateGuardService.CHECK.equals(c.name()) ? FixKindDto.DATE : FixKindDto.REWRITE;
             String detail = c.detail() == null ? "" : c.detail();
-            out.add(new TaskFixFindingDto(kind, "", c.name() + ": " + (detail.length() > DETAIL_CHARS ? detail.substring(0, DETAIL_CHARS) : detail), Map.of()));
+            out.add(new TaskFixFindingDto(kind, "", c.name() + ": " + (detail.length() > 700 ? detail.substring(0, 700) : detail), Map.of()));
         }
         return out;
     }
 
-    /** 지금 글 단계 결과를 에이전트가 고치는 사본으로 옮긴다: 설명, 요구사항, 문항 문구, 문서 쪽 글 */
-    static TaskFixTaskDto toTask(String code, BizWritingDto w, BizQuestionsDto q) {
+    /** 저장 직전 글을 에이전트가 고치는 사본으로 옮긴다: 설명, 요구사항, 문서 쪽 글(관련 적은 문서 포함) */
+    static TaskFixTaskDto toTask(String code, List<String> description, List<String> requirements, List<BizDraftDto.DocDraft> documents) {
         List<TaskFixDocDto> docs = new ArrayList<>();
-        if (!w.description().isEmpty()) docs.add(new TaskFixDocDto(TaskFixDocDto.DESCRIPTION, "", null, w.description()));
-        if (!w.requirements().isEmpty()) docs.add(new TaskFixDocDto(TaskFixDocDto.REQUIREMENTS, "", null, w.requirements()));
-        if (q != null) for (var x : q.questions()) docs.add(new TaskFixDocDto(TaskFixDocDto.QUESTION_PREFIX + x.id(), "", null, List.of(x.content())));
+        if (description != null && !description.isEmpty()) docs.add(new TaskFixDocDto(TaskFixDocDto.DESCRIPTION, "", null, description));
+        if (requirements != null && !requirements.isEmpty()) docs.add(new TaskFixDocDto(TaskFixDocDto.REQUIREMENTS, "", null, requirements));
         List<String> paths = new ArrayList<>();
-        for (var d : w.documents()) {
+        for (var d : documents == null ? List.<BizDraftDto.DocDraft>of() : documents) {
             docs.add(new TaskFixDocDto(d.path(), "", DocKindService.guess(d.path().substring(d.path().lastIndexOf('/') + 1)), d.pages()));
             paths.add(d.path());
         }
         return new TaskFixTaskDto(code, "BIZ", docs, Map.of(), paths, List.of());
     }
 
-    /** 고친 사본의 글을 글 단계 결과에 되돌려 쓴다(후속 질문은 에이전트가 보지 않는다) */
+    private static Map<String, List<String>> pagesByPath(TaskFixTaskDto task) {
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        for (var d : task.docs()) out.put(d.path(), d.pages());
+        return out;
+    }
+
+    /** 고친 사본의 글을 글 단계 결과에 되돌려 쓴다(후속 질문은 그대로) */
     static BizWritingDto applyWriting(BizWritingDto w, TaskFixTaskDto fixed) {
-        Map<String, List<String>> pages = new LinkedHashMap<>();
-        for (var d : fixed.docs()) pages.put(d.path(), d.pages());
+        Map<String, List<String>> pages = pagesByPath(fixed);
         List<BizDraftDto.DocDraft> docs = w.documents().stream().map(d -> new BizDraftDto.DocDraft(d.path(), pages.getOrDefault(d.path(), d.pages()))).toList();
         return new BizWritingDto(pages.getOrDefault(TaskFixDocDto.DESCRIPTION, w.description()), pages.getOrDefault(TaskFixDocDto.REQUIREMENTS, w.requirements()), docs, w.taskFollowUp());
     }
 
-    /** 고친 사본의 문항 문구를 문항 글 결과에 되돌려 쓴다(보기는 그대로) */
-    static BizQuestionsDto applyQuestions(BizQuestionsDto q, TaskFixTaskDto fixed) {
-        if (q == null) return null;
-        Map<String, List<String>> pages = new LinkedHashMap<>();
-        for (var d : fixed.docs()) pages.put(d.path(), d.pages());
-        return new BizQuestionsDto(q.questions().stream().map(x -> {
-            List<String> p = pages.get(TaskFixDocDto.QUESTION_PREFIX + x.id());
-            return p == null || p.isEmpty() ? x : new BizQuestionsDto.Question(x.id(), p.getFirst(), x.choices());
-        }).toList());
+    /** 고친 사본의 글을 관련 적은 자료 결과에 되돌려 쓴다: 바뀐 .pdf 만 다시 쓰고(머리 정보 줄은 코드가 다시 붙이므로 뗀다) 나머지는 그대로 */
+    static FillerDto applyFiller(FillerDto f, TaskFixTaskDto fixed) {
+        Map<String, List<String>> pages = pagesByPath(fixed);
+        List<DevDraftDto.FileDraft> files = new ArrayList<>();
+        for (var x : f.files()) {
+            List<String> p = x.path().endsWith(".pdf") ? pages.get(x.path()) : null;
+            if (p == null || p.isEmpty()) {
+                files.add(x);
+                continue;
+            }
+            files.add(new DevDraftDto.FileDraft(x.path(), String.join("\n\n", TaskFixGuardService.split(p).body())));
+        }
+        return new FillerDto(files);
     }
 
-    /** 에이전트 한 번의 결과: fixed 는 모두 고쳤을 때만 있다(없으면 다시 쓰기로 넘긴다) */
+    private static String joined(TaskFixTaskDto t) {
+        StringBuilder sb = new StringBuilder();
+        for (var d : t.docs()) for (String p : d.pages()) sb.append(p).append('\n');
+        return sb.toString();
+    }
+
+    private static Set<String> names(String text) {
+        Set<String> out = new LinkedHashSet<>();
+        Matcher m = TITLED_NAME.matcher(text);
+        while (m.find()) out.add(m.group().replaceAll("\\s", ""));
+        return out;
+    }
+
+    private static Set<String> headingsOf(TaskFixTaskDto t) {
+        Set<String> out = new LinkedHashSet<>();
+        t.docs().forEach(d -> d.pages().forEach(p -> out.addAll(PdfMarkdownService.headings(p))));
+        return out;
+    }
+
+    /** 고치기 전후의 사실 훼손(숫자, 날짜, 직함 붙은 이름, 소제목). 비어 있으면 훼손 없음. 글 전체를 합쳐서 비교한다 */
+    static List<String> damage(TaskFixTaskDto before, TaskFixTaskDto after) {
+        String b = joined(before), a = joined(after);
+        List<String> out = new ArrayList<>();
+        if (!BizNumbersService.numbers(b).equals(BizNumbersService.numbers(a))) out.add("숫자가 바뀜");
+        if (!BizNumbersService.dates(b).equals(BizNumbersService.dates(a))) out.add("날짜가 바뀜");
+        if (!names(b).equals(names(a))) out.add("이름이 바뀜");
+        if (!headingsOf(before).equals(headingsOf(after))) out.add("소제목이 바뀜");
+        return out;
+    }
+
+    /** 바뀐 글 분량: 글이 바뀐 문서마다 글자 수 차이의 절댓값 합 */
+    static int changedChars(TaskFixTaskDto before, TaskFixTaskDto after) {
+        Map<String, List<String>> was = pagesByPath(before);
+        int sum = 0;
+        for (var d : after.docs()) {
+            List<String> p = was.get(d.path());
+            if (p != null && !p.equals(d.pages())) sum += Math.abs(String.join("", d.pages()).length() - String.join("", p).length());
+        }
+        return sum;
+    }
+
+    /** 에이전트 한 번의 결과: fixed 는 에이전트가 모두 고쳤다고 했을 때만 있다 */
     public record Attempt(TaskFixTaskDto fixed, double costUsd, Map<String, Object> record) {}
 
-    /**
-     * 고칠 수 있는 지적만 있으면 에이전트를 돌린다. 안 돌렸으면 null(못 고치는 지적이 있거나, 남은 비용이 모자람).
-     * budgetUsd: 이 과제의 남은 생성 비용. 에이전트의 총 비용 상한은 이 값과 설정 중 작은 쪽이다
-     */
-    public Attempt attempt(TaskFixTaskDto task, List<GenCheckResultDto> failed, double budgetUsd) {
-        if (!fixable(failed) || budgetUsd < MIN_BUDGET_USD) return null;
+    /** 에이전트를 한 번 돌린다(예산은 pair.task-fix.agent.*). 실패해도 예외 없이 고친 글 없는 결과를 돌려준다 */
+    public Attempt attempt(TaskFixTaskDto task, List<GenCheckResultDto> failed) {
         Map<String, Object> record = new LinkedHashMap<>();
         record.put("findings", failed.stream().map(GenCheckResultDto::name).toList());
         try {
-            TaskFixRunDto run = agent.runWithCopy(task, findings(failed), new TaskFixOptionsDto(null, null, null, null, Math.min(budgetUsd, agentMaxCostUsd)));
+            TaskFixRunDto run = agent.runWithCopy(task, findings(failed), TaskFixOptionsDto.defaults());
             TaskFixResultDto r = run.result();
-            boolean fixed = r.publishable();
-            record.put("outcome", fixed ? "fixed" : "handedOver");
+            record.put("outcome", r.publishable() ? "fixed" : "handedOver");
             record.put("verdict", r.verdict());
             record.put("reasons", r.reasons());
             record.put("costUsd", GenReportService.round4(r.costUsd()));
-            return new Attempt(fixed ? run.task() : null, r.costUsd(), record);
+            return new Attempt(r.publishable() ? run.task() : null, r.costUsd(), record);
         } catch (RuntimeException e) {
-            log.warn("생성 중 에이전트 수정 실패(다시 쓰기로 넘긴다): {}", e.toString());
+            log.warn("마무리 수정 에이전트 실패(원래 실패본을 저장한다): {}", e.toString());
             record.put("outcome", "handedOver");
             record.put("reasons", List.of("에이전트 실행 실패: " + e.getMessage()));
             record.put("costUsd", 0.0);
