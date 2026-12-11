@@ -78,11 +78,11 @@ class CreditIntegrationTest extends BearerIntegrationTest {
     void signupStartAndSuccessfulChatHaveLedgerEntries() throws Exception {
         var user = signup();
         long userId = user.user().id();
-        assertThat(credits.balance(userId)).isEqualTo(200);
+        assertThat(credits.balance(userId)).isEqualTo(300);
         mvc.perform(get("/api/credits").header("Authorization", "Bearer " + user.token()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(200)).andExpect(jsonPath("$.unlimited").value(false));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(300)).andExpect(jsonPath("$.unlimited").value(false));
         String id = attempts.startSelf(TestTasks.SELF_DEV, userId).id();
-        assertThat(credits.balance(userId)).isEqualTo(190);
+        assertThat(credits.balance(userId)).isEqualTo(200);
         CreditLedger start = ledger.findFirstByUserIdOrderByIdDesc(userId).orElseThrow();
         assertThat(start.getReason()).isEqualTo("ATTEMPT_START");
         assertThat(start.getAttemptId()).isEqualTo(Long.valueOf(id));
@@ -91,10 +91,10 @@ class CreditIntegrationTest extends BearerIntegrationTest {
                         .header("Authorization", "Bearer " + user.token())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"message\":\"hello\"}"))
                 .andExpect(status().isOk());
-        assertThat(credits.balance(userId)).isEqualTo(180);
+        assertThat(credits.balance(userId)).isEqualTo(195);
         CreditLedger chat = ledger.findFirstByUserIdOrderByIdDesc(userId).orElseThrow();
         assertThat(chat.getReason()).isEqualTo("CHAT_TURN");
-        assertThat(chat.getAmount()).isEqualTo(-10);
+        assertThat(chat.getAmount()).isEqualTo(-5);
         assertThat(chat.getTurnId()).isNotNull();
         assertThat(store.turns(id)).hasSize(2);
         assertThat(checkpoints.list(id)).extracting(CheckpointService.View::turnNo).containsExactly(1);
@@ -142,7 +142,7 @@ class CreditIntegrationTest extends BearerIntegrationTest {
         verify(assistant, never()).send(any());
         when(assistant.send(any())).thenThrow(new AiUnavailableException("failure"));
         assertThatThrownBy(() -> attempts.chat(id, "hello")).isInstanceOf(AiUnavailableException.class);
-        assertThat(credits.balance(user.user().id())).isEqualTo(190);
+        assertThat(credits.balance(user.user().id())).isEqualTo(200);
         assertThat(store.turns(id)).isEmpty();
         assertThat(checkpoints.list(id)).isEmpty();
     }
@@ -153,7 +153,7 @@ class CreditIntegrationTest extends BearerIntegrationTest {
         String id = attempts.startSelf(TestTasks.SELF_DEV, user.user().id()).id();
         when(assistant.send(any())).thenReturn(new AssistantClient.Reply("", "test", 10, 20, 0, "length", 1));
         assertThatThrownBy(() -> attempts.chat(id, "hello")).isInstanceOf(AiUnavailableException.class);
-        assertThat(credits.balance(user.user().id())).isEqualTo(190);
+        assertThat(credits.balance(user.user().id())).isEqualTo(200);
         assertThat(store.turns(id)).isEmpty();
         assertThat(store.events(id)).anyMatch(e -> e.path("type").asText().equals("chatEmpty"));
     }
@@ -170,7 +170,7 @@ class CreditIntegrationTest extends BearerIntegrationTest {
         var chunks = new ArrayList<String>();
         attempts.chat(id, "hello", chunks::add);
         assertThat(chunks).containsExactly("answer");
-        assertThat(credits.balance(user.user().id())).isEqualTo(180);
+        assertThat(credits.balance(user.user().id())).isEqualTo(195);
         assertThat(store.turns(id)).hasSize(2);
     }
 
@@ -190,7 +190,7 @@ class CreditIntegrationTest extends BearerIntegrationTest {
         String body = mvc.perform(asyncDispatch(result)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(body).contains("event:delta", "event:done");
-        assertThat(credits.balance(user.user().id())).isEqualTo(180);
+        assertThat(credits.balance(user.user().id())).isEqualTo(195);
     }
 
     @Test
@@ -240,7 +240,7 @@ class CreditIntegrationTest extends BearerIntegrationTest {
         var user = signup();
         long userId = user.user().id();
         String id = null;
-        for (int i = 0; i < 20; i++) id = attempts.startSelf(TestTasks.SELF_DEV, userId).id();
+        for (int i = 0; i < 3; i++) id = attempts.startSelf(TestTasks.SELF_DEV, userId).id();
         String attemptId = id;
         assertThat(credits.balance(userId)).isZero();
         assertThatThrownBy(() -> attempts.chat(attemptId, "hello")).isInstanceOf(InsufficientCreditException.class);
@@ -257,7 +257,7 @@ class CreditIntegrationTest extends BearerIntegrationTest {
     void simultaneousStartsCannotOverspend() throws Exception {
         var user = signup();
         long userId = user.user().id();
-        for (int i = 0; i < 19; i++) attempts.startSelf(TestTasks.SELF_DEV, userId);
+        for (int i = 0; i < 2; i++) attempts.startSelf(TestTasks.SELF_DEV, userId);
         var ready = new CountDownLatch(2);
         var go = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
@@ -282,9 +282,10 @@ class CreditIntegrationTest extends BearerIntegrationTest {
     void simultaneousChatsCannotOverspend() throws Exception {
         var user = signup();
         long userId = user.user().id();
-        // 같은 응시의 채팅은 한 줄로 처리되므로 응시 두 개로 겹친다. 19번 시작하면 잔액은 채팅 1번 값(10)만 남는다
+        // 같은 응시의 채팅은 한 줄로 처리되므로 응시 두 개로 겹친다. 2번 시작한 뒤 잔액을 채팅 1번 값(5)만 남긴다
         var ids = new ArrayList<String>();
-        for (int i = 0; i < 19; i++) ids.add(attempts.startSelf(TestTasks.SELF_DEV, userId).id());
+        for (int i = 0; i < 2; i++) ids.add(attempts.startSelf(TestTasks.SELF_DEV, userId).id());
+        ledger.save(new CreditLedger(userId, -95, 5, "ADJUST", null, null));
         List<String> chatting = ids.subList(0, 2);
         // 두 요청이 모두 AI 호출까지 와야 답을 준다 = 둘 다 사전 잔액 확인을 통과한 상태에서 차감이 겹친다
         var bothInAiCall = new CyclicBarrier(2);
@@ -337,7 +338,7 @@ class CreditIntegrationTest extends BearerIntegrationTest {
             releaseAi.countDown();
             assertThat(chat.get(30, TimeUnit.SECONDS)).hasSize(2);
         }
-        // 응시 시작 2번(20) + 채팅 1번(10)
-        assertThat(credits.balance(userId)).isEqualTo(200 - 10 - 10 - 10);
+        // 응시 시작 2번(200) + 채팅 1번(5)
+        assertThat(credits.balance(userId)).isEqualTo(300 - 100 - 100 - 5);
     }
 }

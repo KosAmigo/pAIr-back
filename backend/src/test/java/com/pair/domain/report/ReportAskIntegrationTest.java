@@ -144,17 +144,17 @@ class ReportAskIntegrationTest extends BearerIntegrationTest {
     @Test
     void 질문_크레딧은_차감하고_환불하며_관리자는_면제() {
         long userId = signup("USER", null).user().id();
-        assertThat(credits.balance(userId)).isEqualTo(200);
+        assertThat(credits.balance(userId)).isEqualTo(300);
 
         Boolean charged = transactions.execute(s -> credits.chargeReportAsk(userId));
         assertThat(charged).isTrue();
-        assertThat(credits.balance(userId)).isEqualTo(180);
+        assertThat(credits.balance(userId)).isEqualTo(280);
         CreditLedger charge = ledger.findFirstByUserIdOrderByIdDesc(userId).orElseThrow();
         assertThat(charge.getReason()).isEqualTo("REPORT_ASK");
         assertThat(charge.getAmount()).isEqualTo(-20);
 
         Integer after = transactions.execute(s -> credits.refundReportAsk(userId));
-        assertThat(after).isEqualTo(200);
+        assertThat(after).isEqualTo(300);
         CreditLedger refund = ledger.findFirstByUserIdOrderByIdDesc(userId).orElseThrow();
         assertThat(refund.getReason()).isEqualTo("REPORT_ASK_REFUND");
         assertThat(refund.getAmount()).isEqualTo(20);
@@ -168,7 +168,7 @@ class ReportAskIntegrationTest extends BearerIntegrationTest {
     @Test
     void 잔액이_모자라면_차감하지_않고_예외() {
         long userId = signup("USER", null).user().id();
-        for (int i = 0; i < 10; i++) transactions.executeWithoutResult(s -> credits.chargeReportAsk(userId));
+        for (int i = 0; i < 15; i++) transactions.executeWithoutResult(s -> credits.chargeReportAsk(userId));
         assertThat(credits.balance(userId)).isZero();
 
         assertThatThrownBy(() -> transactions.executeWithoutResult(s -> credits.chargeReportAsk(userId))).isInstanceOf(InsufficientCreditException.class);

@@ -67,6 +67,7 @@ class ChatAttachmentTest extends BearerIntegrationTest {
     @Autowired TaskQuestionRepository taskQuestions;
     @Autowired DocumentPageRepository pages;
     @Autowired MockMvc mvc;
+    @Autowired org.springframework.transaction.support.TransactionTemplate transactions;
 
     Long userId;
     String token;
@@ -119,8 +120,8 @@ class ChatAttachmentTest extends BearerIntegrationTest {
         int before = credits.balance(userId);
         attempts.chat(bizId, "자료를 보고 설명해 주세요", List.of(pdf(PDF, "1,2"), file(store.readFiles(bizId).keySet().iterator().next())), null);
 
-        // 파일 2개: 10 + 5 × 2
-        assertThat(before - credits.balance(userId)).isEqualTo(20);
+        // 파일 2개: 5 + 5 × 2
+        assertThat(before - credits.balance(userId)).isEqualTo(15);
         var request = lastRequest();
         String sent = request.messages().getFirst().content();
         assertThat(sent).contains("<attachment name=\"" + PDF + "\" pages=\"1-2\">").contains("--- 1쪽 ---\n요금 1쪽").contains("--- 2쪽 ---\n요금 2쪽")
@@ -145,16 +146,16 @@ class ChatAttachmentTest extends BearerIntegrationTest {
         attempts.chat(devId, "첫 질문", List.of(file(devFile)), null);
         int afterFirst = credits.balance(userId);
 
-        // 첨부 없는 두 번째 질문에도 앞에 붙인 파일이 계속 들어간다. 크레딧은 기본 10만
+        // 첨부 없는 두 번째 질문에도 앞에 붙인 파일이 계속 들어간다. 크레딧은 기본 5만
         attempts.chat(devId, "두 번째", List.of(), null);
-        assertThat(afterFirst - credits.balance(userId)).isEqualTo(10);
+        assertThat(afterFirst - credits.balance(userId)).isEqualTo(5);
         assertThat(lastRequest().messages().getFirst().content()).contains("<attachment name=\"" + devFile + "\">").contains(content1);
 
         // 파일을 고친 뒤 다시 붙이면 새 내용이 최신 하나, 앞 턴은 표지만
         store.writeWorkspaceFile(devId, devFile, content1 + "\n// 고침 표시");
         int beforeThird = credits.balance(userId);
         attempts.chat(devId, "세 번째", List.of(file(devFile)), null);
-        assertThat(beforeThird - credits.balance(userId)).isEqualTo(15);
+        assertThat(beforeThird - credits.balance(userId)).isEqualTo(10);
         var msgs = lastRequest().messages();
         assertThat(msgs.getFirst().content()).contains("[첨부: " + devFile + " - 이후 질문에 더 최신 내용을 붙여서 생략함]").doesNotContain("<attachment name");
         assertThat(msgs.getLast().content()).contains("// 고침 표시").endsWith("세 번째");
@@ -209,10 +210,10 @@ class ChatAttachmentTest extends BearerIntegrationTest {
 
     @Test
     void 크레딧이_모자라면_AI를_부르기_전에_거절한다() {
-        // 기본 10 + 5 × 100 = 510 은 잔액(≤ 200)을 넘는다
+        // 기본 5 + 5 × 100 = 505 는 잔액(≤ 300)을 넘는다
         assertThatThrownBy(() -> credits.checkChat(userId, 100)).isInstanceOf(InsufficientCreditException.class);
-        assertThat(credits.chatTotal(0)).isEqualTo(10);
-        assertThat(credits.chatTotal(5)).isEqualTo(35);
+        assertThat(credits.chatTotal(0)).isEqualTo(5);
+        assertThat(credits.chatTotal(5)).isEqualTo(30);
     }
 
     @Test
@@ -220,12 +221,14 @@ class ChatAttachmentTest extends BearerIntegrationTest {
         attempts.chat(devId, "첫 질문", List.of(file(devFile)), null);
         attempts.chat(devId, "두 번째", List.of(), null);
         Long cp2 = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(devId)).get(1).getId();
+        // 응시 둘과 질문으로 잔액이 롤백 비용(100)보다 줄었으니 채워 둔다
+        transactions.executeWithoutResult(s -> credits.grantTierReward(userId, 100, 1));
         int before = credits.balance(userId);
 
         String forkId = rollbacks.rollback(userId, cp2).attemptId();
 
         // 질문 2 시점으로 갈라지면 앞 턴(질문 1·답 1)만 복사되고 그 첨부도 따라온다
-        assertThat(before - credits.balance(userId)).isEqualTo(10);
+        assertThat(before - credits.balance(userId)).isEqualTo(100);
         assertThat(store.turns(forkId)).extracting(ChatTurnStateDto::turn).containsExactly(1, 2);
         var views = attachmentService.views(Long.parseLong(forkId));
         assertThat(views.get(1)).extracting(ChatAttachmentService.View::path).containsExactly(devFile);
