@@ -90,6 +90,7 @@ class SplitAgentEvalLiveTest {
     static final String ONLY = System.getenv("PAIR_SPLIT_EVAL_ONLY");
 
     @Autowired com.pair.infra.ai.ModelClient modelClient;
+    @Autowired com.pair.domain.agent.repository.AgentRunRepository agentRuns;
 
     record OneShotVerdict(boolean shown, String reason) {}
 
@@ -175,7 +176,11 @@ class SplitAgentEvalLiveTest {
             TaskDefDto task = tasks.get(samples.load(it.c().attemptId()).taskId());
             SplitCaseDto split = SplitReviewService.toCase(it.c().attemptId(), new SplitReviewService.Candidate(check, base, scoring.judgePrefix(task, List.of(check), null)));
             SplitResultDto r = ONE_SHOT ? oneShot(split, material, check, model) : agent.investigate(split, material);
-            double cost = cost(model, r.inputTokens(), r.outputTokens());
+            // 에이전트 실행 기록(agent_runs)에서 캐시 읽기, 쓰기 토큰을 읽어 비용에 반영한다(한 번 호출 방식은 기록이 없어 0)
+            var run = r.runId() == null ? null : agentRuns.findById(r.runId()).orElse(null);
+            long cacheRead = run == null ? 0 : run.getCachedInputTokens();
+            long cacheWrite = run == null ? 0 : run.getCacheWriteInputTokens();
+            double cost = cost(model, r.inputTokens(), r.outputTokens(), cacheRead, cacheWrite);
             spent += cost;
             Map<String, Object> rec = new LinkedHashMap<>();
             rec.put("key", agentKey(it.c()));
@@ -187,6 +192,9 @@ class SplitAgentEvalLiveTest {
             rec.put("undecided", r.undecided());
             rec.put("inputTokens", r.inputTokens());
             rec.put("outputTokens", r.outputTokens());
+            rec.put("cacheReadTokens", cacheRead);
+            rec.put("cacheWriteTokens", cacheWrite);
+            rec.put("runId", r.runId());
             rec.put("steps", r.steps());
             rec.put("toolCalls", r.toolCalls());
             rec.put("millis", r.millis());
@@ -305,9 +313,19 @@ class SplitAgentEvalLiveTest {
     /** PAIR_SPLIT_EVAL_PERRUN=1: 회차마다 에이전트를 따로 돌린다(서비스처럼 채점마다 새 호출, 에이전트 흔들림까지 잼) */
     static final boolean PER_RUN = "1".equals(System.getenv("PAIR_SPLIT_EVAL_PERRUN"));
 
-    private double cost(String model, long in, long out) {
+    /** 캐시 읽기는 입력 단가의 0.1배, 캐시 쓰기는 1.25배(Anthropic 5분 캐시) */
+    static final double CACHE_READ_RATE = 0.1;
+    static final double CACHE_WRITE_RATE = 1.25;
+
+    /** 12-11 실측: 에이전트 실행 기록의 inputTokens 는 캐시 읽기, 쓰기를 포함한 총 입력이다(일반 입력 = in - 읽기 - 쓰기) */
+    static double cost(double inPrice, double outPrice, long in, long out, long cacheRead, long cacheWrite) {
+        long plain = Math.max(0, in - cacheRead - cacheWrite);
+        return (plain * inPrice + out * outPrice + cacheRead * inPrice * CACHE_READ_RATE + cacheWrite * inPrice * CACHE_WRITE_RATE) / 1_000_000.0;
+    }
+
+    private double cost(String model, long in, long out, long cacheRead, long cacheWrite) {
         PairProperties.Price p = props.pricing() == null ? null : props.pricing().get(model);
-        return p == null ? 0 : (in * p.input() + out * p.output()) / 1_000_000.0;
+        return p == null ? 0 : cost(p.input(), p.output(), in, out, cacheRead, cacheWrite);
     }
 
     /** 표본 절반에서의 중단 규칙(설계 문서 8장). 멈춰야 하면 이유, 아니면 null */
