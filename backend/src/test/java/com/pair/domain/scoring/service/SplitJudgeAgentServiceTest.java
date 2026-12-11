@@ -177,11 +177,11 @@ class SplitJudgeAgentServiceTest {
         assertThat(new SplitAgentProperties("bogus", null, null, null, null, null, null, null, null, null).modeOrOff(true)).isEqualTo("off");
         assertThat(new SplitAgentProperties(null, null, null, null, null, null, null, null, null, null).enabled(false)).isFalse();
         // 직군별 값이 있으면 그것, 없으면 mode
-        var perTrack = new SplitAgentProperties("shadow", "agent", "", null, null, null, null, null, null, null, null, null);
+        var perTrack = new SplitAgentProperties("shadow", "agent", "", null, null, null, null, null, null, null, null, null, null, null);
         assertThat(perTrack.modeOrOff(true)).isEqualTo("agent");
         assertThat(perTrack.modeOrOff(false)).isEqualTo("shadow");
-        assertThat(new SplitAgentProperties("off", null, "agent", null, null, null, null, null, null, null, null, null).enabled(true)).isFalse();
-        assertThat(new SplitAgentProperties("off", null, "agent", null, null, null, null, null, null, null, null, null).enabled(false)).isTrue();
+        assertThat(new SplitAgentProperties("off", null, "agent", null, null, null, null, null, null, null, null, null, null, null).enabled(true)).isFalse();
+        assertThat(new SplitAgentProperties("off", null, "agent", null, null, null, null, null, null, null, null, null, null, null).enabled(false)).isTrue();
     }
 
     @Test
@@ -234,6 +234,21 @@ class SplitJudgeAgentServiceTest {
         SplitReviewService off = new SplitReviewService(service("off", null, null), new SplitAgentProperties("off", null, null, null, null, null, null, null, null, null));
         assertThat(off.review("a1", List.of(new SplitReviewService.Candidate(k1, base, "# 과제")), material())).isEmpty();
         assertThat(script).isEmpty();
+    }
+
+    @Test
+    @DisplayName("항상 에이전트 목록의 심판 체크는 표가 일치해도 넘기고, 목록 밖이거나 건너뜀이면 안 넘긴다. 기본은 갈린 체크만")
+    void alwaysChecks() {
+        var dev = new SplitAgentProperties("agent", null, null, "claude-sonnet-5-5", "medium", null, null, null, null, null, null, null, "A1", "F3, J1");
+        SplitReviewService review = new SplitReviewService(service("agent", null, null), dev);
+        CheckOutcome agreed = new CheckOutcome("J1", "라벨", "JUDGE", 6, 0, "AWARDED", List.of(), "일치", List.of());
+        assertThat(review.isCandidate(agreed, false)).isTrue();
+        assertThat(review.isCandidate(agreed, true)).isFalse();
+        assertThat(review.isCandidate(new CheckOutcome("J1", "라벨", "JUDGE", 6, 6, "SKIPPED", List.of(), "", List.of()), false)).isFalse();
+        assertThat(review.isCandidate(new CheckOutcome("J1", "라벨", "AUTO", 6, 0, "PASSED", List.of(), "", List.of()), false)).isFalse();
+        assertThat(review.isCandidate(new CheckOutcome("K1", "라벨", "JUDGE", 6, 0, "AWARDED", List.of(), "", List.of()), false)).isFalse();
+        assertThat(review.isCandidate(split(check("K1", 6)), false)).isTrue();
+        assertThat(new SplitAgentProperties("agent", null, null, null, null, null, null, null, null, null).alwaysChecks(false)).isEmpty();
     }
 
     @Test

@@ -820,7 +820,7 @@ public class ScoringService {
         if (!splitReviews.enabled(task.isDev())) return;
         // 배치 채점의 중간 단계처럼 일부 판정만 모인 결과는 조사하지 않는다(표가 모두 모인 SPLIT 만)
         List<SplitReviewService.Candidate> candidates = judgeChecks.stream()
-                .filter(c -> SplitReviewService.isSplit(results.get(c.code())) && results.get(c.code()).judges().size() == expectedVotes.applyAsInt(c))
+                .filter(c -> splitReviews.isCandidate(results.get(c.code()), task.isDev()) && results.get(c.code()).judges().size() == expectedVotes.applyAsInt(c))
                 .map(c -> new SplitReviewService.Candidate(c, results.get(c.code()), judgePrefix(task, List.of(c), null))).toList();
         if (candidates.isEmpty()) return;
         Map<String, String> materials = new java.util.TreeMap<>();
