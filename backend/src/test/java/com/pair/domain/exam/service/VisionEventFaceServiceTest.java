@@ -45,7 +45,8 @@ class VisionEventFaceServiceTest {
     @BeforeEach
     void setUp() {
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-        service = new VisionEventService(participants, events, progress, vision, json, clock, mock(PlatformTransactionManager.class));
+        service = new VisionEventService(participants, events, progress, vision, json, clock, mock(PlatformTransactionManager.class),
+                mock(VisionRelayService.class));
         when(participants.findByVisionKey(KEY)).thenReturn(Optional.of(participant));
         when(participant.getId()).thenReturn(7L);
         when(participant.getSession()).thenReturn(session);

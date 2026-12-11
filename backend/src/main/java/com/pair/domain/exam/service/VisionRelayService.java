@@ -391,6 +391,15 @@ public class VisionRelayService extends AbstractWebSocketHandler implements Infe
         return java.util.Optional.ofNullable(room.lastCheckPhone);
     }
 
+    /** 서버가 저장한 카메라 사건의 단계를 응시자 PC 감독 패널로 알린다 (사진·detail 없이 유형·시각·길이만). 연결이 없으면 버린다 */
+    public void notifyIncident(VisionEventService.IncidentNotice n) {
+        Room room = byParticipant.get(n.participantId());
+        if (room == null) return;
+        sendToWebcam(room, json.createObjectNode().put("type", "incident").put("id", n.clientId()).put("phase", n.phase())
+                .put("eventType", n.type().name()).put("source", n.source().name())
+                .put("startedAtMs", n.startedAtMs()).put("durationMs", n.durationMs()));
+    }
+
     @Override
     public void onState(String sessionKey) {
         health.recordState(sessionKey, clock.millis());
