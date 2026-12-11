@@ -34,13 +34,16 @@ final class PlantedContradictionSupport {
 
     record Planted(GateEvalSupport.Loaded loaded, Spot spot) {}
 
+    /** PAIR_EVAL_MIX=1 이면 심는 모양을 섞는다(+3 만 쓰면 모양에 맞춘 판단이 점수를 부풀린다) */
+    private static final boolean MIX = "1".equals(System.getenv("PAIR_EVAL_MIX"));
+
     /** variant 번째로 쓸 만한 값(0부터)을 바꾼다. 쓸 만한 값이 그만큼 없으면 비어 있다 */
     static Optional<Planted> plant(GateEvalSupport.Loaded base, int variant) {
         ReviewMaterialDto material = material(base);
         List<Candidate> candidates = candidates(material);
         int n = 0;
         for (Candidate c : candidates) {
-            String changed = change(c.token());
+            String changed = change(c.token(), MIX ? Math.floorMod(c.token().hashCode() + c.path().hashCode(), 3) : 0);
             if (changed == null || mentions(material, changed)) continue;
             GateEvalSupport.Loaded planted = replace(base, c.path(), c.token(), changed);
             // 실제로 바뀌지 않은 후보는 세지 않고 다음 후보로 넘어간다
@@ -142,6 +145,47 @@ final class PlantedContradictionSupport {
 
     /** 날짜는 날을 3일 옮기고(25일을 넘으면 앞으로), 숫자는 끝자리를 3 올린다(쉼표는 그대로) */
     static String change(String token) {
+        return change(token, 0);
+    }
+
+    /**
+     * 섞어 심기(mode 0 은 위의 +3 방식, 1·2 는 다른 모양): 날짜 mode 1 은 달을 하나 옮기고 mode 2 는 날을 8~13일 옮긴다.
+     * 숫자 mode 1 은 10~30% 바꾸고, mode 2 는 이웃한 두 자리를 맞바꾼다(바꿀 수 없으면 +3 방식)
+     */
+    static String change(String token, int mode) {
+        if (mode == 0) return shiftThree(token);
+        boolean date = DATE.matcher(token).matches();
+        if (date) {
+            int month = Integer.parseInt(token.substring(5, 7)), day = Integer.parseInt(token.substring(8));
+            if (mode == 1) return token.substring(0, 5) + "%02d".formatted(month == 12 ? 11 : month + 1) + "-" + "%02d".formatted(Math.min(day, 28));
+            int shift = 8 + Math.floorMod(token.hashCode(), 6);
+            return token.substring(0, 8) + "%02d".formatted(day > 15 ? day - shift : Math.min(28, day + shift));
+        }
+        String digits = token.replace(",", "");
+        if (!digits.matches("\\d{2,}")) return shiftThree(token);
+        String out;
+        if (mode == 1) {
+            long v = Long.parseLong(digits);
+            long delta = Math.max(1, v * (10 + Math.floorMod(token.hashCode(), 21)) / 100);
+            out = String.valueOf(v + (Math.floorMod(token.hashCode(), 2) == 0 ? delta : -delta));
+        } else {
+            char[] c = digits.toCharArray();
+            int at = -1;
+            for (int i = c.length - 1; i > 0; i--) if (c[i] != c[i - 1]) {
+                at = i;
+                break;
+            }
+            if (at < 0) return shiftThree(token);
+            char t = c[at];
+            c[at] = c[at - 1];
+            c[at - 1] = t;
+            out = new String(c);
+        }
+        if (token.contains(",")) out = java.text.NumberFormat.getIntegerInstance(java.util.Locale.US).format(Long.parseLong(out));
+        return out;
+    }
+
+    private static String shiftThree(String token) {
         if (DATE.matcher(token).matches()) {
             int day = Integer.parseInt(token.substring(8));
             return token.substring(0, 8) + "%02d".formatted(day > 25 ? day - 3 : day + 3);

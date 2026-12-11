@@ -21,6 +21,8 @@ import com.pair.domain.agent.dto.ReviewMaterialDto;
 final class ConsistencyCandidateService {
 
     static final int MAX_PAIRS = 30;
+    /** 비개발은 후보 순위가 덜 날카로워(날짜가 많다) 더 많이 보여준다 */
+    static final int WIDE_PAIRS = 50;
     private static final int LINE_CLIP = 140;
     private static final int HOT_GRAM = 300;
     private static final int NEAR_BUCKET = 400;
@@ -39,16 +41,57 @@ final class ConsistencyCandidateService {
 
     /** 에이전트 첫 입력에 붙일 글. 후보가 없으면 없다고 적는다 */
     static String section(ReviewMaterialDto m) {
-        List<Pair> pairs = pairs(m);
+        return section(m, false);
+    }
+
+    /**
+     * wide(비개발)이면 앞뒤 글을 양쪽 약 200자(문장 경계까지)로 넓히고, 같은 대상을 가리킬 가능성이 높은 쌍(앞뒤 글에 드문 같은 말이 둘 이상)을
+     * 표시해 앞세운다. PDF 는 쪽 단위 한 줄이라 짧은 앞뒤 글로는 같은 대상인지 알 수 없기 때문이다
+     */
+    static String section(ReviewMaterialDto m, boolean wide) {
+        List<Pair> pairs = pairs(m, wide ? WIDE_PAIRS : MAX_PAIRS, wide);
         StringBuilder sb = new StringBuilder("[Candidate pairs] (found by code: same subject words, different numbers or dates; many are NOT contradictions, so read both places before reporting)\n");
         if (pairs.isEmpty()) return sb.append("(none found; search the task texts' numbers and dates with search_text)\n").toString();
+        if (wide) sb.append("Pairs marked [LIKELY SAME SUBJECT] share rare words (names, items, events) in the text around both values: judge those first.\n");
+        Map<String, Integer> df = wide ? stemFrequency(tokens(m, true)) : Map.of();
+        int total = wide ? tokens(m, true).size() : 0;
         int i = 1;
         for (Pair p : pairs) {
-            sb.append(i++).append(". ").append(p.a().raw()).append(" vs ").append(p.b().raw()).append('\n')
+            List<String> shared = wide ? sharedWords(p.a(), p.b(), df, total) : List.of();
+            sb.append(i++).append(". ").append(p.a().raw()).append(" vs ").append(p.b().raw());
+            if (shared.size() >= LIKELY_WORDS) sb.append("  [LIKELY SAME SUBJECT: ").append(String.join(", ", shared)).append(']');
+            sb.append('\n')
                     .append("   a) ").append(p.a().path()).append(':').append(p.a().line()).append("| ").append(p.a().lineText().strip()).append('\n')
                     .append("   b) ").append(p.b().path()).append(':').append(p.b().line()).append("| ").append(p.b().lineText().strip()).append('\n');
         }
         return sb.toString();
+    }
+
+    private static final int WIDE_CLIP = 200;
+    private static final int WIDE_MIN = 100;
+    private static final int LIKELY_WORDS = 2;
+    private static final Pattern WORD = Pattern.compile("[\\p{L}]{3,}");
+
+    /** 글 조각의 낱말 어근(앞 세 글자) 집합. 조사가 붙어도 같은 말로 본다 */
+    private static Set<String> stems(String text) {
+        Set<String> out = new HashSet<>();
+        Matcher w = WORD.matcher(text.toLowerCase());
+        while (w.find()) out.add(w.group().substring(0, 3));
+        return out;
+    }
+
+    private static Map<String, Integer> stemFrequency(List<Token> tokens) {
+        Map<String, Integer> df = new HashMap<>();
+        for (Token t : tokens) for (String s : stems(t.lineText())) df.merge(s, 1, Integer::sum);
+        return df;
+    }
+
+    /** 두 쪽 앞뒤 글에 함께 나오는, 자료 전체에서 흔하지 않은 말(어근). 같은 대상일 가능성의 단서 */
+    private static List<String> sharedWords(Token a, Token b, Map<String, Integer> df, int total) {
+        Set<String> common = stems(a.lineText());
+        common.retainAll(stems(b.lineText()));
+        int hot = Math.max(8, total / 5);
+        return common.stream().filter(s -> df.getOrDefault(s, 0) <= hot).sorted().limit(6).toList();
     }
 
     static List<Pair> pairs(ReviewMaterialDto m) {
@@ -56,7 +99,16 @@ final class ConsistencyCandidateService {
     }
 
     static List<Pair> pairs(ReviewMaterialDto m, int limit) {
-        List<Token> tokens = tokens(m);
+        return pairs(m, limit, false);
+    }
+
+    static List<Pair> pairs(ReviewMaterialDto m, int limit, boolean wide) {
+        return rank(m, wide).stream().sorted(Comparator.comparingInt(Pair::score).reversed().thenComparing(p -> p.a().path()).thenComparingInt(p -> p.a().line()))
+                .limit(limit).toList();
+    }
+
+    private static List<Pair> rank(ReviewMaterialDto m, boolean wide) {
+        List<Token> tokens = tokens(m, wide);
         Map<String, List<Integer>> index = new HashMap<>();
         for (int i = 0; i < tokens.size(); i++) {
             for (String g : tokens.get(i).grams()) index.computeIfAbsent(tokens.get(i).kind() + g, k -> new ArrayList<>()).add(i);
@@ -78,8 +130,7 @@ final class ConsistencyCandidateService {
             }
         }
         nearValues(tokens, counts, best);
-        return best.values().stream().sorted(Comparator.comparingInt(Pair::score).reversed().thenComparing(p -> p.a().path()).thenComparingInt(p -> p.a().line()))
-                .limit(limit).toList();
+        return new ArrayList<>(best.values());
     }
 
     /** 값이 자료 전체에서 한 번만 나오는 쪽을 앞세운다(같은 값이 둘 이상이면 서로 맞는 말일 가능성이 크다) */
@@ -146,6 +197,10 @@ final class ConsistencyCandidateService {
     }
 
     static List<Token> tokens(ReviewMaterialDto m) {
+        return tokens(m, false);
+    }
+
+    static List<Token> tokens(ReviewMaterialDto m, boolean wide) {
         List<Token> out = new ArrayList<>();
         for (String path : m.paths()) {
             String[] lines = m.text(path).split("\\R", -1);
@@ -161,7 +216,7 @@ final class ConsistencyCandidateService {
                     String canon = d.group(1) != null ? "%s-%02d-%02d".formatted(d.group(1), Integer.parseInt(d.group(2)), Integer.parseInt(d.group(3)))
                             : "%02d-%02d".formatted(Integer.parseInt(d.group(4)), Integer.parseInt(d.group(5)));
                     taken.add(new int[] {d.start(), d.end()});
-                    out.add(token(path, n + 1, 'D', canon, d.group(), line, key, d.start(), d.end(), csv, header));
+                    out.add(token(path, n + 1, 'D', canon, d.group(), line, key, d.start(), d.end(), csv, header, wide));
                 }
                 Matcher num = NUMBER.matcher(line);
                 while (num.find()) {
@@ -173,7 +228,7 @@ final class ConsistencyCandidateService {
                     } catch (NumberFormatException e) {
                         continue;
                     }
-                    out.add(token(path, n + 1, 'N', canon, num.group(), line, key, num.start(), num.end(), csv, header));
+                    out.add(token(path, n + 1, 'N', canon, num.group(), line, key, num.start(), num.end(), csv, header, wide));
                 }
             }
         }
@@ -184,7 +239,7 @@ final class ConsistencyCandidateService {
         return taken.stream().anyMatch(t -> s < t[1] && e > t[0]);
     }
 
-    private static Token token(String path, int line, char kind, String canon, String raw, String text, String key, int start, int end, boolean csv, String[] header) {
+    private static Token token(String path, int line, char kind, String canon, String raw, String text, String key, int start, int end, boolean csv, String[] header, boolean wide) {
         String context;
         if (csv) {
             int col = (int) text.substring(0, start).chars().filter(c -> c == ',').count();
@@ -192,8 +247,33 @@ final class ConsistencyCandidateService {
         } else {
             context = text.substring(Math.max(0, start - 14), start) + " | " + text.substring(end, Math.min(text.length(), end + 8));
         }
-        String window = text.substring(Math.max(0, start - LINE_CLIP / 2), Math.min(text.length(), end + LINE_CLIP / 2));
+        String window = wide && !csv ? sentenceWindow(text, start, end) : text.substring(Math.max(0, start - LINE_CLIP / 2), Math.min(text.length(), end + LINE_CLIP / 2));
         return new Token(path, line, kind, canon, raw, window, key, grams(context));
+    }
+
+    /** 값 앞뒤 글: 양쪽 최대 200자, 문장 경계가 100자 밖이면 거기서 끊는다(너무 짧아지지 않게 양쪽 100자는 항상 준다) */
+    static String sentenceWindow(String text, int start, int end) {
+        int left = Math.max(0, start - WIDE_CLIP);
+        for (int i = start - 1; i >= left; i--) {
+            if (boundary(text, i) && start - i > WIDE_MIN) {
+                left = i + 1;
+                break;
+            }
+        }
+        int right = Math.min(text.length(), end + WIDE_CLIP);
+        for (int i = end + WIDE_MIN; i < right; i++) {
+            if (boundary(text, i)) {
+                right = i + 1;
+                break;
+            }
+        }
+        return text.substring(left, right);
+    }
+
+    private static boolean boundary(String text, int i) {
+        char c = text.charAt(i);
+        if (c == '。' || c == '\n') return true;
+        return (c == '.' || c == '!' || c == '?') && (i + 1 >= text.length() || Character.isWhitespace(text.charAt(i + 1)));
     }
 
     /** 글자(한글, 영문)만 남겨 두 글자 조각으로 나눈다. 둘레 앞과 뒤를 따로 나눠 합친다 */

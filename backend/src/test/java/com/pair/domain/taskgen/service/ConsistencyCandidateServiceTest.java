@@ -41,6 +41,22 @@ class ConsistencyCandidateServiceTest {
     }
 
     @Test
+    @DisplayName("비개발은 앞뒤 글을 넓게 주고, 같은 대상을 가리키는 쌍을 표시한다. 개발은 그대로 짧다")
+    void wideWindowAndLikelySubjectForBiz() {
+        String filler = "회의 안내와 일정 조율을 위한 일반 문장이 이어집니다. ".repeat(6);
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("docs/minutes.pdf", filler + "봄 소풍 행사 장소는 한강공원으로 정했고 행사일은 2026-10-09 입니다. 이후 후속 논의가 있었습니다.");
+        files.put("docs/ledger.pdf", filler + "봄 소풍 행사 정산 내역에서 행사일은 2026-10-18 로 적혀 있습니다. 담당자는 별도로 확인합니다.");
+        var material = new ReviewMaterialDto(files);
+        String wide = ConsistencyCandidateService.section(material, true);
+        assertThat(wide).contains("[LIKELY SAME SUBJECT");
+        assertThat(wide).contains("한강공원");
+        assertThat(ConsistencyCandidateService.section(material, false)).doesNotContain("LIKELY");
+        assertThat(ConsistencyCandidateService.tokens(material, true).getFirst().lineText().length())
+                .isGreaterThan(ConsistencyCandidateService.tokens(material, false).getFirst().lineText().length());
+    }
+
+    @Test
     @DisplayName("후보가 없으면 없다고 적는다")
     void noneFound() {
         assertThat(ConsistencyCandidateService.section(new ReviewMaterialDto(Map.of("task/description.md", "본문")))).contains("(none found");
@@ -65,11 +81,18 @@ class ConsistencyCandidateServiceTest {
                 if (p.isEmpty()) continue;
                 planted++;
                 var material = PlantedContradictionSupport.material(p.get().loaded());
-                var all = ConsistencyCandidateService.pairs(material, 100000);
+                boolean wide = !track.equals("DEV");
+                var all = ConsistencyCandidateService.pairs(material, 100000, wide);
                 if (all.stream().anyMatch(x -> x.a().raw().contains(p.get().spot().changed()) || x.b().raw().contains(p.get().spot().changed()))) foundUncapped++;
-                var pairs = ConsistencyCandidateService.pairs(material);
+                var pairs = ConsistencyCandidateService.pairs(material, wide ? ConsistencyCandidateService.WIDE_PAIRS : ConsistencyCandidateService.MAX_PAIRS, wide);
                 pairsTotal += pairs.size();
-                chars += ConsistencyCandidateService.section(material).length();
+                String section = ConsistencyCandidateService.section(material, wide);
+                chars += section.length();
+                if (System.getenv("PAIR_RECALL_SHOW") != null) {
+                    int at = section.indexOf(p.get().spot().changed());
+                    System.out.println("[candidate-recall] " + t.path().getFileName() + " changed=" + p.get().spot().changed() + " rank="
+                            + (at < 0 ? -1 : section.substring(0, at).split("\n\\d+\\. ").length - 1) + " section=" + (at < 0 ? "-" : section.substring(Math.max(0, at - 60), Math.min(section.length(), at + 500)).replace("\n", " / ")));
+                }
                 String changed = p.get().spot().changed();
                 String orig = p.get().spot().original();
                 boolean hit = pairs.stream().anyMatch(x -> (x.a().raw().contains(changed) || x.b().raw().contains(changed))

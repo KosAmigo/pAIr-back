@@ -31,6 +31,13 @@ import com.pair.global.config.TaskReviewProperties;
 public class ConsistencyAgentService {
 
     static final String AGENT = "review-consistency";
+    /** 비개발 판정 기준(PDF 는 쪽 단위라 같은 대상인지부터 가려야 한다) */
+    static final String BIZ_RULE = "[Same-subject rule] Two values that refer to the same subject (same item, event, person, account) over the same period but show different numbers or dates are a contradiction (C2). "
+            + "Do not skip a date pair as 'another event' just because the dates differ: first check whether the surrounding words name the same event or item. If they do, report it. "
+            + "The pair list shows about 200 characters on each side: decide from it first and read a page only when the subject is still unclear. "
+            + "A pair marked [LIKELY SAME SUBJECT] whose texts both give the same item, event or person with different values is a real contradiction: report it. "
+            + "If the subjects or periods differ (another month, another row, a running total versus a monthly value), or a planted flaw explains it, skip it.";
+
     /** 두 곳을 한 인용 칸에 이을 때 쓰는 구분 */
     static final String JOIN = " ↔ ";
 
@@ -53,7 +60,7 @@ public class ConsistencyAgentService {
         try {
             AgentDefinitionDto base = definitions.get(AGENT);
             AgentDefinitionDto def = new AgentDefinitionDto(base.name(), cfg.model(), cfg.effort(), cfg.maxTokens(), base.tools(), base.budget(), base.verdictSchema(), base.systemPrompt(), base.toolsets());
-            AgentResultDto r = runner.run(def, input(bp, material), new AgentRunnerService.RunOptions(ReviewToolService.tools(material), null, null, null, null).withToolsets(ReviewToolService.TOOLSETS));
+            AgentResultDto r = runner.run(def, input(bp, material, dev), new AgentRunnerService.RunOptions(ReviewToolService.tools(material), null, null, null, null).withToolsets(ReviewToolService.TOOLSETS));
             if (!r.decided()) return new Result(false, r.reason(), List.of(), 0, r.inputTokens(), r.outputTokens(), r.steps(), r.toolCalls(), r.millis(), r.runId(), cfg.model(), cfg.effort());
             List<Violation> kept = checked(r.verdict(), material, bp);
             return new Result(true, null, kept, r.verdict().path("violations").size() - kept.size(), r.inputTokens(), r.outputTokens(), r.steps(), r.toolCalls(), r.millis(), r.runId(), cfg.model(), cfg.effort());
@@ -77,9 +84,15 @@ public class ConsistencyAgentService {
 
     /** 첫 글: 파일 목록(경로, 크기)과 상황, 의도한 결함·판단 지점. 본문은 도구로 연다 */
     static String input(BlueprintDto bp, ReviewMaterialDto material) {
+        return input(bp, material, true);
+    }
+
+    /** 개발은 그대로. 비개발은 후보의 앞뒤 글을 넓히고 같은 대상 표시를 붙이며, 판정 기준을 한 줄 더한다 */
+    static String input(BlueprintDto bp, ReviewMaterialDto material, boolean dev) {
         StringBuilder sb = new StringBuilder("[Files] (path, size)\n").append(ReviewToolService.list(material)).append('\n');
         if (bp != null) sb.append('\n').append("[상황] ").append(bp.scenario()).append('\n').append(TaskReviewService.intended(bp));
-        sb.append('\n').append(ConsistencyCandidateService.section(material));
+        if (!dev) sb.append('\n').append(BIZ_RULE).append('\n');
+        sb.append('\n').append(ConsistencyCandidateService.section(material, !dev));
         sb.append("\nCheck the candidate pairs above first, then find contradictions with the tools, then call submit_verdict.");
         return sb.toString();
     }
