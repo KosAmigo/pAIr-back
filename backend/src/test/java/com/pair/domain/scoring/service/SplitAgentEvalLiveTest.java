@@ -144,13 +144,18 @@ class SplitAgentEvalLiveTest {
         List<SplitEvalSupport.Case> allCases = SplitEvalSupport.cases(cfg);
         // 4표를 숨기면 같은 (응시, 체크)는 회차가 달라도 에이전트 입력이 같으므로 한 번만 돌려 두 회차에 같이 쓴다
         Map<String, Item> unique = new LinkedHashMap<>();
-        for (Item it : select(cfg, allCases, phase.equals("A"))) unique.putIfAbsent(agentKey(it.c()), it);
+        List<Item> picked = phase.equals("C") ? selectAlways(cfg) : select(cfg, allCases, phase.equals("A"));
+        for (Item it : picked) unique.putIfAbsent(agentKey(it.c()), it);
         List<Item> items = new ArrayList<>(unique.values());
         Collections.shuffle(items, new Random(12102026L));
         Map<String, JsonNode> done = readLog(log);
+        double spent = done.values().stream().mapToDouble(n -> n.path("costUsd").asDouble()).sum();
+        // 항상 에이전트 단계(C): 갈림 단계(A, B)에서 이미 판정한 (응시, 체크)는 입력이 같으므로 다시 부르지 않고 그 판정을 쓴다
+        if (phase.equals("C")) {
+            for (String ph : List.of("A", "B")) readLog(OUT.resolve(LOG_PREFIX + model.replaceAll("[^A-Za-z0-9.]", "_") + "-" + ph + ".jsonl")).forEach(done::putIfAbsent);
+        }
         AttemptStateRepository samples = new FileAttemptStateRepository(cfg.dir().resolve("samples"), json);
         Map<String, SplitMaterialDto> materials = new HashMap<>();
-        double spent = done.values().stream().mapToDouble(n -> n.path("costUsd").asDouble()).sum();
         int half = (items.size() + 1) / 2;
         String stopped = null;
         int processed = 0;
@@ -213,6 +218,31 @@ class SplitAgentEvalLiveTest {
                     for (JsonNode k : item.path("checks")) {
                         if (k.path("code").asText().equals(c.code())) out.add(new Item(c, k, r));
                     }
+                }
+            }
+        }
+        return out;
+    }
+
+    /** 항상 에이전트로 판정할 체크 코드(PAIR_SPLIT_EVAL_ALWAYS, 쉼표) */
+    static final java.util.Set<String> ALWAYS = java.util.Arrays.stream(System.getenv().getOrDefault("PAIR_SPLIT_EVAL_ALWAYS", "").split(","))
+            .map(String::strip).filter(s -> !s.isEmpty()).collect(java.util.stream.Collectors.toSet());
+
+    /** 단계 C: 항상 에이전트 체크 목록에 든 심판 체크 전부(갈림 여부와 관계없이, 건너뜀 제외) */
+    private List<Item> selectAlways(SplitEvalSupport.Config cfg) throws IOException {
+        List<Item> out = new ArrayList<>();
+        for (Path f : SplitEvalSupport.resultFiles(cfg)) {
+            JsonNode r = SplitEvalSupport.read(f);
+            String attempt = r.path("attemptId").asText();
+            boolean dev = attempt.contains("-dev-");
+            if (ONLY != null && dev != "dev".equals(ONLY)) continue;
+            for (JsonNode item : r.path("items")) {
+                for (JsonNode k : item.path("checks")) {
+                    String code = k.path("code").asText();
+                    if (!ALWAYS.contains(code) || !"JUDGE".equals(k.path("method").asText()) || "SKIPPED".equals(k.path("status").asText())) continue;
+                    var c = new SplitEvalSupport.Case(attempt, SplitEvalSupport.profile(attempt), dev, SplitEvalSupport.runNumber(f), f.toString(), code, k.path("points").asInt(),
+                            AdditiveRubricService.isPenalty(code), k.path("status").asText(), k.path("deducted").asInt(), 0, 0, 0, null);
+                    out.add(new Item(c, k, r));
                 }
             }
         }
@@ -303,6 +333,8 @@ class SplitAgentEvalLiveTest {
     private String report(SplitEvalSupport.Config cfg, String model, String stopped, double spent) throws IOException {
         Map<String, JsonNode> all = new LinkedHashMap<>();
         for (String ph : List.of("A", "B")) all.putAll(readLog(OUT.resolve(LOG_PREFIX + model.replaceAll("[^A-Za-z0-9.]", "_") + "-" + ph + ".jsonl")));
+        Map<String, JsonNode> allSplitOnly = new LinkedHashMap<>(all);
+        all.putAll(readLog(OUT.resolve(LOG_PREFIX + model.replaceAll("[^A-Za-z0-9.]", "_") + "-C.jsonl")));
         var labels = SplitEvalSupport.labels(cfg.dir());
         List<SplitEvalSupport.Case> cases = SplitEvalSupport.cases(cfg);
         int n = 0, base = 0, agentDecided = 0, agentRight = 0, sys = 0, undecided = 0;
@@ -344,6 +376,8 @@ class SplitAgentEvalLiveTest {
         List<SplitEvalCriteria.Unit> before = new ArrayList<>();
         List<SplitEvalCriteria.Unit> after = new ArrayList<>();
         List<SplitEvalCriteria.Unit> afterAligned = new ArrayList<>();
+        List<SplitEvalCriteria.Unit> afterAlways = new ArrayList<>();
+        int[] agreeAlways = new int[2];
         int[] agreeBase = new int[2];
         int[] agreeAgent = new int[2];
         Map<Boolean, int[][]> agreeByTrack = new LinkedHashMap<>();
@@ -359,7 +393,12 @@ class SplitAgentEvalLiveTest {
             }
             before.add(SplitEvalCriteria.unit(r, run, Map.of()));
             after.add(SplitEvalCriteria.unit(r, run, override));
-            afterAligned.add(SplitEvalCriteria.unit(r, run, alignedOverride(r, all, override)));
+            afterAligned.add(SplitEvalCriteria.unit(r, run, alignedOverride(r, allSplitOnly, override, null)));
+            Map<String, Integer> alwaysOverride = alignedOverride(r, all, override, ALWAYS);
+            afterAlways.add(SplitEvalCriteria.unit(r, run, alwaysOverride));
+            int[] a2 = SplitEvalCriteria.agreement(r, labels.getOrDefault(r.path("attemptId").asText(), Map.of()), alwaysOverride);
+            agreeAlways[0] += a2[0];
+            agreeAlways[1] += a2[1];
             var lab = labels.getOrDefault(r.path("attemptId").asText(), Map.of());
             int[] a0 = SplitEvalCriteria.agreement(r, lab, Map.of());
             int[] a1 = SplitEvalCriteria.agreement(r, lab, override);
@@ -396,20 +435,27 @@ class SplitAgentEvalLiveTest {
             var tal = SplitEvalCriteria.criteria(afterAligned.stream().filter(u -> u.dev() == dev).toList(), true);
             sb.append("| (회차 맞춤) 순서 / 점수대 / 흔들림 최대 | | ").append(tal.orderOk()).append("/").append(tal.orderOf()).append(" / ")
                     .append(tal.rangeOk()).append("/").append(tal.rangeOf()).append(" / ").append(tal.maxSwing()).append(" |\n");
+            if (!ALWAYS.isEmpty()) {
+                var tw = SplitEvalCriteria.criteria(afterAlways.stream().filter(u -> u.dev() == dev).toList(), true);
+                sb.append("| (항상 에이전트 ").append(String.join(",", new java.util.TreeSet<>(ALWAYS))).append(") 순서 / 점수대 / P8 / P5<P6 / 흔들림 최대 | | ")
+                        .append(tw.orderOk()).append("/").append(tw.orderOf()).append(" / ").append(tw.rangeOk()).append("/").append(tw.rangeOf()).append(" / ")
+                        .append(tw.p8Ok()).append("/").append(tw.p8Of()).append(" / ").append(tw.p5Ok()).append("/").append(tw.p5Of()).append(" / ").append(tw.maxSwing()).append(" |\n");
+            }
         }
+        if (!ALWAYS.isEmpty()) sb.append("\n항상 에이전트 판정 일치(전체): ").append(SplitEvalSupport.pct(100.0 * agreeAlways[0] / Math.max(1, agreeAlways[1]))).append("\n");
         sb.append("\n회차 맞춤: 갈림이 한 회차에서만 난 체크도 다른 회차에 같은 에이전트 판정을 적용한 평가용 계산. 서비스는 회차가 하나라 이 계산은 흔들림 원인 확인용이다.\n");
         return sb.toString();
     }
 
     /** 회차 맞춤 계산: 한 응시의 어느 회차에서든 에이전트가 돈 체크는, 판정이 코드가 아니라 심판 표로 정해진 다른 회차에도 같은 판정을 적용한다 */
-    private static Map<String, Integer> alignedOverride(JsonNode result, Map<String, JsonNode> all, Map<String, Integer> own) {
+    private static Map<String, Integer> alignedOverride(JsonNode result, Map<String, JsonNode> all, Map<String, Integer> own, java.util.Set<String> only) {
         Map<String, Integer> out = new LinkedHashMap<>(own);
         String attempt = result.path("attemptId").asText();
         for (JsonNode item : result.path("items")) {
             for (JsonNode c : item.path("checks")) {
                 String code = c.path("code").asText();
                 JsonNode d = all.get(attempt + "|" + code);
-                if (out.containsKey(code) || d == null || !d.path("decided").asBoolean() || !"JUDGE".equals(c.path("method").asText())) continue;
+                if ((only != null && !only.contains(code)) || out.containsKey(code) || d == null || !d.path("decided").asBoolean() || !"JUDGE".equals(c.path("method").asText())) continue;
                 String status = c.path("status").asText();
                 if ("SKIPPED".equals(status) || "SPLIT".equals(status)) continue;
                 boolean shown = d.path("shown").asBoolean();

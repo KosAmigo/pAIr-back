@@ -54,6 +54,12 @@ public class SplitReviewService {
         return "SPLIT".equals(o.status());
     }
 
+    /** 에이전트에게 넘길 체크인가: 갈린 체크, 또는 항상 에이전트 목록에 든 심판 체크(건너뜀 제외) */
+    public boolean isCandidate(CheckOutcome o, boolean dev) {
+        if (isSplit(o)) return true;
+        return "JUDGE".equals(o.method()) && !"SKIPPED".equals(o.status()) && props.alwaysChecks(dev).contains(o.code());
+    }
+
     /** 갈린 항목들을 한꺼번에(병렬) 조사한다. 체크 코드 → 결과. 스위치가 off 면 빈 결과 */
     public Map<String, Reviewed> review(String attemptId, List<Candidate> candidates, SplitMaterialDto material) {
         Map<String, Reviewed> out = new LinkedHashMap<>();
