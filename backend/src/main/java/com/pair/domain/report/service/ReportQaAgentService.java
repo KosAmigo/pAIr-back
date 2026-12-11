@@ -2,7 +2,9 @@ package com.pair.domain.report.service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
+import java.util.stream.Collectors;
 import java.util.regex.Pattern;
 
 import lombok.RequiredArgsConstructor;
@@ -32,6 +34,9 @@ import com.pair.global.config.ReportQaProperties;
 public class ReportQaAgentService {
 
     static final String AGENT = "report-qa";
+    static final String AGENT_APPLICANT = "report-qa-applicant";
+    /** 응시자 모드 출력 검사: 숨은 자료의 글이 이만큼(공백 뺀 글자) 이어서 그대로 있으면 새는 것으로 본다 */
+    static final int HIDDEN_WINDOW = 15;
     static final String NO_EVIDENCE_PREFIX = "근거 없음";
     /** 이보다 짧은 인용(공백 뺀 글자)은 아무 글에나 들어 있어 근거로 치지 않는다 */
     static final int MIN_QUOTE_CHARS = 3;
@@ -48,13 +53,15 @@ public class ReportQaAgentService {
 
     /** 모델을 바꿔 돌린다(평가용). 모델은 claude-* 여야 한다 */
     public ReportQaResponse ask(ReportQaMaterialDto m, String question, String model, String effort) {
+        AtomicBoolean leakWarned = new AtomicBoolean();
         try {
-            AgentDefinitionDto base = definitions.get(AGENT);
+            AgentDefinitionDto base = definitions.get(m.applicant() ? AGENT_APPLICANT : AGENT);
             AgentBudgetDto budget = new AgentBudgetDto(props.maxStepsOr(), props.maxToolCallsOr(), props.maxTokensOr(), props.maxSecondsOr());
             AgentDefinitionDto def = new AgentDefinitionDto(base.name(), model, effort, props.maxOutputTokensOr(), base.tools(), budget, base.verdictSchema(), base.systemPrompt(), base.toolsets());
             AgentRunnerService.RunOptions opts = new AgentRunnerService.RunOptions(ReportQaToolService.tools(m), null, null, null, null)
-                    .withToolsets(ReportQaToolService.TOOLSETS).withVerdictGate(v -> refusal(m, v));
-            AgentResultDto r = runner.run(def, "[Administrator question]\n" + question.strip() + "\n\nOpen the report sources with the tools, then call submit_verdict.", opts);
+                    .withToolsets(ReportQaToolService.TOOLSETS).withVerdictGate(v -> refusal(m, v, leakWarned));
+            String who = m.applicant() ? "[Candidate question]" : "[Administrator question]";
+            AgentResultDto r = runner.run(def, who + "\n" + question.strip() + "\n\nOpen the report sources with the tools, then call submit_verdict.", opts);
             if (!r.decided()) return failed(r, r.reason(), model);
             return answered(r, m, model);
         } catch (RuntimeException e) {
@@ -65,6 +72,14 @@ public class ReportQaAgentService {
 
     /** 판정 검문: 거절 글을 돌려주면 러너가 그 글을 모델에게 돌려 고치게 한다. null 이면 통과 */
     static String refusal(ReportQaMaterialDto m, JsonNode v) {
+        return refusal(m, v, new AtomicBoolean(true));
+    }
+
+    /**
+     * 응시자 모드의 출력 검사도 여기서 한다: 답이나 인용에 숨은 자료의 글이 15자 이상 그대로 있으면 처음 한 번은 거절해 다시 쓰게 하고(leakWarned),
+     * 두 번째부터는 통과시켜 answered() 의 마지막 검사가 FAILED 로 돌린다
+     */
+    static String refusal(ReportQaMaterialDto m, JsonNode v, AtomicBoolean leakWarned) {
         boolean found = v.path("found").asBoolean();
         List<String> bad = new ArrayList<>();
         int checked = 0;
@@ -81,7 +96,34 @@ public class ReportQaAgentService {
                 + ". Copy one continuous piece of text exactly as the tool printed it, or drop the claim.";
         if (found && checked == 0) return "found = true needs at least one citation copied from the tool output. If the sources do not contain the answer, set found = false and start the answer with 근거 없음.";
         if (!found && !v.path("answer").asText().strip().startsWith(NO_EVIDENCE_PREFIX)) return "When found = false the answer must start with 근거 없음.";
+        if (leaksHidden(m, verdictText(v)) && leakWarned.compareAndSet(false, true)) {
+            return "Your answer repeats text that is hidden from the candidate (hidden cases, expected outputs, answer keys, hidden checklist hints). "
+                    + "Never reveal it. Answer only from the candidate's own report and the public task text, or say it cannot be disclosed (found = false, 근거 없음).";
+        }
         return null;
+    }
+
+    private static String verdictText(JsonNode v) {
+        StringBuilder sb = new StringBuilder(v.path("answer").asText());
+        for (JsonNode c : v.path("citations")) sb.append('\n').append(c.path("quote").asText());
+        return sb.toString();
+    }
+
+    /**
+     * 응시자 모드에서 text 가 숨은 자료의 글을 15자 이상 그대로(공백 무시) 담고 있는지. 응시자에게 보이는 글(채점 결과, 과제 본문)에도 있는 조각은 센 걸로 치지 않는다
+     */
+    static boolean leaksHidden(ReportQaMaterialDto m, String text) {
+        if (!m.applicant() || m.hidden().isEmpty()) return false;
+        String a = ReportQaToolService.squash(text);
+        if (a.length() < HIDDEN_WINDOW) return false;
+        String visible = ReportQaToolService.squash(m.scores()) + "\u0000" + ReportQaToolService.squash(m.task());
+        List<String> hidden = m.hidden().stream().map(ReportQaToolService::squash).toList();
+        for (int i = 0; i + HIDDEN_WINDOW <= a.length(); i++) {
+            String w = a.substring(i, i + HIDDEN_WINDOW);
+            if (visible.contains(w)) continue;
+            for (String h : hidden) if (h.contains(w)) return true;
+        }
+        return false;
     }
 
     private ReportQaResponse answered(AgentResultDto r, ReportQaMaterialDto m, String model) {
@@ -96,6 +138,10 @@ public class ReportQaAgentService {
         }
         String answer = v.path("answer").asText().strip();
         if (found && kept.isEmpty()) return failed(r, "no verified citation", model);
+        if (leaksHidden(m, answer + "\n" + kept.stream().map(ReportQaCitationDto::quote).collect(Collectors.joining("\n")))) {
+            return new ReportQaResponse(ReportQaResponse.FAILED, ReportQaResponse.HIDDEN_REFUSAL, List.of(), "hidden material in answer", r.runId(), model,
+                    r.inputTokens(), r.outputTokens(), r.steps(), r.toolCalls(), r.millis());
+        }
         return new ReportQaResponse(found ? ReportQaResponse.ANSWERED : ReportQaResponse.NO_EVIDENCE, answer, found ? kept : List.of(), null, r.runId(), model,
                 r.inputTokens(), r.outputTokens(), r.steps(), r.toolCalls(), r.millis());
     }
