@@ -558,8 +558,8 @@ pair:
       # 직군별로 따로 켠다(개발과 비개발은 따로 평가). 비우면 mode 를 따른다
       # 12-11: 애매했던 5체크 라벨을 다시 정하니 개발 갈린 사례 정답률이 가중 투표 25/31, 에이전트 29/31로 올라 shadow 로 시작(점수는 안 바꾸고 기록만)
       mode-dev: ${PAIR_SCORING_SPLIT_AGENT_MODE_DEV:shadow}
-      # 12-10: 비개발 갈린 사례 정답률 37%에서 91%로 올라 shadow 로 시작(점수는 안 바꾸고 리포트에만 기록). 개발은 흔들림이 7로 커져 off
-      mode-biz: ${PAIR_SCORING_SPLIT_AGENT_MODE_BIZ:shadow}
+      # 12-11: 비개발 항상 에이전트 5체크로 흔들림 7에서 3, 6기준 통과. 표본에 맞춘 면이 있어 운영 shadow 기록으로 계속 확인
+      mode-biz: ${PAIR_SCORING_SPLIT_AGENT_MODE_BIZ:agent}
       model: ${PAIR_SCORING_SPLIT_AGENT_MODEL:claude-sonnet-5-5}
       effort: ${PAIR_SCORING_SPLIT_AGENT_EFFORT:medium}
       max-steps: 10
@@ -569,7 +569,7 @@ pair:
       max-cases-per-attempt: 8
       # 갈림과 관계없이 항상 에이전트로 판정할 체크(쉼표, 직군별, 기본 비어 있음). 12-11 평가: 비개발에 F1,F3,J1,J2,K1을 넣으면 흔들림 7에서 3으로 준다
       always-checks-dev: ${PAIR_SCORING_SPLIT_AGENT_ALWAYS_DEV:}
-      always-checks-biz: ${PAIR_SCORING_SPLIT_AGENT_ALWAYS_BIZ:}
+      always-checks-biz: ${PAIR_SCORING_SPLIT_AGENT_ALWAYS_BIZ:F1,F3,J1,J2,K1}
       # 4표의 이유를 에이전트에게 단서로 보여 줄지. 기본은 숨김(기록만 보고 정함)
       show-votes: false
 
