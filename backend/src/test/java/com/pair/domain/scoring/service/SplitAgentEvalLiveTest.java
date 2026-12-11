@@ -414,8 +414,8 @@ class SplitAgentEvalLiveTest {
             }
             before.add(SplitEvalCriteria.unit(r, run, Map.of()));
             after.add(SplitEvalCriteria.unit(r, run, override));
-            afterAligned.add(SplitEvalCriteria.unit(r, run, alignedOverride(r, allSplitOnly, override, null)));
-            Map<String, Integer> alwaysOverride = alignedOverride(r, all, override, ALWAYS);
+            afterAligned.add(SplitEvalCriteria.unit(r, run, alignedOverride(r, run, allSplitOnly, override, null)));
+            Map<String, Integer> alwaysOverride = alignedOverride(r, run, all, override, ALWAYS);
             afterAlways.add(SplitEvalCriteria.unit(r, run, alwaysOverride));
             int[] a2 = SplitEvalCriteria.agreement(r, labels.getOrDefault(r.path("attemptId").asText(), Map.of()), alwaysOverride);
             agreeAlways[0] += a2[0];
@@ -469,13 +469,14 @@ class SplitAgentEvalLiveTest {
     }
 
     /** 회차 맞춤 계산: 한 응시의 어느 회차에서든 에이전트가 돈 체크는, 판정이 코드가 아니라 심판 표로 정해진 다른 회차에도 같은 판정을 적용한다 */
-    private static Map<String, Integer> alignedOverride(JsonNode result, Map<String, JsonNode> all, Map<String, Integer> own, java.util.Set<String> only) {
+    private static Map<String, Integer> alignedOverride(JsonNode result, int run, Map<String, JsonNode> all, Map<String, Integer> own, java.util.Set<String> only) {
         Map<String, Integer> out = new LinkedHashMap<>(own);
         String attempt = result.path("attemptId").asText();
         for (JsonNode item : result.path("items")) {
             for (JsonNode c : item.path("checks")) {
                 String code = c.path("code").asText();
-                JsonNode d = all.get(attempt + "|" + code);
+                // 회차별 호출 모드는 이 회차의 판정을 쓴다(키에 회차가 들어 있다)
+                JsonNode d = all.get(PER_RUN ? attempt + "|" + code + "|r" + run : attempt + "|" + code);
                 if ((only != null && !only.contains(code)) || out.containsKey(code) || d == null || !d.path("decided").asBoolean() || !"JUDGE".equals(c.path("method").asText())) continue;
                 String status = c.path("status").asText();
                 if ("SKIPPED".equals(status) || "SPLIT".equals(status)) continue;
