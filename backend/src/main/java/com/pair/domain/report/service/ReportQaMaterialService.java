@@ -1,0 +1,88 @@
+package com.pair.domain.report.service;
+
+import java.util.List;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.pair.domain.agent.service.AgentTextService;
+import com.pair.domain.attempt.entity.Attempt;
+import com.pair.domain.attempt.exception.AttemptNotFoundException;
+import com.pair.domain.attempt.repository.AttemptReportRepository;
+import com.pair.domain.attempt.repository.AttemptRepository;
+import com.pair.domain.report.dto.ReportQaMaterialDto;
+import com.pair.domain.scoring.service.RubricService;
+import com.pair.domain.task.entity.Task;
+import com.pair.domain.task.repository.TaskRepository;
+
+/** 응시 하나의 리포트(저장된 채점 결과)와 과제에서 에이전트가 읽을 두 글을 만든다. DB 는 읽기만 한다 */
+@Service
+@RequiredArgsConstructor
+public class ReportQaMaterialService {
+
+    private final AttemptRepository attempts;
+    private final AttemptReportRepository reports;
+    private final TaskRepository tasks;
+    private final ObjectMapper json;
+
+    @Transactional(readOnly = true)
+    public ReportQaMaterialDto load(long attemptId) {
+        Attempt a = attempts.findById(attemptId).filter(x -> !x.isDeleted()).orElseThrow(() -> new AttemptNotFoundException("응시를 찾을 수 없습니다."));
+        String report = reports.findById(attemptId).orElseThrow(() -> new AttemptNotFoundException("아직 채점된 리포트가 없습니다.")).getReport();
+        Task t = tasks.findById(a.getTaskId()).orElseThrow(() -> new AttemptNotFoundException("과제를 찾을 수 없습니다."));
+        try {
+            return new ReportQaMaterialDto(scoresText(json.readTree(report)), taskText(t));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new AttemptNotFoundException("리포트를 읽을 수 없습니다.");
+        }
+    }
+
+    /** 리포트 JSON 에서 점수와 사유만 사람이 읽는 글로 줄인다(대화 기록, 토큰, 채점 호출 내역은 뺀다) */
+    public static String scoresText(JsonNode r) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("응시 ").append(r.path("attemptId").asText("?")).append(" / 과제 ").append(r.path("taskTitle").asText("")).append(" (").append(r.path("taskType").asText("")).append(")\n");
+        sb.append("총점 ").append(r.path("total").asText("?")).append(" / ").append(r.path("max").asText("?")).append('\n');
+        JsonNode result = r.path("result");
+        if (!result.isMissingNode()) sb.append("결과 요약: ").append(result).append('\n');
+        if (r.has("chatTurns")) sb.append("대화 턴 수 ").append(r.path("chatTurns").asText()).append(", 소요 ").append(r.path("durationSec").asText("?")).append("초\n");
+        for (JsonNode item : r.path("items")) {
+            sb.append("\n[항목 ").append(item.path("key").asText()).append("] ").append(item.path("name").asText()).append(' ').append(item.path("score").asText()).append('/').append(item.path("max").asText()).append('\n');
+            for (JsonNode c : item.path("checks")) {
+                sb.append("- ").append(c.path("code").asText()).append(' ').append(c.path("label").asText()).append(" | 상태 ").append(c.path("status").asText())
+                        .append(" | 배점 ").append(c.path("points").asText()).append(" 받은 점수 ").append(c.path("earned").asText("0"));
+                String reason = c.path("reason").asText("");
+                if (!reason.isBlank()) sb.append(" | 사유: ").append(reason.replace('\n', ' '));
+                if (c.path("evidence").isArray() && !c.path("evidence").isEmpty()) {
+                    List<String> ev = new java.util.ArrayList<>();
+                    c.path("evidence").forEach(e -> ev.add(e.asText()));
+                    sb.append(" | 근거 ").append(String.join(", ", ev));
+                }
+                sb.append('\n');
+            }
+        }
+        for (JsonNode n : r.path("notes")) sb.append("\n메모: ").append(n.asText().replace('\n', ' '));
+        return cut(sb.toString().stripTrailing());
+    }
+
+    /** 과제 정보와 그 직군의 채점 기준표 */
+    public static String taskText(Task t) {
+        boolean dev = "DEV".equalsIgnoreCase(t.getTrack());
+        StringBuilder sb = new StringBuilder("과제 " + t.getCode() + ": " + t.getTitle() + "\n직군 " + t.getTrack() + ", 제한 시간 " + t.getTimeLimitMin() + "분\n");
+        sb.append("\n[설명]\n").append(t.getDescription() == null ? "" : t.getDescription());
+        sb.append("\n\n[요구사항]\n").append(t.getRequirements() == null ? "" : t.getRequirements());
+        sb.append("\n\n[채점 기준표]\n");
+        for (RubricService.Check c : RubricService.checksFor(dev)) {
+            sb.append(c.code()).append(' ').append(c.label()).append(" (배점 ").append(c.points()).append(")");
+            if (c.judgeHint() != null && !c.judgeHint().isBlank()) sb.append(" 기준: ").append(c.judgeHint());
+            sb.append('\n');
+        }
+        return cut(sb.toString().stripTrailing());
+    }
+
+    private static String cut(String s) {
+        return s.length() <= ReportQaToolService.MAX_CHARS ? s : AgentTextService.clip(s, ReportQaToolService.MAX_CHARS);
+    }
+}
