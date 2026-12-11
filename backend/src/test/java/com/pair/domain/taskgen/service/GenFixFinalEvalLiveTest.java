@@ -111,29 +111,37 @@ class GenFixFinalEvalLiveTest {
                 docs.add(d);
                 continue;
             }
-            List<String> pages = new ArrayList<>();
+            // 저장된 쪽은 PDF 가 나눈 쪽이라 소제목과 본문이 갈리므로, 문서 하나를 한 쪽 마크다운으로 합친다
+            List<String> lines = new ArrayList<>();
+            boolean inTable = false;
+            boolean inTalk = false;
+            boolean minutes = d.path().contains("회의록");
             for (int i = 0; i < d.pages().size(); i++) {
-                List<String> lines = new ArrayList<>();
                 String[] ls = d.pages().get(i).split("\\R", -1);
-                int from = 0;
-                if (i == 0) { // 저장된 글은 제목 다음에 머리 정보 줄이 오지만, 마크다운은 머리 정보가 맨 앞이고 제목(#)이 그 뒤다
-                    int k = 1;
-                    List<String> meta = new ArrayList<>();
-                    while (k < ls.length && isMeta(ls[k])) meta.add(ls[k++]);
-                    lines.addAll(meta);
-                    lines.add("");
-                    lines.add("# " + ls[0]);
-                    from = k;
-                }
+                int from = i == 0 ? 1 : 0; // 저장된 첫 줄은 PDF 가 찍은 문서 제목이고, 마크다운 원문에는 제목 줄이 없다(머리 정보가 맨 앞)
                 for (int k = from; k < ls.length; k++) {
                     String l = ls[k];
-                    if (i == 0 && k == from && l.isBlank()) continue;
-                    if (NUMBERED_HEADING.matcher(l.strip()).matches() && !l.strip().matches(".*[.다요함됨]$")) lines.add("## " + l.strip());
-                    else lines.add(l);
+                    String s = l.strip();
+                    boolean row = s.startsWith("|");
+                    if (row && !inTable) { // 표 첫 줄 뒤에 마크다운 구분 줄을 넣는다(PDF 글에는 구분 줄이 없다)
+                        lines.add(l);
+                        lines.add("|" + "---|".repeat(Math.max(1, s.replaceAll("^\\||\\|$", "").split("\\|", -1).length)));
+                    } else if (NUMBERED_HEADING.matcher(s).matches() && !s.matches(".*[.다요함됨]$")) {
+                        lines.add("## " + s);
+                        inTalk = s.contains("논의");
+                    } else if (minutes && inTalk && s.matches("^-\\s[가-힣A-Za-z0-9]+\\s[가-힣]{2,4}: .+")) { // 회의록 발언은 "- **부서 이름**: 내용" 으로 원문에 있었다
+                        int c = s.indexOf(": ");
+                        lines.add("- **" + s.substring(2, c) + "**" + s.substring(c));
+                    } else lines.add(l);
+                    inTable = row;
                 }
-                pages.add(String.join("\n", lines));
             }
-            docs.add(d.withPages(pages));
+            // 메일 같은 문서는 PDF 에 "문서 종류" 줄이 찍히지 않지만 마크다운 원문에는 머리 정보 첫 줄로 있었다
+            if (lines.stream().noneMatch(l -> l.strip().startsWith("문서 종류:"))) {
+                String kind = DocKindService.guess(d.path().substring(d.path().lastIndexOf('/') + 1));
+                if (kind != null) lines.addFirst("문서 종류: " + kind);
+            }
+            docs.add(d.withPages(List.of(String.join("\n", lines))));
         }
         return new TaskFixTaskDto(t.taskCode(), t.track(), docs, t.questionSources(), t.filePaths(), t.protectedTexts());
     }

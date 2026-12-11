@@ -67,8 +67,17 @@ public final class TaskFixToolService {
     /** fix_shape 로 표 줄, 긴 문단, 목록 길이를 코드가 줄인 글(줄인 줄의 숫자는 없어지므로 숫자 대조에서 뺀다) */
     private final Set<String> shapeFixed = new LinkedHashSet<>();
 
+    /** 비어 있지 않으면 이 이름의 검사만 막는 실패로 본다(마무리 수정) */
+    private final Set<String> focus;
+
     public TaskFixToolService(TaskFixTaskDto original, List<TaskFixFindingDto> findings, TaskFixCheckService checks, TaskFixRewriteService rewriter,
             int maxRewrites, double rewriteCostCap) {
+        this(original, findings, checks, rewriter, maxRewrites, rewriteCostCap, Set.of());
+    }
+
+    public TaskFixToolService(TaskFixTaskDto original, List<TaskFixFindingDto> findings, TaskFixCheckService checks, TaskFixRewriteService rewriter,
+            int maxRewrites, double rewriteCostCap, Set<String> focus) {
+        this.focus = focus;
         this.original = original;
         this.findings = findings;
         this.checks = checks;
@@ -404,8 +413,22 @@ public final class TaskFixToolService {
 
     // ---- 확인 ----
 
+    /**
+     * focus 가 있으면 그 검사(와 이름 뒤에 " (관련 적은 문서)" 같은 꼬리표가 붙은 판)만 막는 실패로 두고 나머지는 경고로 낮춘다.
+     * 마무리 수정은 허용 목록 밖의 검사가 생성 때 이미 통과한 과제만 받으므로, 밖의 실패는 글을 바꿔서 생긴 게 아니면 에이전트 책임이 아니다
+     */
+    static List<GenCheckResultDto> scoped(Set<String> focus, List<GenCheckResultDto> list) {
+        if (focus == null || focus.isEmpty()) return list;
+        List<GenCheckResultDto> out = new ArrayList<>();
+        for (GenCheckResultDto c : list) {
+            boolean mine = focus.stream().anyMatch(f -> c.name().equals(f) || c.name().startsWith(f + " ("));
+            out.add(mine || c.ok() ? c : new GenCheckResultDto(c.name(), false, c.detail(), GenCheckResultDto.WARN, c.stages()));
+        }
+        return out;
+    }
+
     private String runChecks() {
-        lastChecks = checks.run(task(), Set.of());
+        lastChecks = scoped(focus, checks.run(task(), Set.of()));
         fresh = true;
         return summary(lastChecks);
     }
@@ -450,7 +473,7 @@ public final class TaskFixToolService {
      * verdict 가 null 이면 에이전트가 판정 없이 끝난 것이다
      */
     public TaskFixResultDto conclude(JsonNode verdict, String undecidedReason, List<GenCheckResultDto> before, TaskFixResultDto.Agent agent, double agentCost) {
-        List<GenCheckResultDto> after = checks.run(task(), Set.of());
+        List<GenCheckResultDto> after = scoped(focus, checks.run(task(), Set.of()));
         List<String> reasons = new ArrayList<>();
         String claimed = verdict == null ? null : verdict.path("verdict").asText();
         boolean publish = TaskFixResultDto.PUBLISH.equals(claimed);
