@@ -244,22 +244,33 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
             return build();
         }
 
-        /** 품질 게이트 실패를 과제 수정 에이전트가 고친다. 고친 글을 이 실행의 글 단계, 문항 글 결과에 되돌려 써서 뒤의 다시 만들기도 고친 글에서 이어 간다 */
+        /**
+         * 마무리 수정: 저장 직전 draft 의 설명, 요구사항, 문서(필요한 문서와 관련 적은 문서)를 과제 수정 에이전트가 사본에서 고친다.
+         * 숫자, 날짜, 이름, 소제목이 바뀌었으면 거절한다. 고친 글을 이 실행의 글 단계(writing)와 관련 적은 자료(filler)에 되돌려 써서 검사를 새로 만든다
+         */
         @Override
-        public GenFixOutcomeDto<BizDraftDto> fixWithAgent(List<GenCheckResultDto> failed, double budgetUsd, GenFixService fixer) {
-            if (fixer == null || !fixer.enabled("BIZ") || writing == null) return null;
-            GenFixService.Attempt a = fixer.attempt(GenFixService.toTask("generated", writing, questions), failed, budgetUsd);
+        public GenFixOutcomeDto<BizDraftDto> finalFix(BizDraftDto draft, List<GenCheckResultDto> failed, GenFixService fixer) {
+            if (fixer == null || !fixer.finalFixOn() || writing == null) return null;
+            var before = GenFixService.toTask(draft.code() == null ? "generated" : draft.code(),draft.description(), draft.requirements(), draft.documents());
+            GenFixService.Attempt a = fixer.attempt(before, failed);
             if (a == null) return null;
             if (a.fixed() == null) return new GenFixOutcomeDto<>(null, a.costUsd(), a.record());
+            List<String> damage = GenFixService.damage(before, a.fixed());
+            if (!damage.isEmpty()) {
+                a.record().put("outcome", "reverted");
+                a.record().put("damage", damage);
+                return new GenFixOutcomeDto<>(null, a.costUsd(), a.record());
+            }
             BizWritingDto nw = GenFixService.applyWriting(writing, a.fixed());
-            BizQuestionsDto nq = GenFixService.applyQuestions(questions, a.fixed());
-            if (nw.equals(writing) && java.util.Objects.equals(nq, questions)) {
-                a.record().put("outcome", "handedOver");
+            FillerDto nf = filler == null ? null : GenFixService.applyFiller(filler, a.fixed());
+            if (nw.equals(writing) && java.util.Objects.equals(nf, filler)) {
+                a.record().put("outcome", "reverted");
                 a.record().put("note", "고쳤다고 했지만 바뀐 글이 없음");
                 return new GenFixOutcomeDto<>(null, a.costUsd(), a.record());
             }
+            a.record().put("changedChars", GenFixService.changedChars(before, a.fixed()));
             writing = nw;
-            questions = nq;
+            filler = nf;
             return new GenFixOutcomeDto<>(build(), a.costUsd(), a.record());
         }
 

@@ -233,9 +233,6 @@ public abstract class TaskGeneratorService<D> {
         this.genFix = genFix;
     }
 
-    /** 에이전트 수정에 쓴 비용($, 이 생성 작업 안): 생성 비용 상한에 들어간다 */
-    private static final ThreadLocal<double[]> FIX_COST = new ThreadLocal<>();
-
     /** 정답 키 점검 위반에서 버릴 것을 거른다(직군별). 기본은 그대로 */
     protected List<Violation> keyViolations(BlueprintDto bp, D draft, List<Violation> violations) {
         return violations;
@@ -267,7 +264,9 @@ public abstract class TaskGeneratorService<D> {
     /** 다시 만들어도 같은 이유로 실패해 남은 시도를 쓰지 않고 멈춤(RegenBudgetService.sameFailureAgain) */
     static final String SAME_FAIL_CHECK = "같은 실패 반복";
     static final String STEP_REVIEW = "품질 게이트 검사 중";
-    public static final String STEP_FIXING = "에이전트 수정 중";
+    public static final String STEP_FINAL_FIXING = "마무리 수정 중";
+    /** 마무리 수정 뒤 AI 검사(품질 게이트, AI 단독 풀이)를 다시 돌리지 않았다는 경고 */
+    static final String FINAL_FIX_UNVERIFIED = "마무리 수정 뒤 AI 검사를 돌리지 않음";
     public static final String STEP_SOLO = "AI 단독 풀이 중";
     static final String GATE_SKIPPED = "품질 게이트 검사 호출 실패";
     private static final String CREDIT_SHORT = "크레딧이 부족합니다";
@@ -343,13 +342,11 @@ public abstract class TaskGeneratorService<D> {
 
     public final Outcome generate(TaskGenRequest form, long adminId, Consumer<GenStepDto> onStep) {
         EXTRA_USAGE.set(new ArrayList<>());
-        FIX_COST.set(new double[1]);
         RUN_TALLY.set(new long[3]);
         try {
             return generateInner(form, adminId, onStep);
         } finally {
             EXTRA_USAGE.remove();
-            FIX_COST.remove();
             RUN_TALLY.remove();
             LATER_BUDGET.remove();
         }
@@ -406,14 +403,13 @@ public abstract class TaskGeneratorService<D> {
         List<Map<String, Object>> gateRounds = new ArrayList<>();
         List<Map<String, Object>> regenerations = new ArrayList<>();
         List<Map<String, Object>> outputLimitLog = new ArrayList<>();
+        List<Map<String, Object>> finalFixLog = new ArrayList<>();
         String retryError = null;
         boolean gateSkipped = false;
         int attempts = 1;
         long[] attemptStarted = {System.nanoTime()}; // 이번 시도를 시작한 때
         double[] attemptSpent = {0}; // 이번 시도를 시작할 때까지 쓴 비용($)
         boolean sentenceFixTried = false; // 이번 시도에서 걸린 문장만 고치기를 이미 했는가
-        boolean agentFixTried = false; // 이번 시도에서 과제 수정 에이전트를 이미 불렀는가
-        List<Map<String, Object>> fixLog = new ArrayList<>();
         // 설계도 형식 실패가 부분 수정 뒤에도 남으면 글, 코드, 문항을 만들지 않고 바로 설계도를 처음부터 다시 받는다(조기 재시작 예산 1번을 쓰고, 일반 재시작 예산은 건드리지 않는다)
         run.earlyRestart(problems -> {
             if (!budget.canEarlyRestart()) return false;
@@ -483,24 +479,6 @@ public abstract class TaskGeneratorService<D> {
                 }
             }
 
-            // 켜 둔 직군은 단계를 다시 만들기 전에 과제 수정 에이전트가 고칠 수 있는 글 지적을 사본에서 고친다(한 번). 고치면 같은 검사와 품질 게이트를 처음부터 다시 돈다.
-            // 못 고치는 지적이 있거나 에이전트가 못 고치면 아래 다시 만들기로 그대로 넘어간다(쓴 비용은 상한에 들어간다)
-            if (staged && !agentFixTried && genFix != null) {
-                if (genFix.enabled(devTrack() ? "DEV" : "BIZ") && GenFixService.fixable(failed)) onStep.accept(GenStepDto.of(GenStep.FIX, STEP_FIXING));
-                GenFixOutcomeDto<D> fix = run.fixWithAgent(failed, budget.cap() - spent(run, reviewCalls), genFix);
-                if (fix != null) {
-                    agentFixTried = true;
-                    FIX_COST.get()[0] += fix.costUsd();
-                    Map<String, Object> rec = new LinkedHashMap<>(fix.record());
-                    rec.put("attempt", attempts);
-                    fixLog.add(rec);
-                    if (fix.draft() != null) {
-                        draft = fix.draft();
-                        continue;
-                    }
-                }
-            }
-
             // 다시 만들 방법: 실패를 낸 단계만, 설계도 문제거나 예산이 다했으면 설계도부터, 그것도 다했으면 저장
             boolean natural = staged && run.restartsFrom(failed);
             java.util.Set<String> kinds = staged ? run.kinds(failed) : java.util.Set.of("test");
@@ -548,15 +526,44 @@ public abstract class TaskGeneratorService<D> {
             }
             attempts++;
             sentenceFixTried = false;
-            agentFixTried = false;
             regenerations.add(discarded(regenerations.size() + 1, how == RegenBudgetService.Redo.RESTART || lifted ? "blueprint" : "stages", run.redone(),
                     failed.stream().map(c -> Map.<String, Object>of("name", c.name(), "detail", clip(c.detail()))).toList(), discardedStarted, discardedUsd));
+        }
+
+        // 마지막 실패 직전 마무리 수정(비개발, 켜 둔 때만): 이대로 저장하면 검사 실패본이 되는 과제에서, 남은 fail 이 모두 고칠 수 있는 코드 검사일 때만 과제 수정 에이전트를 한 번 부른다.
+        // 고친 글이 코드 검사를 모두 통과하고 사실(숫자, 날짜, 이름, 소제목)이 그대로일 때만 고친 본을 쓰고, 아니면 원래 실패본을 그대로 저장한다. AI 검사는 다시 돌리지 않는다
+        boolean finalFixed = false;
+        if (staged && !devTrack() && genFix != null && genFix.finalFixOn() && !budget.capStopped() && !gateSkipped) {
+            List<GenCheckResultDto> all = new ArrayList<>(results);
+            gates.forEach(g -> all.add(g.result()));
+            List<GenCheckResultDto> fails = all.stream().filter(GenCheckResultDto::needsRegeneration).toList();
+            if (!fails.isEmpty() && genFix.eligible(fails)) {
+                onStep.accept(GenStepDto.of(GenStep.FINAL_FIX, STEP_FINAL_FIXING));
+                GenFixOutcomeDto<D> fix = run.finalFix(draft, fails, genFix);
+                if (fix != null) {
+                    Map<String, Object> rec = new LinkedHashMap<>(fix.record());
+                    if (job != null) job.addCost(fix.costUsd());
+                    if (fix.draft() != null) {
+                        List<GenCheckResultDto> after = runChecks(form, fix.draft(), run);
+                        List<String> still = after.stream().filter(GenCheckResultDto::needsRegeneration).map(GenCheckResultDto::name).toList();
+                        rec.put("outcome", still.isEmpty() ? "saved" : "reverted");
+                        if (!still.isEmpty()) rec.put("stillFailing", still);
+                        if (still.isEmpty()) {
+                            draft = fix.draft();
+                            results = after;
+                            finalFixed = true;
+                        }
+                    }
+                    finalFixLog.add(rec);
+                }
+            }
         }
 
         // 설계도 부분 수정을 한 번 쓴 뒤에도 필요한 자료만으로 함정이 풀리면 실패가 아니라 경고로 남긴다(BizSoloSolveService.trapDodged)
         List<GenCheckResultDto> finalChecks = new ArrayList<>(results.stream().map(c -> !c.ok() && (BizSoloSolveService.TRAP_DODGED_NAME.equals(c.name()) || SoloSolveService.COMMON_ATTACH_NAME.equals(c.name()))
                 ? new GenCheckResultDto(c.name(), false, "참고(설계도 부분 수정 뒤에도 남음): " + c.detail(), GenCheckResultDto.WARN) : c).toList());
         gates.forEach(g -> finalChecks.add(g.result()));
+        if (finalFixed) finalChecks.add(new GenCheckResultDto(FINAL_FIX_UNVERIFIED, false, "글을 마무리 수정한 뒤 품질 게이트와 AI 단독 풀이는 다시 돌리지 않았습니다. 검수에서 답 노출과 문서 간 모순을 직접 확인하세요", GenCheckResultDto.WARN));
         if (budget.capStopped()) finalChecks.add(new GenCheckResultDto(COST_CAP_CHECK, false, budget.capDetail()));
         if (budget.sameFailDetail() != null) finalChecks.add(new GenCheckResultDto(SAME_FAIL_CHECK, false, budget.sameFailDetail()));
         if (gateSkipped) finalChecks.add(new GenCheckResultDto(GATE_SKIPPED, false, "품질 게이트 검사를 하지 못했어요(" + retryError + ")", GenCheckResultDto.WARN));
@@ -576,10 +583,7 @@ public abstract class TaskGeneratorService<D> {
         Map<String, Object> detail = GenReportService.details(new GenReportService.Input(props, staged, details(draft), extra, usage, RUN_TALLY.get(), results,
                 attempts, budget.cap(), budget.capStopped(), budget.costEstimates(), gateRounds, regenerations, budget.budgetRecord(), warnLog, outputLimitLog,
                 run.blueprintRetries(), run.blueprintFixes(), run.redone(), budget.capBasis()));
-        if (!fixLog.isEmpty()) { // 에이전트가 고쳤는지, 다시 쓰기로 넘겼는지, 비용
-            detail.put("agentFix", fixLog);
-            detail.put("agentFixUsd", GenReportService.round4(FIX_COST.get()[0]));
-        }
+        if (!finalFixLog.isEmpty()) detail.put("finalFix", finalFixLog);
         long in = usage.stream().mapToLong(StageUsageDto::inputTokens).sum();
         long out = usage.stream().mapToLong(StageUsageDto::outputTokens).sum();
 
@@ -668,8 +672,7 @@ public abstract class TaskGeneratorService<D> {
 
     /** 지금까지 쓴 비용($): 단계 호출 + 품질 게이트 호출 + 검사 안의 풀이 호출 */
     private double spent(TaskPipelineService.Run<D> run, StageCallService reviewCalls) {
-        double[] fix = FIX_COST.get();
-        return StageCallService.cost(props, run.usage()) + reviewCalls.cost() + StageCallService.cost(props, EXTRA_USAGE.get()) + (fix == null ? 0 : fix[0]);
+        return StageCallService.cost(props, run.usage()) + reviewCalls.cost() + StageCallService.cost(props, EXTRA_USAGE.get());
     }
 
     /**
