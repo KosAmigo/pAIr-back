@@ -73,6 +73,7 @@ import com.pair.domain.exam.dto.ConsentRequest;
 import com.pair.domain.exam.dto.EntryInfoResponse;
 import com.pair.domain.exam.dto.ParticipantInputDto;
 import com.pair.domain.exam.dto.ProctorEventRequest;
+import com.pair.domain.exam.dto.ProctorEventResponse;
 import com.pair.domain.exam.dto.ExamSessionRequest;
 import com.pair.domain.exam.dto.SessionSummaryResponse;
 
@@ -1274,6 +1275,34 @@ class ExamFlowIntegrationTest {
                 .hasMessageContaining("판정한 사람");
         assertThatThrownBy(() -> proctor.review(s.id() + 999, ev.id(), ProctorEvent.Review.OK, null, 7L))
                 .isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("묶음 판정: 카메라 이벤트에 같은 판정을 한 번에, 섞인 브라우저 이벤트는 건너뛰고 다른 회차 번호면 아무것도 안 바꾼다")
+    void reviewEpisode() {
+        SessionSummaryResponse s = createSession(126L, true);
+        String token = startWithConsent(s, "episode@test.dev");
+        var a = seedCam(s, "episode@test.dev", ProctorEvent.Type.NO_FACE, s.startsAt().plusSeconds(10), null, false);
+        var b = seedCam(s, "episode@test.dev", ProctorEvent.Type.HEAD_TURN, s.startsAt().plusSeconds(13), null, false);
+        var browser = proctor.record(token, new ProctorEventRequest(ProctorEvent.Type.TAB_HIDDEN, ProctorEvent.Source.BROWSER,
+                s.startsAt().plusSeconds(12), 2000, null, null, null, "brw-evt-0002"));
+
+        var done = proctor.reviewAll(s.id(), List.of(a.id(), b.id(), browser.id(), a.id()), ProctorEvent.Review.OK, " 자리 정리 ", 7L);
+
+        assertThat(done).extracting(ProctorEventResponse::id).containsExactly(a.id(), b.id());
+        assertThat(done).allSatisfy(x -> {
+            assertThat(x.review()).isEqualTo(ProctorEvent.Review.OK);
+            assertThat(x.reviewNote()).isEqualTo("자리 정리");
+            assertThat(x.reviewedBy()).isEqualTo(7L);
+        });
+        assertThat(eventRepo.findById(browser.id()).orElseThrow().getReview()).isNull();
+
+        SessionSummaryResponse other = createSession(127L, true);
+        startWithConsent(other, "episode-other@test.dev");
+        var foreign = seedCam(other, "episode-other@test.dev", ProctorEvent.Type.NO_FACE, other.startsAt(), null, false);
+        assertThatThrownBy(() -> proctor.reviewAll(s.id(), List.of(a.id(), foreign.id()), ProctorEvent.Review.SUSPECT, null, 7L))
+                .isInstanceOf(NotFoundException.class);
+        assertThat(eventRepo.findById(a.id()).orElseThrow().getReview()).isEqualTo(ProctorEvent.Review.OK);
     }
 
     @Test
