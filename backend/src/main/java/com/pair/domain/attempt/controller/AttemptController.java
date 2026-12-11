@@ -72,6 +72,7 @@ public class AttemptController {
     private final com.pair.domain.attempt.service.AttemptActiveTimeService activeTime;
     private final com.pair.domain.report.service.ReportCoachingService reportCoaching;
     private final com.pair.domain.report.service.ReportEvaluationService reportEvaluation;
+    private final com.pair.domain.report.service.ReportAskService reportAsk;
 
     public AttemptController(TaskDefRepository tasks, AttemptService attempts, AttemptStateRepository store, com.pair.global.config.PairProperties props,
             AttemptRepository records, TaskCatalogService catalog, com.pair.domain.attempt.service.CheckpointService checkpoints,
@@ -81,7 +82,9 @@ public class AttemptController {
             RescoreService rescores, com.pair.domain.attempt.service.AttemptRegistryService registry,
             com.pair.domain.attempt.service.AttemptActiveTimeService activeTime,
             com.pair.domain.report.service.ReportCoachingService reportCoaching,
-            com.pair.domain.report.service.ReportEvaluationService reportEvaluation) {
+            com.pair.domain.report.service.ReportEvaluationService reportEvaluation,
+            com.pair.domain.report.service.ReportAskService reportAsk) {
+        this.reportAsk = reportAsk;
         this.reportCoaching = reportCoaching;
         this.reportEvaluation = reportEvaluation;
         this.activeTime = activeTime;
@@ -402,7 +405,7 @@ public class AttemptController {
 
     @Operation(summary = "채점 리포트 조회")
     @GetMapping("/attempts/{id}/report")
-    public Map<String, Object> report(@PathVariable String id) {
+    public Map<String, Object> report(CurrentUser user, @PathVariable String id) {
         AttemptStateDto a = store.load(id);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("status", a.status());
@@ -415,6 +418,8 @@ public class AttemptController {
         // 자가진단은 응시자 본인용 coaching, 실전은 기업 담당자용 evaluation 만 채운다(다른 쪽은 null)
         m.put("coaching", report == null ? null : reportCoaching.coaching(Long.parseLong(id), report));
         m.put("evaluation", report == null ? null : reportEvaluation.evaluation(Long.parseLong(id), report));
+        // 리포트 근거 질문을 지금 사용자가 할 수 있는지와 응시자 모드의 크레딧 비용
+        m.put("reportAsk", report == null ? com.pair.domain.report.dto.ReportAskDto.OFF : reportAsk.availability(user, Long.parseLong(id)));
         return m;
     }
 

@@ -24,14 +24,16 @@ public class CreditService {
     private final int chatCost;
     private final int attachmentCost;
     private final int rollbackCost;
+    private final int reportAskCost;
 
     public CreditService(AuthAccountRepository accounts, CreditLedgerRepository ledger,
             @Value("${pair.credit.signup:200}") int signupCredits,
             @Value("${pair.credit.attempt:10}") int attemptCost,
             @Value("${pair.credit.chat:10}") int chatCost,
             @Value("${pair.credit.attachment:5}") int attachmentCost,
-            @Value("${pair.credit.rollback:10}") int rollbackCost) {
-        if (signupCredits <= 0 || attemptCost <= 0 || chatCost <= 0 || attachmentCost < 0 || rollbackCost <= 0) {
+            @Value("${pair.credit.rollback:10}") int rollbackCost,
+            @Value("${pair.credit.report-ask:20}") int reportAskCost) {
+        if (signupCredits <= 0 || attemptCost <= 0 || chatCost <= 0 || attachmentCost < 0 || rollbackCost <= 0 || reportAskCost <= 0) {
             throw new IllegalArgumentException("크레딧 지급량과 차감량은 양수여야 합니다.");
         }
         this.accounts = accounts;
@@ -41,6 +43,29 @@ public class CreditService {
         this.chatCost = chatCost;
         this.attachmentCost = attachmentCost;
         this.rollbackCost = rollbackCost;
+        this.reportAskCost = reportAskCost;
+    }
+
+    /** 리포트 근거 질문 1번의 크레딧 */
+    public int reportAskCost() {
+        return reportAskCost;
+    }
+
+    /** 질문 전에 차감한다(잠그고 잔액 확인). 관리자는 면제. 차감했으면 true */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean chargeReportAsk(Long userId) {
+        if (unlimited(userId)) return false;
+        charge(userId, reportAskCost, "REPORT_ASK", null, null);
+        return true;
+    }
+
+    /** 답을 만들지 못한 질문의 크레딧을 돌려준다. 돌려준 뒤 잔액 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int refundReportAsk(Long userId) {
+        lock(userId);
+        int next = Math.addExact(currentBalance(userId), reportAskCost);
+        ledger.save(new CreditLedger(userId, reportAskCost, next, "REPORT_ASK_REFUND", null, null));
+        return next;
     }
 
     /** 크레딧 제한이 없는 회원인지 (관리자) */

@@ -16,6 +16,7 @@ import com.pair.domain.attempt.repository.AttemptRepository;
 import com.pair.domain.report.dto.ReportQaMaterialDto;
 import com.pair.domain.scoring.service.RubricService;
 import com.pair.domain.task.entity.Task;
+import com.pair.domain.task.repository.TaskDefRepository;
 import com.pair.domain.task.repository.TaskRepository;
 
 /** 응시 하나의 리포트(저장된 채점 결과)와 과제에서 에이전트가 읽을 두 글을 만든다. DB 는 읽기만 한다 */
@@ -26,15 +27,26 @@ public class ReportQaMaterialService {
     private final AttemptRepository attempts;
     private final AttemptReportRepository reports;
     private final TaskRepository tasks;
+    private final TaskDefRepository defs;
     private final ObjectMapper json;
 
-    @Transactional(readOnly = true)
     public ReportQaMaterialDto load(long attemptId) {
+        return load(attemptId, false);
+    }
+
+    /**
+     * applicant 가 true 면 응시자 모드: 과제 글에서 채점 기준의 숨은 힌트(judgeHint)를 빼고, 숨은 자료(숨은 파일, 함정 설명, 힌트)는
+     * hidden 에 따로 담는다(도구에는 안 나가고 출력 검사에만 쓴다)
+     */
+    @Transactional(readOnly = true)
+    public ReportQaMaterialDto load(long attemptId, boolean applicant) {
         Attempt a = attempts.findById(attemptId).filter(x -> !x.isDeleted()).orElseThrow(() -> new AttemptNotFoundException("응시를 찾을 수 없습니다."));
         String report = reports.findById(attemptId).orElseThrow(() -> new AttemptNotFoundException("아직 채점된 리포트가 없습니다.")).getReport();
         Task t = tasks.findById(a.getTaskId()).orElseThrow(() -> new AttemptNotFoundException("과제를 찾을 수 없습니다."));
         try {
-            return new ReportQaMaterialDto(scoresText(json.readTree(report)), taskText(t));
+            String scores = scoresText(json.readTree(report));
+            if (!applicant) return new ReportQaMaterialDto(scores, taskText(t, true));
+            return new ReportQaMaterialDto(scores, taskText(t, false), true, hiddenTexts(t));
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             throw new AttemptNotFoundException("리포트를 읽을 수 없습니다.");
         }
@@ -69,6 +81,25 @@ public class ReportQaMaterialService {
 
     /** 과제 정보와 그 직군의 채점 기준표 */
     public static String taskText(Task t) {
+        return taskText(t, true);
+    }
+
+    /** 응시자에게 숨겨진 자료의 글들: 채점 기준의 숨은 힌트, 숨은 파일(숨은 사례, 기대 출력, 정답 키), 함정 설명 */
+    private List<String> hiddenTexts(Task t) {
+        List<String> out = new java.util.ArrayList<>();
+        for (RubricService.Check c : RubricService.checksFor("DEV".equalsIgnoreCase(t.getTrack()))) {
+            if (c.judgeHint() != null && !c.judgeHint().isBlank()) out.add(c.judgeHint());
+        }
+        if (defs.has(t.getCode())) {
+            out.addAll(defs.hiddenFiles(t.getCode()).values());
+            String trap = defs.trapNotes(t.getCode());
+            if (trap != null) out.add(trap);
+        }
+        return out.stream().filter(s -> s != null && !s.isBlank()).toList();
+    }
+
+    /** withHints 가 false 면 채점 기준표에서 숨은 힌트(judgeHint)를 뺀다(응시자 모드) */
+    public static String taskText(Task t, boolean withHints) {
         boolean dev = "DEV".equalsIgnoreCase(t.getTrack());
         StringBuilder sb = new StringBuilder("과제 " + t.getCode() + ": " + t.getTitle() + "\n직군 " + t.getTrack() + ", 제한 시간 " + t.getTimeLimitMin() + "분\n");
         sb.append("\n[설명]\n").append(t.getDescription() == null ? "" : t.getDescription());
@@ -76,7 +107,7 @@ public class ReportQaMaterialService {
         sb.append("\n\n[채점 기준표]\n");
         for (RubricService.Check c : RubricService.checksFor(dev)) {
             sb.append(c.code()).append(' ').append(c.label()).append(" (배점 ").append(c.points()).append(")");
-            if (c.judgeHint() != null && !c.judgeHint().isBlank()) sb.append(" 기준: ").append(c.judgeHint());
+            if (withHints && c.judgeHint() != null && !c.judgeHint().isBlank()) sb.append(" 기준: ").append(c.judgeHint());
             sb.append('\n');
         }
         return cut(sb.toString().stripTrailing());

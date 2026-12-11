@@ -35,6 +35,7 @@ public class AttemptOwnerInterceptor implements HandlerInterceptor {
 
     private static final String BASE = "/api/attempts/{id}";
     private static final String REPORT = BASE + "/report";
+    private static final String REPORT_ASK = REPORT + "/ask";
 
     /** 실전 응시자에게 여는 경로. 새 경로를 만들면 기본으로 막히므로, 실전에서도 쓰는 것만 여기에 더한다 */
     private static final Set<String> LIVE_PATHS = Set.of(
@@ -74,6 +75,17 @@ public class AttemptOwnerInterceptor implements HandlerInterceptor {
         if (path.equals(REPORT) && CompanyAccountAccessInterceptor.isRead(request.getMethod())) {
             CurrentUser user = currentUser.resolve(request).orElseThrow(() -> new UnauthorizedException("로그인이 필요합니다."));
             live.requireResultViewer(user, participantId);
+            return;
+        }
+        // 리포트 근거 질문은 결과를 볼 수 있는 사람(담당자, 관리자)에게만 연다. 초대 링크로 들어온 응시자 본인은 공정성 때문에 403
+        if (path.equals(REPORT_ASK) && "POST".equalsIgnoreCase(request.getMethod())) {
+            Optional<CurrentUser> user = currentUser.resolve(request);
+            if (user.isEmpty()) {
+                String invite = request.getHeader(INVITE);
+                if (invite != null && !invite.isBlank()) throw new ForbiddenException("실전 시험 응시자는 리포트에 질문할 수 없습니다.");
+                throw new UnauthorizedException("로그인이 필요합니다.");
+            }
+            live.requireResultViewer(user.get(), participantId);
             return;
         }
         String token = request.getHeader(INVITE);
