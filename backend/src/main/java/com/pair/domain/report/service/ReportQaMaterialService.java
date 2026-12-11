@@ -63,7 +63,7 @@ public class ReportQaMaterialService {
         for (JsonNode item : r.path("items")) {
             sb.append("\n[항목 ").append(item.path("key").asText()).append("] ").append(item.path("name").asText()).append(' ').append(item.path("score").asText()).append('/').append(item.path("max").asText()).append('\n');
             for (JsonNode c : item.path("checks")) {
-                sb.append("- ").append(c.path("code").asText()).append(' ').append(c.path("label").asText()).append(" | 상태 ").append(c.path("status").asText())
+                sb.append("- ").append(c.path("code").asText()).append(' ').append(c.path("label").asText()).append(" | 상태 ").append(statusWord(c.path("status").asText()))
                         .append(" | 배점 ").append(c.path("points").asText()).append(" 받은 점수 ").append(c.path("earned").asText("0"));
                 String reason = c.path("reason").asText("");
                 if (!reason.isBlank()) sb.append(" | 사유: ").append(reason.replace('\n', ' '));
@@ -77,6 +77,21 @@ public class ReportQaMaterialService {
         }
         for (JsonNode n : r.path("notes")) sb.append("\n메모: ").append(n.asText().replace('\n', ' '));
         return cut(sb.toString().stripTrailing());
+    }
+
+    /** 체크 상태를 리포트 화면에서 쓰는 한국어로. 에이전트가 상태를 원문 그대로 답과 인용에 옮기므로 원문부터 한국어로 둔다 */
+    static String statusWord(String status) {
+        return switch (status) {
+            case "AWARDED" -> "받음";
+            case "NOT_SHOWN" -> "안 보임";
+            case "PARTIAL" -> "일부 달성";
+            case "DEDUCTED" -> "감점";
+            case "PASSED" -> "통과";
+            case "SKIPPED" -> "적용 안 함";
+            case "NO_EVIDENCE" -> "근거 없음";
+            case "SPLIT" -> "판정 엇갈림";
+            default -> status;
+        };
     }
 
     /** 과제 정보와 그 직군의 채점 기준표 */

@@ -41,6 +41,8 @@ public class ReportQaAgentService {
     /** 이보다 짧은 인용(공백 뺀 글자)은 아무 글에나 들어 있어 근거로 치지 않는다 */
     static final int MIN_QUOTE_CHARS = 3;
     private static final int MAX_CITATIONS = 5;
+    private static final int SHINGLE = 4;
+    private static final double COPY_RATIO = 0.7;
     private static final Pattern BRACKET_QUOTE = Pattern.compile("「([^」]*)」");
 
     private final AgentRunnerService runner;
@@ -136,7 +138,9 @@ public class ReportQaAgentService {
             // 러너의 검문을 지났으므로 모두 확인된 인용이지만, 응답에 나가기 직전에 한 번 더 같은 확인을 한다
             if (quoted(m, source, quote) && kept.size() < MAX_CITATIONS) kept.add(new ReportQaCitationDto(source, quote));
         }
-        String answer = v.path("answer").asText().strip();
+        String rawAnswer = v.path("answer").asText().strip();
+        String answer = noMiddleDots(rawAnswer);
+        kept = dedupe(m, kept, rawAnswer);
         if (found && kept.isEmpty()) return failed(r, "no verified citation", model);
         if (leaksHidden(m, answer + "\n" + kept.stream().map(ReportQaCitationDto::quote).collect(Collectors.joining("\n")))) {
             return new ReportQaResponse(ReportQaResponse.FAILED, ReportQaResponse.HIDDEN_REFUSAL, List.of(), "hidden material in answer", r.runId(), model,
@@ -144,6 +148,64 @@ public class ReportQaAgentService {
         }
         return new ReportQaResponse(found ? ReportQaResponse.ANSWERED : ReportQaResponse.NO_EVIDENCE, answer, found ? kept : List.of(), null, r.runId(), model,
                 r.inputTokens(), r.outputTokens(), r.steps(), r.toolCalls(), r.millis());
+    }
+
+    /**
+     * 인용 카드 정리: 다른 인용에 통째로 들어 있는 인용, 같은 원문 줄에서 뽑은 여러 인용 중 줄 앞쪽 하나 말고는(사유를 따로 인용한 카드),답 본문에 거의 그대로 옮겨 적힌 인용(4글자 조각의 70% 이상이 답에 있음)은 뺀다.
+     * 다 빼게 되면 첫 인용 하나는 남겨 근거가 비지 않게 한다
+     */
+    static List<ReportQaCitationDto> dedupe(ReportQaMaterialDto m, List<ReportQaCitationDto> kept, String answer) {
+        List<ReportQaCitationDto> distinct = new ArrayList<>();
+        for (int i = 0; i < kept.size(); i++) {
+            String q = ReportQaToolService.squash(kept.get(i).quote());
+            boolean inside = false;
+            for (int j = 0; j < kept.size() && !inside; j++) {
+                if (i == j) continue;
+                String other = ReportQaToolService.squash(kept.get(j).quote());
+                inside = other.contains(q) && (other.length() > q.length() || j < i);
+                inside = inside || sameLineEarlier(m, kept.get(i), kept.get(j), i, j);
+            }
+            if (!inside) distinct.add(kept.get(i));
+        }
+        String a = ReportQaToolService.squash(answer);
+        List<ReportQaCitationDto> out = distinct.stream().filter(c -> !copiedInto(ReportQaToolService.squash(c.quote()), a)).toList();
+        return out.isEmpty() && !distinct.isEmpty() ? List.of(distinct.getFirst()) : out;
+    }
+
+    /** 같은 원문 줄(한 체크의 한 줄)에서 뽑은 두 인용이면, 줄에서 더 앞에 있는 쪽만 남기려고 뒤쪽(a)을 뺀다 */
+    private static boolean sameLineEarlier(ReportQaMaterialDto m, ReportQaCitationDto a, ReportQaCitationDto b, int ai, int bi) {
+        if (!a.source().equals(b.source())) return false;
+        String text = ReportQaToolService.text(m, a.source());
+        if (text == null) return false;
+        String qa = ReportQaToolService.squash(a.quote());
+        String qb = ReportQaToolService.squash(b.quote());
+        for (String line : text.split("\n")) {
+            String l = ReportQaToolService.squash(line);
+            int pa = l.indexOf(qa);
+            int pb = l.indexOf(qb);
+            if (pa >= 0 && pb >= 0) return pa > pb || (pa == pb && ai > bi);
+        }
+        return false;
+    }
+
+    private static boolean copiedInto(String quote, String answer) {
+        if (quote.length() < SHINGLE * 2) return false;
+        int total = quote.length() - SHINGLE + 1;
+        int hit = 0;
+        for (int i = 0; i < total; i++) if (answer.contains(quote.substring(i, i + SHINGLE))) hit++;
+        return hit >= total * COPY_RATIO;
+    }
+
+    /** 답 본문의 가운데점을 쉼표로 바꾼다. 「 」 안은 인용 원문이라 그대로 둔다 */
+    static String noMiddleDots(String answer) {
+        Matcher b = BRACKET_QUOTE.matcher(answer);
+        StringBuilder sb = new StringBuilder();
+        int last = 0;
+        while (b.find()) {
+            sb.append(answer.substring(last, b.start()).replace("·", ", ")).append(b.group());
+            last = b.end();
+        }
+        return sb.append(answer.substring(last).replace("·", ", ")).toString();
     }
 
     private static ReportQaResponse failed(AgentResultDto r, String reason, String model) {
