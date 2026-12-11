@@ -343,6 +343,7 @@ class SplitAgentEvalLiveTest {
         // 6기준: 처리한 갈린 체크만 에이전트 결과(판정 못 하면 기존)로 바꾼 점수
         List<SplitEvalCriteria.Unit> before = new ArrayList<>();
         List<SplitEvalCriteria.Unit> after = new ArrayList<>();
+        List<SplitEvalCriteria.Unit> afterAligned = new ArrayList<>();
         int[] agreeBase = new int[2];
         int[] agreeAgent = new int[2];
         Map<Boolean, int[][]> agreeByTrack = new LinkedHashMap<>();
@@ -358,6 +359,7 @@ class SplitAgentEvalLiveTest {
             }
             before.add(SplitEvalCriteria.unit(r, run, Map.of()));
             after.add(SplitEvalCriteria.unit(r, run, override));
+            afterAligned.add(SplitEvalCriteria.unit(r, run, alignedOverride(r, all, override)));
             var lab = labels.getOrDefault(r.path("attemptId").asText(), Map.of());
             int[] a0 = SplitEvalCriteria.agreement(r, lab, Map.of());
             int[] a1 = SplitEvalCriteria.agreement(r, lab, override);
@@ -391,7 +393,30 @@ class SplitAgentEvalLiveTest {
             sb.append("| 4 P5<P6 | ").append(tb.p5Ok()).append("/").append(tb.p5Of()).append(" | ").append(ta.p5Ok()).append("/").append(ta.p5Of()).append(" |\n");
             sb.append("| 5 흔들림 최대 | ").append(tb.maxSwing()).append(" | ").append(ta.maxSwing()).append(" |\n");
             sb.append("| 6 판정 일치 | ").append(SplitEvalSupport.pct(100.0 * g[0][0] / Math.max(1, g[1][0]))).append(" | ").append(SplitEvalSupport.pct(100.0 * g[2][0] / Math.max(1, g[3][0]))).append(" |\n");
+            var tal = SplitEvalCriteria.criteria(afterAligned.stream().filter(u -> u.dev() == dev).toList(), true);
+            sb.append("| (회차 맞춤) 순서 / 점수대 / 흔들림 최대 | | ").append(tal.orderOk()).append("/").append(tal.orderOf()).append(" / ")
+                    .append(tal.rangeOk()).append("/").append(tal.rangeOf()).append(" / ").append(tal.maxSwing()).append(" |\n");
         }
+        sb.append("\n회차 맞춤: 갈림이 한 회차에서만 난 체크도 다른 회차에 같은 에이전트 판정을 적용한 평가용 계산. 서비스는 회차가 하나라 이 계산은 흔들림 원인 확인용이다.\n");
         return sb.toString();
+    }
+
+    /** 회차 맞춤 계산: 한 응시의 어느 회차에서든 에이전트가 돈 체크는, 판정이 코드가 아니라 심판 표로 정해진 다른 회차에도 같은 판정을 적용한다 */
+    private static Map<String, Integer> alignedOverride(JsonNode result, Map<String, JsonNode> all, Map<String, Integer> own) {
+        Map<String, Integer> out = new LinkedHashMap<>(own);
+        String attempt = result.path("attemptId").asText();
+        for (JsonNode item : result.path("items")) {
+            for (JsonNode c : item.path("checks")) {
+                String code = c.path("code").asText();
+                JsonNode d = all.get(attempt + "|" + code);
+                if (out.containsKey(code) || d == null || !d.path("decided").asBoolean() || !"JUDGE".equals(c.path("method").asText())) continue;
+                String status = c.path("status").asText();
+                if ("SKIPPED".equals(status) || "SPLIT".equals(status)) continue;
+                boolean shown = d.path("shown").asBoolean();
+                int pts = c.path("points").asInt();
+                out.put(code, AdditiveRubricService.isPenalty(code) ? (shown ? pts : 0) : (shown ? 0 : pts));
+            }
+        }
+        return out;
     }
 }
