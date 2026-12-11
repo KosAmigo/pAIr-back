@@ -101,7 +101,7 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
         verify(toss, never()).confirm(anyString(), anyString(), anyInt(), anyString());
         purchases.confirm(user, id, key, 4990);
         purchases.confirm(user, id, key, 4990);
-        assertThat(credits.balance(user)).isEqualTo(1200);
+        assertThat(credits.balance(user)).isEqualTo(1300);
         assertThat(ledger.findByUserIdOrderByIdDesc(user, org.springframework.data.domain.PageRequest.of(0, 20)))
                 .filteredOn(l -> l.getReason().equals("PURCHASE")).hasSize(1);
         verify(toss, times(1)).confirm(anyString(), anyString(), anyInt(), anyString());
@@ -117,7 +117,7 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
         purchases.cancelReady(owner, id);
         assertThatThrownBy(() -> purchases.confirm(owner, id, "pay", 4990)).isInstanceOf(ConflictException.class);
         verify(toss, never()).confirm(anyString(), anyString(), anyInt(), anyString());
-        assertThat(credits.balance(owner)).isEqualTo(200);
+        assertThat(credits.balance(owner)).isEqualTo(300);
     }
 
     @Test
@@ -127,7 +127,7 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
         clearInvocations(toss);
         assertThat(purchases.refund(user, id).status()).isEqualTo(CreditPurchase.Status.REFUNDED);
         assertThat(purchases.refund(user, id).status()).isEqualTo(CreditPurchase.Status.REFUNDED);
-        assertThat(credits.balance(user)).isEqualTo(200);
+        assertThat(credits.balance(user)).isEqualTo(300);
         assertThat(reasons(user, "PURCHASE_REFUND")).isEqualTo(1);
         // 토스 결제 취소는 한 번만: 두 번째 요청은 이미 환불된 주문이라 토스를 부르지 않는다
         verify(toss, times(1)).cancel(eq("payment-" + id), anyString(), anyString());
@@ -138,13 +138,13 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
         long user = user();
         String id = paid(user);
         clearInvocations(toss);
-        for (int i = 0; i < 21; i++) {
+        for (int i = 0; i < 61; i++) {
             long turnId = 100000L + i;
             transactions.executeWithoutResult(status -> credits.chargeChat(user, turnId));
         }
-        assertThat(credits.balance(user)).isEqualTo(990);
+        assertThat(credits.balance(user)).isEqualTo(995);
         assertThatThrownBy(() -> purchases.refund(user, id)).isInstanceOf(InsufficientCreditException.class)
-                .hasMessageContaining("남은 크레딧(990)이 구매한 크레딧(1000)보다 적어");
+                .hasMessageContaining("남은 크레딧(995)이 구매한 크레딧(1000)보다 적어");
         assertThat(purchases.history(user, 0, 20).getContent().getFirst().status()).isEqualTo(CreditPurchase.Status.PAID);
         verify(toss, never()).cancel(anyString(), anyString(), anyString());
     }
@@ -158,7 +158,7 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
                 .thenThrow(new PaymentUnavailableException("timeout"));
         when(toss.find(key)).thenReturn(new TossPaymentClient.Payment(key, id, 4990, "DONE"));
         assertThat(purchases.confirm(user, id, key, 4990).status()).isEqualTo(CreditPurchase.Status.PAID);
-        assertThat(credits.balance(user)).isEqualTo(1200);
+        assertThat(credits.balance(user)).isEqualTo(1300);
     }
 
     @Test
@@ -171,7 +171,7 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
         when(toss.find(key)).thenReturn(new TossPaymentClient.Payment(key, id, 4990, "EXPIRED"));
         assertThatThrownBy(() -> purchases.confirm(user, id, key, 4990)).isInstanceOf(PaymentRejectedException.class);
         assertThat(purchases.history(user, 0, 20).getContent().getFirst().status()).isEqualTo(CreditPurchase.Status.FAILED);
-        assertThat(credits.balance(user)).isEqualTo(200);
+        assertThat(credits.balance(user)).isEqualTo(300);
     }
 
     @Test
@@ -194,7 +194,7 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
                 .thenReturn(new TossPaymentClient.Payment(key, id, 1, "DONE"));
         assertThatThrownBy(() -> purchases.confirm(user, id, key, 4990))
                 .isInstanceOf(PaymentUnavailableException.class);
-        assertThat(credits.balance(user)).isEqualTo(200);
+        assertThat(credits.balance(user)).isEqualTo(300);
         assertThat(purchases.history(user, 0, 20).getContent().getFirst().status())
                 .isEqualTo(CreditPurchase.Status.CONFIRMING);
     }
@@ -211,9 +211,9 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
                 .thenReturn(new TossPaymentClient.Payment(key, id, 4990, "DONE"));
         assertThatThrownBy(() -> purchases.confirm(user, id, key, 4990))
                 .isInstanceOf(PaymentUnavailableException.class);
-        assertThat(credits.balance(user)).isEqualTo(200);
+        assertThat(credits.balance(user)).isEqualTo(300);
         assertThat(purchases.recover(user, id).status()).isEqualTo(CreditPurchase.Status.PAID);
-        assertThat(credits.balance(user)).isEqualTo(1200);
+        assertThat(credits.balance(user)).isEqualTo(1300);
     }
 
     @Test
@@ -234,7 +234,7 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
             assertThat(tasks.get(0).get(30, TimeUnit.SECONDS).status()).isEqualTo(CreditPurchase.Status.PAID);
             assertThat(tasks.get(1).get(30, TimeUnit.SECONDS).status()).isEqualTo(CreditPurchase.Status.PAID);
         }
-        assertThat(credits.balance(user)).isEqualTo(1200);
+        assertThat(credits.balance(user)).isEqualTo(1300);
         assertThat(ledger.findByUserIdOrderByIdDesc(user, org.springframework.data.domain.PageRequest.of(0, 20)))
                 .filteredOn(l -> l.getReason().equals("PURCHASE")).hasSize(1);
     }
@@ -243,7 +243,7 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
     void simultaneousRefundAndSpendingCannotOverdraw() throws Exception {
         long user = user();
         String id = paid(user);
-        for (int i = 0; i < 20; i++) {
+        for (int i = 0; i < 60; i++) {
             long turnId = 200000L + i;
             transactions.executeWithoutResult(status -> credits.chargeChat(user, turnId));
         }
@@ -269,7 +269,7 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
             boolean refunded = refund.get(30, TimeUnit.SECONDS);
             boolean spent = spend.get(30, TimeUnit.SECONDS);
             assertThat(refunded ^ spent).isTrue();
-            assertThat(credits.balance(user)).isEqualTo(refunded ? 0 : 990);
+            assertThat(credits.balance(user)).isEqualTo(refunded ? 0 : 995);
         }
     }
 
@@ -290,7 +290,7 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
             assertThat(tasks.get(0).get(30, TimeUnit.SECONDS).status()).isEqualTo(CreditPurchase.Status.REFUNDED);
             assertThat(tasks.get(1).get(30, TimeUnit.SECONDS).status()).isEqualTo(CreditPurchase.Status.REFUNDED);
         }
-        assertThat(credits.balance(user)).isEqualTo(200);
+        assertThat(credits.balance(user)).isEqualTo(300);
     }
 
     @Test
@@ -311,13 +311,13 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
         assertThatThrownBy(() -> purchases.refund(user, late)).isInstanceOf(ConflictException.class)
                 .hasMessageContaining("168시간");
         assertThat(status(user, late)).isEqualTo(CreditPurchase.Status.PAID);
-        assertThat(credits.balance(user)).isEqualTo(1200);
+        assertThat(credits.balance(user)).isEqualTo(1300);
         verify(toss, never()).cancel(anyString(), anyString(), anyString());
 
         String inTime = paid(user);
         paidHoursAgo(inTime, 167);
         assertThat(purchases.refund(user, inTime).status()).isEqualTo(CreditPurchase.Status.REFUNDED);
-        assertThat(credits.balance(user)).isEqualTo(1200);
+        assertThat(credits.balance(user)).isEqualTo(1300);
     }
 
     @Test
@@ -328,14 +328,14 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
                 .thenThrow(new PaymentRejectedException("토스에서 환불을 거절했습니다: 취소할 수 없는 결제입니다."));
         assertThatThrownBy(() -> purchases.refund(user, id)).isInstanceOf(PaymentRejectedException.class);
         assertThat(status(user, id)).isEqualTo(CreditPurchase.Status.PAID);
-        assertThat(credits.balance(user)).isEqualTo(1200);
+        assertThat(credits.balance(user)).isEqualTo(1300);
         assertThat(reasons(user, "PURCHASE_REFUND")).isEqualTo(1);
         assertThat(reasons(user, "PURCHASE_REFUND_UNDO")).isEqualTo(1);
         // 거절된 결제는 다시 환불을 요청해도 토스를 부르지 않는다(되돌림 기록은 구매 1건에 한 번)
         assertThatThrownBy(() -> purchases.refund(user, id)).isInstanceOf(ConflictException.class)
                 .hasMessageContaining("거절");
         verify(toss, times(1)).cancel(anyString(), anyString(), anyString());
-        assertThat(credits.balance(user)).isEqualTo(1200);
+        assertThat(credits.balance(user)).isEqualTo(1300);
     }
 
     @Test
@@ -350,11 +350,11 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
         assertThatThrownBy(() -> purchases.refund(user, id)).isInstanceOf(PaymentUnavailableException.class);
         // 결과를 모르는 동안 크레딧은 빠진 채로 둔다(그 사이 써 버리면 돈과 크레딧을 둘 다 돌려주게 된다)
         assertThat(status(user, id)).isEqualTo(CreditPurchase.Status.REFUNDING);
-        assertThat(credits.balance(user)).isEqualTo(200);
+        assertThat(credits.balance(user)).isEqualTo(300);
         assertThat(purchases.history(user, 0, 20).getContent().getFirst().refundableUntil()).isNull();
 
         assertThat(purchases.refund(user, id).status()).isEqualTo(CreditPurchase.Status.REFUNDED);
-        assertThat(credits.balance(user)).isEqualTo(200);
+        assertThat(credits.balance(user)).isEqualTo(300);
         assertThat(reasons(user, "PURCHASE_REFUND")).isEqualTo(1);
         var keys = org.mockito.ArgumentCaptor.forClass(String.class);
         verify(toss, times(2)).cancel(eq(key), anyString(), keys.capture());
@@ -370,7 +370,7 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
                 .thenThrow(new PaymentUnavailableException("환불 결과를 확인할 수 없습니다."));
         when(toss.find(key)).thenReturn(canceled(key));
         assertThat(purchases.refund(user, id).status()).isEqualTo(CreditPurchase.Status.REFUNDED);
-        assertThat(credits.balance(user)).isEqualTo(200);
+        assertThat(credits.balance(user)).isEqualTo(300);
         assertThat(reasons(user, "PURCHASE_REFUND_UNDO")).isZero();
     }
 
@@ -391,7 +391,7 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
         when(toss.cancel(eq("payment-" + id), anyString(), anyString())).thenAnswer(call -> canceled(call.getArgument(0)));
         assertThat(purchases.recheckStaleRefunds(at.plusSeconds(1), 20)).isEqualTo(1);
         assertThat(status(user, id)).isEqualTo(CreditPurchase.Status.REFUNDED);
-        assertThat(credits.balance(user)).isEqualTo(200);
+        assertThat(credits.balance(user)).isEqualTo(300);
         assertThat(reasons(user, "PURCHASE_REFUND")).isEqualTo(1);
     }
 
@@ -404,7 +404,7 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
                 .thenThrow(new PaymentRejectedException("토스에서 환불을 거절했습니다: 취소할 수 없는 결제입니다."));
         assertThat(purchases.recheckStaleRefunds(at.plusSeconds(1), 20)).isEqualTo(1);
         assertThat(status(user, id)).isEqualTo(CreditPurchase.Status.PAID);
-        assertThat(credits.balance(user)).isEqualTo(1200);
+        assertThat(credits.balance(user)).isEqualTo(1300);
         assertThat(reasons(user, "PURCHASE_REFUND_UNDO")).isEqualTo(1);
     }
 

@@ -27,11 +27,11 @@ public class CreditService {
     private final int reportAskCost;
 
     public CreditService(AuthAccountRepository accounts, CreditLedgerRepository ledger,
-            @Value("${pair.credit.signup:200}") int signupCredits,
-            @Value("${pair.credit.attempt:10}") int attemptCost,
-            @Value("${pair.credit.chat:10}") int chatCost,
+            @Value("${pair.credit.signup:300}") int signupCredits,
+            @Value("${pair.credit.attempt:100}") int attemptCost,
+            @Value("${pair.credit.chat:5}") int chatCost,
             @Value("${pair.credit.attachment:5}") int attachmentCost,
-            @Value("${pair.credit.rollback:10}") int rollbackCost,
+            @Value("${pair.credit.rollback:100}") int rollbackCost,
             @Value("${pair.credit.report-ask:20}") int reportAskCost) {
         if (signupCredits <= 0 || attemptCost <= 0 || chatCost <= 0 || attachmentCost < 0 || rollbackCost <= 0 || reportAskCost <= 0) {
             throw new IllegalArgumentException("크레딧 지급량과 차감량은 양수여야 합니다.");
