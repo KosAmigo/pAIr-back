@@ -265,4 +265,19 @@ class SplitJudgeAgentServiceTest {
         assertThat(out.get("K2").outcome()).isSameAs(baseB);
         assertThat((String) out.get("K2").log().get("undecided")).contains("case cap");
     }
+
+    @Test
+    @DisplayName("상한을 넘으면 항상 보내는 체크가 먼저 조사되고, 기본 상한은 12")
+    void alwaysChecksFirstUnderCap() {
+        Check a = check("K2", 4);
+        Check b = check("K1", 6);
+        SplitAgentProperties p = new SplitAgentProperties("agent", null, null, "claude-sonnet-5-5", "medium", null, null, null, null, null, 1, null, "K1", null);
+        SplitReviewService review = new SplitReviewService(service("agent", null, null), p);
+        script.add(tool("c1", "submit_verdict", "{\"shown\":false,\"reason\":\"없음\",\"evidence\":[]}"));
+        CheckOutcome baseA = split(a);
+        var out = review.review("a1", List.of(new SplitReviewService.Candidate(a, baseA, "# 과제"), new SplitReviewService.Candidate(b, split(b), "# 과제")), material());
+        assertThat(out.get("K1").log()).containsEntry("adopted", true);
+        assertThat(out.get("K2").outcome()).isSameAs(baseA);
+        assertThat(new SplitAgentProperties("agent", null, null, null, null, null, null, null, null, null).maxCasesPerAttemptOr()).isEqualTo(12);
+    }
 }

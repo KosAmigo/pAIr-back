@@ -299,8 +299,11 @@ class SplitAgentEvalLiveTest {
 
     /** 에이전트 한 번의 단위: 응시와 체크(회차와 무관) */
     static String agentKey(SplitEvalSupport.Case c) {
-        return c.attemptId() + "|" + c.code();
+        return PER_RUN ? c.attemptId() + "|" + c.code() + "|r" + c.run() : c.attemptId() + "|" + c.code();
     }
+
+    /** PAIR_SPLIT_EVAL_PERRUN=1: 회차마다 에이전트를 따로 돌린다(서비스처럼 채점마다 새 호출, 에이전트 흔들림까지 잼) */
+    static final boolean PER_RUN = "1".equals(System.getenv("PAIR_SPLIT_EVAL_PERRUN"));
 
     private double cost(String model, long in, long out) {
         PairProperties.Price p = props.pricing() == null ? null : props.pricing().get(model);
