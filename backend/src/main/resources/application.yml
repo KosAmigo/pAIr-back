@@ -350,9 +350,10 @@ pair:
     # 이 서버에서 과제 생성을 하는지. false 면 생성 API 는 409 로 거절하고 워커도 작업을 줍지 않는다(운영 서버: 생성기 코드 실행이 응시자 실행 자리를 뺏지 않게)
     enabled: ${PAIR_TASKGEN_ENABLED:true}
     # 마지막 실패 직전 마무리 수정(비개발만): 다시 만들기를 다 쓰고도 남은 fail 이 모두 아래 코드 검사 목록 안일 때만 과제 수정 에이전트가 글을 한 번 고친다.
-    # 고친 글이 코드 검사를 모두 통과하고 숫자, 날짜, 이름, 소제목이 그대로일 때만 쓴다. AI 검사는 다시 돌리지 않는다. 평가를 넘기 전에는 off
+    # 고친 글이 코드 검사를 모두 통과하고 숫자, 날짜, 이름, 소제목이 그대로일 때만 쓴다. AI 검사는 다시 돌리지 않는다.
+    # 12-11 결함 주입 평가(새 원본 12건: 고침 11, 사실 훼손 0, 건당 최대 $0.17)를 넘겨 기본 on. 끄려면 PAIR_TASKGEN_FINAL_FIX_BIZ=off
     final-fix:
-      biz: ${PAIR_TASKGEN_FINAL_FIX_BIZ:off}
+      biz: ${PAIR_TASKGEN_FINAL_FIX_BIZ:on}
       # 고칠 수 있는 검사 이름(세미콜론으로 구분, 이름에 쉼표가 있어서). 비우면 코드의 기본 목록(GenFixService.DEFAULT_CHECKS)
       checks: ${PAIR_TASKGEN_FINAL_FIX_CHECKS:}
     # 응시자 샌드박스를 같이 쓰는 서버(pair.run.mode=remote)에서 실전 회차가 진행 중이거나 70분 안에 시작하면 새 작업을 집지 않고 대기열에 둔다(도는 작업은 끝까지).
