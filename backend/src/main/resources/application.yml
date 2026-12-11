@@ -569,6 +569,17 @@ pair:
       # 4표의 이유를 에이전트에게 단서로 보여 줄지. 기본은 숨김(기록만 보고 정함)
       show-votes: false
 
+  # 리포트 근거 질문 에이전트(설계: pAIr-docs 설계/리포트_근거_질문_에이전트.md). 관리자가 응시 리포트에 묻고, 채점 결과와 과제에서 인용해 답한다.
+  # mode: off(기본, API가 막힘) / on. 평가 결과를 보고 켠다. 모델은 claude-* 만(비면 Sonnet), effort 는 low, medium 만
+  report-qa:
+    mode: ${PAIR_REPORT_QA_MODE:off}
+    model: ${PAIR_REPORT_QA_MODEL:claude-sonnet-5-5}
+    effort: ${PAIR_REPORT_QA_EFFORT:low}
+    max-steps: 6
+    max-tool-calls: 10
+    max-tokens: 60000
+    max-seconds: 60
+
   # AI 에이전트(설계: pAIr-docs 설계/AI_에이전트_설계.md). 에이전트 정의(프롬프트, 도구, 예산)는 resources/agent/*.md
   agent:
     # 과제 생성 에이전트(4단계). 2026-11-30 측정 뒤 기본 켜짐(과제당 몇 센트). 끄면 기존 한 번 호출 그대로
