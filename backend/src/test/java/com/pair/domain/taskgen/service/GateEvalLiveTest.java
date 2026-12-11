@@ -145,6 +145,55 @@ class GateEvalLiveTest {
         Files.writeString(OUT.resolve("consistency-" + label + ".md"), md.toString(), StandardCharsets.UTF_8);
     }
 
+    /**
+     * 후보 포함률(모델 호출 없음, 비용 0): 심은 값이 후보 쌍에 들어오는지. in: 심은 값이 든 쌍이 있다, partner: 그 쌍의 반대쪽이 원래 값(숫자만 비교)이다.
+     * PAIR_EVAL_TRACK, PAIR_EVAL_PLANTED(최대 사본 수, 기본 99), PAIR_EVAL_MIX 를 따른다
+     */
+    @Test
+    @EnabledIfEnvironmentVariable(named = "PAIR_CANDIDATE_RECALL", matches = "1")
+    void candidateRecall() throws Exception {
+        Path goldDir = Path.of(env("PAIR_GOLD_DIR", "../../taskgen-runs/_verify/gold")).toAbsolutePath().normalize();
+        String track = env("PAIR_EVAL_TRACK", "BIZ");
+        int max = Integer.parseInt(env("PAIR_EVAL_PLANTED", "99"));
+        int[] limits = {50, 100, 200};
+        int[] in = new int[limits.length], partner = new int[limits.length];
+        int planted = 0;
+        StringBuilder md = new StringBuilder("# 후보 포함률\n\n");
+        for (var t : GateEvalSupport.loadGold(goldDir.resolve("gold-final.json"))) {
+            if (!t.track().equals(track) || !t.kind().equals("clean") || planted >= max) continue;
+            var p = PlantedContradictionSupport.plant(GateEvalSupport.loadTask(t.path()), 0);
+            if (p.isEmpty()) continue;
+            planted++;
+            var spot = p.get().spot();
+            String changed = spot.changed().replaceAll("\\D", ""), original = spot.original().replaceAll("\\D", "");
+            var material = PlantedContradictionSupport.material(p.get().loaded());
+            md.append("- ").append(t.path().getFileName()).append(" ").append(spot.original()).append(" -> ").append(spot.changed());
+            for (int i = 0; i < limits.length; i++) {
+                var pairs = ConsistencyCandidateService.pairs(material, limits[i], true);
+                boolean hasIn = false, hasPartner = false;
+                for (var pair : pairs) {
+                    String a = pair.a().raw().replaceAll("\\D", ""), b = pair.b().raw().replaceAll("\\D", "");
+                    if (a.equals(changed) || b.equals(changed)) {
+                        hasIn = true;
+                        if (a.equals(original) || b.equals(original)) {
+                            hasPartner = true;
+                            if (i == 0) md.append("\n    ").append(ConsistencyPairService.input(List.of(pair)).replace("\n", "\n    "));
+                        }
+                    }
+                }
+                if (hasIn) in[i]++;
+                if (hasPartner) partner[i]++;
+                md.append(" | ").append(limits[i]).append(": ").append(hasIn ? "in" : "-").append(hasPartner ? "+partner" : "");
+            }
+            md.append('\n');
+        }
+        md.append("\n심은 ").append(planted).append("개\n");
+        for (int i = 0; i < limits.length; i++) md.append("- 후보 ").append(limits[i]).append("개: 심은 값 포함 ").append(in[i]).append(", 짝(원래 값)까지 ").append(partner[i]).append('\n');
+        Files.createDirectories(OUT);
+        Files.writeString(OUT.resolve("candidate-recall.md"), md.toString(), StandardCharsets.UTF_8);
+        System.out.println(md);
+    }
+
     private ConsistencyEvalSupport.Run evaluateOne(Item item, String method) {
         long started = System.currentTimeMillis();
         var l = item.loaded();

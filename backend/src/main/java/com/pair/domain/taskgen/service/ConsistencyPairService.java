@@ -31,8 +31,10 @@ public class ConsistencyPairService {
             Most pairs are NOT contradictions. For EVERY pair, decide in this order:
             1. sameSubject: do both places refer to the very same subject (same item, event, person, account) over the same period (same month, same row, same version)? Read the surrounding words of both places.
             2. contradiction: true only if sameSubject is true AND the two values differ although they must be equal.
-            If the places may refer to different schedules, different items, different periods, a running total versus a monthly value, a plan versus an actual, or a figure versus a derived figure, then contradiction is false.
-            When unsure whether the subjects are the same, answer sameSubject=false and contradiction=false (a false alarm is worse than a miss).
+            Two places are the same subject when the words around both values name the same thing: the same amount, count, rate or deadline for the same item, person or event. Different source documents are NOT a reason for a different subject: one fact is often repeated in the task text (task/ files, questions, answer options) and in the materials, and the repeated value must match.
+            Judge by what each value is about, not by where it sits. Examples of a contradiction: an answer option or a question states a figure that the material states differently under the same name; two documents give different values for the same deadline or amount of the same item.
+            Not a contradiction: different schedules or items that merely look alike (document dates, meeting dates and task due dates of different documents), different periods or rows, a running total versus a monthly value, a plan versus an actual, or a figure versus a derived figure.
+            Decide each pair on its own wording. Report a contradiction when the subject is clearly the same, and do not invent one when the wording points to different things.
             Answer every pair, with its id, a one-sentence reason in Korean, and nothing else.""";
 
     private static final int QUOTE_MAX = 400;
@@ -85,8 +87,9 @@ public class ConsistencyPairService {
         Map<Integer, Boolean> seen = new HashMap<>();
         for (Answer a : answers.answers()) {
             if (a == null || a.id() < 1 || a.id() > pairs.size() || seen.put(a.id(), true) != null) continue;
-            if (!a.contradiction() || !a.sameSubject()) continue;
             var p = pairs.get(a.id() - 1);
+            log.debug("쌍 {} {} vs {}: sameSubject={} contradiction={} {}", a.id(), p.a().raw(), p.b().raw(), a.sameSubject(), a.contradiction(), a.reason());
+            if (!a.contradiction() || !a.sameSubject()) continue;
             String qa = clip(p.a().lineText().strip()), qb = clip(p.b().lineText().strip());
             if (GenTextService.squash(qa).equals(GenTextService.squash(qb))) continue;
             out.add(new Violation("C2", qa + ConsistencyAgentService.JOIN + qb, p.a().path() + ":" + p.a().line() + ConsistencyAgentService.JOIN + p.b().path() + ":" + p.b().line(),
