@@ -574,7 +574,7 @@ pair:
       max-tool-calls: 24
       max-tokens: 120000
       max-seconds: 120
-      max-cases-per-attempt: 8
+      max-cases-per-attempt: 12
       # 갈림과 관계없이 항상 에이전트로 판정할 체크(쉼표, 직군별, 기본 비어 있음). 12-11 평가: 비개발에 F1,F3,J1,J2,K1을 넣으면 흔들림 7에서 3으로 준다
       always-checks-dev: ${PAIR_SCORING_SPLIT_AGENT_ALWAYS_DEV:}
       always-checks-biz: ${PAIR_SCORING_SPLIT_AGENT_ALWAYS_BIZ:F1,F3,J1,J2,K1}

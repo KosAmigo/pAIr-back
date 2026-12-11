@@ -92,7 +92,7 @@ public record SplitAgentProperties(String mode, String modeDev, String modeBiz, 
 
     /** 응시 하나에서 조사할 갈린 항목의 상한. 넘는 항목은 가중 투표 결과를 쓴다 */
     public int maxCasesPerAttemptOr() {
-        return positive(maxCasesPerAttempt, 8);
+        return positive(maxCasesPerAttempt, 12);
     }
 
     /** 에이전트에게 4표(이유와 근거)를 단서로 보여 줄지. 기본은 숨김: 틀린 표에 끌리지 않고 기록만 보고 정하게 한다(단서를 주는 쪽은 따로 평가해 본 뒤에만 켠다) */
