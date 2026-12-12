@@ -52,6 +52,20 @@ public interface ExamSessionRepository extends JpaRepository<ExamSession, Long> 
     /** 종료 시각이 지났는데 아직 자동 제출 처리가 안 된 회차 (취소한 회차는 닫을 것이 없다) */
     List<ExamSession> findByEndsAtLessThanEqualAndClosedAtIsNullAndCanceledAtIsNull(Instant now);
 
+    /**
+     * 전원 제출로 종료 시각 전에 닫혔지만(closedAt &lt; endsAt) 종료 시각이 지난 뒤에도 후속 질문 단계에 머문 응시가 남은 회차(since 이후에 끝난 것만).
+     * 이 응시는 시간이 끝나 응시자가 직접 마칠 수 없으니 자동 제출이 빈 답으로 마무리해 채점으로 넘겨야 한다.
+     */
+    @Query("""
+            select s from ExamSession s
+            where s.canceledAt is null and s.closedAt is not null and s.closedAt < s.endsAt and s.endsAt <= :cutoff and s.endsAt > :since
+              and exists (select 1 from Attempt a, ExamParticipant p
+                          where a.participantId = p.id and p.session = s
+                            and a.status in (com.pair.domain.attempt.dto.AttemptStateDto.Status.SOLVING,
+                                             com.pair.domain.attempt.dto.AttemptStateDto.Status.FOLLOWUP))
+            """)
+    List<ExamSession> findClosedEarlyWithUnfinishedAttempts(@Param("cutoff") Instant cutoff, @Param("since") Instant since);
+
     /** 아직 진행 중이고 응시자가 모두 제출하면 즉시 닫을 회차 */
     List<ExamSession> findByStartsAtLessThanEqualAndEndsAtAfterAndClosedAtIsNullAndCanceledAtIsNull(Instant now, Instant after);
 

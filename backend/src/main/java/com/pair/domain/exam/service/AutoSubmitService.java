@@ -5,6 +5,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Stream;
 import com.pair.domain.exam.exception.ExamSessionNotFoundException;
 import com.pair.domain.exam.exception.ExamSessionStateException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -42,6 +44,8 @@ public class AutoSubmitService {
     public static final String COUNT_METRIC = "pair_exam_auto_submit_total";
     static final Duration BASE_BACKOFF = Duration.ofSeconds(2);
     public static final Duration MAX_BACKOFF = Duration.ofSeconds(30);
+    /** 일찍 닫힌 회차의 남은 응시를 찾을 때 거슬러 올라가는 기간(오래된 회차까지 매번 훑지 않는다) */
+    static final Duration EARLY_CLOSE_LOOKBACK = Duration.ofDays(7);
 
     private record Retry(int failedRounds, Instant nextAt) {
     }
@@ -52,6 +56,9 @@ public class AutoSubmitService {
 
     /** 마무리에 실패해 다시 시도를 기다리는 회차 */
     private final Map<Long, Retry> retries = new ConcurrentHashMap<>();
+
+    /** 일찍 닫힌 뒤 마무리를 포기한 회차(이미 닫혀 있어 닫힘 표시로 거를 수 없으니 메모리에 둔다. 담당자 복구가 다시 연다) */
+    private final Set<Long> abandoned = ConcurrentHashMap.newKeySet();
 
     private final ExamSessionRepository sessions;
     private final ParticipantCloseService steps;
@@ -67,8 +74,13 @@ public class AutoSubmitService {
     @Transactional(readOnly = true)
     public List<Long> dueSessionIds() {
         Instant now = clock.instant();
-        return sessions.findByEndsAtLessThanEqualAndClosedAtIsNullAndCanceledAtIsNull(now.minus(AttemptDeadlineService.GRACE)).stream()
+        Instant cutoff = now.minus(AttemptDeadlineService.GRACE);
+        // 전원 제출로 일찍 닫힌 회차도, 종료 시각 뒤에 후속 질문 단계에 남은 응시가 있으면 마무리 대상이다
+        return Stream.concat(
+                        sessions.findByEndsAtLessThanEqualAndClosedAtIsNullAndCanceledAtIsNull(cutoff).stream(),
+                        sessions.findClosedEarlyWithUnfinishedAttempts(cutoff, now.minus(EARLY_CLOSE_LOOKBACK)).stream())
                 .map(ExamSession::getId)
+                .filter(id -> !abandoned.contains(id))
                 .filter(id -> {
                     Retry r = retries.get(id);
                     return r == null || !now.isBefore(r.nextAt());
@@ -84,8 +96,10 @@ public class AutoSubmitService {
     public int close(Long sessionId) {
         Instant now = clock.instant();
         ExamSession s = sessions.findById(sessionId).orElse(null);
-        if (s == null || s.getClosedAt() != null || s.phase(now) != ExamSession.Phase.ENDED
+        if (s == null || s.getCanceledAt() != null || s.phase(now) != ExamSession.Phase.ENDED
                 || now.isBefore(s.getEndsAt().plus(AttemptDeadlineService.GRACE))) return 0;
+        // 전원 제출로 일찍 닫힌 회차: 이미 닫혀 있으니 닫기와 종료 이벤트는 다시 하지 않고, 후속 질문 단계에 남은 응시만 마무리한다
+        boolean alreadyClosed = s.getClosedAt() != null;
 
         int submitted = 0;
         int failed = 0;
@@ -112,6 +126,12 @@ public class AutoSubmitService {
             }
             log.error("회차 {} 종료: 응시 {}건을 {}번 시도하고도 채점으로 넘기지 못해 포기하고 닫습니다. 직접 확인이 필요합니다",
                     sessionId, failed, MAX_FAILED_ROUNDS);
+            if (alreadyClosed) abandoned.add(sessionId);
+        }
+        if (alreadyClosed) {
+            retries.remove(sessionId);
+            log.info("회차 {} 마무리: 일찍 닫힌 회차의 남은 응시를 넘겼습니다 (자동 제출 {}명)", sessionId, submitted);
+            return submitted;
         }
         closeAndAnnounce(sessionId, now);
         long lagMs = Duration.between(s.getEndsAt(), now).toMillis();
@@ -160,6 +180,7 @@ public class AutoSubmitService {
             }
         }
         retries.remove(sessionId);
+        abandoned.remove(sessionId);
         if (failed == 0 && s.getClosedAt() == null) closeAndAnnounce(sessionId, now);
         log.info("회차 {} 복구: 멈춘 응시 {}건 중 {}건을 넘기지 못했습니다", sessionId, pending, failed);
         return new RescueResult(pending, failed);
