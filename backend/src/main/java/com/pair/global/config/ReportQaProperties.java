@@ -4,6 +4,7 @@ import java.util.Locale;
 import java.util.Set;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 /**
  * 리포트 근거 질문 에이전트 설정(pair.report-qa). 설계: pAIr-docs 설계/리포트_근거_질문_에이전트.md
@@ -12,9 +13,20 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  */
 @ConfigurationProperties(prefix = "pair.report-qa")
 public record ReportQaProperties(String mode, String model, String effort, Integer maxOutputTokens, Integer maxSteps, Integer maxToolCalls,
-        Long maxTokens, Integer maxSeconds) {
+        Long maxTokens, Integer maxSeconds, Integer maxConcurrent) {
 
     public static final String ON = "on";
+
+    /** 생성자가 둘이라 설정 바인딩이 쓸 쪽(모든 값을 받는 쪽)을 표시한다 */
+    @ConstructorBinding
+    public ReportQaProperties {
+    }
+
+    /** maxConcurrent 없이 만드는 쪽(테스트)용 */
+    public ReportQaProperties(String mode, String model, String effort, Integer maxOutputTokens, Integer maxSteps, Integer maxToolCalls,
+            Long maxTokens, Integer maxSeconds) {
+        this(mode, model, effort, maxOutputTokens, maxSteps, maxToolCalls, maxTokens, maxSeconds, null);
+    }
     public static final String DEFAULT_MODEL = "claude-sonnet-5-5";
     private static final Set<String> EFFORTS = Set.of("low", "medium");
 
@@ -50,6 +62,11 @@ public record ReportQaProperties(String mode, String model, String effort, Integ
 
     public int maxSecondsOr() {
         return positive(maxSeconds, 60);
+    }
+
+    /** 한 서버에서 동시에 돌리는 질문 수. 넘으면 바로 429(요청 스레드가 질문마다 최대 maxSeconds 초 묶이므로) */
+    public int maxConcurrentOr() {
+        return positive(maxConcurrent, 10);
     }
 
     private static int positive(Integer v, int def) {

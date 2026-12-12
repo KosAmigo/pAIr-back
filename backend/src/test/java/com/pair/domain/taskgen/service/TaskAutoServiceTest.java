@@ -76,7 +76,7 @@ class TaskAutoServiceTest {
         when(trapTypes.assign(anyString(), anyInt()))
                 .thenAnswer(inv -> TrapTypeService.assign(TrapTypeService.types(inv.getArgument(0)), Map.of(), inv.getArgument(1)));
         jobs = mock(TaskGenJobService.class);
-        TaskSuggestionService suggestions = new TaskSuggestionService(ai, new TaskGenProperties(null, null, null, null, null), records, Clock.systemUTC());
+        TaskSuggestionService suggestions = new TaskSuggestionService(ai, new TaskGenProperties(null, null, null, null, null), records, com.pair.global.security.RateCounter.memory(Clock.systemUTC()));
         auto = new TaskAutoService(suggestions, trapTypes, jobs);
     }
 
