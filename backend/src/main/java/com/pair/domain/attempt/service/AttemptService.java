@@ -505,8 +505,8 @@ public class AttemptService {
         return m;
     }
 
-    /** 후속 질문 단계인데 응시별 질문이 아직 없으면 만들어지길 기다리고(최대 8초), 그래도 없으면 고정 질문을 채운 상태를 돌려준다 */
-    public AttemptStateDto withFollowUpQuestions(AttemptStateDto a) {
+    /** 후속 질문 단계인데 응시별 질문이 아직 없으면 기다리지 않고 만드는 중으로 돌려준다. 제한 시간이 지났으면 고정 질문을 채운 상태를 돌려준다 */
+    public FollowUpQuestionService.Questions withFollowUpQuestions(AttemptStateDto a) {
         return followUpQuestions.ensureQuestions(a);
     }
 
