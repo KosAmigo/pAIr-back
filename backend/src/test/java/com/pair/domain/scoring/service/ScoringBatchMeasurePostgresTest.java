@@ -143,6 +143,9 @@ class ScoringBatchMeasurePostgresTest {
             return out;
         });
 
+        // DB 는 다른 Postgres 테스트와 같이 쓴다. 그쪽이 남긴 대기 작업이 이 측정의 tick 에 같이 잡히면 숫자가 섞이므로 먼저 끝난 것으로 돌린다
+        new org.springframework.jdbc.core.JdbcTemplate(dataSource)
+                .update("update scoring_batches set status = ? where status = ?", ScoringBatch.FAILED, ScoringBatch.WAITING);
         List<Long> jobIds = new ArrayList<>();
         for (int i = 0; i < ATTEMPTS; i++) {
             Long userId = com.pair.domain.auth.AuthTestSupport.signup(auth, mail, "응시자", java.util.UUID.randomUUID() + "@pair.test").user().id();
