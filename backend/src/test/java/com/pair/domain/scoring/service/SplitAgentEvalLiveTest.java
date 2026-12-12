@@ -55,6 +55,7 @@ import com.pair.infra.sandbox.CodeRunner;
 @SpringBootTest(properties = {"spring.main.lazy-initialization=true", "pair.scoring.recovery-enabled=false"})
 @EnabledIfEnvironmentVariable(named = "PAIR_SPLIT_EVAL_RUN", matches = "1")
 @Tag("slow")
+@org.springframework.test.context.ActiveProfiles("examtest")
 class SplitAgentEvalLiveTest {
 
     /** 결과 폴더. 워크트리를 지워도 남도록 PAIR_SPLIT_EVAL_OUT 으로 밖에 둘 수 있다 */
@@ -88,6 +89,19 @@ class SplitAgentEvalLiveTest {
     static final String LOG_PREFIX = ONE_SHOT ? "oneshot-" : "agent-";
     /** PAIR_SPLIT_EVAL_ONLY=dev 또는 biz: 한 직군만 */
     static final String ONLY = System.getenv("PAIR_SPLIT_EVAL_ONLY");
+
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    /** PAIR_SPLIT_EVAL_EXPORT 가 있으면 RDS 내보내기 폴더에서 과제를 H2 로 읽는다(운영 DB 접속 없이 돌리기). 프로필은 examtest 를 켜야 한다 */
+    @org.junit.jupiter.api.BeforeEach
+    void loadExport() throws IOException {
+        String dir = System.getenv("PAIR_SPLIT_EVAL_EXPORT");
+        if (dir == null || dir.isBlank()) return;
+        Integer n = jdbc.queryForObject("select count(*) from tasks", Integer.class);
+        if (n != null && n > 0) return;
+        SplitEvalExportLoader.load(jdbc, json, Path.of(dir), java.util.Set.of("monthly-product-sales-review", "regional-support-monthly",
+                "travel-meal-payment-review", "discount-order-payment", "event-attendance-report", "applicant-support-summary"));
+    }
 
     @Autowired com.pair.infra.ai.ModelClient modelClient;
     @Autowired com.pair.domain.agent.repository.AgentRunRepository agentRuns;
