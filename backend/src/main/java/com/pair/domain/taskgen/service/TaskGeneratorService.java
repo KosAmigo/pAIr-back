@@ -368,11 +368,13 @@ public abstract class TaskGeneratorService<D> {
 
     public final Outcome generate(TaskGenRequest form, long adminId, Consumer<GenStepDto> onStep) {
         EXTRA_USAGE.set(new ArrayList<>());
+        EXTRA_COST.set(u -> StageCallService.cost(props, u));
         RUN_TALLY.set(new long[3]);
         try {
             return generateInner(form, adminId, onStep);
         } finally {
             EXTRA_USAGE.remove();
+            EXTRA_COST.remove();
             RUN_TALLY.remove();
             LATER_BUDGET.remove();
         }
@@ -400,8 +402,14 @@ public abstract class TaskGeneratorService<D> {
     /** 검사 안에서 부른 모델(BIZ 풀이 검사 등)의 토큰을 이 생성 작업의 report 에 남긴다 */
     protected static void recordUsage(StageUsageDto usage) {
         List<StageUsageDto> l = EXTRA_USAGE.get();
-        if (l != null) l.add(usage);
+        if (l == null) return;
+        l.add(usage);
+        // report 에 남기는 호출은 작업 비용(task_gen_jobs.cost_usd)에도 같이 더한다: 예전에는 report 합계보다 작업 비용이 적게 기록됐다
+        var price = EXTRA_COST.get();
+        if (price != null) JobCallService.addCurrentCost(price.applyAsDouble(usage));
     }
+
+    private static final ThreadLocal<java.util.function.ToDoubleFunction<StageUsageDto>> EXTRA_COST = new ThreadLocal<>();
 
     private static final ThreadLocal<List<StageUsageDto>> EXTRA_USAGE = new ThreadLocal<>();
 

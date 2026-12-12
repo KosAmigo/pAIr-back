@@ -97,6 +97,21 @@ public final class JobCallService {
         return claimer == null || claimer.test(taskCode);
     }
 
+    /**
+     * 이 스레드에 묶인 작업이 취소됐으면 JobCanceledException. StageCallService 를 거치지 않는 모델 호출(번역, AI 단독 풀이, 에이전트, 마무리 수정)이
+     * 호출 직전에 부른다. 작업에 묶이지 않았으면(테스트 등) 아무것도 안 한다
+     */
+    public static void checkCanceled() {
+        JobCallService job = current();
+        if (job != null) job.throwIfCanceled();
+    }
+
+    /** StageCallService 를 거치지 않은 모델 호출의 비용을 이 스레드에 묶인 작업 비용에 더한다 */
+    public static void addCurrentCost(double usd) {
+        JobCallService job = current();
+        if (job != null) job.addCost(usd);
+    }
+
     /** 지금 저장해도 되는가: 아직 내 작업(같은 워커, RUNNING)이고 다른 워커가 과제를 저장하지 않았다 */
     boolean mayStore() {
         var check = ownership;
