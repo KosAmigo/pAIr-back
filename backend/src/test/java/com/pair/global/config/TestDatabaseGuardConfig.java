@@ -5,6 +5,7 @@ import java.util.Locale;
 
 import org.springframework.boot.context.event.ApplicationPreparedEvent;
 import org.springframework.context.ApplicationListener;
+import org.springframework.core.env.Profiles;
 
 /**
  * 테스트가 운영 DB(RDS)에 붙으려 하면 컨텍스트가 뜨기 전에 바로 실패시킨다.
@@ -16,12 +17,16 @@ import org.springframework.context.ApplicationListener;
 public class TestDatabaseGuardConfig implements ApplicationListener<ApplicationPreparedEvent> {
 
     static final String ALLOW_ENV = "PAIR_TEST_ALLOW_REMOTE_DB";
+    private static final String DB_LESS_PROFILE = "sandbox-server";
     private static final List<String> LOCAL_HOSTS = List.of("localhost", "127.0.0.1", "[::1]", "host.docker.internal");
 
     @Override
     public void onApplicationEvent(ApplicationPreparedEvent event) {
-        String url = event.getApplicationContext().getEnvironment().getProperty("spring.datasource.url");
-        check(url, "true".equalsIgnoreCase(System.getenv(ALLOW_ENV)));
+        var env = event.getApplicationContext().getEnvironment();
+        // 샌드박스 서버는 DB 자동 설정을 빼고 뜬다(SandboxServerConfig). application.yml 의 기본 URL 이 보이지만 쓰지 않으므로 검사하지 않는다
+        if (env.acceptsProfiles(Profiles.of(DB_LESS_PROFILE))) return;
+        String url = env.getProperty("spring.datasource.url");
+        check(url,"true".equalsIgnoreCase(System.getenv(ALLOW_ENV)));
     }
 
     /** url 이 비어 있으면(DB 를 안 쓰는 컨텍스트) 통과. 허용되지 않는 주소면 IllegalStateException */
