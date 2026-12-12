@@ -20,9 +20,9 @@ import org.springframework.data.redis.connection.stream.ReadOffset;
 import org.springframework.data.redis.connection.stream.RecordId;
 import org.springframework.data.redis.connection.stream.StreamOffset;
 import org.springframework.data.redis.connection.stream.StreamReadOptions;
-import org.springframework.data.redis.connection.stream.StreamRecords;
 import org.springframework.data.redis.core.StreamOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 
 import com.pair.domain.scoring.dto.ScoringJobDto;
@@ -66,18 +66,64 @@ public class RedisScoringQueueService implements ScoringQueueService {
         this.activePrefix = props.keyPrefix() + ":active:";
     }
 
+    // 두 개 이상의 Redis 명령으로 이루어진 이동은 Lua 하나로 묶는다: 사이에서 죽거나 시간 초과가 나도 작업이 스트림에도 재시도 목록에도 없는데 표시만 남는 일이 없다
+
+    /** KEYS: 표시, 스트림. ARGV: 표시 유지 초, 응시 id. 표시를 처음 둘 때만 스트림에 넣는다 */
+    private static final DefaultRedisScript<Long> ENQUEUE = new DefaultRedisScript<>("""
+            if redis.call('SET', KEYS[1], '1', 'NX', 'EX', ARGV[1]) then
+              redis.call('XADD', KEYS[2], '*', 'attemptId', ARGV[2], 'attempt', '1')
+              return 1
+            end
+            return 0
+            """, Long.class);
+
+    /** KEYS: 스트림, 표시. ARGV: 그룹, 메시지 id. 처리 중 목록과 스트림에서 빼고 표시를 지운다 */
+    private static final DefaultRedisScript<Long> COMPLETE = new DefaultRedisScript<>("""
+            redis.call('XACK', KEYS[1], ARGV[1], ARGV[2])
+            redis.call('XDEL', KEYS[1], ARGV[2])
+            redis.call('DEL', KEYS[2])
+            return 1
+            """, Long.class);
+
+    /** KEYS: 재시도 목록, 스트림. ARGV: 멤버, 다시 넣을 시각(ms), 그룹, 메시지 id. 재시도 목록에 넣은 뒤 처리 중에서 뺀다(표시는 둔다) */
+    private static final DefaultRedisScript<Long> RETRY = new DefaultRedisScript<>("""
+            redis.call('ZADD', KEYS[1], ARGV[2], ARGV[1])
+            redis.call('XACK', KEYS[2], ARGV[3], ARGV[4])
+            redis.call('XDEL', KEYS[2], ARGV[4])
+            return 1
+            """, Long.class);
+
+    /** KEYS: 죽은 작업 스트림, 스트림, 표시. ARGV: 그룹, 메시지 id, 응시 id, 시도 횟수, 오류, 실패 시각 */
+    private static final DefaultRedisScript<Long> FAIL = new DefaultRedisScript<>("""
+            redis.call('XADD', KEYS[1], '*', 'attemptId', ARGV[3], 'attempt', ARGV[4], 'error', ARGV[5], 'failedAt', ARGV[6])
+            redis.call('XACK', KEYS[2], ARGV[1], ARGV[2])
+            redis.call('XDEL', KEYS[2], ARGV[2])
+            redis.call('DEL', KEYS[3])
+            return 1
+            """, Long.class);
+
+    /** KEYS: 재시도 목록, 스트림. ARGV: 멤버, 응시 id, 시도 횟수. 멤버를 지운 한 곳만 스트림에 옮긴다 */
+    private static final DefaultRedisScript<Long> PROMOTE = new DefaultRedisScript<>("""
+            if redis.call('ZREM', KEYS[1], ARGV[1]) == 1 then
+              redis.call('XADD', KEYS[2], '*', 'attemptId', ARGV[2], 'attempt', ARGV[3])
+              return 1
+            end
+            return 0
+            """, Long.class);
+
+    /** KEYS: 스트림. ARGV: 그룹, 메시지 id, 응시 id, 다음 시도 횟수. 처리 중에서 빼고 같은 작업을 새 메시지로 다시 넣는다 */
+    private static final DefaultRedisScript<Long> REQUEUE = new DefaultRedisScript<>("""
+            redis.call('XACK', KEYS[1], ARGV[1], ARGV[2])
+            redis.call('XDEL', KEYS[1], ARGV[2])
+            redis.call('XADD', KEYS[1], '*', 'attemptId', ARGV[3], 'attempt', ARGV[4])
+            return 1
+            """, Long.class);
+
     @Override
     public boolean enqueue(String attemptId) {
         ensureGroup();
-        Boolean first = redis.opsForValue().setIfAbsent(activePrefix + attemptId, "1", ACTIVE_TTL);
-        if (!Boolean.TRUE.equals(first)) return false;
-        try {
-            add(jobs, attemptId, 1);
-        } catch (RuntimeException e) {
-            redis.delete(activePrefix + attemptId); // 넣지 못했으면 표시도 남기지 않는다
-            throw e;
-        }
-        return true;
+        Long added = redis.execute(ENQUEUE, List.of(activePrefix + attemptId, jobs), String.valueOf(ACTIVE_TTL.toSeconds()), attemptId);
+        return Long.valueOf(1).equals(added);
     }
 
     @Override
@@ -93,28 +139,21 @@ public class RedisScoringQueueService implements ScoringQueueService {
 
     @Override
     public void complete(ScoringJobDto job) {
-        finish(job);
-        redis.delete(activePrefix + job.attemptId());
+        redis.execute(COMPLETE, List.of(jobs, activePrefix + job.attemptId()), GROUP, job.messageId());
     }
 
     @Override
     public void retryLater(ScoringJobDto job, Duration delay) {
         // 다시 시도를 기다리는 동안에도 active 표시를 둔다. 같은 응시가 또 들어와 두 번 채점되지 않게 한다
         long readyAt = Instant.now().plus(delay).toEpochMilli();
-        redis.opsForZSet().add(retry, job.attemptId() + "|" + (job.attempt() + 1), readyAt);
-        finish(job);
+        redis.execute(RETRY, List.of(retry, jobs), job.attemptId() + "|" + (job.attempt() + 1), String.valueOf(readyAt), GROUP, job.messageId());
     }
 
     @Override
     public void fail(ScoringJobDto job, String error) {
-        streams.add(StreamRecords.newRecord().in(dead).ofMap(Map.of(
-                "attemptId", job.attemptId(),
-                "attempt", String.valueOf(job.attempt()),
-                "error", error == null ? "" : error.substring(0, Math.min(error.length(), 500)),
-                "failedAt", Instant.now().toString())));
+        redis.execute(FAIL, List.of(dead, jobs, activePrefix + job.attemptId()), GROUP, job.messageId(), job.attemptId(), String.valueOf(job.attempt()),
+                error == null ? "" : error.substring(0, Math.min(error.length(), 500)), Instant.now().toString());
         streams.trim(dead, DEAD_KEEP, true);
-        finish(job);
-        redis.delete(activePrefix + job.attemptId());
     }
 
     @Override
@@ -123,12 +162,10 @@ public class RedisScoringQueueService implements ScoringQueueService {
         if (due == null || due.isEmpty()) return 0;
         int moved = 0;
         for (String member : due) {
-            // 여러 서버가 동시에 돌아도 remove 가 1 을 돌려준 한 곳만 옮긴다
-            Long removed = redis.opsForZSet().remove(retry, member);
-            if (removed == null || removed == 0) continue;
+            // 여러 서버가 동시에 돌아도 지우는 데 성공한 한 곳만 옮긴다(지우기와 넣기가 한 스크립트라 사이에서 잃지 않는다)
             int bar = member.lastIndexOf('|');
-            add(jobs, member.substring(0, bar), Integer.parseInt(member.substring(bar + 1)));
-            moved++;
+            Long done = redis.execute(PROMOTE, List.of(retry, jobs), member, member.substring(0, bar), member.substring(bar + 1));
+            if (Long.valueOf(1).equals(done)) moved++;
         }
         return moved;
     }
@@ -155,28 +192,15 @@ public class RedisScoringQueueService implements ScoringQueueService {
                 continue;
             }
             ScoringJobDto job = toJob(body.getFirst());
-            finish(job);
             if (job.attempt() >= maxAttempts) {
-                fail(new ScoringJobDto(job.messageId(), job.attemptId(), job.attempt()), "처리 중 응답이 없어 포기했습니다");
+                fail(job, "처리 중 응답이 없어 포기했습니다");
             } else {
-                add(jobs, job.attemptId(), job.attempt() + 1);
+                redis.execute(REQUEUE, List.of(jobs), GROUP, job.messageId(), job.attemptId(), String.valueOf(job.attempt() + 1));
             }
             log.warn("끝나지 않은 채점 작업을 되살렸습니다: attemptId={} attempt={}", job.attemptId(), job.attempt());
             handled++;
         }
         return handled;
-    }
-
-    private void add(String stream, String attemptId, int attempt) {
-        streams.add(StreamRecords.newRecord().in(stream).ofMap(Map.of(
-                "attemptId", attemptId, "attempt", String.valueOf(attempt))));
-    }
-
-    /** 처리 중 목록에서 빼고 스트림에서도 지운다. */
-    private void finish(ScoringJobDto job) {
-        RecordId id = RecordId.of(job.messageId());
-        streams.acknowledge(jobs, GROUP, id);
-        streams.delete(jobs, id);
     }
 
     private static ScoringJobDto toJob(MapRecord<String, String, String> record) {
