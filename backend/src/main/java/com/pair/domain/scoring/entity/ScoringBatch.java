@@ -70,6 +70,17 @@ public class ScoringBatch {
     @Column(name = "finished_at")
     private Instant finishedAt;
 
+    /** 이 시각까지 한 서버가 처리 중(임대). 비었거나 지났으면 다른 서버가 잡을 수 있다 */
+    @Column(name = "lease_until")
+    private Instant leaseUntil;
+
+    /** 아직 배치로 보내지 않은 요청(JSON). 모아 한 배치로 보낸 뒤 비운다 */
+    @Column(columnDefinition = "text")
+    private String outbox;
+
+    @Column(name = "outbox_at")
+    private Instant outboxAt;
+
     public ScoringBatch(Long attemptId, Long scoringId, Instant acceptedAt, Instant deadlineAt) {
         this.attemptId = attemptId;
         this.scoringId = scoringId;
@@ -82,6 +93,31 @@ public class ScoringBatch {
         this.round = round;
         this.batches = batches;
         this.failures = 0;
+    }
+
+    /** 보낼 요청을 대기열에 넣는다(배치는 모아서 한 번에 만든다). 연속 실패는 지운다 */
+    public void queued(int round, String outbox, Instant at) {
+        this.round = round;
+        this.outbox = outbox;
+        this.outboxAt = at;
+        this.failures = 0;
+    }
+
+    /** 대기열의 요청을 배치로 보냈다 */
+    public void flushed(String batches) {
+        this.batches = batches;
+        this.outbox = null;
+        this.outboxAt = null;
+        this.failures = 0;
+    }
+
+    public void clearOutbox() {
+        this.outbox = null;
+        this.outboxAt = null;
+    }
+
+    public void releaseLease() {
+        this.leaseUntil = null;
     }
 
     public void collected(String known) {

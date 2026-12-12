@@ -73,7 +73,27 @@ class ScoringBatchServiceTest {
     }
 
     ScoringBatch job() {
-        return new ScoringBatch(7L, 5L, T0, T0.plus(Duration.ofMinutes(10)));
+        return job(7L);
+    }
+
+    ScoringBatch job(long id) {
+        ScoringBatch j = new ScoringBatch(id, 5L, T0, T0.plus(Duration.ofMinutes(10)));
+        ReflectionTestUtils.setField(j, "id", id);
+        return j;
+    }
+
+    /** 이 응시의 채점 요청 하나를 모으게 한다 */
+    void collects(String attemptId) {
+        Judge claude = new Judge() {
+            public String name() { return "claude"; }
+            public String model() { return "claude-test"; }
+            public <T> Result<T> judge(String s, String p, String u, Class<T> t) { return null; }
+        };
+        when(scoring.evaluate(any(), eq(attemptId), any(), any(ScoringService.Calls.class))).thenAnswer(inv -> {
+            ScoringService.Calls c = inv.getArgument(3);
+            c.judge(claude, 1, "sys", "prefix", "body");
+            return Map.of();
+        });
     }
 
     void collectsOneRequest() {
@@ -168,14 +188,100 @@ class ScoringBatchServiceTest {
     }
 
     @Test
-    void 첫_진행은_요청을_모아_배치를_보낸다() {
+    void 첫_진행은_요청을_대기열에_두고_배치는_바로_만들지_않는다() {
         collectsOneRequest();
-        when(batch.anthropicCreate(anyList())).thenReturn("msgbatch_1");
         ScoringBatch j = job();
         svc.advance(j);
         assertThat(j.getRound()).isEqualTo(1);
-        assertThat(j.getBatches()).contains("claude").contains("msgbatch_1");
-        assertThat(j.getStatus()).isEqualTo("WAITING");
+        assertThat(j.getOutbox()).contains("u0-claude-1");
+        assertThat(j.getOutboxAt()).isEqualTo(T0);
+        assertThat(j.getBatches()).isEqualTo("{}");
+        verify(batch, never()).anthropicCreate(anyList());
+    }
+
+    @Test
+    void 대기열이_모이는_중이면_진행은_아무것도_하지_않는다() {
+        ScoringBatch j = job();
+        j.queued(1, "[]", T0);
+        svc.advance(j);
+        verify(scoring, never()).evaluate(any(), anyString(), any(), any(ScoringService.Calls.class));
+        assertThat(j.getOutbox()).isNotNull();
+    }
+
+    @Test
+    void 모으는_시간이_지나면_여러_응시의_요청을_배치_하나로_보내고_작업번호를_붙인다() {
+        collects("7");
+        collects("8");
+        ScoringBatch a = job(7L);
+        ScoringBatch b = job(8L);
+        svc.advance(a);
+        svc.advance(b);
+        when(jobs.queued(any())).thenReturn(java.util.List.of(a, b));
+        when(jobs.claim(anyLong(), any(), any())).thenReturn(1);
+        when(batch.anthropicCreate(anyList())).thenReturn("msgbatch_1");
+
+        svc.collectSeconds = 60;
+        setNow(T0.plusSeconds(30));
+        svc.flushOutboxes();
+        verify(batch, never()).anthropicCreate(anyList()); // 아직 더 모은다
+
+        setNow(T0.plusSeconds(60));
+        svc.flushOutboxes();
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<java.util.List<BatchClient.Req>> cap = ArgumentCaptor.forClass(java.util.List.class);
+        verify(batch).anthropicCreate(cap.capture()); // 응시가 둘이어도 배치는 하나
+        assertThat(cap.getValue()).extracting(BatchClient.Req::customId).containsExactly("j7_u0-claude-1", "j8_u0-claude-1");
+        assertThat(a.getBatches()).contains("msgbatch_1");
+        assertThat(b.getBatches()).contains("msgbatch_1");
+        assertThat(a.getOutbox()).isNull();
+        verify(jobs, org.mockito.Mockito.times(2)).save(any());
+    }
+
+    @Test
+    void 요청이_max_requests_에_이르면_시간을_기다리지_않고_보낸다() {
+        collectsOneRequest();
+        ScoringBatch a = job(7L);
+        svc.advance(a);
+        when(jobs.queued(any())).thenReturn(java.util.List.of(a));
+        when(jobs.claim(anyLong(), any(), any())).thenReturn(1);
+        when(batch.anthropicCreate(anyList())).thenReturn("b1");
+        svc.maxRequests = 1;
+        svc.flushOutboxes();
+        verify(batch).anthropicCreate(anyList());
+    }
+
+    @Test
+    void 합친_배치의_결과는_작업번호로_나눠_각자의_known_에_넣는다() {
+        ScoringBatch a = job(7L);
+        ScoringBatch b = job(8L);
+        a.sent(1, "{\"claude\":\"b1\"}");
+        b.sent(1, "{\"claude\":\"b1\"}");
+        when(batch.anthropicStatus("b1")).thenReturn(status(true));
+        when(batch.anthropicResults("url")).thenReturn(Map.of(
+                "j7_u0-claude-1", new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode(),
+                "j8_u0-claude-1", new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode()));
+        when(scoring.evaluate(any(), anyString(), any(), any(ScoringService.Calls.class))).thenReturn(Map.of());
+        ScoringBatchService.Round round = new ScoringBatchService.Round();
+        svc.advance(a, round);
+        svc.advance(b, round);
+        verify(batch).anthropicStatus("b1"); // 같은 배치의 상태와 결과는 한 번만 받는다
+        verify(batch).anthropicResults("url");
+        assertThat(a.getStatus()).isEqualTo("DONE");
+        assertThat(b.getStatus()).isEqualTo("DONE");
+    }
+
+    @Test
+    void 다른_작업이_같이_기다리는_배치는_마감이_지나도_취소하지_않는다() {
+        ScoringBatch a = job(7L);
+        ScoringBatch b = job(8L);
+        a.sent(1, "{\"claude\":\"b1\"}");
+        b.sent(1, "{\"claude\":\"b1\"}");
+        when(jobs.open()).thenReturn(java.util.List.of(a, b));
+        when(batch.anthropicStatus("b1")).thenReturn(status(false));
+        setNow(T0.plus(Duration.ofMinutes(10)));
+        svc.advance(a);
+        verify(batch, never()).anthropicCancel(anyString());
+        assertThat(a.getStatus()).isEqualTo("DONE");
     }
 
     @Test
@@ -221,10 +327,10 @@ class ScoringBatchServiceTest {
         when(batch.anthropicStatus("b1")).thenReturn(status(true));
         when(batch.anthropicResults("url")).thenReturn(Map.of());
         collectsOneRequest();
-        when(batch.anthropicCreate(anyList())).thenReturn("b2");
         svc.advance(j);
         assertThat(j.getRound()).isEqualTo(2);
-        assertThat(j.getBatches()).contains("b2");
+        assertThat(j.getOutbox()).isNotNull();
+        assertThat(j.getBatches()).isEqualTo("{}");
         assertThat(j.getStatus()).isEqualTo("WAITING");
     }
 
@@ -261,10 +367,14 @@ class ScoringBatchServiceTest {
         when(batch.anthropicCreate(anyList())).thenThrow(new IllegalStateException("429"));
         ScoringBatch j = job();
         svc.advance(j);
-        svc.advance(j);
+        when(jobs.queued(any())).thenReturn(java.util.List.of(j));
+        when(jobs.claim(anyLong(), any(), any())).thenReturn(1);
+        svc.collectSeconds = 0;
+        svc.flushOutboxes();
+        svc.flushOutboxes();
         assertThat(j.getStatus()).isEqualTo("WAITING");
         verify(scoring, never()).scoreWith(anyLong(), anyString(), any(), any(), any());
-        svc.advance(j);
+        svc.flushOutboxes();
         verify(scoring).scoreWith(eq(5L), eq("7"), eq(liveCalls), eq("live"), any());
         assertThat(j.getStatus()).isEqualTo("DONE");
         assertThat(outcomes()).containsExactly(java.util.Map.entry("live", 1.0));
@@ -277,8 +387,12 @@ class ScoringBatchServiceTest {
         doThrow(new IllegalStateException("모델 실패")).when(scoring).scoreWith(anyLong(), anyString(), any(), any(), any());
         ScoringBatch j = job();
         svc.advance(j);
-        svc.advance(j);
-        svc.advance(j);
+        when(jobs.queued(any())).thenReturn(java.util.List.of(j));
+        when(jobs.claim(anyLong(), any(), any())).thenReturn(1);
+        svc.collectSeconds = 0;
+        svc.flushOutboxes();
+        svc.flushOutboxes();
+        svc.flushOutboxes();
         assertThat(j.getStatus()).isEqualTo("FAILED");
         verify(scoring).markFailed(eq("7"), any());
         assertThat(outcomes()).containsExactly(java.util.Map.entry("failed", 1.0));
@@ -286,8 +400,33 @@ class ScoringBatchServiceTest {
 
     @Test
     void 다른_서버가_잡은_작업은_건너뛴다() {
-        when(jobs.lockOpen(9L)).thenReturn(Optional.empty());
-        svc.advanceLocked(9L);
+        when(jobs.claim(eq(9L), any(), any())).thenReturn(0);
+        svc.process(9L, new ScoringBatchService.Round());
+        verify(jobs, never()).findById(anyLong());
+        verify(batch, never()).anthropicStatus(anyString());
+    }
+
+    @Test
+    void 임대로_잡은_작업만_진행하고_끝나면_임대를_풀어_저장한다() {
+        ScoringBatch j = job(9L);
+        j.sent(1, "{\"claude\":\"b1\"}");
+        when(jobs.claim(eq(9L), any(), any())).thenReturn(1);
+        when(jobs.findById(9L)).thenReturn(Optional.of(j));
+        when(batch.anthropicStatus("b1")).thenReturn(status(false));
+        svc.process(9L, new ScoringBatchService.Round());
+        verify(batch).anthropicStatus("b1");
+        assertThat(j.getLeaseUntil()).isNull();
+        verify(jobs).save(j);
+    }
+
+    @Test
+    void 임대를_잡은_뒤_작업이_이미_끝났으면_진행하지_않고_임대만_푼다() {
+        ScoringBatch j = job(9L);
+        j.done(T0);
+        when(jobs.claim(eq(9L), any(), any())).thenReturn(1);
+        when(jobs.findById(9L)).thenReturn(Optional.of(j));
+        svc.process(9L, new ScoringBatchService.Round());
+        verify(jobs).release(9L);
         verify(batch, never()).anthropicStatus(anyString());
     }
 

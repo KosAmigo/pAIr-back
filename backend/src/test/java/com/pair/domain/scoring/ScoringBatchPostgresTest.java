@@ -165,6 +165,61 @@ class ScoringBatchPostgresTest {
     }
 
     @Test
+    void 임대는_동시에_불러도_한_서버만_잡고_지나면_다른_서버가_이어받는다() throws Exception {
+        ScoringBatch j = newJob();
+        Instant now = Instant.now();
+        int servers = 8;
+        CountDownLatch go = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger wins = new java.util.concurrent.atomic.AtomicInteger();
+        try (ExecutorService pool = Executors.newFixedThreadPool(servers)) {
+            java.util.List<Future<?>> fs = new java.util.ArrayList<>();
+            for (int i = 0; i < servers; i++) {
+                fs.add(pool.submit(() -> {
+                    go.await();
+                    wins.addAndGet(jobs.claim(j.getId(), now, now.plusSeconds(60)));
+                    return null;
+                }));
+            }
+            go.countDown();
+            for (Future<?> f : fs) f.get(20, TimeUnit.SECONDS);
+        }
+        assertThat(wins.get()).as("동시에 8대가 불러도 하나만 1을 받는다").isEqualTo(1);
+        assertThat(jobs.claim(j.getId(), now.plusSeconds(10), now.plusSeconds(70))).as("임대 중에는 못 잡는다").isZero();
+        assertThat(jobs.claim(j.getId(), now.plusSeconds(61), now.plusSeconds(120))).as("임대가 지나면 이어받는다").isEqualTo(1);
+        assertThat(jobs.release(j.getId())).isEqualTo(1);
+        assertThat(jobs.claim(j.getId(), now, now.plusSeconds(60))).as("풀면 바로 다시 잡힌다").isEqualTo(1);
+    }
+
+    @Test
+    void 끝난_작업은_임대할_수_없다() {
+        ScoringBatch j = newJob();
+        TransactionTemplate tx = new TransactionTemplate(tm);
+        tx.executeWithoutResult(s -> jobs.lockOpen(j.getId()).orElseThrow().done(Instant.now()));
+        assertThat(jobs.claim(j.getId(), Instant.now(), Instant.now().plusSeconds(60))).isZero();
+    }
+
+    @Test
+    void 임대한_작업은_외부_호출을_하는_동안_행_잠금을_쥐지_않는다() throws Exception {
+        ScoringBatch j = newJob();
+        Instant now = Instant.now();
+        assertThat(jobs.claim(j.getId(), now, now.plusSeconds(60))).isEqualTo(1);
+        // 외부 호출 중이라고 보고 다른 서버가 같은 행을 확인하는 동안 기다리지 않아야 한다(트랜잭션이 이미 끝났다)
+        TransactionTemplate tx = new TransactionTemplate(tm);
+        long start = System.nanoTime();
+        Boolean other = tx.execute(s -> jobs.lockOpen(j.getId()).isPresent());
+        assertThat(other).as("임대 중에도 짧은 상태 확인은 막히지 않는다").isTrue();
+        assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)).isLessThan(5_000);
+        ScoringBatch loaded = jobs.findById(j.getId()).orElseThrow();
+        loaded.queued(1, "[]", Instant.now());
+        loaded.releaseLease();
+        jobs.save(loaded);
+        ScoringBatch back = jobs.findById(j.getId()).orElseThrow();
+        assertThat(back.getOutbox()).isEqualTo("[]");
+        assertThat(back.getLeaseUntil()).isNull();
+        assertThat(jobs.queued(Instant.now())).extracting(ScoringBatch::getId).contains(j.getId());
+    }
+
+    @Test
     void 배치_호출_표시와_JSON_상태가_운영_스키마에_저장된다() {
         ScoringBatch j = newJob();
         TransactionTemplate tx = new TransactionTemplate(tm);
