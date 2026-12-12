@@ -22,6 +22,7 @@ import java.util.List;
 import com.pair.domain.taskgen.exception.TaskGenJobNotFoundException;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -90,6 +91,8 @@ public class TaskGenJobService {
     private final String workerId = UUID.randomUUID().toString();
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private volatile boolean stopping;
+    /** 이 프로세스에서 스레드가 실제로 돌고 있는 작업 id. heartbeat 는 여기 있는 것만 갱신한다 */
+    private final Set<String> activeJobs = ConcurrentHashMap.newKeySet();
     private volatile boolean generationEnabled = true;
     private volatile TaskGenProperties props = new TaskGenProperties(null, null, null, null, null);
 
@@ -320,7 +323,13 @@ public class TaskGenJobService {
                 if (jobs.claim(j.getId(), workerId, Instant.now()) == 1) { // 1행일 때만 내 것
                     running++;
                     String id = j.getId();
-                    executor.submit(() -> run(id));
+                    activeJobs.add(id); // 맡은 직후 등록해야 첫 heartbeat 전에 끊긴 작업으로 오해받지 않는다
+                    try {
+                        executor.submit(() -> run(id));
+                    } catch (RuntimeException e) {
+                        activeJobs.remove(id); // 스레드를 못 얻었다: heartbeat 가 멈춰 다음 주기에 대기로 돌아간다
+                        throw e;
+                    }
                 }
             }
         } catch (RuntimeException e) {
@@ -338,7 +347,7 @@ public class TaskGenJobService {
     public void heartbeat() {
         if (!workerEnabled || stopping) return;
         try {
-            jobs.heartbeat(workerId, Instant.now());
+            if (!activeJobs.isEmpty()) jobs.heartbeatJobs(workerId, List.copyOf(activeJobs), Instant.now());
         } catch (RuntimeException e) {
             log.warn("heartbeat 갱신 실패: {}", e.getMessage());
         }
@@ -367,13 +376,23 @@ public class TaskGenJobService {
             log.warn("과제를 저장하지 않고 끝냅니다(다른 워커가 이어 받음): {}", e.getMessage()); // 상태는 이어 받은 워커가 정한다
         } catch (com.pair.domain.taskgen.exception.JobCanceledException e) {
             log.info("작업이 취소돼 생성을 멈춥니다: {}", jobId); // 상태는 취소 API 가 이미 CANCELED 로 바꿨다
-        } catch (Exception e) {
+        } catch (Exception | Error e) { // OutOfMemoryError 같은 Error 도 FAILED 로 닫는다(안 그러면 RUNNING 자리를 계속 차지한다)
             if (stopping) return; // 서버가 꺼지는 중이라 끊긴 것: RUNNING 으로 두면 다음 서버가 heartbeat 규칙으로 이어 간다
-            log.warn("과제 생성 실패: {}", e.getMessage());
+            log.warn("과제 생성 실패: {}", e.toString());
             String error = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-            jobs.finish(jobId, workerId, TaskGenJob.FAILED, null, null, null, null, error, recorder == null ? 0 : recorder.costUsd(), Instant.now());
+            markFailed(jobId, error, recorder == null ? 0 : recorder.costUsd());
         } finally {
             JobCallService.unbind();
+            activeJobs.remove(jobId); // 끝났거나 죽은 작업은 heartbeat 를 멈춰, 못 닫았더라도 끊긴 작업으로 대기에 돌아가게 한다
+        }
+    }
+
+    /** 실패 기록 자체가 DB 오류로 실패해도 스레드를 죽이지 않는다. 이 경우 heartbeat 가 멈춰 requeueStale 이 되돌린다 */
+    private void markFailed(String jobId, String error, double costUsd) {
+        try {
+            jobs.finish(jobId, workerId, TaskGenJob.FAILED, null, null, null, null, error, costUsd, Instant.now());
+        } catch (RuntimeException e) {
+            log.error("과제 생성 실패를 기록하지 못했습니다(heartbeat 가 끊기면 대기로 돌아갑니다): job={} {}", jobId, e.toString());
         }
     }
 
