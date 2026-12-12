@@ -532,8 +532,9 @@ class TaskReviewLoopTest {
         var h = new Harness(ai, new FakeRun(List.of(draft(OK))), null);
         var o = h.generate(FORM, 1, s -> {});
 
-        assertThat(o.passed()).isTrue();
-        assertThat(h.report.checks()).anyMatch(c -> c.name().equals(TaskGeneratorService.GATE_SKIPPED) && !c.needsRegeneration());
+        assertThat(o.passed()).isFalse();
+        assertThat(h.report.passed()).isFalse();
+        assertThat(h.report.checks()).anyMatch(c -> c.name().equals(TaskGeneratorService.GATE_SKIPPED) && c.unverified() && !c.needsRegeneration());
         assertThat(h.report.retryError()).contains("품질 게이트 검사 호출 실패");
     }
 
