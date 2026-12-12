@@ -82,7 +82,9 @@ class ScoringReferenceTest {
 
     static final String BIG = "big-biz";
     final Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
-    final PromptVersionStateDto version = new PromptVersionStateDto("20261120-1100_ref-test", "ref", null, now, null, "규칙", Map.of());
+    // 채점은 버전의 공통 규칙을 그대로 쓴다: 운영 기본 버전(v3_가산식)과 같은 가산식 규칙을 넣는다
+    final PromptVersionStateDto version = new PromptVersionStateDto("20261120-1100_ref-test", "ref", null, now, null,
+            ScoringPromptService.ADDITIVE_JUDGE_SYSTEM, Map.of());
 
     @BeforeEach
     void setUp() {
