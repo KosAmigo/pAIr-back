@@ -104,6 +104,10 @@ spring:
     redis:
       host: ${PAIR_REDIS_HOST:localhost}
       port: ${PAIR_REDIS_PORT:6379}
+      # Redis 가 멈춰도 요청 스레드가 오래 막히지 않게 한다(기본값은 명령 60초). 호출 횟수 제한은 실패하면 서버 메모리로 센다.
+      # 채점 큐의 블로킹 읽기(ScoringWorkerService.POLL)는 이 값보다 짧아야 한다
+      timeout: ${PAIR_REDIS_TIMEOUT_MS:1000}ms
+      connect-timeout: ${PAIR_REDIS_CONNECT_TIMEOUT_MS:1000}ms
       # JPA 만 쓴다. Redis 저장소 자동 설정은 켜지 않는다
       repositories:
         enabled: false
@@ -156,6 +160,11 @@ package-rules:
   enabled: ${PACKAGE_RULES_ENABLED:true}
 
 pair:
+  # 모델 서버(OpenAI, Anthropic)로 나가는 HTTP 호출의 대기 시간. 읽기는 채점, 에이전트 한 번의 예산(120초)보다 넉넉히 둔다.
+  # 재시도는 infra/ai/SpringAi.call 한 곳에서만 한다(Spring AI 자체 재시도는 꺼 둠)
+  ai-http:
+    connect-timeout-seconds: ${PAIR_AI_CONNECT_TIMEOUT_SECONDS:5}
+    read-timeout-seconds: ${PAIR_AI_READ_TIMEOUT_SECONDS:180}
   # 이 서버의 환경 이름. 공용 DB 의 AI 과제 생성 작업(task_gen_jobs.env)을 서버별로 나눈다: 서버는 자기 env 의 작업만 줍는다.
   # 운영은 PAIR_ENV_NAME=prod 로 정한다(docker-compose.prod.yml). 정하지 않으면 local-<컴퓨터 이름>(팀원 PC 의 OS 사용자 이름이 같을 수 있어 컴퓨터 이름을 쓴다)
   env-name: ${PAIR_ENV_NAME:local-${COMPUTERNAME:${HOSTNAME:dev}}}

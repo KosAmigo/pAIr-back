@@ -197,7 +197,7 @@ public class BatchClient {
 
     private RestClient anthropic() {
         if (!keys.hasAnthropic()) throw new AiUnavailableException("Anthropic API 키가 없어 배치를 보낼 수 없습니다.");
-        return RestClient.builder().baseUrl("https://api.anthropic.com")
+        return SpringAi.rest(keys).baseUrl("https://api.anthropic.com")
                 .defaultHeader("x-api-key", keys.anthropic())
                 .defaultHeader("anthropic-version", ANTHROPIC_VERSION)
                 .defaultHeader("anthropic-beta", ANTHROPIC_BETA)
@@ -273,7 +273,7 @@ public class BatchClient {
 
     private RestClient openai() {
         if (!keys.hasOpenai()) throw new AiUnavailableException("OpenAI API 키가 없어 배치를 보낼 수 없습니다.");
-        return RestClient.builder().baseUrl("https://api.openai.com")
+        return SpringAi.rest(keys).baseUrl("https://api.openai.com")
                 .defaultHeader("Authorization", "Bearer " + keys.openai())
                 .build();
     }

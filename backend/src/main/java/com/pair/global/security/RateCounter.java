@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -62,6 +63,9 @@ public class RateCounter {
     /** Redis 가 실패한 뒤 다시 시도하기까지 메모리로만 세는 시간 */
     static final Duration REDIS_RETRY_AFTER = Duration.ofSeconds(30);
 
+    /** 시험 요청이 결과를 내기 전에 다른 요청이 또 시험하지 못하게 잡아 두는 시간(시험 요청이 멈춰도 이 뒤엔 다시 시험한다) */
+    static final Duration REDIS_PROBE_LEASE = Duration.ofSeconds(5);
+
     /** 메모리 쪽: 키가 이만큼 쌓이면 기간이 지난 기록을 쓸어 낸다 */
     private static final int SWEEP_AT = 1000;
     private static final Duration SWEEP_INTERVAL = Duration.ofMinutes(1);
@@ -94,7 +98,8 @@ public class RateCounter {
     private final StringRedisTemplate redis;
     private final String prefix;
     private final AtomicInteger redisUp = new AtomicInteger(1);
-    private volatile Instant redisRetryAt = Instant.EPOCH;
+    /** Redis 가 죽었다고 본 동안 다음 시험 시각. 시험할 요청은 이 값을 CAS 로 미뤄 놓은 요청 하나뿐이다 */
+    private final AtomicReference<Instant> redisRetryAt = new AtomicReference<>(Instant.EPOCH);
     private final Map<String, Bucket> memory = new HashMap<>();
     private Instant lastSweep = Instant.EPOCH;
 
@@ -123,7 +128,7 @@ public class RateCounter {
     /** limits(키 → 한도)를 window 안에서 함께 확인한다. 모두 한도 안이면 하나씩 센다 */
     public Result tryAcquire(Map<String, Integer> limits, Duration window) {
         Instant now = clock.instant();
-        if (redis != null && !now.isBefore(redisRetryAt)) {
+        if (mayUseRedis(now)) {
             try {
                 Result r = acquireRedis(limits, window, now);
                 markRedis(true, null);
@@ -133,6 +138,17 @@ public class RateCounter {
             }
         }
         return acquireMemory(limits, window, now);
+    }
+
+    /**
+     * 이 요청이 Redis 를 써도 되는가. 정상이면 모두 쓴다. 죽었다고 본 동안은 다시 시험할 때가 됐을 때 CAS 에 이긴 요청 하나만 쓰고,
+     * 나머지는 시험 결과가 나올 때까지 메모리로 센다(기다림이 끝난 순간 모든 요청이 한꺼번에 죽은 Redis 를 두드리지 않게)
+     */
+    private boolean mayUseRedis(Instant now) {
+        if (redis == null) return false;
+        if (redisUp.get() == 1) return true;
+        Instant retryAt = redisRetryAt.get();
+        return !now.isBefore(retryAt) && redisRetryAt.compareAndSet(retryAt, now.plus(REDIS_PROBE_LEASE));
     }
 
     /** 센 기록을 되돌린다(예: 답을 못 받은 질문, 비밀번호와 상관없는 로그인 실패). 이미 창 밖이면 아무 일도 없다 */
@@ -228,7 +244,7 @@ public class RateCounter {
     }
 
     private void markRedis(boolean ok, RuntimeException error) {
-        if (!ok) redisRetryAt = clock.instant().plus(REDIS_RETRY_AFTER);
+        if (!ok) redisRetryAt.set(clock.instant().plus(REDIS_RETRY_AFTER));
         int before = redisUp.getAndSet(ok ? 1 : 0);
         if (!ok && before == 1) log.warn("호출 횟수 제한을 Redis 에 셀 수 없어 서버 메모리로 셉니다(다시 되면 Redis 로): {}", error.toString());
         if (ok && before == 0) log.info("호출 횟수 제한을 다시 Redis 에 셉니다");
