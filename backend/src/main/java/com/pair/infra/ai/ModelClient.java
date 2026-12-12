@@ -337,7 +337,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
                         if (!keys.hasOpenai()) {
                             throw new AiUnavailableException("OpenAI API 키(spring.ai.openai.api-key, 환경 변수 OPENAI_API_KEY)가 없어 OpenAI 모델을 부를 수 없습니다.");
                         }
-                        chatModel = SpringAi.openAi(keys.openai());
+                        chatModel = SpringAi.openAi(keys);
                     }
                 }
             }
@@ -570,7 +570,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         private final java.util.function.Function<String, ChatModel> factory;
 
         AnthropicBackend(AiKeyProperties keys) {
-            this(keys, e -> SpringAi.anthropic(keys.anthropic(), e));
+            this(keys, e -> SpringAi.anthropic(keys, e));
         }
 
         AnthropicBackend(AiKeyProperties keys, java.util.function.Function<String, ChatModel> factory) {

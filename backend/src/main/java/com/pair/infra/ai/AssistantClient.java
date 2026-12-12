@@ -51,7 +51,7 @@ public class AssistantClient {
     private AnthropicChatModel fallbackChatModel(String effort) {
         if (fallbackChatModel == null) {
             synchronized (this) {
-                if (fallbackChatModel == null) fallbackChatModel = SpringAi.anthropic(keys.anthropic(), effort);
+                if (fallbackChatModel == null) fallbackChatModel = SpringAi.anthropic(keys, effort);
             }
         }
         return fallbackChatModel;
@@ -64,7 +64,7 @@ public class AssistantClient {
                     if (!keys.hasOpenai()) {
                         throw new AiUnavailableException("OpenAI API 키(spring.ai.openai.api-key, 환경 변수 OPENAI_API_KEY)가 없어 AI 어시스턴트를 호출할 수 없습니다.");
                     }
-                    chatModel = SpringAi.openAi(keys.openai());
+                    chatModel = SpringAi.openAi(keys);
                 }
             }
         }

@@ -34,7 +34,8 @@ import com.pair.global.config.ScoringQueueProperties;
 @Slf4j
 public class ScoringWorkerService {
 
-    private static final Duration POLL = Duration.ofSeconds(2);
+    /** Redis 블로킹 읽기 시간. spring.data.redis.timeout(기본 1초)보다 짧아야 빈 큐 읽기가 시간 초과 오류가 되지 않는다 */
+    private static final Duration POLL = Duration.ofMillis(500);
     private static final Duration REDIS_DOWN_PAUSE = Duration.ofSeconds(5);
 
     private final ScoringQueueService queue;

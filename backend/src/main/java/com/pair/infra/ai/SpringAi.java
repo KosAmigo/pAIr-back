@@ -13,7 +13,11 @@ import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.openai.api.OpenAiApi;
 import org.springframework.ai.retry.NonTransientAiException;
 import org.springframework.ai.retry.TransientAiException;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.retry.support.RetryTemplate;
 import org.springframework.web.client.RestClient;
+
+import com.pair.global.config.AiKeyProperties;
 
 /**
  * Spring AI 자동 설정은 기본 temperature(OpenAI 0.7, Anthropic 0.8)를 넣는데, 최신 추론 모델은 temperature 를 받지 않는다.
@@ -24,19 +28,40 @@ final class SpringAi {
     private SpringAi() {
     }
 
-    static OpenAiChatModel openAi(String apiKey) {
+    /**
+     * 모델 서버로 나가는 RestClient. 연결·응답 대기 시간을 둔다(안 두면 제공사가 멈출 때 스레드가 끝없이 기다린다).
+     * 응답 대기는 응답 머리글이 올 때까지이고, 응답을 받는 중에는 걸리지 않는다.
+     */
+    static RestClient.Builder rest(AiKeyProperties keys) {
+        java.net.http.HttpClient http = java.net.http.HttpClient.newBuilder().connectTimeout(keys.connectTimeout()).build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(http);
+        factory.setReadTimeout(keys.readTimeout());
+        return RestClient.builder().requestFactory(factory);
+    }
+
+    /**
+     * Spring AI 모델 자체의 재시도(기본 10번, 지수 백오프)는 끈다. 429, 5xx 재시도는 {@link #call}이 한 곳에서만 한다.
+     * 두 겹이면 장애 때 한 호출이 3번 x 10번 = 수십 번 요청을 보내고 스레드를 오래 붙잡는다.
+     */
+    private static RetryTemplate noRetry() {
+        return RetryTemplate.builder().maxAttempts(1).build();
+    }
+
+    static OpenAiChatModel openAi(AiKeyProperties keys) {
         return OpenAiChatModel.builder()
-                .openAiApi(OpenAiApi.builder().apiKey(apiKey).build())
+                .openAiApi(OpenAiApi.builder().apiKey(keys.openai()).restClientBuilder(rest(keys)).build())
                 .defaultOptions(OpenAiChatOptions.builder().build())
+                .retryTemplate(noRetry())
                 .build();
     }
 
     /** effort: 추론 강도(low/medium/high/...). Spring AI 1.1 에 옵션이 없어 요청에 직접 넣는다 (AnthropicEffortInterceptor). */
-    static AnthropicChatModel anthropic(String apiKey, String effort) {
-        RestClient.Builder rest = RestClient.builder().requestInterceptor(new AnthropicEffortInterceptor(effort));
+    static AnthropicChatModel anthropic(AiKeyProperties keys, String effort) {
+        RestClient.Builder rest = rest(keys).requestInterceptor(new AnthropicEffortInterceptor(effort));
         return AnthropicChatModel.builder()
-                .anthropicApi(AnthropicApi.builder().apiKey(apiKey).restClientBuilder(rest).build())
+                .anthropicApi(AnthropicApi.builder().apiKey(keys.anthropic()).restClientBuilder(rest).build())
                 .defaultOptions(AnthropicChatOptions.builder().build())
+                .retryTemplate(noRetry())
                 .build();
     }
 
