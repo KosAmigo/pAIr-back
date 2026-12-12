@@ -27,9 +27,15 @@ final class AnthropicEffortInterceptor implements ClientHttpRequestInterceptor {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final String effort;
+    private final CacheTtlPolicy cacheTtl;
 
     AnthropicEffortInterceptor(String effort) {
+        this(effort, CacheTtlPolicy.LEGACY);
+    }
+
+    AnthropicEffortInterceptor(String effort, CacheTtlPolicy cacheTtl) {
         this.effort = effort;
+        this.cacheTtl = cacheTtl;
     }
 
     @Override
@@ -49,9 +55,32 @@ final class AnthropicEffortInterceptor implements ClientHttpRequestInterceptor {
             obj.putObject("cache_control").put("type", "ephemeral");
         }
         markStrictTools(tools);
+        String scope = CacheScope.current();
+        if (scope != null) applyCacheTtl(obj, cacheTtl.direct(scope)); // 이름표가 없는 호출은 요청을 그대로 둔다
         byte[] next = JSON.writeValueAsBytes(obj);
         request.getHeaders().setContentLength(next.length);
         return execution.execute(request, next);
+    }
+
+    /**
+     * 요청의 모든 cache_control 에 단계별 캐시 유지 시간을 적용한다: none 이면 표시를 모두 떼고, 1h 면 ttl 을 달고, 5m 이면 ttl 을 뺀다(기본이 5분).
+     * 한 요청 안의 표시는 모두 같은 값이라 "긴 것이 짧은 것보다 앞" 규칙을 지킨다
+     */
+    static void applyCacheTtl(JsonNode node, String ttl) {
+        if (node instanceof ObjectNode obj) {
+            if (obj.path("cache_control") instanceof ObjectNode control) {
+                if (CacheTtlPolicy.NONE.equals(ttl)) {
+                    obj.remove("cache_control");
+                } else if (CacheTtlPolicy.ONE_HOUR.equals(ttl)) {
+                    control.put("ttl", CacheTtlPolicy.ONE_HOUR);
+                } else {
+                    control.remove("ttl");
+                }
+            }
+            for (JsonNode child : obj) applyCacheTtl(child, ttl);
+        } else if (node != null && node.isArray()) {
+            for (JsonNode child : node) applyCacheTtl(child, ttl);
+        }
     }
 
     /** 스키마 맨 위에 STRICT_MARK 가 달린 도구는 표시를 떼고 도구에 strict:true 를 넣는다(Anthropic 엄격한 도구 입력, 베타 헤더 없음) */

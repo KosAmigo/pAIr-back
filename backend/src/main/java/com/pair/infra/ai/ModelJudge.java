@@ -30,7 +30,7 @@ public record ModelJudge(String label, PairProperties.Model cfg, ModelClient cli
 
     @Override
     public <T> Result<T> judge(String system, String cachedPrefix, String user, Class<T> type) {
-        ModelClient.Result<T> r = client.json(cfg.model(), system, cachedPrefix, user, type, (int) cfg.maxTokens(), cfg.effort(), cacheHint(cfg.model(), claudeCache));
+        ModelClient.Result<T> r = CacheScope.with("judge", () -> client.json(cfg.model(), system, cachedPrefix, user, type, (int) cfg.maxTokens(), cfg.effort(), cacheHint(cfg.model(), claudeCache)));
         return new Result<>(r.value(), r.usage());
     }
 

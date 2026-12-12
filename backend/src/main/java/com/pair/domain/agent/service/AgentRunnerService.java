@@ -31,6 +31,7 @@ import com.pair.domain.agent.repository.AgentRunRepository;
 import com.pair.domain.agent.repository.AgentStepRepository;
 import com.pair.domain.taskgen.service.JobCallService;
 import com.pair.global.config.TaskGenProperties;
+import com.pair.infra.ai.CacheScope;
 import com.pair.infra.ai.ModelClient;
 
 import jakarta.annotation.PreDestroy;
@@ -198,7 +199,9 @@ public class AgentRunnerService {
                 ModelClient.StepResult r;
                 // 모델 호출도 남은 시간 안에서만 기다린다(읽기 제한과 재시도를 합쳐 시간 예산을 넘기지 않게). 넘기면 호출 스레드를 인터럽트해 중단한다
                 int remainingForModel = (int) Math.max(1, budget.maxSeconds() - seconds(t0));
-                Future<ModelClient.StepResult> pending = executor.submit(() -> model.step(def.model(), system, messages, specs, def.maxOutputTokens(), def.effort()));
+                String cacheScope = "agent-" + def.name();
+                Future<ModelClient.StepResult> pending = executor.submit(() -> CacheScope.with(cacheScope,
+                        () -> model.step(def.model(), system, messages, specs, def.maxOutputTokens(), def.effort())));
                 try {
                     r = pending.get(remainingForModel, TimeUnit.SECONDS);
                 } catch (TimeoutException e) {

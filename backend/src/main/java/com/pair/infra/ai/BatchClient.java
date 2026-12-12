@@ -48,6 +48,19 @@ public class BatchClient {
     @org.springframework.beans.factory.annotation.Value("${pair.ai.batch-cache-ttl:1h}")
     private String cacheTtl = "5m";
 
+    /** 단계별 캐시 유지 시간(pair.ai.cache-ttl.*). 단계 설정이 없으면 위의 전역값을 쓴다 */
+    private CacheTtlPolicy cacheTtlPolicy = CacheTtlPolicy.LEGACY;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void useCacheTtlPolicy(CacheTtlPolicy policy) {
+        this.cacheTtlPolicy = policy;
+    }
+
+    /** 이 단계의 배치 요청에 붙일 캐시 유지 시간(none, 5m, 1h). stage 가 null 이면 전역값 */
+    private String ttlOf(String stage) {
+        return cacheTtlPolicy.batch(stage, cacheTtl);
+    }
+
     public record Req(String customId, ObjectNode body) {}
 
     /** done: 성공, 실패, 만료, 취소 모두 끝난 것으로 본다. */
@@ -73,7 +86,7 @@ public class BatchClient {
         ObjectNode p = json.createObjectNode();
         p.put("model", cfg.model());
         p.put("max_tokens", cfg.maxTokens());
-        cachedSystem(p, prefix == null || prefix.isBlank() ? system : system + "\n\n" + prefix);
+        cachedSystem(p, prefix == null || prefix.isBlank() ? system : system + "\n\n" + prefix, ttlOf("judge"));
         ObjectNode msg = p.putArray("messages").addObject();
         msg.put("role", "user");
         ObjectNode content = msg.putArray("content").addObject();
@@ -116,6 +129,11 @@ public class BatchClient {
 
     /** cacheKey: OpenAI 요청의 prompt_cache_key(Anthropic 요청에는 넣지 않는다) */
     public <T> Req generateReq(String customId, String model, String system, String user, Class<T> type, int maxTokens, String effort, String cacheKey) {
+        return generateReq(customId, model, system, user, type, maxTokens, effort, cacheKey, null);
+    }
+
+    /** stage: 생성 단계 이름(REVIEW 등). Anthropic 요청의 캐시 유지 시간을 pair.ai.cache-ttl.&lt;단계&gt; 로 고른다 */
+    public <T> Req generateReq(String customId, String model, String system, String user, Class<T> type, int maxTokens, String effort, String cacheKey, String stage) {
         BeanOutputConverter<T> converter = new BeanOutputConverter<>(type);
         String schema = converter.getJsonSchema();
         if ("anthropic".equals(vendorOf(model))) {
@@ -126,7 +144,7 @@ public class BatchClient {
             p.put("max_tokens", maxTokens);
             if (sys != null && !sys.isBlank()) {
                 if (ModelClient.CacheHint.OFF_KEY.equals(cacheKey)) p.put("system", sys); // 캐시 표시 없이(1회 호출은 캐시 쓰기 값만 더 든다)
-                else cachedSystem(p, sys);
+                else cachedSystem(p, sys, ttlOf(stage));
             }
             ObjectNode msg = p.putArray("messages").addObject();
             msg.put("role", "user");
@@ -151,14 +169,19 @@ public class BatchClient {
         return new Req(customId, b);
     }
 
-    private void cachedSystem(ObjectNode params, String text) {
+    /** ttl: none 이면 캐시 표시 없이 글만 보낸다(앞부분이 한 번만 쓰이면 쓰기 할증만 든다) */
+    private void cachedSystem(ObjectNode params, String text, String ttl) {
+        if (CacheTtlPolicy.NONE.equals(ttl)) {
+            params.put("system", text);
+            return;
+        }
         ObjectNode block = params.putArray("system").addObject();
         block.put("type", "text");
         block.put("text", text);
         ObjectNode control = block.putObject("cache_control");
         control.put("type", "ephemeral");
         // 배치는 처리 순서가 섞이고 몇 분씩 걸려 5분 캐시를 놓치기 쉽다. 1h 면 쓰기가 2배(5분은 1.25배)지만 읽을 기회가 늘어난다
-        if (ONE_HOUR.equals(cacheTtl)) control.put("ttl", ONE_HOUR);
+        if (ONE_HOUR.equals(ttl)) control.put("ttl", ONE_HOUR);
     }
 
     @SuppressWarnings("ConstantValue")

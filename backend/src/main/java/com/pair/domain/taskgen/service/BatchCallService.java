@@ -296,7 +296,7 @@ public class BatchCallService {
                 try {
                     Request r = e.req;
                     reqs.add(client.generateReq(e.id, r.model(), r.system(), r.user(), r.type(), r.maxTokens(), r.effort(),
-                            props.promptCacheKey() || com.pair.infra.ai.ModelClient.CacheHint.OFF_KEY.equals(r.cacheKey()) ? r.cacheKey() : null));
+                            props.promptCacheKey() || com.pair.infra.ai.ModelClient.CacheHint.OFF_KEY.equals(r.cacheKey()) ? r.cacheKey() : null, r.stage()));
                     ok.add(e);
                 } catch (RuntimeException ex) {
                     log.warn("배치 요청 본문을 만들지 못해 바로 호출로 바꿉니다: {}", ex.getMessage());

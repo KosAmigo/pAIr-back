@@ -69,7 +69,12 @@ final class SpringAi {
 
     /** effort: 추론 강도(low/medium/high/...). Spring AI 1.1 에 옵션이 없어 요청에 직접 넣는다 (AnthropicEffortInterceptor). */
     static AnthropicChatModel anthropic(AiKeyProperties keys, String effort, ObservationRegistry observations) {
-        RestClient.Builder rest = rest(keys).requestInterceptor(new AnthropicEffortInterceptor(effort));
+        return anthropic(keys, effort, observations, CacheTtlPolicy.LEGACY);
+    }
+
+    /** cacheTtl: 단계별 캐시 유지 시간(pair.ai.cache-ttl). 요청을 보낼 때 CacheScope 의 단계 이름으로 고른다 */
+    static AnthropicChatModel anthropic(AiKeyProperties keys, String effort, ObservationRegistry observations, CacheTtlPolicy cacheTtl) {
+        RestClient.Builder rest = rest(keys).requestInterceptor(new AnthropicEffortInterceptor(effort, cacheTtl));
         return AnthropicChatModel.builder()
                 .anthropicApi(AnthropicApi.builder().apiKey(keys.anthropic()).restClientBuilder(rest).build())
                 .defaultOptions(AnthropicChatOptions.builder().build())
