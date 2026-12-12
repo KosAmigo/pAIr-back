@@ -77,6 +77,25 @@ public class CreditLedger {
         return entry;
     }
 
+    /** 채팅 질문을 AI 호출 전에 먼저 차감한 행(대화 번호는 답을 저장할 때 confirmChatTurn 으로 채운다) */
+    public static CreditLedger chatHold(Long userId, int amount, int balanceAfter) {
+        return new CreditLedger(userId, -amount, balanceAfter, "CHAT_HOLD", null, null);
+    }
+
+    /** 답을 못 만든 채팅 질문의 미리 차감 행 하나를 돌려주는 환불 행 */
+    public static CreditLedger chatRefund(Long userId, int amount, int balanceAfter, Long holdLedgerId) {
+        CreditLedger entry = new CreditLedger(userId, amount, balanceAfter, "CHAT_REFUND", null, null);
+        entry.refundOfLedgerId = holdLedgerId;
+        return entry;
+    }
+
+    /** 미리 차감한 행을 답이 저장된 대화에 묶어 확정한다(CHAT_HOLD → CHAT_TURN) */
+    public void confirmChatTurn(Long turnId) {
+        if (!"CHAT_HOLD".equals(reason)) throw new IllegalStateException("미리 차감한 채팅 행이 아닙니다: " + reason);
+        this.reason = "CHAT_TURN";
+        this.turnId = turnId;
+    }
+
     /** 시즌 티어 보상 적립 */
     public static CreditLedger tierReward(Long userId, int amount, int balanceAfter, int seasonId) {
         CreditLedger entry = new CreditLedger(userId, amount, balanceAfter, "TIER_REWARD", null, null);

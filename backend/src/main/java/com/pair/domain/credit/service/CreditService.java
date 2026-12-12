@@ -138,6 +138,40 @@ public class CreditService {
         }
     }
 
+    /**
+     * 채팅 질문 1번의 크레딧을 AI 를 부르기 전에 차감한다(잠그고 잔액 확인, 모자라면 InsufficientCreditException).
+     * 관리자는 면제(null). 차감한 원장 행의 id 를 돌려준다. 답을 저장하면 confirmChat, 못 만들면 refundChat 으로 마무리한다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Long holdChat(Long userId, int newAttachments) {
+        if (unlimited(userId)) return null;
+        int cost = chatTotal(newAttachments);
+        int current = check(userId, cost);
+        return ledger.save(CreditLedger.chatHold(userId, cost, current - cost)).getId();
+    }
+
+    /** 미리 차감한 행을 답이 저장된 대화(turnId)에 묶는다. holdId 가 null(면제)이면 아무것도 하지 않는다 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void confirmChat(Long holdId, Long turnId) {
+        if (holdId == null) return;
+        findHold(holdId).confirmChatTurn(turnId);
+    }
+
+    private CreditLedger findHold(Long holdId) {
+        return ledger.findById(holdId).orElseThrow(() -> new com.pair.global.error.NotFoundException("CHAT_HOLD_NOT_FOUND", "미리 차감한 행을 찾을 수 없습니다: " + holdId));
+    }
+
+    /** 답을 만들지 못한 질문의 미리 차감을 돌려준다. 같은 차감은 한 번만 돌려주고(유일 인덱스가 마지막 방어선), 이미 확정된 행은 돌려주지 않는다 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void refundChat(Long userId, Long holdId) {
+        if (holdId == null) return;
+        lock(userId);
+        CreditLedger hold = findHold(holdId);
+        if (!"CHAT_HOLD".equals(hold.getReason()) || ledger.existsByRefundOfLedgerId(holdId)) return;
+        int amount = -hold.getAmount();
+        ledger.save(CreditLedger.chatRefund(userId, amount, Math.addExact(currentBalance(userId), amount), holdId));
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public void chargeChat(Long userId, Long turnId) {
         chargeChat(userId, turnId, 0);
