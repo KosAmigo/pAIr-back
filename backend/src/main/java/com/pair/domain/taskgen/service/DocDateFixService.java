@@ -232,7 +232,7 @@ final class DocDateFixService {
 
     /** 작성일이 본문 날짜와 맞게 고친 날짜(고칠 것이 없으면 그대로) */
     static String reconcile(String date, List<String> pages) {
-        if (date == null || !ISO.matcher(date).matches()) return date;
+        if (date == null || !DateParseService.valid(date)) return date;
         Bounds b = bounds(pages);
         String out = date;
         if (b.earliestEvent() != null && out.compareTo(b.earliestEvent()) < 0) out = b.earliestEvent();
@@ -285,11 +285,12 @@ final class DocDateFixService {
             if (onlyDeadlinePhrase && !UNTIL_AFTER.matcher(text.substring(m.end())).find()
                     && !DEADLINE_BEFORE.matcher(text.substring(Math.max(0, m.start() - 12), m.start())).find()) continue;
             sb.append(text, last, m.start());
+            // 달력에 없는 날짜(2월 30일 등)는 옮기지 않고 그대로 둔다
             if (m.group(1) != null) {
-                sb.append(LocalDate.parse(m.group()).plusDays(days));
+                sb.append(DateParseService.iso(m.group()).map(d -> d.plusDays(days).toString()).orElse(m.group()));
             } else {
-                LocalDate d = LocalDate.of(GenYearService.year(),Integer.parseInt(m.group(4)), Integer.parseInt(m.group(5))).plusDays(days);
-                sb.append(d.getMonthValue()).append("월 ").append(d.getDayOfMonth()).append('일');
+                sb.append(DateParseService.of(GenYearService.year(), Integer.parseInt(m.group(4)), Integer.parseInt(m.group(5)))
+                        .map(d -> d.plusDays(days)).map(d -> d.getMonthValue() + "월 " + d.getDayOfMonth() + "일").orElse(m.group()));
             }
             last = m.end();
         }
@@ -302,7 +303,7 @@ final class DocDateFixService {
      */
     static List<String> shiftDeadlines(List<String> pagesIn, String date) {
         List<String> pages = shiftPlanRows(pagesIn, date);
-        if (pages == null || date == null || !ISO.matcher(date).matches()) return pages;
+        if (pages == null || date == null || !DateParseService.valid(date)) return pages;
         String earliest = bounds(pages).earliestDeadline();
         if (earliest == null || earliest.compareTo(date) > 0) return pages;
         long days = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(earliest), weekdayAfter(LocalDate.parse(date).plusDays(1)));
@@ -377,7 +378,8 @@ final class DocDateFixService {
                 text = text.substring(cut);
                 first = false;
             }
-            out.add(head + ISO.matcher(text).replaceAll(r -> r.group(1).equals(old) ? year + "-" + r.group(2) + "-" + r.group(3) : r.group()));
+            // 연도만 바꾸되 윤일(02-29)이 없는 해가 되면 LocalDate.withYear 가 28일로 보정한다. 읽을 수 없는 날짜는 그대로 둔다
+            out.add(head + ISO.matcher(text).replaceAll(r -> r.group(1).equals(old) ? DateParseService.withYear(r.group(), Integer.parseInt(year)).orElse(r.group()) : r.group()));
         }
         return out;
     }
@@ -387,14 +389,15 @@ final class DocDateFixService {
      * 작성일 다음 평일부터 같은 간격으로 당긴다. 앞선 날짜(지난 기록)는 건드리지 않는다. 바뀐 것이 없으면 같은 목록
      */
     static List<String> pullFarDates(List<String> pages, String anchor) {
-        if (pages == null || anchor == null || !ISO.matcher(anchor).matches()) return pages;
+        if (pages == null || anchor == null || !DateParseService.valid(anchor)) return pages;
         LocalDate base = LocalDate.parse(anchor);
         LocalDate limit = base.plusDays(FAR_DAYS);
         LocalDate[] first = new LocalDate[1];
         mapDeadlineText(pages, text -> {
             Matcher m = ISO.matcher(text);
             while (m.find()) {
-                LocalDate d = LocalDate.parse(m.group());
+                LocalDate d = DateParseService.iso(m.group()).orElse(null);
+                if (d == null) continue;
                 if (d.isAfter(limit) && (first[0] == null || d.isBefore(first[0]))) first[0] = d;
             }
             return text;
@@ -402,8 +405,8 @@ final class DocDateFixService {
         if (first[0] == null) return pullStrayDates(pages, anchor);
         long gap = java.time.temporal.ChronoUnit.DAYS.between(first[0], weekdayAfter(base.plusDays(1)));
         return pullStrayDates(mapDeadlineText(pages, text -> ISO.matcher(text).replaceAll(r -> {
-            LocalDate d = LocalDate.parse(r.group());
-            return d.isAfter(limit) ? d.plusDays(gap).toString() : r.group();
+            LocalDate d = DateParseService.iso(r.group()).orElse(null);
+            return d != null && d.isAfter(limit) ? d.plusDays(gap).toString() : r.group();
         })), anchor);
     }
 
@@ -458,7 +461,7 @@ final class DocDateFixService {
      * 그 행들의 날짜를 같은 간격으로 작성일 다음 평일 뒤로 민다. 상태 칸이 "완료, 확인" 같은 끝난 행과 다른 표의 날짜는 그대로 둔다. 바뀐 것이 없으면 같은 목록
      */
     static List<String> shiftPlanRows(List<String> pages, String date) {
-        if (pages == null || date == null || !ISO.matcher(date).matches()) return pages;
+        if (pages == null || date == null || !DateParseService.valid(date)) return pages;
         String earliest = null;
         boolean first = true;
         List<String> header = List.of();
@@ -556,7 +559,7 @@ final class DocDateFixService {
      * 120일 넘게 벗어난 날짜는 오류로 보고, 그중 가장 이른 날짜가 작성일 다음 평일이 되게 같은 간격으로 옮긴다. 바뀐 것이 없으면 같은 목록
      */
     static List<String> pullStrayDates(List<String> pages, String anchor) {
-        if (pages == null || anchor == null || !ISO.matcher(anchor).matches()) return pages;
+        if (pages == null || anchor == null || !DateParseService.valid(anchor)) return pages;
         LocalDate base = LocalDate.parse(anchor);
         java.util.function.Predicate<LocalDate> stray = d -> d.getYear() != base.getYear()
                 || Math.abs(java.time.temporal.ChronoUnit.DAYS.between(base, d)) > STRAY_DAYS;
@@ -566,8 +569,8 @@ final class DocDateFixService {
         mapDeadlineText(pages, text -> {
             Matcher m = ISO.matcher(text);
             while (m.find()) {
-                LocalDate d = LocalDate.parse(m.group());
-                if (!stray.test(d)) continue;
+                LocalDate d = DateParseService.iso(m.group()).orElse(null);
+                if (d == null || !stray.test(d)) continue;
                 LocalDate[] side = d.isBefore(base) ? firstBefore : firstAfter;
                 if (side[0] == null || d.isBefore(side[0])) side[0] = d;
             }
@@ -578,8 +581,8 @@ final class DocDateFixService {
         long gapBefore = firstBefore[0] == null ? 0 : java.time.temporal.ChronoUnit.DAYS.between(firstBefore[0], target);
         long gapAfter = firstAfter[0] == null ? 0 : java.time.temporal.ChronoUnit.DAYS.between(firstAfter[0], target);
         return mapDeadlineText(pages, text -> ISO.matcher(text).replaceAll(r -> {
-            LocalDate d = LocalDate.parse(r.group());
-            if (!stray.test(d)) return r.group();
+            LocalDate d = DateParseService.iso(r.group()).orElse(null);
+            if (d == null || !stray.test(d)) return r.group();
             return d.plusDays(d.isBefore(base) ? gapBefore : gapAfter).toString();
         }));
     }
@@ -603,10 +606,10 @@ final class DocDateFixService {
     static List<String> dates(String text) {
         List<String> out = new ArrayList<>();
         Matcher m = ISO.matcher(text);
-        while (m.find()) out.add(m.group());
+        while (m.find()) if (DateParseService.valid(m.group())) out.add(m.group()); // 2024-02-30 처럼 달력에 없는 날짜는 날짜로 세지 않는다
         Matcher md = MONTH_DAY.matcher(text);
         while (md.find()) {
-            out.add(GenYearService.yearText() + "-" + String.format("%02d", Integer.parseInt(md.group(1))) + "-" + String.format("%02d", Integer.parseInt(md.group(2))));
+            DateParseService.of(GenYearService.year(), Integer.parseInt(md.group(1)), Integer.parseInt(md.group(2))).ifPresent(d -> out.add(d.toString()));
         }
         return out;
     }

@@ -85,7 +85,8 @@ final class BizDocDateGuardService {
         }
         String deadline = DocDateFixService.bounds(pages).earliestDeadline();
         if (deadline != null && deadline.compareTo(head) < 0) out.add("작성일 " + head + " 보다 앞선 기한 " + deadline + lineNote(pages, deadline, true));
-        if (window != null && ChronoUnit.DAYS.between(window[1], LocalDate.parse(head)) > WINDOW_SLACK_DAYS) {
+        LocalDate headDay = DateParseService.iso(head).orElse(null); // 머리 정보 날짜가 달력에 없으면 기간 검사만 건너뛴다
+        if (window != null && headDay != null && ChronoUnit.DAYS.between(window[1], headDay) > WINDOW_SLACK_DAYS) {
             out.add("작성일 " + head + " 이 시나리오 기간(" + window[0] + "~" + window[1] + ")에서 벗어남");
         }
         return out;
