@@ -141,7 +141,7 @@ public class TaskFixSnapshotService {
             else codes.add(args[i]);
         }
         if (opt.containsKey("--set")) {
-            codes.addAll(codesOf(new ObjectMapper().readValue(Path.of(opt.get("--set")).toFile(), TaskFixEvalSetDto.class)));
+            codes.addAll(codesOf(PlainJsonService.MAPPER.readValue(Path.of(opt.get("--set")).toFile(), TaskFixEvalSetDto.class)));
         }
         if (codes.isEmpty() || !opt.containsKey("--out")) {
             log.error("사용법: exportTaskFixSnapshots --args=\"--out <폴더> [--set <평가 세트 json>] [과제 코드...]\"");

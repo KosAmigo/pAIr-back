@@ -348,7 +348,7 @@ final class ArtifactService {
     }
 
     private static String clip(String s) {
-        return s == null ? "" : s.length() > 50 ? s.substring(0, 50) + "…" : s;
+        return TextClipService.clip(s, 50);
     }
 
     // ---- 작성 결과 검사 ----

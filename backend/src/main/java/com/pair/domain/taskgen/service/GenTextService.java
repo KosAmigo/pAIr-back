@@ -243,6 +243,6 @@ final class GenTextService {
     }
 
     private static String clip(String s) {
-        return s == null ? "" : s.length() > 60 ? s.substring(0, 60) + "…" : s;
+        return TextClipService.clip(s, 60);
     }
 }

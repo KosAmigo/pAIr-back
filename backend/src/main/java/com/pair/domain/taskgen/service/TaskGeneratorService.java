@@ -752,7 +752,7 @@ public abstract class TaskGeneratorService<D> {
     }
 
     static String clip(String s) {
-        return s == null ? "" : s.length() > 80 ? s.substring(0, 80) + "…" : s;
+        return TextClipService.clip(s, 80);
     }
 
     /** lastChecks 안에서 AI 단독 풀이를 하면 true(진행 알림에 SOLO 를 먼저 알린다) */

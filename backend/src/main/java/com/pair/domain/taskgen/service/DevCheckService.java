@@ -254,7 +254,7 @@ final class DevCheckService {
     }
 
     private static String clip(String s) {
-        return s.length() > CLUE_CHARS ? s.substring(0, CLUE_CHARS) + "…" : s;
+        return TextClipService.clip(s, CLUE_CHARS);
     }
 
     /** 응시자에게 보이는 글(설명, 요구사항, src·공개 테스트 코드와 주석, 메모·로그). 숨은 테스트·정답은 뺀다 */
