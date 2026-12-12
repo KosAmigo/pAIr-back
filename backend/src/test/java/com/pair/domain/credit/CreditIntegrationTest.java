@@ -5,6 +5,7 @@ import com.pair.global.config.BearerIntegrationTest;
 import com.pair.domain.auth.dto.AuthResponse;
 import com.pair.domain.credit.entity.CreditLedger;
 import com.pair.domain.credit.repository.CreditLedgerRepository;
+import com.pair.domain.credit.service.CreditChatHoldCleanupService;
 import com.pair.domain.credit.service.CreditService;
 import com.pair.domain.credit.exception.InsufficientCreditException;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -331,6 +332,34 @@ class CreditIntegrationTest extends BearerIntegrationTest {
         new org.springframework.transaction.support.TransactionTemplate(txManager)
                 .executeWithoutResult(s -> credits.refundChat(userId, rows.get(1).getId()));
         assertThat(credits.balance(userId)).isEqualTo(200);
+    }
+
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @Autowired CreditChatHoldCleanupService holdCleanup;
+
+    @Test
+    void 오래_남은_미확정_차감만_돌려주고_정상_차감과_확정된_행은_건드리지_않는다() {
+        long userId = signup().user().id();
+        var tx = new org.springframework.transaction.support.TransactionTemplate(txManager);
+        Long stale = tx.execute(s -> credits.holdChat(userId, 0));
+        Long confirmed = tx.execute(s -> credits.holdChat(userId, 0));
+        tx.executeWithoutResult(s -> credits.confirmChat(confirmed, 9001L));
+        Long fresh = tx.execute(s -> credits.holdChat(userId, 0));
+        int cost = credits.chatTotal(0);
+        int before = credits.balance(userId);
+        java.time.Instant old = java.time.Instant.now().minus(java.time.Duration.ofHours(2));
+        jdbc.update("update credit_ledger set created_at = ? where ledger_id in (?, ?)", java.sql.Timestamp.from(old), stale, confirmed);
+
+        int n = holdCleanup.refundStaleHolds(java.time.Instant.now().minus(java.time.Duration.ofMinutes(30)), 50);
+
+        assertThat(n).isEqualTo(1);
+        assertThat(credits.balance(userId)).isEqualTo(before + cost);
+        assertThat(ledger.existsByRefundOfLedgerId(stale)).isTrue();
+        assertThat(ledger.existsByRefundOfLedgerId(fresh)).isFalse();
+        assertThat(ledger.existsByRefundOfLedgerId(confirmed)).isFalse();
+        // 다시 돌려도 같은 차감을 두 번 돌려주지 않는다
+        assertThat(holdCleanup.refundStaleHolds(java.time.Instant.now().minus(java.time.Duration.ofMinutes(30)), 50)).isZero();
+        assertThat(credits.balance(userId)).isEqualTo(before + cost);
     }
 
     @Test
