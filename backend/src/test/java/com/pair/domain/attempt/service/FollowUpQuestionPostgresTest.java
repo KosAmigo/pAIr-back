@@ -84,7 +84,7 @@ class FollowUpQuestionPostgresTest {
                 AttemptStateDto.Status.SOLVING, List.of(), null, null);
         store.create(oa, tasks.visibleFiles("order-deadlock"));
         store.save(oa.withSubmitted(Instant.now().minusSeconds(120)));
-        AttemptStateDto filled = followUps.ensureQuestions(store.load(oldId));
+        AttemptStateDto filled = followUps.ensureQuestions(store.load(oldId)).attempt();
         assertThat(filled.followUpQuestions()).isEqualTo(tasks.get("order-deadlock").followUps());
         assertThat(filled.followUpMeta()).allMatch(m -> !m.generated());
     }

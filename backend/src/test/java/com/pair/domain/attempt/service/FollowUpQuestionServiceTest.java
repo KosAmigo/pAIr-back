@@ -210,8 +210,10 @@ class FollowUpQuestionServiceTest {
         when(store.load("1")).thenReturn(waiting);
         FollowUpQuestionService svc = service(50);
 
-        AttemptStateDto after = svc.ensureQuestions(waiting);
+        var result = svc.ensureQuestions(waiting);
+        AttemptStateDto after = result.attempt();
 
+        assertThat(result.generating()).isFalse();
         assertThat(attempt.getFollowupQuestions()).contains("고정 확인 질문");
         assertThat(attempt.getFollowupMeta()).contains("\"generated\":false");
         assertThat(after).isNotNull();
@@ -221,28 +223,17 @@ class FollowUpQuestionServiceTest {
     }
 
     @Test
-    void 기다리는_요청은_질문이_저장되는_순간_깨어나_폴링_간격을_기다리지_않는다() throws Exception {
-        Attempt attempt = Attempt.self(7L, 1L, "m", Instant.now());
-        attempt.sync(AttemptStateDto.Status.FOLLOWUP, Instant.now(), null);
-        when(records.findForFollowUps(1L)).thenReturn(Optional.of(attempt));
+    void 제한_시간_안에_질문이_없으면_기다리지_않고_만드는_중으로_바로_돌려준다() {
         AttemptStateDto waiting = followUpState(Instant.now());
-        AttemptStateDto ready = new AttemptStateDto("1", "t1", "p", "m", waiting.startedAt(), waiting.submittedAt(), null, null,
-                AttemptStateDto.Status.FOLLOWUP, List.of(), null, List.of("만든 질문"));
-        when(store.load("1")).thenReturn(ready);
         FollowUpQuestionService svc = service(8000);
 
-        var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
-        try {
-            long start = System.nanoTime();
-            var result = pool.submit(() -> svc.ensureQuestions(waiting));
-            Thread.sleep(100);
-            assertThat(svc.fill(1L, new FollowUpQuestionService.Built(List.of("만든 질문"), List.of(), "m", 1, 1))).isTrue();
+        long start = System.nanoTime();
+        var result = svc.ensureQuestions(waiting);
 
-            assertThat(result.get(5, java.util.concurrent.TimeUnit.SECONDS).followUpQuestions()).containsExactly("만든 질문");
-            assertThat(java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)).isLessThan(900);
-        } finally {
-            pool.shutdownNow();
-        }
+        assertThat(result.generating()).isTrue();
+        assertThat(result.attempt()).isSameAs(waiting);
+        assertThat(java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)).isLessThan(200);
+        verify(records, never()).findForFollowUps(any());
     }
 
     @Test
@@ -253,8 +244,9 @@ class FollowUpQuestionServiceTest {
         AttemptStateDto solving = new AttemptStateDto("1", "t1", "p", "m", Instant.now(), null, null, null,
                 AttemptStateDto.Status.SOLVING, List.of(), null, null);
 
-        assertThat(svc.ensureQuestions(withQuestions)).isSameAs(withQuestions);
-        assertThat(svc.ensureQuestions(solving)).isSameAs(solving);
+        assertThat(svc.ensureQuestions(withQuestions).attempt()).isSameAs(withQuestions);
+        assertThat(svc.ensureQuestions(withQuestions).generating()).isFalse();
+        assertThat(svc.ensureQuestions(solving).attempt()).isSameAs(solving);
         verify(records, never()).findForFollowUps(any());
     }
 

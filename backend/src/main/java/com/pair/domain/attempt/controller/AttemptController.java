@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.pair.domain.attempt.dto.AttemptFollowUpDto;
 import com.pair.domain.attempt.dto.CheckpointLabelRequest;
 import com.pair.domain.attempt.dto.StartAttemptRequest;
 import com.pair.domain.attempt.dto.SaveFileRequest;
@@ -172,10 +173,12 @@ public class AttemptController {
     @Operation(summary = "응시 화면 상태 조회")
     @GetMapping("/attempts/{id}")
     public Map<String, Object> attempt(@PathVariable String id) {
-        // 후속 질문 단계에서 응시별 질문이 아직 만들어지는 중이면 최대 8초 기다리고, 그래도 없으면 고정 질문으로 채운다
-        AttemptStateDto a = attempts.withFollowUpQuestions(store.load(id));
+        // 후속 질문 단계에서 응시별 질문이 아직 만들어지는 중이면 기다리지 않고 followUpGenerating=true 로 답한다(화면이 다시 읽는다).
+        // 제한 시간이 지나도 없으면 고정 질문으로 채운다
+        var questions = attempts.withFollowUpQuestions(store.load(id));
+        AttemptStateDto a = questions.attempt();
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("attempt", a);
+        m.put("attempt", new AttemptFollowUpDto(a, questions.generating()));
         var def = tasks.get(a.taskId());
         m.put("task", def);
         m.put("language", attempts.language(a));
