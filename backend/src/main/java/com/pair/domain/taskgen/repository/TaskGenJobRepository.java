@@ -112,6 +112,12 @@ public interface TaskGenJobRepository extends JpaRepository<TaskGenJob, String> 
             @Param("taskCode") String taskCode, @Param("passed") Boolean passed, @Param("checks") String checks,
             @Param("error") String error, @Param("cost") Double cost, @Param("now") Instant now);
 
+    /** 과제를 저장하는 트랜잭션 안에서 작업에 과제 code 를 묶는다(내 RUNNING 작업이고 아직 과제가 없을 때만 1행). 0행이면 저장을 롤백한다 */
+    @Transactional
+    @Modifying
+    @Query("update TaskGenJob j set j.taskCode = :taskCode where j.id = :id and j.status = 'RUNNING' and j.workerId = :worker and j.taskCode is null")
+    int claimTask(@Param("id") String id, @Param("worker") String worker, @Param("taskCode") String taskCode);
+
     /** 이 작업이 아직 그 워커의 것(RUNNING)이고 과제가 저장되지 않았는가(저장 직전 확인) */
     boolean existsByIdAndStatusAndWorkerIdAndTaskCodeIsNull(String id, String status, String workerId);
 

@@ -40,6 +40,7 @@ public final class JobCallService {
     private volatile String directForRest;
     private volatile java.util.function.BooleanSupplier ownership;
     private volatile java.util.function.BooleanSupplier canceled;
+    private volatile java.util.function.Predicate<String> taskClaimer;
 
     public JobCallService(String jobId, TaskGenCallRepository repo, ObjectMapper json) {
         this(jobId, repo, json, null, null);
@@ -54,7 +55,7 @@ public final class JobCallService {
         this.deadlineAt = deadlineAt;
     }
 
-    String jobId() {
+    public String jobId() {
         return jobId;
     }
 
@@ -80,6 +81,20 @@ public final class JobCallService {
             return;
         }
         if (gone) throw new com.pair.domain.taskgen.exception.JobCanceledException(jobId);
+    }
+
+    /** 과제를 저장하는 트랜잭션 안에서 이 작업의 task_code 를 조건부로 채우는 동작을 정한다(1행이 바뀌면 true). 정하지 않으면 항상 성공 */
+    public void claimTaskWith(java.util.function.Predicate<String> claimer) {
+        this.taskClaimer = claimer;
+    }
+
+    /**
+     * 과제 저장과 같은 트랜잭션에서 부른다. 아직 내 작업이고 다른 저장이 없을 때만 task_code 를 채우고 true. false 면 호출한 쪽이 저장을 롤백한다.
+     * 저장과 작업 기록이 따로 커밋되면 그 사이에 서버가 죽었을 때 재시도가 같은 과제를 또 저장한다
+     */
+    public boolean claimTask(String taskCode) {
+        var claimer = taskClaimer;
+        return claimer == null || claimer.test(taskCode);
     }
 
     /** 지금 저장해도 되는가: 아직 내 작업(같은 워커, RUNNING)이고 다른 워커가 과제를 저장하지 않았다 */
@@ -108,7 +123,7 @@ public final class JobCallService {
     }
 
     /** 지금 스레드에 묶인 작업의 호출 저장소(없으면 null: 저장·재사용을 하지 않는다) */
-    static JobCallService current() {
+    public static JobCallService current() {
         return CURRENT.get();
     }
 
