@@ -59,10 +59,16 @@ public class CreditService {
         return true;
     }
 
-    /** 답을 만들지 못한 질문의 크레딧을 돌려준다. 돌려준 뒤 잔액 */
+    /**
+     * 답을 만들지 못한 질문의 크레딧을 돌려준다. 돌려준 뒤 잔액.
+     * 환불 행이 차감 행보다 많아지지 않게, 아직 돌려주지 않은 차감이 없으면(재시도, 겹친 실패 처리) 아무것도 하지 않는다.
+     */
     @Transactional(propagation = Propagation.MANDATORY)
     public int refundReportAsk(Long userId) {
         lock(userId);
+        if (ledger.countByUserIdAndReason(userId, "REPORT_ASK_REFUND") >= ledger.countByUserIdAndReason(userId, "REPORT_ASK")) {
+            return currentBalance(userId);
+        }
         int next = Math.addExact(currentBalance(userId), reportAskCost);
         ledger.save(new CreditLedger(userId, reportAskCost, next, "REPORT_ASK_REFUND", null, null));
         return next;

@@ -11,6 +11,7 @@ public interface CreditLedgerRepository extends JpaRepository<CreditLedger, Long
     Optional<CreditLedger> findFirstByUserIdOrderByIdDesc(Long userId);
     Page<CreditLedger> findByUserIdOrderByIdDesc(Long userId, Pageable pageable);
     boolean existsByPurchaseIdAndReason(Long purchaseId, String reason);
+    long countByUserIdAndReason(Long userId, String reason);
 
     /** 이 사용자가 이 시즌 보상을 이미 받았는지 / 받은 보상 */
     java.util.Optional<CreditLedger> findFirstByUserIdAndSeasonIdAndReason(Long userId, Integer seasonId, String reason);
