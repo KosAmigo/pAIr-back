@@ -21,7 +21,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import com.pair.domain.attempt.service.RunRateLimitServiceTest;
 
 /**
- * 실제 Redis 로 호출 횟수 카운터를 확인한다. 로컬 Redis(docker compose --profile redis up -d)가 없으면 건너뛴다(CI 에는 없다).
+ * 실제 Redis 로 호출 횟수 카운터를 확인한다. 로컬 Redis(docker compose --profile redis up -d)가 없으면 건너뛴다(CI 에는 Redis 서비스 컨테이너가 있어 돈다).
  * 테스트마다 따로 만든 키 접두어를 쓰고 끝나면 지운다.
  */
 @Tag("slow")
