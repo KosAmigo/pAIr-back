@@ -53,6 +53,14 @@ public interface AttemptStateRepository {
     List<JsonNode> events(String id);
 
     /**
+     * 이 type 의 이벤트만(기록 순). 저장(save) 이벤트는 파일 전체 내용을 담아 응시가 길수록 커지므로, 한 종류만 필요하면 이쪽을 쓴다.
+     * 기본 구현은 전체를 읽어 거른다(DB 구현은 해당 type 만 읽는다).
+     */
+    default List<JsonNode> events(String id, String type) {
+        return events(id).stream().filter(e -> type.equals(e.path("type").asText())).toList();
+    }
+
+    /**
      * 파일 샘플 응시의 문항 답(문항 순번 → 답 글, 안 푼 문항은 없음). DB 응시는 답이 DB(choice_answers, text_answers)에 있어 null 이다.
      * 샘플이어도 답 파일이 없으면 빈 맵이다.
      */
