@@ -196,8 +196,8 @@ public class ExamEntryService {
     /** 남은 과제를 모두 제출한다 (파일, DB). 직접 제출과 종료 시각 자동 제출이 같이 쓴다 */
     static void submitAll(AttemptSubmitService attempts, AttemptRegistryService registry, ParticipantProgressService.Progress pr, Instant now) {
         var open = pr.records().stream().filter(r -> !r.isSubmitted()).map(r -> String.valueOf(r.getId())).toList();
-        attempts.submitAll(open);
-        open.forEach(id -> registry.markSubmitted(id, now));
+        // 실패한 응시는 제출됨으로 표시하지 않는다(다음 자동 제출 시도가 다시 받는다)
+        attempts.submitAll(open).forEach(id -> registry.markSubmitted(id, now));
     }
 
     private static void requireSubmittable(ExamParticipant p, ParticipantProgressService.Progress pr, Instant now) {
