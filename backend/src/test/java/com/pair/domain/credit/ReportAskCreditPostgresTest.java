@@ -79,7 +79,7 @@ class ReportAskCreditPostgresTest {
         TransactionTemplate tx = new TransactionTemplate(txManager);
         ExecutorService pool = Executors.newFixedThreadPool(threads);
         CountDownLatch go = new CountDownLatch(1);
-        List<Future<Boolean>> results = new ArrayList<>();
+        List<Future<Long>> results = new ArrayList<>();
         try {
             for (int i = 0; i < threads; i++) {
                 results.add(pool.submit(() -> {
@@ -93,7 +93,7 @@ class ReportAskCreditPostgresTest {
             }
             go.countDown();
             int charged = 0;
-            for (Future<Boolean> f : results) if (Boolean.TRUE.equals(f.get())) charged++;
+            for (Future<Long> f : results) if (f.get() != null) charged++;
 
             assertThat(charged).isEqualTo(affordable);
         } finally {
@@ -110,11 +110,42 @@ class ReportAskCreditPostgresTest {
         int start = credits.balance(userId);
         TransactionTemplate tx = new TransactionTemplate(txManager);
 
-        tx.execute(s -> credits.chargeReportAsk(userId));
-        int after = tx.execute(s -> credits.refundReportAsk(userId));
+        Long chargeId = tx.execute(s -> credits.chargeReportAsk(userId));
+        int after = tx.execute(s -> credits.refundReportAsk(userId, chargeId));
 
         assertThat(after).isEqualTo(start);
         assertThat(credits.balance(userId)).isEqualTo(start);
+        assertThat(jdbc.queryForObject("select refund_of_ledger_id from credit_ledger where user_id = ? and reason = 'REPORT_ASK_REFUND'", Long.class, userId))
+                .isEqualTo(chargeId);
+    }
+
+    @Test
+    void 서로_다른_질문_두_개의_환불은_각각_된다() {
+        Long userId = newUser();
+        int start = credits.balance(userId);
+        TransactionTemplate tx = new TransactionTemplate(txManager);
+        Long first = tx.execute(s -> credits.chargeReportAsk(userId));
+        Long second = tx.execute(s -> credits.chargeReportAsk(userId));
+        assertThat(credits.balance(userId)).isEqualTo(start - 2 * credits.reportAskCost());
+
+        tx.execute(s -> credits.refundReportAsk(userId, first));
+        tx.execute(s -> credits.refundReportAsk(userId, second));
+
+        assertThat(credits.balance(userId)).isEqualTo(start);
+        assertThat(jdbc.queryForObject("select count(*) from credit_ledger where user_id = ? and reason = 'REPORT_ASK_REFUND'", Integer.class, userId))
+                .isEqualTo(2);
+    }
+
+    @Test
+    void 같은_차감을_유일_인덱스가_두_번_받지_않는다() {
+        Long userId = newUser();
+        TransactionTemplate tx = new TransactionTemplate(txManager);
+        Long chargeId = tx.execute(s -> credits.chargeReportAsk(userId));
+        tx.execute(s -> credits.refundReportAsk(userId, chargeId));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(
+                "insert into credit_ledger (user_id, amount, balance_after, reason, refund_of_ledger_id, created_at) values (?, 20, 0, 'REPORT_ASK_REFUND', ?, now())",
+                userId, chargeId)).isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
     }
 
     @Test
@@ -122,7 +153,7 @@ class ReportAskCreditPostgresTest {
         Long userId = newUser();
         int start = credits.balance(userId);
         TransactionTemplate tx = new TransactionTemplate(txManager);
-        tx.execute(s -> credits.chargeReportAsk(userId));
+        Long chargeId = tx.execute(s -> credits.chargeReportAsk(userId));
 
         ExecutorService pool = Executors.newFixedThreadPool(4);
         CountDownLatch go = new CountDownLatch(1);
@@ -131,7 +162,7 @@ class ReportAskCreditPostgresTest {
             for (int i = 0; i < 4; i++) {
                 results.add(pool.submit(() -> {
                     go.await();
-                    return tx.execute(s -> credits.refundReportAsk(userId));
+                    return tx.execute(s -> credits.refundReportAsk(userId, chargeId));
                 }));
             }
             go.countDown();

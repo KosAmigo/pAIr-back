@@ -47,6 +47,10 @@ public class CreditLedger {
     @Column(name = "season_id")
     private Integer seasonId;
 
+    /** 근거 질문 환불 행이 돌려준 차감 행의 id (REPORT_ASK_REFUND 일 때만) */
+    @Column(name = "refund_of_ledger_id")
+    private Long refundOfLedgerId;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -63,6 +67,13 @@ public class CreditLedger {
     public static CreditLedger purchase(Long userId, int amount, int balanceAfter, String reason, Long purchaseId) {
         CreditLedger entry = new CreditLedger(userId, amount, balanceAfter, reason, null, null);
         entry.purchaseId = purchaseId;
+        return entry;
+    }
+
+    /** 근거 질문 차감 행 하나를 돌려주는 환불 행 */
+    public static CreditLedger reportAskRefund(Long userId, int amount, int balanceAfter, Long chargeLedgerId) {
+        CreditLedger entry = new CreditLedger(userId, amount, balanceAfter, "REPORT_ASK_REFUND", null, null);
+        entry.refundOfLedgerId = chargeLedgerId;
         return entry;
     }
 

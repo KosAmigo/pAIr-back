@@ -51,26 +51,25 @@ public class CreditService {
         return reportAskCost;
     }
 
-    /** 질문 전에 차감한다(잠그고 잔액 확인). 관리자는 면제. 차감했으면 true */
+    /** 질문 전에 차감한다(잠그고 잔액 확인). 관리자는 면제. 차감한 원장 행의 id(면제면 null) */
     @Transactional(propagation = Propagation.MANDATORY)
-    public boolean chargeReportAsk(Long userId) {
-        if (unlimited(userId)) return false;
-        charge(userId, reportAskCost, "REPORT_ASK", null, null);
-        return true;
+    public Long chargeReportAsk(Long userId) {
+        if (unlimited(userId)) return null;
+        int current = check(userId, reportAskCost);
+        return ledger.save(new CreditLedger(userId, -reportAskCost, current - reportAskCost, "REPORT_ASK", null, null)).getId();
     }
 
     /**
      * 답을 만들지 못한 질문의 크레딧을 돌려준다. 돌려준 뒤 잔액.
-     * 환불 행이 차감 행보다 많아지지 않게, 아직 돌려주지 않은 차감이 없으면(재시도, 겹친 실패 처리) 아무것도 하지 않는다.
+     * 환불 행이 돌려준 차감 행의 id 를 갖고, 같은 차감은 한 번만 돌려준다(재시도, 겹친 실패 처리는 잔액 그대로).
+     * 유일 인덱스(uq_credit_ledger_refund_of)가 마지막 방어선이다.
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public int refundReportAsk(Long userId) {
+    public int refundReportAsk(Long userId, Long chargeLedgerId) {
         lock(userId);
-        if (ledger.countByUserIdAndReason(userId, "REPORT_ASK_REFUND") >= ledger.countByUserIdAndReason(userId, "REPORT_ASK")) {
-            return currentBalance(userId);
-        }
+        if (ledger.existsByRefundOfLedgerId(chargeLedgerId)) return currentBalance(userId);
         int next = Math.addExact(currentBalance(userId), reportAskCost);
-        ledger.save(new CreditLedger(userId, reportAskCost, next, "REPORT_ASK_REFUND", null, null));
+        ledger.save(CreditLedger.reportAskRefund(userId, reportAskCost, next, chargeLedgerId));
         return next;
     }
 
