@@ -111,17 +111,18 @@ public class ReportAskService {
         // 자료를 먼저 읽는다: 리포트가 없으면 404 로 끝나고 크레딧은 건드리지 않는다
         ReportQaMaterialDto m = materials.load(attemptId, true);
         Long userId = user.userId();
-        boolean charged = Boolean.TRUE.equals(transactions.execute(s -> credits.chargeReportAsk(userId)));
+        Long chargeId = transactions.execute(s -> credits.chargeReportAsk(userId)); // 차감한 원장 행 id(면제면 null). 환불이 이 id 로 한 번만 돌려준다
+        boolean charged = chargeId != null;
         ReportQaResponse r;
         try {
             r = agent.ask(m, question);
         } catch (RuntimeException e) {
-            if (charged) transactions.executeWithoutResult(s -> credits.refundReportAsk(userId));
+            if (charged) transactions.executeWithoutResult(s -> credits.refundReportAsk(userId, chargeId));
             throw e;
         }
         int balance;
         if (charged && ReportQaResponse.FAILED.equals(r.status())) {
-            balance = transactions.execute(s -> credits.refundReportAsk(userId));
+            balance = transactions.execute(s -> credits.refundReportAsk(userId, chargeId));
             return r.withCredit(0, balance).forApplicant();
         }
         if (!charged) return r.withCredit(0, null).forApplicant();

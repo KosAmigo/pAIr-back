@@ -101,7 +101,7 @@ class ReportAskServiceTest {
     @DisplayName("응시자 본인: 질문 전에 20 크레딧을 차감하고, 내부 값은 비워 돌려준다")
     void applicantCharged() {
         self(ME);
-        when(credits.chargeReportAsk(ME)).thenReturn(true);
+        when(credits.chargeReportAsk(ME)).thenReturn(77L);
         when(credits.balance(ME)).thenReturn(180);
         when(agent.ask(any(), anyString())).thenReturn(answered());
 
@@ -121,8 +121,8 @@ class ReportAskServiceTest {
     @DisplayName("답을 못 만들면(FAILED) 크레딧을 돌려준다")
     void failedIsRefunded() {
         self(ME);
-        when(credits.chargeReportAsk(ME)).thenReturn(true);
-        when(credits.refundReportAsk(ME)).thenReturn(200);
+        when(credits.chargeReportAsk(ME)).thenReturn(77L);
+        when(credits.refundReportAsk(ME, 77L)).thenReturn(200);
         when(agent.ask(any(), anyString())).thenReturn(ReportQaResponse.failed("budget", "claude-sonnet-5-5"));
 
         ReportQaResponse r = service.ask(USER, ATTEMPT, "왜?");
@@ -130,18 +130,18 @@ class ReportAskServiceTest {
         assertThat(r.status()).isEqualTo(ReportQaResponse.FAILED);
         assertThat(r.creditsCharged()).isZero();
         assertThat(r.balance()).isEqualTo(200);
-        verify(credits).refundReportAsk(ME);
+        verify(credits).refundReportAsk(ME, 77L);
     }
 
     @Test
     @DisplayName("에이전트가 예외를 던져도 크레딧을 돌려주고 예외는 그대로 나간다")
     void exceptionIsRefunded() {
         self(ME);
-        when(credits.chargeReportAsk(ME)).thenReturn(true);
+        when(credits.chargeReportAsk(ME)).thenReturn(77L);
         when(agent.ask(any(), anyString())).thenThrow(new IllegalStateException("boom"));
 
         assertThatThrownBy(() -> service.ask(USER, ATTEMPT, "왜?")).isInstanceOf(IllegalStateException.class);
-        verify(credits).refundReportAsk(ME);
+        verify(credits).refundReportAsk(ME, 77L);
     }
 
     @Test
@@ -152,7 +152,7 @@ class ReportAskServiceTest {
 
         assertThatThrownBy(() -> service.ask(USER, ATTEMPT, "왜?")).isInstanceOf(InsufficientCreditException.class);
         verify(agent, never()).ask(any(), anyString());
-        verify(credits, never()).refundReportAsk(any());
+        verify(credits, never()).refundReportAsk(any(), any());
     }
 
     @Test
@@ -209,7 +209,7 @@ class ReportAskServiceTest {
     @DisplayName("사용자당 분당 5번까지, 여섯 번째는 429")
     void ratePerMinute() {
         self(ME);
-        when(credits.chargeReportAsk(ME)).thenReturn(true);
+        when(credits.chargeReportAsk(ME)).thenReturn(77L);
         when(agent.ask(any(), anyString())).thenReturn(answered());
         for (int i = 0; i < ReportAskService.PER_MINUTE; i++) service.ask(USER, ATTEMPT, "질문 " + i);
 
@@ -222,7 +222,7 @@ class ReportAskServiceTest {
     void busyWhenTooManyRunning() throws Exception {
         ReportAskService one = newService(new ReportQaProperties("on", null, null, null, null, null, null, null, 1));
         self(ME);
-        when(credits.chargeReportAsk(ME)).thenReturn(true);
+        when(credits.chargeReportAsk(ME)).thenReturn(77L);
         java.util.concurrent.CountDownLatch inAgent = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.CountDownLatch finish = new java.util.concurrent.CountDownLatch(1);
         when(agent.ask(any(), anyString())).thenAnswer(inv -> {
@@ -255,7 +255,7 @@ class ReportAskServiceTest {
     @DisplayName("답을 못 만든 질문은 분당 횟수에서도 뺀다")
     void failedDoesNotCountForRate() {
         self(ME);
-        when(credits.chargeReportAsk(ME)).thenReturn(true);
+        when(credits.chargeReportAsk(ME)).thenReturn(77L);
         when(agent.ask(any(), anyString())).thenReturn(ReportQaResponse.failed("budget", "m"));
         for (int i = 0; i < ReportAskService.PER_MINUTE + 2; i++) service.ask(USER, ATTEMPT, "질문 " + i);
 

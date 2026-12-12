@@ -144,22 +144,25 @@ class ReportAskIntegrationTest extends BearerIntegrationTest {
         long userId = signup("USER", null).user().id();
         assertThat(credits.balance(userId)).isEqualTo(300);
 
-        Boolean charged = transactions.execute(s -> credits.chargeReportAsk(userId));
-        assertThat(charged).isTrue();
+        Long chargeId = transactions.execute(s -> credits.chargeReportAsk(userId));
+        assertThat(chargeId).isNotNull();
         assertThat(credits.balance(userId)).isEqualTo(280);
         CreditLedger charge = ledger.findFirstByUserIdOrderByIdDesc(userId).orElseThrow();
+        assertThat(charge.getId()).isEqualTo(chargeId);
         assertThat(charge.getReason()).isEqualTo("REPORT_ASK");
         assertThat(charge.getAmount()).isEqualTo(-20);
 
-        Integer after = transactions.execute(s -> credits.refundReportAsk(userId));
+        Integer after = transactions.execute(s -> credits.refundReportAsk(userId, chargeId));
         assertThat(after).isEqualTo(300);
+        Integer again = transactions.execute(s -> credits.refundReportAsk(userId, chargeId));
+        assertThat(again).isEqualTo(300); // 같은 차감은 한 번만 돌려준다
         CreditLedger refund = ledger.findFirstByUserIdOrderByIdDesc(userId).orElseThrow();
         assertThat(refund.getReason()).isEqualTo("REPORT_ASK_REFUND");
         assertThat(refund.getAmount()).isEqualTo(20);
 
         long adminId = signup("ADMIN", null).user().id();
-        Boolean adminCharged = transactions.execute(s -> credits.chargeReportAsk(adminId));
-        assertThat(adminCharged).isFalse();
+        Long adminCharged = transactions.execute(s -> credits.chargeReportAsk(adminId));
+        assertThat(adminCharged).isNull();
         assertThat(ledger.findFirstByUserIdOrderByIdDesc(adminId).map(CreditLedger::getReason)).hasValue("SIGNUP");
     }
 
