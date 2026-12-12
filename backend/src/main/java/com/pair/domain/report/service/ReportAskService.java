@@ -2,8 +2,8 @@ package com.pair.domain.report.service;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Semaphore;
 
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -32,12 +32,13 @@ import com.pair.global.security.RateCounter;
  * - 실전 응시자는 403
  */
 @Service
-@RequiredArgsConstructor
 public class ReportAskService {
 
     /** 사용자당 분당 질문 수 */
     static final int PER_MINUTE = 5;
     private static final String RATE_KEY = "report-ask:";
+    /** 서버가 꽉 찼을 때 다시 시도하라고 알려 주는 초(질문 하나는 보통 10~30초) */
+    static final long BUSY_RETRY_SECONDS = 10;
 
     private final ReportQaProperties props;
     private final AttemptRepository attempts;
@@ -47,6 +48,22 @@ public class ReportAskService {
     private final CreditService credits;
     private final RateCounter rates;
     private final TransactionTemplate transactions;
+    /** 질문은 요청 스레드를 최대 max-seconds 초 붙잡는다. 동시에 돌리는 수를 막아 Tomcat 스레드가 질문으로 다 차지 않게 한다 */
+    private final Semaphore running;
+
+    public ReportAskService(ReportQaProperties props, AttemptRepository attempts, LiveAttemptAccessService live,
+            ReportQaMaterialService materials, ReportQaAgentService agent, CreditService credits, RateCounter rates,
+            TransactionTemplate transactions) {
+        this.props = props;
+        this.attempts = attempts;
+        this.live = live;
+        this.materials = materials;
+        this.agent = agent;
+        this.credits = credits;
+        this.rates = rates;
+        this.transactions = transactions;
+        this.running = new Semaphore(props.maxConcurrentOr());
+    }
 
     enum Mode { FULL, APPLICANT }
 
@@ -69,6 +86,11 @@ public class ReportAskService {
         if (!rate.allowed()) {
             throw new TooManyRequestsException("REPORT_ASK_TOO_MANY", "리포트 질문을 너무 자주 보냈습니다. 1분에 " + PER_MINUTE + "번까지 보낼 수 있습니다.", rate.maxWait());
         }
+        // 자리가 없으면 크레딧을 차감하기 전에 바로 돌려보낸다(횟수에도 세지 않는다)
+        if (!running.tryAcquire()) {
+            rates.release(List.of(key), rate.id());
+            throw new TooManyRequestsException("REPORT_ASK_BUSY", "지금 질문이 몰려 잠시 받을 수 없습니다. " + BUSY_RETRY_SECONDS + "초 뒤에 다시 보내 주세요.", BUSY_RETRY_SECONDS);
+        }
         try {
             ReportQaResponse r = mode == Mode.APPLICANT ? askAsApplicant(user, attemptId, question) : askFull(attemptId, question);
             if (ReportQaResponse.FAILED.equals(r.status())) rates.release(List.of(key), rate.id());
@@ -76,6 +98,8 @@ public class ReportAskService {
         } catch (RuntimeException e) {
             rates.release(List.of(key), rate.id());
             throw e;
+        } finally {
+            running.release();
         }
     }
 

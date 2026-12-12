@@ -218,6 +218,40 @@ class ReportAskServiceTest {
     }
 
     @Test
+    @DisplayName("동시에 돌리는 질문이 한도를 넘으면 크레딧을 건드리지 않고 바로 429, 끝나면 다시 받는다")
+    void busyWhenTooManyRunning() throws Exception {
+        ReportAskService one = newService(new ReportQaProperties("on", null, null, null, null, null, null, null, 1));
+        self(ME);
+        when(credits.chargeReportAsk(ME)).thenReturn(true);
+        java.util.concurrent.CountDownLatch inAgent = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch finish = new java.util.concurrent.CountDownLatch(1);
+        when(agent.ask(any(), anyString())).thenAnswer(inv -> {
+            inAgent.countDown();
+            finish.await();
+            return answered();
+        });
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            java.util.concurrent.Future<ReportQaResponse> first = pool.submit(() -> one.ask(USER, ATTEMPT, "첫 질문"));
+            assertThat(inAgent.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+            assertThatThrownBy(() -> one.ask(USER, ATTEMPT, "둘째 질문"))
+                    .isInstanceOfSatisfying(TooManyRequestsException.class, e -> {
+                        assertThat(e.code()).isEqualTo("REPORT_ASK_BUSY");
+                        assertThat(e.getRetryAfterSeconds()).isEqualTo(ReportAskService.BUSY_RETRY_SECONDS);
+                    });
+            verify(credits, org.mockito.Mockito.times(1)).chargeReportAsk(ME);
+
+            finish.countDown();
+            first.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(one.ask(USER, ATTEMPT, "셋째 질문").status()).isNotEqualTo(ReportQaResponse.FAILED);
+        } finally {
+            finish.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
     @DisplayName("답을 못 만든 질문은 분당 횟수에서도 뺀다")
     void failedDoesNotCountForRate() {
         self(ME);

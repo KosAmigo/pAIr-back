@@ -633,6 +633,8 @@ pair:
     max-tool-calls: 10
     max-tokens: 60000
     max-seconds: 60
+    # 한 서버가 동시에 돌리는 질문 수. 질문 하나가 요청 스레드를 최대 max-seconds 초 붙잡으므로, 넘으면 바로 429(REPORT_ASK_BUSY)
+    max-concurrent: ${PAIR_REPORT_QA_MAX_CONCURRENT:10}
 
   # AI 에이전트(설계: pAIr-docs 설계/AI_에이전트_설계.md). 에이전트 정의(프롬프트, 도구, 예산)는 resources/agent/*.md
   agent:
