@@ -857,6 +857,21 @@ class ExamFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("전원이 일찍 제출해 닫힌 회차도 종료 이벤트를 보낸다(과제 자동 은퇴가 받는다)")
+    void closeWhenAllSubmittedAnnounces() {
+        SessionSummaryResponse s = createSession(127L, false);
+        String token = invite(s.id(), "early-all@test.dev");
+        clock.set(s.startsAt());
+        entry.start(token);
+        entry.submit(token);
+
+        autoSubmit.closeWhenAllSubmitted();
+
+        assertThat(appEvents.stream(com.pair.domain.exam.dto.ExamSessionClosedDto.class))
+                .anySatisfy(e -> assertThat(e.sessionId()).isEqualTo(s.id()));
+    }
+
+    @Test
     @DisplayName("재시도에서 마무리에 성공하면 그때 회차를 닫는다")
     void autoSubmitRetrySucceeds() {
         SessionSummaryResponse s = createSession(123L, false);

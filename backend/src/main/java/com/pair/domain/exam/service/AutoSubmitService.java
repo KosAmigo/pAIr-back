@@ -113,9 +113,7 @@ public class AutoSubmitService {
             log.error("회차 {} 종료: 응시 {}건을 {}번 시도하고도 채점으로 넘기지 못해 포기하고 닫습니다. 직접 확인이 필요합니다",
                     sessionId, failed, MAX_FAILED_ROUNDS);
         }
-        retries.remove(sessionId);
-        steps.closeSession(sessionId, now);
-        events.publishEvent(new ExamSessionClosedDto(sessionId));
+        closeAndAnnounce(sessionId, now);
         long lagMs = Duration.between(s.getEndsAt(), now).toMillis();
         Duration afterGrace = Duration.between(s.getEndsAt().plus(AttemptDeadlineService.GRACE), clock.instant());
         Timer.builder(LAG_METRIC).description("자동 제출: 유예가 끝난 때부터 회차를 닫기까지").register(Metrics.globalRegistry)
@@ -130,8 +128,7 @@ public class AutoSubmitService {
         int closed = 0;
         for (ExamSession s : sessions.findByStartsAtLessThanEqualAndEndsAtAfterAndClosedAtIsNullAndCanceledAtIsNull(now, now)) {
             if (!progress.allSubmitted(s.getId())) continue;
-            steps.closeSession(s.getId(), now);
-            retries.remove(s.getId());
+            closeAndAnnounce(s.getId(), now);
             closed++;
             log.info("회차 {} 종료: 모든 대상자 제출 완료", s.getId());
         }
@@ -163,12 +160,16 @@ public class AutoSubmitService {
             }
         }
         retries.remove(sessionId);
-        if (failed == 0 && s.getClosedAt() == null) {
-            steps.closeSession(sessionId, now);
-            events.publishEvent(new ExamSessionClosedDto(sessionId));
-        }
+        if (failed == 0 && s.getClosedAt() == null) closeAndAnnounce(sessionId, now);
         log.info("회차 {} 복구: 멈춘 응시 {}건 중 {}건을 넘기지 못했습니다", sessionId, pending, failed);
         return new RescueResult(pending, failed);
+    }
+
+    /** 회차를 닫고 재시도 기록을 지운 뒤 종료 이벤트를 보낸다(과제 자동 은퇴 같은 구독자가 받는다). 회차를 닫는 모든 길이 이것을 쓴다 */
+    private void closeAndAnnounce(Long sessionId, Instant now) {
+        retries.remove(sessionId);
+        steps.closeSession(sessionId, now);
+        events.publishEvent(new ExamSessionClosedDto(sessionId));
     }
 
     /** 실패 횟수에 따른 대기 시간: 2초, 4초, 8초, ... 최대 30초 */
