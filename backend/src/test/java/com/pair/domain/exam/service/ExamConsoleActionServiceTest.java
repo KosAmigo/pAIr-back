@@ -94,6 +94,6 @@ class ExamConsoleActionServiceTest {
 
         service.rescue(MANAGER, 5L);
 
-        verify(audit).record(MANAGER, 70L, 5L, null, Action.RESCUE_REQUESTED, Map.of("pending", 2, "failed", 1));
+        verify(audit).recordAlone(MANAGER, 70L, 5L, null, Action.RESCUE_REQUESTED, Map.of("pending", 2, "failed", 1));
     }
 }
