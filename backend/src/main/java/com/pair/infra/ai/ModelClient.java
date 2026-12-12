@@ -185,10 +185,12 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
                        @Value("${pair.ai-http.max-concurrent-calls:32}") int maxConcurrentCalls,
                        @Value("${pair.ai-http.bulkhead-wait-seconds:300}") int bulkheadWaitSeconds,
                        org.springframework.beans.factory.ObjectProvider<io.micrometer.observation.ObservationRegistry> observations,
-                       org.springframework.beans.factory.ObjectProvider<CacheTtlPolicy> cacheTtl) {
+                       org.springframework.beans.factory.ObjectProvider<CacheTtlPolicy> cacheTtl,
+                       @Value("${pair.ai.keep-thinking:false}") boolean keepThinking,
+                       @Value("${pair.ai.request-thinking:false}") boolean requestThinking) {
         this(cfg, fake ? new FakeBackend(fakeLatency, fakeJitter) : new OpenAiBackend(keys, observations.getIfAvailable(() -> io.micrometer.observation.ObservationRegistry.NOOP)),
                 fake ? new FakeBackend(fakeLatency, fakeJitter) : new AnthropicBackend(keys, observations.getIfAvailable(() -> io.micrometer.observation.ObservationRegistry.NOOP),
-                        cacheTtl.getIfAvailable(() -> CacheTtlPolicy.LEGACY)),
+                        cacheTtl.getIfAvailable(() -> CacheTtlPolicy.LEGACY), keepThinking, requestThinking),
                 new ProviderBulkhead("OpenAI", maxConcurrentCalls, java.time.Duration.ofSeconds(bulkheadWaitSeconds)),
                 new ProviderBulkhead("Anthropic", maxConcurrentCalls, java.time.Duration.ofSeconds(bulkheadWaitSeconds)));
         if (fake) log.warn("가짜 AI 모드입니다: 모델을 부르지 않고 {}초(±{}%) 기다린 뒤 빈 결과를 돌려줍니다. 부하 테스트 전용",
@@ -198,6 +200,16 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     /** 실제 모델을 부르는 기본 구성 */
     public ModelClient(TaskGenProperties cfg, AiKeyProperties keys) {
         this(cfg, new OpenAiBackend(keys), new AnthropicBackend(keys));
+    }
+
+    /** 실제 모델을 부르되 생각 블록 보존을 직접 정하는 구성(측정용) */
+    public ModelClient(TaskGenProperties cfg, AiKeyProperties keys, boolean keepThinking) {
+        this(cfg, keys, keepThinking, false);
+    }
+
+    /** requestThinking: 에이전트 루프 요청에 thinking(adaptive)을 넣는다(측정용) */
+    public ModelClient(TaskGenProperties cfg, AiKeyProperties keys, boolean keepThinking, boolean requestThinking) {
+        this(cfg, new OpenAiBackend(keys), new AnthropicBackend(keys, io.micrometer.observation.ObservationRegistry.NOOP, CacheTtlPolicy.LEGACY, keepThinking, requestThinking));
     }
 
     ModelClient(TaskGenProperties cfg, Backend openai, Backend anthropic) {
@@ -596,6 +608,10 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         /** 추론 강도는 요청 본문에 직접 넣는 인터셉터(AnthropicEffortInterceptor)라 강도마다 모델을 하나씩 둔다 */
         private final Map<String, ChatModel> models = new ConcurrentHashMap<>();
         private final java.util.function.Function<String, ChatModel> factory;
+        /** 켜면 에이전트 루프에서 서명 있는 생각 블록을 받아 다음 요청에 그대로 되돌려 보낸다(pair.ai.keep-thinking, 기본 꺼짐) */
+        private final boolean keepThinking;
+        /** keepThinking 과 함께 켜면 에이전트 루프 요청에 thinking(adaptive)을 넣어 모델이 생각하게 한다(pair.ai.request-thinking, 기본 꺼짐). 안 넣으면 모델이 생각하지 않아 보존할 블록이 없다 */
+        private final boolean requestThinking;
 
         AnthropicBackend(AiKeyProperties keys) {
             this(keys, io.micrometer.observation.ObservationRegistry.NOOP);
@@ -606,12 +622,31 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         }
 
         AnthropicBackend(AiKeyProperties keys, io.micrometer.observation.ObservationRegistry observations, CacheTtlPolicy cacheTtl) {
-            this(keys, e -> SpringAi.anthropic(keys, e, observations, cacheTtl));
+            this(keys, observations, cacheTtl, false);
+        }
+
+        AnthropicBackend(AiKeyProperties keys, io.micrometer.observation.ObservationRegistry observations, CacheTtlPolicy cacheTtl, boolean keepThinking) {
+            this(keys, observations, cacheTtl, keepThinking, false);
+        }
+
+        AnthropicBackend(AiKeyProperties keys, io.micrometer.observation.ObservationRegistry observations, CacheTtlPolicy cacheTtl, boolean keepThinking,
+                boolean requestThinking) {
+            this(keys, e -> SpringAi.anthropic(keys, e, observations, cacheTtl), keepThinking, requestThinking);
         }
 
         AnthropicBackend(AiKeyProperties keys, java.util.function.Function<String, ChatModel> factory) {
+            this(keys, factory, false);
+        }
+
+        AnthropicBackend(AiKeyProperties keys, java.util.function.Function<String, ChatModel> factory, boolean keepThinking) {
+            this(keys, factory, keepThinking, false);
+        }
+
+        AnthropicBackend(AiKeyProperties keys, java.util.function.Function<String, ChatModel> factory, boolean keepThinking, boolean requestThinking) {
             this.keys = keys;
             this.factory = factory;
+            this.keepThinking = keepThinking;
+            this.requestThinking = requestThinking;
         }
 
         private ChatModel chatModel(String effort) {
@@ -708,8 +743,18 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             // 도구 정의와 시스템 글은 루프 동안 바뀌지 않으므로 캐시한다(대화 기록은 AnthropicEffortInterceptor 의 자동 캐시)
             options.cacheOptions(AnthropicCacheOptions.builder().strategy(AnthropicCacheStrategy.SYSTEM_AND_TOOLS).build());
             Prompt prompt = new Prompt(stepMessages(system, messages), options.build());
-            ChatResponse res = SpringAi.call("Claude " + model, () -> chat.call(prompt));
-            return stepResult(res, "Claude", model);
+            if (!keepThinking && !requestThinking) return stepResult(SpringAi.call("Claude " + model, () -> chat.call(prompt)), "Claude", model);
+            // 보존 없이 thinking 만 요청하는 조합은 측정용(보존하지 않으면 도구 호출 다음 턴이 400 으로 거절되는지 보려고)
+            List<String> saved = keepThinking ? messages.stream().filter(m -> "assistant".equals(m.role())).map(StepMessage::raw).toList() : List.of();
+            ThinkingRelay relay = ThinkingRelay.open(saved, requestThinking);
+            try {
+                StepResult r = stepResult(SpringAi.call("Claude " + model, () -> chat.call(prompt)), "Claude", model);
+                if (!keepThinking) return r;
+                if (relay.captured() != null) log.info("Claude 생각 블록 보존: {} {}자", model, relay.captured().length());
+                return new StepResult(r.text(), r.toolCalls(), r.inputTokens(), r.outputTokens(), r.cachedInputTokens(), r.cacheWriteTokens(), r.finishReason(), relay.captured());
+            } finally {
+                ThinkingRelay.close();
+            }
         }
     }
 

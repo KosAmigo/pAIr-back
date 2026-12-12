@@ -10,6 +10,7 @@ import org.springframework.lang.NonNull;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
@@ -57,9 +58,85 @@ final class AnthropicEffortInterceptor implements ClientHttpRequestInterceptor {
         markStrictTools(tools);
         String scope = CacheScope.current();
         if (scope != null) applyCacheTtl(obj, cacheTtl.direct(scope)); // 이름표가 없는 호출은 요청을 그대로 둔다
+        ThinkingRelay relay = ThinkingRelay.current();
+        if (relay != null) {
+            restoreThinking(obj, relay);
+            if (relay.requestThinking() && !obj.has("thinking")) obj.putObject("thinking").put("type", "adaptive");
+        }
         byte[] next = JSON.writeValueAsBytes(obj);
         request.getHeaders().setContentLength(next.length);
-        return execution.execute(request, next);
+        ClientHttpResponse response = execution.execute(request, next);
+        return relay == null ? response : captureThinking(response, relay);
+    }
+
+    /** 이전 턴에서 받은 생각 블록을 해당 assistant 메시지 content 맨 앞에 원본 그대로 끼운다(고치거나 순서를 바꾸면 API 가 거절한다) */
+    private static void restoreThinking(ObjectNode root, ThinkingRelay relay) throws IOException {
+        if (!(root.get("messages") instanceof ArrayNode messages)) return;
+        int assistantIndex = 0;
+        for (JsonNode message : messages) {
+            if (!(message instanceof ObjectNode msg) || !"assistant".equals(msg.path("role").asText())) continue;
+            String blocks = relay.outgoing(assistantIndex++);
+            if (blocks == null || blocks.isBlank()) continue;
+            JsonNode saved = JSON.readTree(blocks);
+            if (!saved.isArray() || saved.isEmpty()) continue;
+            ArrayNode merged = JSON.createArrayNode();
+            merged.addAll((ArrayNode) saved);
+            JsonNode content = msg.get("content");
+            if (content instanceof ArrayNode arr) {
+                merged.addAll(arr);
+            } else if (content != null && content.isTextual() && !content.asText().isEmpty()) {
+                merged.addObject().put("type", "text").put("text", content.asText());
+            }
+            msg.set("content", merged);
+        }
+    }
+
+    /** 응답의 thinking, redacted_thinking 블록을 원본 그대로 relay 에 담는다. 응답 본문은 한 번 읽어 같은 내용으로 다시 내준다 */
+    private static ClientHttpResponse captureThinking(ClientHttpResponse response, ThinkingRelay relay) throws IOException {
+        byte[] body = response.getBody().readAllBytes();
+        try {
+            JsonNode content = JSON.readTree(body).path("content");
+            ArrayNode blocks = JSON.createArrayNode();
+            for (JsonNode block : content) {
+                String type = block.path("type").asText();
+                if ("thinking".equals(type) || "redacted_thinking".equals(type)) blocks.add(block);
+            }
+            relay.capture(blocks.isEmpty() ? null : JSON.writeValueAsString(blocks));
+        } catch (IOException | RuntimeException e) {
+            relay.capture(null); // 읽지 못하는 본문(오류 응답 등)은 Spring AI 가 처리하게 그대로 둔다
+        }
+        return new BufferedResponse(response, body);
+    }
+
+    private record BufferedResponse(ClientHttpResponse delegate, byte[] body) implements ClientHttpResponse {
+        @Override
+        @NonNull
+        public org.springframework.http.HttpStatusCode getStatusCode() throws IOException {
+            return delegate.getStatusCode();
+        }
+
+        @Override
+        @NonNull
+        public String getStatusText() throws IOException {
+            return delegate.getStatusText();
+        }
+
+        @Override
+        public void close() {
+            delegate.close();
+        }
+
+        @Override
+        @NonNull
+        public java.io.InputStream getBody() {
+            return new java.io.ByteArrayInputStream(body);
+        }
+
+        @Override
+        @NonNull
+        public org.springframework.http.HttpHeaders getHeaders() {
+            return delegate.getHeaders();
+        }
     }
 
     /**
