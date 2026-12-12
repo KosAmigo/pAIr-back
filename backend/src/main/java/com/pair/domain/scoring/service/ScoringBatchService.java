@@ -327,16 +327,14 @@ public class ScoringBatchService {
         Map<Long, Set<String>> groupsOfJob = new LinkedHashMap<>();
         for (ScoringBatch j : mine.values()) {
             for (BatchCallService.Pending p : read(j.getOutbox(), PENDING_LIST)) {
-                String g = BatchClient.groupOf(p.kind(), p.model());
-                groups.computeIfAbsent(g, k -> new ArrayList<>()).add(new BatchClient.Req(prefix(j.getId()) + p.customId(), p.body()));
+                String g = BatchRoundService.add(groups, prefix(j.getId()), p);
                 groupsOfJob.computeIfAbsent(j.getId(), k -> new LinkedHashSet<>()).add(g);
             }
         }
-        Map<String, String> ids = new LinkedHashMap<>();
+        Map<String, String> ids;
         try {
-            for (var e : groups.entrySet()) ids.put(e.getKey(), BatchClient.createGroup(batch, e.getKey(), e.getValue()));
+            ids = BatchRoundService.createAll(batch, groups); // 일부만 만들어졌으면 취소해서 고아 배치를 남기지 않는다
         } catch (RuntimeException e) {
-            ids.forEach(this::cancel); // 일부만 만들어졌으면 취소해서 고아 배치를 남기지 않는다
             String msg = e.getMessage() == null ? e.toString() : e.getMessage();
             for (ScoringBatch j : mine.values()) {
                 int n = j.failedOnce(msg);
@@ -424,15 +422,7 @@ public class ScoringBatchService {
         List<ScoringBatch> open = round != null && round.open != null ? round.open : jobs.open();
         if (round != null) round.open = open;
         boolean shared = open.stream().anyMatch(o -> !o.getId().equals(job.getId()) && o.getBatches() != null && o.getBatches().contains("\"" + id + "\""));
-        if (!shared) cancel(group, id);
-    }
-
-    private void cancel(String group, String id) {
-        try {
-            BatchClient.cancelGroup(batch, group, id);
-        } catch (RuntimeException ex) {
-            log.warn("배치 취소 실패: {} {}", id, ex.getMessage());
-        }
+        if (!shared) BatchRoundService.cancelQuietly(batch, group, id);
     }
 
     private <T> T read(String text, TypeReference<T> type) {

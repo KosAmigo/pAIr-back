@@ -36,6 +36,7 @@ import com.pair.domain.attempt.repository.AttemptStateRepository;
 import com.pair.domain.attempt.service.FollowUpQuestionService;
 import com.pair.global.config.PairProperties;
 import com.pair.domain.scoring.service.BatchCallService;
+import com.pair.domain.scoring.service.BatchRoundService;
 import com.pair.domain.scoring.service.ScoringService;
 import com.pair.domain.task.dto.TaskDefDto;
 import com.pair.domain.task.repository.TaskDefRepository;
@@ -409,13 +410,7 @@ public class GraderService {
         if (isBatch(s.meta.mode())) {
             synchronized (s) {
                 BatchState bs = readBatch(runId);
-                for (var e : bs.batches().entrySet()) {
-                    try {
-                        BatchClient.cancelGroup(batch, e.getKey(), e.getValue());
-                    } catch (RuntimeException ex) {
-                        log.warn("실험 중지 중 배치 취소 실패: {} {}", e.getValue(), ex.getMessage());
-                    }
-                }
+                bs.batches().forEach((group, id) -> BatchRoundService.cancelQuietly(batch, group, id));
                 RunMeta m = s.meta.with("CANCELLED", s.meta.done(), s.meta.failed(), s.meta.actualUsd(), s.meta.errors(), Instant.now(), "중지");
                 s.meta = m;
                 writeMeta(m);
@@ -484,11 +479,7 @@ public class GraderService {
                     for (var e : statuses.entrySet()) {
                         String bid = bs.batches().get(e.getKey());
                         if (!e.getValue().done()) {
-                            try {
-                                BatchClient.cancelGroup(batch, e.getKey(), bid);
-                            } catch (RuntimeException ex) {
-                                log.warn("실험 이어받기 중 배치 취소 실패: {} {}", bid, ex.getMessage());
-                            }
+                            BatchRoundService.cancelQuietly(batch, e.getKey(), bid);
                             continue;
                         }
                         BatchClient.collect(batch, e.getKey(), e.getValue(), known);
@@ -526,15 +517,8 @@ public class GraderService {
                 return;
             }
             Map<String, List<BatchClient.Req>> groups = new LinkedHashMap<>();
-            for (BatchCallService.Pending p : pending) {
-                String g = BatchClient.groupOf(p.kind(), p.model());
-                groups.computeIfAbsent(g, k -> new ArrayList<>()).add(new BatchClient.Req(p.customId(), p.body()));
-            }
-            Map<String, String> sent = new LinkedHashMap<>();
-            for (var e : groups.entrySet()) {
-                String bid = BatchClient.createGroup(batch, e.getKey(), e.getValue());
-                sent.put(e.getKey(), bid);
-            }
+            for (BatchCallService.Pending p : pending) BatchRoundService.add(groups, "", p);
+            Map<String, String> sent = BatchRoundService.createAll(batch, groups); // 일부만 만들어졌으면 취소하고 실패로 둔다(고아 배치를 남기지 않는다)
             int round = bs.round() + 1;
             writeBatch(runId, new BatchState(round, bs.units(), sent, bs.known(), bs.errors(), Instant.now(), bs.waitMinutes(), bs.fallback()));
             List<String> models = sent.keySet().stream()
