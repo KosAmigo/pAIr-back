@@ -187,6 +187,68 @@ class GenFixTest {
     }
 
     @Test
+    @DisplayName("고친 글에서 답 노출 재검사가 걸리면 고친 본을 쓰지 않고 원래 실패본을 저장한다")
+    void leakAfterFixKeepsOriginal() {
+        var fixed = new GenFixOutcomeDto<>(draft("확인하세요."), 0.1, Map.of("outcome", "fixed"));
+        var run = new FixRun(failing(), fixed);
+        var ai = new TaskPipelineServiceTest.StageAi().add(ReviewResultDto.class,
+                new ReviewResultDto(List.of(new ReviewResultDto.Violation("M5", "확인하세요.", "description", "정답을 드러내지 않게 고친다"))));
+        var h = new TaskReviewLoopTest.Harness(ai, run, "EXEC") {
+            {
+                var fixer = mock(GenFixService.class);
+                when(fixer.finalFixOn()).thenReturn(true);
+                when(fixer.eligible(any())).thenReturn(true);
+                setGenFix(fixer);
+            }
+
+            @Override
+            protected boolean devTrack() {
+                return false;
+            }
+        };
+
+        var o = h.generate(TaskGenFixtures.form(), 1, s -> {});
+
+        assertThat(run.finalFixCalls).isEqualTo(1);
+        assertThat(o.passed()).isFalse();
+        assertThat(h.saved.description()).contains("EXEC").doesNotContain("확인하세요.");
+        assertThat(h.report.details().get("finalFix").toString()).contains("leakRecheck");
+        assertThat(h.report.checks()).noneMatch(c -> c.name().equals(TaskGeneratorService.FINAL_FIX_UNVERIFIED));
+    }
+
+    @Test
+    @DisplayName("답 노출 재검사 호출이 실패해도 확인 못 한 고친 본은 쓰지 않는다")
+    void leakRecheckOutageKeepsOriginal() {
+        var fixed = new GenFixOutcomeDto<>(draft("확인하세요."), 0.1, Map.of("outcome", "fixed"));
+        var run = new FixRun(failing(), fixed);
+        var ai = new TaskPipelineServiceTest.StageAi() {
+            @Override
+            public <T> Output<T> generate(String model, String system, String user, Class<T> type, int maxTokens, String effort) {
+                if (type == ReviewResultDto.class) throw new IllegalStateException("호출 실패");
+                return super.generate(model, system, user, type, maxTokens, effort);
+            }
+        };
+        var h = new TaskReviewLoopTest.Harness(ai, run, "EXEC") {
+            {
+                var fixer = mock(GenFixService.class);
+                when(fixer.finalFixOn()).thenReturn(true);
+                when(fixer.eligible(any())).thenReturn(true);
+                setGenFix(fixer);
+            }
+
+            @Override
+            protected boolean devTrack() {
+                return false;
+            }
+        };
+
+        var o = h.generate(TaskGenFixtures.form(), 1, s -> {});
+
+        assertThat(o.passed()).isFalse();
+        assertThat(h.saved.description()).doesNotContain("확인하세요.");
+    }
+
+    @Test
     @DisplayName("고친 글이 코드 검사를 아직 통과하지 못하면 원래 실패본을 그대로 저장한다(기존보다 나빠지지 않는다)")
     void stillFailingKeepsOriginal() {
         var bad = new GenFixOutcomeDto<>(draft("EXEC 고침"), 0.1, Map.of("outcome", "fixed"));
