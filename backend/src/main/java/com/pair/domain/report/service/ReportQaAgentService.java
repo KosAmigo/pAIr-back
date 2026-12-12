@@ -66,6 +66,8 @@ public class ReportQaAgentService {
             AgentResultDto r = runner.run(def, who + "\n" + question.strip() + "\n\nOpen the report sources with the tools, then call submit_verdict.", opts);
             if (!r.decided()) return failed(r, r.reason(), model);
             return answered(r, m, model);
+        } catch (com.pair.domain.taskgen.exception.JobCanceledException e) {
+            throw e;
         } catch (RuntimeException e) {
             log.warn("리포트 근거 질문 에이전트 실패: {}", e.toString());
             return ReportQaResponse.failed("agent failed: " + e.getMessage(), model);

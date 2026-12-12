@@ -92,6 +92,27 @@ class SplitJudgeAgentServiceTest {
     }
 
     @Test
+    @DisplayName("루프 도중 작업이 취소되면 실패 결과로 바꾸지 않고 취소 예외가 그대로 나간다")
+    void cancelIsRethrownNotSwallowed() {
+        script.add(tool("1", "no_such_tool", "{}"));
+        script.add(tool("2", "submit_verdict", "{}"));
+        var checks = new java.util.concurrent.atomic.AtomicInteger();
+        var job = new com.pair.domain.taskgen.service.JobCallService("job-1", null, JSON);
+        job.canceledWhen(() -> checks.incrementAndGet() >= 2);
+        SplitCaseDto c = caseOf(check("K1", 6));
+
+        job.bind();
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service("agent", null, null).investigate(c, material()))
+                    .isInstanceOf(com.pair.domain.taskgen.exception.JobCanceledException.class);
+        } finally {
+            com.pair.domain.taskgen.service.JobCallService.unbind();
+        }
+
+        assertThat(script).as("취소 뒤에는 다음 모델 호출을 보내지 않는다").hasSize(1);
+    }
+
+    @Test
     @DisplayName("입력에 체크의 판정 기준 설명(judgeHint)이 일반 판정과 같은 형태로 들어간다")
     void inputCarriesJudgeHint() {
         SplitCaseDto c = caseOf(check("K1", 6));
