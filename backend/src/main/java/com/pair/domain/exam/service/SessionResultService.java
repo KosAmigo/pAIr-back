@@ -13,7 +13,6 @@ import java.util.Map;
 import java.util.OptionalDouble;
 
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,7 +30,6 @@ import com.pair.domain.exam.repository.ProctorEventRepository;
  * DB 조회는 대상자 1번 + 이벤트 집계 1번 + 사진 용량 합 1번 (대상자 수만큼 반복 조회하지 않는다).
  */
 @Service
-@Slf4j
 @RequiredArgsConstructor
 public class SessionResultService {
     /** 영상 스트리밍으로 감독했다면 보냈을 양 (cam-proctor 전송량 패널과 같은 가정) */
@@ -76,11 +74,13 @@ public class SessionResultService {
         List<Long> ids = ps.stream().map(ExamParticipant::getId).toList();
         Map<Long, Map<ProctorEvent.Type, Long>> eventCounts = eventCounts(ids);
         Map<Long, ParticipantProgressService.Progress> states = progress.of(ps);
+        // 점수는 응시마다 리포트를 만들지 않고 한꺼번에 읽는다(쿼리가 응시자 수에 비례하지 않게)
+        Map<String, JsonNode> reports = attempts.readScores(states.values().stream().flatMap(pr -> pr.attempts().values().stream()).toList());
 
         List<Row> rows = new ArrayList<>();
         for (ExamParticipant p : ps) {
             ParticipantProgressService.Progress pr = states.get(p.getId());
-            Score sc = score(pr);
+            Score sc = score(pr, reports);
             rows.add(new Row(0, p.getId(), p.getName(), p.getEmail(), state(p, pr), p.getEnteredAt(), pr.startedAt(),
                     pr.submittedAt(), sc.total, sc.max, sc.items, eventCounts.getOrDefault(p.getId(), Map.of())));
         }
@@ -168,20 +168,14 @@ public class SessionResultService {
     private record Score(Integer total, Integer max, Map<String, Integer> items) {}
 
     /** 과제가 여러 개면 합산. 한 과제라도 채점이 안 끝났으면 점수 없음 */
-    private Score score(ParticipantProgressService.Progress pr) {
+    private static Score score(ParticipantProgressService.Progress pr, Map<String, JsonNode> reports) {
         Map<String, String> as = pr.attempts();
         if (as.isEmpty()) return new Score(null, null, Map.of());
         int total = 0;
         int max = 0;
         Map<String, Integer> items = new LinkedHashMap<>();
         for (String attemptId : as.values()) {
-            JsonNode report;
-            try {
-                report = attempts.readReport(attemptId);
-            } catch (RuntimeException e) {
-                log.warn("채점 결과를 읽지 못함: {}", attemptId, e);
-                return new Score(null, null, Map.of());
-            }
+            JsonNode report = reports.get(attemptId);
             if (report == null || !report.has("total")) return new Score(null, null, Map.of());
             total += report.path("total").asInt();
             max += report.path("max").asInt();

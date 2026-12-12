@@ -456,7 +456,7 @@ public class AttemptService {
 
     public Map<Integer, List<EditView>> edits(String id) {
         Map<String, String> files = store.readFiles(id);
-        Map<String, String> decided = decisions(store.events(id));
+        Map<String, String> decided = decisions(store.events(id, "aiEdit"));
         java.util.Set<String> readOnly = readOnlyFiles(id);
         SourceLanguage language = languageOf(id);
         Map<Integer, List<EditView>> out = new LinkedHashMap<>();
@@ -496,7 +496,7 @@ public class AttemptService {
         EditProposalService.Proposal p = EditProposalService.parse(t.text()).stream().filter(x -> x.index() == index).findFirst()
                 .orElseThrow(() -> new BadRequestException("수정 제안을 찾을 수 없습니다."));
         String key = turn + ":" + index;
-        String prev = decisions(store.events(id)).get(key);
+        String prev = decisions(store.events(id, "aiEdit")).get(key);
         if ("APPLIED".equals(prev)) throw new AttemptStateException("이미 적용한 제안입니다.");
         if (!apply) {
             store.appendEvent(id, "aiEdit", Map.of("turn", turn, "index", index, "path", p.path(), "action", "reject"));
