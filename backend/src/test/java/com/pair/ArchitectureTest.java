@@ -57,7 +57,7 @@ class ArchitectureTest {
             "com.pair.domain.exam.service.VisionHealthService#probe",            // 이 서버가 들고 있는 추론 서버 상태
             "com.pair.domain.exam.service.VisionRelayService#sweep",             // 이 서버 메모리의 추론 연결 정리
             "com.pair.domain.monitoring.service.MonitoringService#sampleOnScheduler", // 이 서버 프로세스의 지표 기록(메모리)
-            "com.pair.domain.scoring.service.ScoringBatchService#tick",          // 작업마다 행 잠금(advanceLocked)
+            "com.pair.domain.scoring.service.ScoringBatchService#tick",          // 작업마다 임대(claim)
             "com.pair.domain.taskgen.service.BatchCallService#scheduled",        // 이 서버의 배치 창구
             "com.pair.domain.taskgen.service.TaskGenJobService#tick",            // 서버마다 도는 과제 생성 워커
             "com.pair.domain.taskgen.service.TaskGenJobService#heartbeat",       // 이 서버가 돌리는 작업의 생존 신호
