@@ -220,6 +220,34 @@ public class CreditPurchaseService {
         return finished;
     }
 
+    /**
+     * 자동 재확인: startedBefore 보다 먼저 승인을 시작해 아직 CONFIRMING 인 구매를 최대 limit 건 이어서 처리한다(recover 와 같은 길).
+     * 토스가 이미 승인했으면 크레딧을 지급하고 PAID, 결제가 끝나지 않은 채 취소·만료됐으면 FAILED, 그래도 모르면 다음 차례에 다시 본다.
+     * 끝낸 건수를 돌려준다.
+     */
+    public int recheckStaleConfirmations(Instant startedBefore, int limit) {
+        int finished = 0;
+        for (CreditPurchase p : purchases.findByStatusAndConfirmationStartedAtBeforeOrderByIdAsc(
+                CreditPurchase.Status.CONFIRMING, startedBefore, PageRequest.of(0, limit))) {
+            try {
+                recover(p.getUserId(), p.getOrderId());
+                finished++;
+            } catch (PaymentRejectedException e) {
+                log.warn("승인 자동 재확인: 결제가 끝나지 않아 주문을 실패로 닫았습니다. purchaseId={} {}", p.getId(), e.getMessage());
+                finished++;
+            } catch (RuntimeException e) {
+                log.warn("승인 자동 재확인: 아직 결과를 모릅니다. 다음 차례에 다시 봅니다. purchaseId={} {}", p.getId(), e.getMessage());
+            }
+        }
+        return finished;
+    }
+
+    /** 승인을 시작한 지 startedBefore 보다 오래됐는데도 CONFIRMING 으로 남은 구매 수 (알림용) */
+    @Transactional(readOnly = true)
+    public long countLingeringConfirmations(Instant startedBefore) {
+        return purchases.countByStatusAndConfirmationStartedAtBefore(CreditPurchase.Status.CONFIRMING, startedBefore);
+    }
+
     private void undoRefund(Long userId, RefundDto info) {
         transactions.executeWithoutResult(status -> {
             CreditPurchase p = owned(userId, info.orderId());

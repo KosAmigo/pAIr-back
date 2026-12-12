@@ -395,6 +395,58 @@ class CreditPurchaseIntegrationTest extends ExamIntegrationTest {
         assertThat(reasons(user, "PURCHASE_REFUND")).isEqualTo(1);
     }
 
+    /** 토스는 승인했는데 우리 쪽 응답을 못 받아 CONFIRMING 으로 남은 주문 하나 */
+    private String stuckConfirmation(long user, String result) {
+        String id = purchases.create(user, 1000).orderId();
+        String key = "pay-" + id;
+        org.mockito.Mockito.doThrow(new PaymentUnavailableException("timeout")).when(toss).confirm(anyString(), anyString(), anyInt(), anyString());
+        org.mockito.Mockito.doThrow(new PaymentUnavailableException("lookup down")).when(toss).find(key);
+        assertThatThrownBy(() -> purchases.confirm(user, id, key, 4990)).isInstanceOf(PaymentUnavailableException.class);
+        assertThat(status(user, id)).isEqualTo(CreditPurchase.Status.CONFIRMING);
+        org.mockito.Mockito.doReturn(new TossPaymentClient.Payment(key, id, 4990, result)).when(toss).find(key);
+        return id;
+    }
+
+    private java.time.Instant confirmationStartedLongAgo(String order, int day) {
+        java.time.Instant at = java.time.Instant.parse("2001-01-01T00:00:00Z").plus(java.time.Duration.ofDays(day));
+        jdbc.update("update credit_purchases set confirmation_started_at = ? where order_id = ?", java.sql.Timestamp.from(at), order);
+        return at;
+    }
+
+    @Test
+    void autoRecheckGrantsCreditsForApprovedPaymentLeftConfirming() {
+        long user = user();
+        String id = stuckConfirmation(user, "DONE");
+        java.time.Instant at = confirmationStartedLongAgo(id, 40);
+        assertThat(purchases.recheckStaleConfirmations(at.plusSeconds(1), 20)).isEqualTo(1);
+        assertThat(status(user, id)).isEqualTo(CreditPurchase.Status.PAID);
+        assertThat(credits.balance(user)).isEqualTo(1300);
+        assertThat(purchases.recheckStaleConfirmations(at.plusSeconds(1), 20)).isZero();
+        assertThat(credits.balance(user)).isEqualTo(1300);
+    }
+
+    @Test
+    void autoRecheckClosesOrderWhenPaymentEndedWithoutApproval() {
+        long user = user();
+        String id = stuckConfirmation(user, "EXPIRED");
+        java.time.Instant at = confirmationStartedLongAgo(id, 41);
+        assertThat(purchases.recheckStaleConfirmations(at.plusSeconds(1), 20)).isEqualTo(1);
+        assertThat(status(user, id)).isEqualTo(CreditPurchase.Status.FAILED);
+        assertThat(credits.balance(user)).isEqualTo(300);
+    }
+
+    @Test
+    void autoRecheckLeavesRecentConfirmationsAndCountsLingeringOnes() {
+        long user = user();
+        String old = stuckConfirmation(user, "DONE");
+        java.time.Instant at = confirmationStartedLongAgo(old, 42);
+        String recent = stuckConfirmation(user, "DONE");
+        confirmationStartedLongAgo(recent, 43);
+        assertThat(purchases.countLingeringConfirmations(at.plusSeconds(1))).isEqualTo(1);
+        assertThat(purchases.recheckStaleConfirmations(at.plusSeconds(1), 20)).isEqualTo(1);
+        assertThat(status(user, recent)).isEqualTo(CreditPurchase.Status.CONFIRMING);
+    }
+
     @Test
     void autoRecheckRestoresCreditsWhenTossRejects() {
         long user = user();
