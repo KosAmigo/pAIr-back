@@ -137,6 +137,34 @@ class ScoringResultRepositoryTest extends ExamIntegrationTest {
     }
 
     @Test
+    void 끊김_처리된_채점은_뒤늦게_끝나도_결과를_버린다() {
+        long sid = records.start(attemptId, version);
+        records.fail(sid, ScoringResultRepository.STALE);
+        CheckOutcome d1 = new CheckOutcome("R", "라벨", "AUTO", 30, 10, "PARTIAL", List.of(), "테스트 2개 실패");
+        List<ItemResult> list = List.of(new ItemResult("delivery", "AI 결과 도출력", 30, 20, List.of(d1)));
+        List<JudgeUsage> judgeCalls = List.of(new JudgeUsage("claude", "haiku", 100, 10, 50));
+
+        boolean saved = records.finish(sid, true, list, judgeCalls);
+
+        assertThat(saved).isFalse();
+        assertThat(scorings.findById(sid).orElseThrow().getStatus()).isEqualTo("ERROR");
+        assertThat(results.findByScoringId(sid)).isEmpty();
+        assertThat(calls.findByScoringId(sid)).isEmpty();
+    }
+
+    @Test
+    void 이미_끝난_채점을_다시_끝내도_결과가_겹치지_않는다() {
+        long sid = records.start(attemptId, version);
+        CheckOutcome d1 = new CheckOutcome("R", "라벨", "AUTO", 30, 10, "PARTIAL", List.of(), "테스트 2개 실패");
+        List<ItemResult> list = List.of(new ItemResult("delivery", "AI 결과 도출력", 30, 20, List.of(d1)));
+
+        assertThat(records.finish(sid, true, list, List.of())).isTrue();
+        assertThat(records.finish(sid, true, list, List.of())).isFalse();
+
+        assertThat(results.findByScoringId(sid)).hasSize(1);
+    }
+
+    @Test
     void 실패하면_ERROR와_메시지가_남는다() {
         long sid = records.start(attemptId, version);
         records.fail(sid, "채점 모델이 모두 실패");

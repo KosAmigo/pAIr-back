@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +29,7 @@ import com.pair.domain.scoring.entity.JudgeCall;
 import com.pair.domain.scoring.entity.JudgeVerdict;
 import com.pair.domain.scoring.entity.Scoring;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class ScoringResultRepository {
@@ -82,8 +84,16 @@ public class ScoringResultRepository {
         return scorings.heartbeat(workerId, Instant.now());
     }
 
+    /**
+     * 채점 결과를 저장하고 DONE 으로 확정한다. 먼저 조건부로 RUNNING 인 채점만 DONE 으로 바꾸고, 못 바꾸면(끊김 처리돼 ERROR 가 됐거나
+     * 이미 끝남) 아무것도 저장하지 않고 false 를 돌려준다. 같은 트랜잭션이므로 뒤 저장이 실패하면 DONE 도 같이 롤백된다.
+     */
     @Transactional
-    public void finish(long scoringId, boolean dev, List<ScoringService.ItemResult> items, List<ScoringService.JudgeUsage> judgeCalls) {
+    public boolean finish(long scoringId, boolean dev, List<ScoringService.ItemResult> items, List<ScoringService.JudgeUsage> judgeCalls) {
+        if (scorings.markDone(scoringId, Instant.now()) == 0) {
+            log.warn("채점 결과를 버립니다: scoring={} 은 더 이상 RUNNING 이 아닙니다(끊김 처리됐거나 이미 끝남)", scoringId);
+            return false;
+        }
         Map<String, Long> callIds = new HashMap<>();
         for (ScoringService.JudgeUsage c : judgeCalls) {
             JudgeCall rec = calls.save(new JudgeCall(scoringId, cut(c.model(), 50),
@@ -109,7 +119,7 @@ public class ScoringResultRepository {
                 }
             }
         }
-        scorings.findById(scoringId).orElseThrow().done(Instant.now());
+        return true;
     }
 
     /** 바깥 트랜잭션이 롤백돼도 남도록 따로 커밋한다. */

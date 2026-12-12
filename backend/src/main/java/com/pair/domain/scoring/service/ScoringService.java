@@ -439,8 +439,9 @@ public class ScoringService {
             narratives.attach(report, Long.parseLong(a.id()));
             store.writeReport(a.id(), report);
             questions.grade(scoringId, Long.parseLong(a.id())); // 문항 채점: 코드로만, 6개 역량 점수와 따로
-            records.finish(scoringId, tasks.get(a.taskId()).isDev(), items,
-                    (List<JudgeUsage>) report.get("judgeCalls"));
+            if (!records.finish(scoringId, tasks.get(a.taskId()).isDev(), items, (List<JudgeUsage>) report.get("judgeCalls"))) {
+                return; // 끊김 처리돼 다른 서버가 다시 채점한다. 응시 상태와 후처리는 그쪽이 맡는다
+            }
             store.save(store.load(a.id()).withStatus(AttemptStateDto.Status.DONE));
         } catch (RuntimeException | Error e) {
             records.fail(scoringId, e.getMessage() == null ? e.toString() : e.getMessage());
