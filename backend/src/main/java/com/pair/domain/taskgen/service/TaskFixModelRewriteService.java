@@ -34,6 +34,7 @@ public class TaskFixModelRewriteService implements TaskFixRewriteService {
 
     @Override
     public Rewritten rewrite(String instruction, String text) {
+        JobCallService.checkCanceled(); // 마무리 수정 비용은 호출한 쪽이 Rewritten.cost 로 작업 비용에 더하므로 여기서는 취소만 확인한다
         ModelClient.TextResult r = client.text(model, SYSTEM, "PROBLEMS:\n" + instruction + "\n\nCURRENT TEXT:\n" + text, MAX_TOKENS, null);
         Map<String, TaskGenProperties.Price> prices = props.pricing();
         TaskGenProperties.Price p = prices == null ? null : prices.get(model);

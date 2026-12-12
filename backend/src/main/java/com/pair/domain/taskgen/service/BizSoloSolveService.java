@@ -2,6 +2,7 @@ package com.pair.domain.taskgen.service;
 
 import com.pair.domain.task.dto.AiLimitsDto;
 import com.pair.domain.taskgen.dto.BizDraftDto;
+import com.pair.domain.taskgen.dto.StageUsageDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.SoloBizAnswerDto;
 import com.pair.domain.taskgen.dto.SoloBizItemDto;
@@ -163,6 +164,11 @@ public class BizSoloSolveService {
         return run(d, null);
     }
 
+    /** 이 서비스가 부른 모델 호출의 비용을 작업 비용에 더한다(StageCallService 를 거치지 않는 호출이라 따로 센다) */
+    private void charge(String model, long inputTokens, long outputTokens) {
+        JobCallService.addCurrentCost(StageCallService.cost(props, new StageUsageDto("SOLO", model, pair.assistant().reasoningEffort(), inputTokens, outputTokens, 0)));
+    }
+
     /** limits: 과제의 AI 제한(E6). null 이면 자료를 제한 없이 모두 붙인다 */
     public Result run(BizDraftDto d, AiLimitsDto limits) {
         String model = modelName();
@@ -171,6 +177,7 @@ public class BizSoloSolveService {
         String agentFail = "";
         if (agent != null && agent.enabled()) {
             SoloAgentService.BizSolve s = agent.solveBiz(d, limits);
+            charge(model, s.solve().inputTokens(), s.solve().outputTokens());
             if (s.solve().decided() && !s.items().isEmpty()) {
                 return gradeItems(d, s.items(), s.solve().note(), NAME, s.solve().inputTokens(), s.solve().outputTokens());
             }
@@ -181,7 +188,9 @@ public class BizSoloSolveService {
     }
 
     private Result runOneShot(BizDraftDto d, AiLimitsDto limits, String model, String system, String agentFail, long inBefore, long outBefore) {
+        JobCallService.checkCanceled();
         SoloLimitService.Picked picked = SoloLimitService.pick(ai, model, system, (int) pair.assistant().maxOutputTokens(), pair.assistant().reasoningEffort(), taskText(d), materials(d), limits);
+        charge(model, picked.inputTokens(), picked.outputTokens());
         return answer(d, picked.attached(), agentFail + SoloLimitService.note(picked, limits), NAME, picked.inputTokens() + inBefore, picked.outputTokens() + outBefore);
     }
 
@@ -270,11 +279,13 @@ public class BizSoloSolveService {
         String model = modelName();
         String system = pair.assistant().systemPrompt() == null ? "" : pair.assistant().systemPrompt();
         TaskGenAiService.Output<SoloBizAnswerDto> o;
+        JobCallService.checkCanceled();
         try {
             o = ai.generate(model, system, prompt(d, attached), SoloBizAnswerDto.class, (int) pair.assistant().maxOutputTokens(), pair.assistant().reasoningEffort());
         } catch (RuntimeException e) {
             return new Result(unchecked(name, "모델 호출 실패: " + e.getMessage()), inBefore, outBefore, List.of());
         }
+        charge(model, o.inputTokens(), o.outputTokens());
         long in = o.inputTokens() + inBefore, out = o.outputTokens() + outBefore;
         List<SoloBizItemDto> items = o.value() == null || o.value().answers() == null ? List.of() : o.value().answers();
         return gradeItems(d, items, pickNote, name, in, out);
