@@ -213,6 +213,64 @@ class AgentRunnerServiceTest {
     }
 
     @Test
+    @DisplayName("도구가 제한 시간을 넘기면 오류 결과를 돌려주고, 돌던 스레드는 실제로 인터럽트된다")
+    void timedOutToolIsInterrupted() throws Exception {
+        script.add(n -> calls(10, 1, call("t1", "slow", "{\"text\":\"a\"}")));
+        script.add(n -> calls(10, 1, verdict("v", "{\"ok\":true}")));
+        CountDownLatch interrupted = new CountDownLatch(1);
+        var slow = tool("slow", x -> {
+            try {
+                Thread.sleep(30_000);
+            } catch (InterruptedException e) {
+                interrupted.countDown();
+                Thread.currentThread().interrupt();
+            }
+            return "late";
+        });
+
+        var r = runner(slow).run(def(new AgentBudgetDto(10, 30, 1_000_000, 1), "slow"), "x");
+
+        assertThat(r.decided()).isTrue();
+        assertThat(seenMessages.get(1).get(2).toolResults().getFirst().content()).contains("timed out");
+        assertThat(interrupted.await(5, TimeUnit.SECONDS)).as("타임아웃 난 도구의 스레드가 인터럽트되어야 한다").isTrue();
+    }
+
+    @Test
+    @DisplayName("루프 도중 작업이 취소되면 다음 모델 호출을 보내지 않고, 기록은 ERROR 로 마감된다")
+    void canceledMidLoopStopsAndClosesRun() {
+        script.add(n -> calls(10, 1, call("c1", "echo", "{\"text\":\"1\"}")));
+        script.add(n -> calls(10, 1, verdict("v", "{\"ok\":true}")));
+        AtomicInteger checks = new AtomicInteger();
+        var job = new com.pair.domain.taskgen.service.JobCallService("job-1", null, JSON);
+        job.canceledWhen(() -> checks.incrementAndGet() >= 2);
+
+        job.bind();
+        try {
+            assertThatThrownBy(() -> runner(tool("echo", a -> "x")).run(def(BIG, "echo"), "x"))
+                    .isInstanceOf(com.pair.domain.taskgen.exception.JobCanceledException.class);
+        } finally {
+            com.pair.domain.taskgen.service.JobCallService.unbind();
+        }
+
+        assertThat(seenMessages).hasSize(1);
+        assertThat(savedRuns.getLast().getStatus()).isEqualTo(AgentRun.Status.ERROR);
+        assertThat(savedRuns.getLast().getFinishedAt()).isNotNull();
+        assertThat(savedRuns.getLast().getStepCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("단계 기록 저장 등에서 뜻밖의 예외가 나도 agent_run 이 RUNNING 으로 남지 않는다")
+    void unexpectedExceptionClosesRunAsError() {
+        script.add(n -> calls(10, 1, call("c1", "echo", "{\"text\":\"1\"}")));
+        when(steps.save(any())).thenThrow(new IllegalStateException("db down"));
+
+        assertThatThrownBy(() -> runner(tool("echo", a -> "x")).run(def(BIG, "echo"), "x")).isInstanceOf(IllegalStateException.class);
+
+        assertThat(savedRuns.getLast().getStatus()).isEqualTo(AgentRun.Status.ERROR);
+        assertThat(savedRuns.getLast().getReason()).contains("db down");
+    }
+
+    @Test
     @DisplayName("도구 오류는 루프 밖으로 안 나가고 오류 결과로 모델에게 돌아간다(예상한 오류, 뜻밖의 예외, 모르는 도구, 잘못된 입력 모두)")
     void toolErrorsGoBackToTheModel() {
         script.add(n -> calls(10, 1,

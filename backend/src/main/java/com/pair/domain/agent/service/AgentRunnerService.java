@@ -5,9 +5,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.LongSupplier;
@@ -28,6 +28,7 @@ import com.pair.domain.agent.exception.AgentDefinitionException;
 import com.pair.domain.agent.exception.AgentToolException;
 import com.pair.domain.agent.repository.AgentRunRepository;
 import com.pair.domain.agent.repository.AgentStepRepository;
+import com.pair.domain.taskgen.service.JobCallService;
 import com.pair.infra.ai.ModelClient;
 
 import jakarta.annotation.PreDestroy;
@@ -160,6 +161,7 @@ public class AgentRunnerService {
                     undecided = "time budget exceeded (" + budget.maxSeconds() + " s)";
                     break;
                 }
+                JobCallService.checkCanceled();
                 stepNo++;
                 long m0 = nanoClock.getAsLong();
                 ModelClient.StepResult r;
@@ -233,6 +235,10 @@ public class AgentRunnerService {
                 }
                 messages.add(ModelClient.StepMessage.tools(results));
             }
+        } catch (RuntimeException e) {
+            // 취소나 예상 못한 예외로 루프가 끊겨도 기록이 RUNNING 으로 남지 않게 ERROR 로 마감하고 예외는 그대로 던진다
+            closeAsError(run, stepNo, toolCalls, in, out, cached, written, e);
+            throw e;
         } finally {
             run.progress(stepNo, toolCalls, in, out, cached, written);
         }
@@ -242,6 +248,16 @@ public class AgentRunnerService {
         runs.save(run);
         long millis = (nanoClock.getAsLong() - t0) / 1_000_000;
         return new AgentResultDto(run.getId(), verdict != null, verdict, undecided, stepNo, toolCalls, in, out, cached, written, millis);
+    }
+
+    private void closeAsError(AgentRun run, int stepNo, int toolCalls, long in, long out, long cached, long written, RuntimeException cause) {
+        try {
+            run.progress(stepNo, toolCalls, in, out, cached, written);
+            run.finish(AgentRun.Status.ERROR, null, "aborted: " + AgentTextService.clip(cause.toString(), 300), Instant.now());
+            runs.save(run);
+        } catch (RuntimeException e) {
+            log.warn("에이전트 실행 기록을 ERROR 로 마감하지 못했습니다 (run {}): {}", run.getId(), e.toString());
+        }
     }
 
     private long seconds(long t0) {
@@ -278,21 +294,27 @@ public class AgentRunnerService {
             AgentToolDto t = byName.get(c.name());
             return t != null && !t.parallelSafe();
         });
-        List<CompletableFuture<Outcome>> futures = new ArrayList<>();
-        if (!serial) {
-            for (ModelClient.ToolCall c : calls) futures.add(CompletableFuture.supplyAsync(() -> invoke(c, byName, verdictName), executor));
+        List<Future<Outcome>> futures = new ArrayList<>();
+        try {
+            if (!serial) {
+                for (ModelClient.ToolCall c : calls) futures.add(executor.submit(() -> invoke(c, byName, verdictName)));
+            }
+            List<Outcome> out = new ArrayList<>();
+            for (int i = 0; i < calls.size(); i++) {
+                ModelClient.ToolCall c = calls.get(i);
+                // 쓰기 도구가 섞인 턴은 앞 도구가 끝난 뒤에 다음 도구를 시작한다
+                Future<Outcome> f = serial ? executor.submit(() -> invoke(c, byName, verdictName)) : futures.get(i);
+                out.add(await(f, c, timeoutSeconds));
+            }
+            return out;
+        } finally {
+            // 끝나지 않은 도구(앞 도구가 인터럽트로 중단된 경우 등)는 스레드를 인터럽트해서 멈춘다
+            futures.forEach(f -> f.cancel(true));
         }
-        List<Outcome> out = new ArrayList<>();
-        for (int i = 0; i < calls.size(); i++) {
-            ModelClient.ToolCall c = calls.get(i);
-            // 쓰기 도구가 섞인 턴은 앞 도구가 끝난 뒤에 다음 도구를 시작한다
-            CompletableFuture<Outcome> f = serial ? CompletableFuture.supplyAsync(() -> invoke(c, byName, verdictName), executor) : futures.get(i);
-            out.add(await(f, c, timeoutSeconds));
-        }
-        return out;
     }
 
-    private Outcome await(CompletableFuture<Outcome> f, ModelClient.ToolCall c, int timeoutSeconds) {
+    /** 제한 시간이 지나면 cancel(true)로 도구를 돌리던 스레드를 인터럽트한다(CompletableFuture.cancel 은 스레드를 건드리지 않는다) */
+    private Outcome await(Future<Outcome> f, ModelClient.ToolCall c, int timeoutSeconds) {
         try {
             return f.get(timeoutSeconds, TimeUnit.SECONDS);
         } catch (TimeoutException e) {

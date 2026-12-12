@@ -341,6 +341,7 @@ public final class TaskFixToolService {
         TaskFixRewriteService.Rewritten r = rewriter.rewrite(instruction, section);
         rewrites++;
         rewriteCost += r.costUsd();
+        if (Thread.currentThread().isInterrupted()) throw new AgentToolException("The rewrite was cancelled (timed out) and was not applied");
         if (r.text() == null || r.text().isBlank()) throw new AgentToolException("The rewrite came back empty and was rejected");
         List<String> rebuilt = new ArrayList<>(all.subList(0, from));
         rebuilt.addAll(lines(r.text().strip()));
