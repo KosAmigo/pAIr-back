@@ -448,8 +448,8 @@ public class ScoringService {
     }
 
     /**
-     * 채점 결과를 저장한다. 순서: 리포트 JSON → 채점 표(DONE 확정) → 응시 상태 DONE.
-     * 채점 표의 DONE 이 마지막에 정해지므로 "DONE 인데 리포트 없음"이 생기지 않는다. 중간에 실패하면 ERROR 로 남긴다.
+     * 채점 결과를 저장한다. 순서: 채점 표(소유권 확인과 DONE 확정, 같은 트랜잭션에서 리포트 JSON과 문항 결과) → 응시 상태 DONE.
+     * 소유권을 잃은 채점(끊김 처리됨)은 리포트 파일도 문항 결과도 쓰지 않는다. 쓰다 실패하면 DONE 이 롤백되고 ERROR 로 남긴다.
      */
     @SuppressWarnings("unchecked")
     void saveResult(long scoringId, String attemptId, Map<String, Object> report) {
@@ -458,9 +458,12 @@ public class ScoringService {
         try {
             summaries.attach(report);
             narratives.attach(report, Long.parseLong(a.id()));
-            store.writeReport(a.id(), report);
-            questions.grade(scoringId, Long.parseLong(a.id())); // 문항 채점: 코드로만, 6개 역량 점수와 따로
-            if (!records.finish(scoringId, tasks.get(a.taskId()).isDev(), items, (List<JudgeUsage>) report.get("judgeCalls"))) {
+            // 리포트 파일과 문항 결과는 소유권 확인(DONE 확정) 뒤, 같은 트랜잭션 안에서 쓴다: 끊김 처리된 늦은 서버는 하나도 못 쓰고, 쓰다 실패하면 DONE 도 롤백된다
+            boolean owned = records.finish(scoringId, tasks.get(a.taskId()).isDev(), items, (List<JudgeUsage>) report.get("judgeCalls"), () -> {
+                store.writeReport(a.id(), report);
+                questions.grade(scoringId, Long.parseLong(a.id())); // 문항 채점: 코드로만, 6개 역량 점수와 따로
+            });
+            if (!owned) {
                 return; // 끊김 처리돼 다른 서버가 다시 채점한다. 응시 상태와 후처리는 그쪽이 맡는다
             }
             store.save(store.load(a.id()).withStatus(AttemptStateDto.Status.DONE));
