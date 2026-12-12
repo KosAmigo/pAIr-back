@@ -80,6 +80,23 @@ class ScoringSaveOrderTest extends ExamIntegrationTest {
     }
 
     @Test
+    void 끊김_처리된_늦은_워커는_리포트_파일을_덮어쓰지_못한다() {
+        long sid = records.start(Long.parseLong(id), version);
+        Map<String, Object> first = report(null);
+        first.put("marker", "새 주인");
+        scoring.saveResult(sid, id, first);
+        assertThat(store.readReport(id).path("marker").asText()).isEqualTo("새 주인");
+
+        // 같은 채점 번호로 늦게 도착한 저장(이미 DONE 이라 소유권이 없다)
+        Map<String, Object> late = report(null);
+        late.put("marker", "늦은 서버");
+        scoring.saveResult(sid, id, late);
+
+        assertThat(store.readReport(id).path("marker").asText()).isEqualTo("새 주인");
+        assertThat(results.findByScoringId(sid)).hasSize(1);
+    }
+
+    @Test
     void 저장이_끝나면_채점과_응시가_DONE_이다() {
         long sid = records.start(Long.parseLong(id), version);
         scoring.saveResult(sid, id, report(null));

@@ -90,10 +90,17 @@ public class ScoringResultRepository {
      */
     @Transactional
     public boolean finish(long scoringId, boolean dev, List<ScoringService.ItemResult> items, List<ScoringService.JudgeUsage> judgeCalls) {
+        return finish(scoringId, dev, items, judgeCalls, () -> {});
+    }
+
+    /** 위와 같고, 소유권 확인에 성공했을 때만 같은 트랜잭션에서 ifOwned 를 돌린다(리포트 파일처럼 소유자만 써야 하는 것). ifOwned 가 던지면 전체가 롤백된다 */
+    @Transactional
+    public boolean finish(long scoringId, boolean dev, List<ScoringService.ItemResult> items, List<ScoringService.JudgeUsage> judgeCalls, Runnable ifOwned) {
         if (scorings.markDone(scoringId, Instant.now()) == 0) {
             log.warn("채점 결과를 버립니다: scoring={} 은 더 이상 RUNNING 이 아닙니다(끊김 처리됐거나 이미 끝남)", scoringId);
             return false;
         }
+        ifOwned.run();
         Map<String, Long> callIds = new HashMap<>();
         for (ScoringService.JudgeUsage c : judgeCalls) {
             JudgeCall rec = calls.save(new JudgeCall(scoringId, cut(c.model(), 50),
