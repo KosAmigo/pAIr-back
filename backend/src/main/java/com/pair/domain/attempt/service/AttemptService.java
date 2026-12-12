@@ -464,6 +464,8 @@ public class AttemptService {
     }
 
     private EditDecision decideEditLocked(String id, int turn, int index, boolean apply) {
+        // 마감 확인을 맨 앞에서: 시험이 끝난 뒤에는 빈 파일도 [적용함] 기록도 남기지 않는다
+        deadline.requireOpen(id);
         requireStatus(id, AttemptStateDto.Status.SOLVING);
         ChatTurnStateDto t = store.turns(id).stream().filter(x -> x.turn() == turn && "ai".equals(x.role())).findFirst()
                 .orElseThrow(() -> new BadRequestException("AI 답변 #T" + turn + " 이 없습니다."));
@@ -486,10 +488,13 @@ public class AttemptService {
         if (next.isEmpty()) {
             throw new AttemptStateException("지금 파일에서 바꿀 부분을 찾지 못해 적용할 수 없습니다. 코드 보기로 내용을 확인하고 직접 고쳐 주세요.");
         }
-        if (!files.containsKey(p.path())) store.createWorkspaceFile(id, p.path());
-        store.appendEvent(id, "aiEdit", Map.of("turn", turn, "index", index, "path", p.path(), "action", "apply",
-                "newFile", !files.containsKey(p.path())));
-        saveFile(id, p.path(), next.get());
+        // 새 파일 만들기, 적용 기록, 내용 저장은 하나로 묶는다: 하나라도 실패하면 빈 파일도 "적용함" 기록도 남지 않는다
+        boolean newFile = !files.containsKey(p.path());
+        transactions.executeWithoutResult(status -> {
+            if (newFile) store.createWorkspaceFile(id, p.path());
+            store.appendEvent(id, "aiEdit", Map.of("turn", turn, "index", index, "path", p.path(), "action", "apply", "newFile", newFile));
+            saveFile(id, p.path(), next.get());
+        });
         return new EditDecision("APPLIED", p.path(), next.get());
     }
 
