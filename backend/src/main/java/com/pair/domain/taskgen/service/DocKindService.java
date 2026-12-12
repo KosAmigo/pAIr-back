@@ -184,7 +184,10 @@ public final class DocKindService {
     private static final Pattern DATE = Pattern.compile("(?:(\\d{4})\\s*[년.\\-/]\\s*)?(\\d{1,2})\\s*[월.\\-/]\\s*(\\d{1,2})(?:\\s*일)?");
     private static final Pattern YEAR_MONTH = Pattern.compile("(?:(\\d{4})\\s*[년.\\-/]\\s*)?(\\d{1,2})\\s*월");
     private static final Pattern YEAR = Pattern.compile("(20\\d{2})\\s*[년.\\-/]");
-    static final String DEFAULT_YEAR = "2026";
+    /** 연도가 안 적힌 날짜에 붙이는 기준 연도(주입된 Clock 의 해) */
+    static String defaultYear() {
+        return GenYearService.yearText();
+    }
 
     /** 과제 하나의 인물 설정: 회사 이름과, 문서 이름·역할에 나온 부서 */
     public static CompanyRosterService.Cast cast(BlueprintDto bp) {
@@ -266,13 +269,13 @@ public final class DocKindService {
     public static List<String> withHead(String kind, String path, List<String> pages, CompanyRosterService.Cast cast) {
         String company = cast.company();
         if (kind == null || pages == null || pages.isEmpty()) return pages;
-        pages = DocDateFixService.withYear(pages, cast.date(path) != null && cast.date(path).length() >= 4 ? cast.date(path).substring(0, 4) : DEFAULT_YEAR);
+        pages = DocDateFixService.withYear(pages, cast.date(path) != null && cast.date(path).length() >= 4 ? cast.date(path).substring(0, 4) : defaultYear());
         Map<String, String> headMeta = PdfMarkdownService.parse(pages).meta();
         String headDate = headMeta.get("작성일") != null ? headMeta.get("작성일") : headMeta.get("보낸 날짜");
         // 12차: 작성일보다 90일 넘게 뒤인 본문 날짜(연도 넘김 2027-03 등)는 작성일 가까이로 당긴다
         pages = DocDateFixService.pullFarDates(pages, cast.date(path) != null ? cast.date(path) : headDate);
         Map<String, String> meta = new LinkedHashMap<>(PdfMarkdownService.parse(pages).meta());
-        String year = DEFAULT_YEAR;
+        String year = defaultYear();
         for (String v : meta.values()) {
             Matcher y = YEAR.matcher(v);
             if (y.find()) { year = y.group(1); break; }
@@ -371,13 +374,13 @@ public final class DocKindService {
                 // "9월 30일" 꼴 날짜도 본다(연도는 기본 연도). 5차 facility: 작성일 09-28 보고서가 "9월 30일 반영"을 서술
                 Matcher md = MONTH_DAY.matcher(line);
                 while (md.find()) {
-                    String iso = DEFAULT_YEAR + "-" + String.format("%02d", Integer.parseInt(md.group(1))) + "-" + String.format("%02d", Integer.parseInt(md.group(2)));
+                    String iso = defaultYear() + "-" + String.format("%02d", Integer.parseInt(md.group(1))) + "-" + String.format("%02d", Integer.parseInt(md.group(2)));
                     if (latest == null || iso.compareTo(latest) > 0) latest = iso;
                 }
                 // 연도 없는 "09-28" 꼴(7차 299: 보낸 날짜 08-10 메일이 09-28~09-30 처리 경과를 서술)
                 Matcher bare = BARE_DATE.matcher(line);
                 while (bare.find()) {
-                    String iso = DEFAULT_YEAR + "-" + bare.group(1) + "-" + bare.group(2);
+                    String iso = defaultYear() + "-" + bare.group(1) + "-" + bare.group(2);
                     if (latest == null || iso.compareTo(latest) > 0) latest = iso;
                 }
                 // 일 없이 "9월 청구값"처럼 대상월만 적힌 줄: 문서는 그 달이 끝난 뒤에 쓴다(예정, 기한 같은 앞일 말이 든 줄은 보지 않는다)
@@ -385,7 +388,7 @@ public final class DocKindService {
                     Matcher mo = MONTH_ONLY.matcher(line);
                     while (mo.find()) {
                         int mon = Integer.parseInt(mo.group(1));
-                        String iso = DEFAULT_YEAR + "-" + String.format("%02d", mon) + "-" + String.format("%02d", java.time.YearMonth.of(Integer.parseInt(DEFAULT_YEAR), mon).lengthOfMonth());
+                        String iso = defaultYear() + "-" + String.format("%02d", mon) + "-" + String.format("%02d", java.time.YearMonth.of(GenYearService.year(), mon).lengthOfMonth());
                         if (latest == null || iso.compareTo(latest) > 0) latest = iso;
                     }
                 }

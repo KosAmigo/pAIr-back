@@ -114,14 +114,15 @@ final class ArtifactService {
         if (forcedKinds != null) return Names.NONE; // 테스트가 형태를 고정하면 이름도 모델이 정한 대로 둔다
         int month = 3 + random.nextInt(9);
         int day = 1 + random.nextInt(27);
+        String year = GenYearService.yearText();
         String mm = String.format("%02d", month);
         String md = mm + String.format("%02d", day);
         Map<String, String> paths = new LinkedHashMap<>();
         for (String k : kinds) {
             paths.put(k, switch (k) {
                 case ISSUE -> "issues/ISSUE-" + (200 + random.nextInt(8800)) + ".md";
-                case LOG -> "logs/2026-" + mm + "-" + LOG_WORDS.get(random.nextInt(LOG_WORDS.size())) + ".log";
-                case DATA_CSV -> "data/" + DATA_WORDS.get(random.nextInt(DATA_WORDS.size())) + "-2026-" + mm + ".csv";
+                case LOG -> "logs/" + year + "-" + mm + "-" + LOG_WORDS.get(random.nextInt(LOG_WORDS.size())) + ".log";
+                case DATA_CSV -> "data/" + DATA_WORDS.get(random.nextInt(DATA_WORDS.size())) + "-" + year + "-" + mm + ".csv";
                 case POLICY_DOC -> "docs/" + DOC_WORDS.get(random.nextInt(DOC_WORDS.size())) + ".md";
                 case MEETING -> "docs/meeting-" + md + ".md";
                 default -> "CHANGELOG.md";
@@ -192,7 +193,7 @@ final class ArtifactService {
                 + "(a log fact verbatim inside one line, a CSV fact as one row), among ordinary entries of the same kind. A file without facts is an ordinary file of that kind about the same business area, "
                 + "never stating the rule that settles the flaw. Every file is at least 600 Korean characters (a CSV: at least 12 rows).\n");
         if (names.monthDay() != null) {
-            sb.append("Date the entries around ").append(names.monthDay()).append(" of 2026 (vary the clock times; the example dates and times below only show the layout, never copy them).\n");
+            sb.append("Date the entries around ").append(names.monthDay()).append(" of ").append(GenYearService.yearText()).append(" (vary the clock times; the example dates and times below only show the layout, never copy them).\n");
             sb.append("Where an artifact holds a judgment fact, place the open point this way: ").append(names.judgmentStyle()).append(".\n");
         }
         for (Artifact a : artifacts) {
