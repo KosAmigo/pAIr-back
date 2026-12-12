@@ -29,7 +29,8 @@ import org.springframework.stereotype.Service;
  * 과제 수정 에이전트(TaskFixAgentService)를 한 번 불러 글을 사본에서 고친다. 기존 다시 만들기 흐름은 건드리지 않는다.
  * 스위치: pair.taskgen.final-fix.biz = on(기본) 또는 off. 고칠 수 있는 검사 목록: pair.taskgen.final-fix.checks(세미콜론으로 구분, 검사 이름에 쉼표가 있어서. 비우면 기본 목록).
  * 고친 글은 호출한 쪽이 코드 검사를 다시 돌려 모두 통과하고 사실(숫자, 날짜, 이름, 소제목)이 그대로일 때만 쓴다. 아니면 원래 실패본을 저장한다.
- * AI 검사(품질 게이트, AI 단독 풀이)는 다시 돌리지 않는다: 이 검사들은 모두 설명, 요구사항, 문서, 문항 글을 읽으므로 고친 글에는 효력이 없다(report 와 경고 검사로 알린다)
+ * 코드 검사를 통과한 고친 글에는 답 노출 게이트 하나만 다시 돌려(TaskGeneratorService.leakAfterFix) 걸리거나 못 돌리면 원래 실패본을 저장한다.
+ * 나머지 AI 검사(다른 품질 게이트, AI 단독 풀이)는 다시 돌리지 않고 경고 검사로 알린다
  */
 @Service
 @Slf4j

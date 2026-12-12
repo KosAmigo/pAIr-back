@@ -330,6 +330,21 @@ public abstract class TaskGeneratorService<D> {
         return out;
     }
 
+    /** 마무리 수정본에 답 노출 게이트(첫 게이트 하나)를 다시 돌린다. 통과하면 null, 걸렸거나 호출이 실패해 확인하지 못했으면 이유 */
+    private String leakAfterFix(TaskReviewService reviewer, TaskGenRequest form, BlueprintDto bp, D fixed) {
+        TaskReviewService.Gate g = TaskReviewService.gates(devTrack()).getFirst();
+        try {
+            String input = checkInput(g.check(), form, bp, fixed);
+            if (input == null) return null;
+            TaskReviewService.Findings f = reviewer.run(g.check(), g.stage(), input);
+            GenCheckResultDto r = TaskReviewService.result(g, f.violations());
+            return r.ok() ? null : "고친 글에서 " + g.name() + " 실패: " + clip(r.detail());
+        } catch (RuntimeException e) {
+            log.warn("마무리 수정본 답 노출 재검사 실패(수정본을 쓰지 않는다): {}", e.getMessage());
+            return "답 노출 재검사를 하지 못함: " + clip(e.getMessage());
+        }
+    }
+
     /** 일관성 검수 모드 gate(개발): 에이전트가 확정한 모순이 있으면 실패. 에이전트 오류, 예산 초과, 판정 없음은 통과. 이 직군이 gate 가 아니면 없다 */
     private java.util.Optional<GateRun> consistencyGate(BlueprintDto bp, D draft) {
         if (consistencyAgent == null || !TaskReviewProperties.GATE.equals(consistencyAgent.mode(devTrack()))) return java.util.Optional.empty();
@@ -560,9 +575,16 @@ public abstract class TaskGeneratorService<D> {
                         rec.put("outcome", still.isEmpty() ? "saved" : "reverted");
                         if (!still.isEmpty()) rec.put("stillFailing", still);
                         if (still.isEmpty()) {
-                            draft = fix.draft();
-                            results = after;
-                            finalFixed = true;
+                            // 고친 글에 답이 새지 않았는지 답 노출 게이트 한 번만 다시 본다(비용을 아끼려 첫 게이트만). 못 돌렸거나 걸리면 원래 실패본을 저장한다
+                            String leak = leakAfterFix(reviewer, form, run.blueprint(), fix.draft());
+                            if (leak == null) {
+                                draft = fix.draft();
+                                results = after;
+                                finalFixed = true;
+                            } else {
+                                rec.put("outcome", "reverted");
+                                rec.put("leakRecheck", leak);
+                            }
                         }
                     }
                     finalFixLog.add(rec);
@@ -574,7 +596,7 @@ public abstract class TaskGeneratorService<D> {
         List<GenCheckResultDto> finalChecks = new ArrayList<>(results.stream().map(c -> !c.ok() && (BizSoloSolveService.TRAP_DODGED_NAME.equals(c.name()) || SoloSolveService.COMMON_ATTACH_NAME.equals(c.name()))
                 ? new GenCheckResultDto(c.name(), false, "참고(설계도 부분 수정 뒤에도 남음): " + c.detail(), GenCheckResultDto.WARN) : c).toList());
         gates.forEach(g -> finalChecks.add(g.result()));
-        if (finalFixed) finalChecks.add(new GenCheckResultDto(FINAL_FIX_UNVERIFIED, false, "글을 마무리 수정한 뒤 품질 게이트와 AI 단독 풀이는 다시 돌리지 않았습니다. 검수에서 답 노출과 문서 간 모순을 직접 확인하세요", GenCheckResultDto.WARN));
+        if (finalFixed) finalChecks.add(new GenCheckResultDto(FINAL_FIX_UNVERIFIED, false, "글을 마무리 수정한 뒤 답 노출 게이트 하나만 다시 돌렸고, 나머지 품질 게이트와 AI 단독 풀이는 다시 돌리지 않았습니다. 검수에서 문서 간 모순을 직접 확인하세요", GenCheckResultDto.WARN));
         if (budget.capStopped()) finalChecks.add(new GenCheckResultDto(COST_CAP_CHECK, false, budget.capDetail()));
         if (budget.sameFailDetail() != null) finalChecks.add(new GenCheckResultDto(SAME_FAIL_CHECK, false, budget.sameFailDetail()));
         if (gateSkipped) finalChecks.add(GenCheckResultDto.unverified(GATE_SKIPPED, "품질 게이트 검사를 하지 못해 통과로 보지 않습니다(" + retryError + ")"));
