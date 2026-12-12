@@ -331,6 +331,7 @@ public class BatchCallService {
             s.lastPoll = now;
             try {
                 BatchClient.Status st = client.status(s.vendor, s.batchId);
+                touchProgress(s, now); // 진행 중, 대기 중이라는 답도 공급사가 응답한 것이라 진행으로 본다
                 if (!st.done()) continue;
                 Map<String, BatchClient.Answer> answers = client.answers(s.vendor, st);
                 for (Entry e : s.entries) {
@@ -341,6 +342,17 @@ public class BatchCallService {
             } catch (RuntimeException ex) {
                 log.warn("배치 상태를 보지 못했습니다(다음에 다시): {}", ex.getMessage());
             }
+        }
+    }
+
+    /** 이 배치를 기다리는 작업들의 마지막 진행 시각을 갱신한다. 기록 실패는 배치 확인을 막지 않는다 */
+    private void touchProgress(Sent s, Instant now) {
+        List<String> jobIds = s.entries.stream().filter(e -> !e.finished).map(e -> e.req.jobId()).distinct().toList();
+        if (jobIds.isEmpty()) return;
+        try {
+            jobs.touchProgress(jobIds, now);
+        } catch (RuntimeException ex) {
+            log.warn("배치 대기 중 진행 시각을 기록하지 못했습니다: {}", ex.getMessage());
         }
     }
 

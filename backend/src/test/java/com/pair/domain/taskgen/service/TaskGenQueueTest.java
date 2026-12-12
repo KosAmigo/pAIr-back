@@ -166,6 +166,33 @@ class TaskGenQueueTest extends ExamIntegrationTest {
     }
 
     @Test
+    @DisplayName("진행 시각 갱신은 지정한 실행 중 작업만 바꾼다(대기, 끝난 작업, 지정하지 않은 작업은 그대로)")
+    void touchProgressOnlyRunningAndNamed() throws Exception {
+        CountDownLatch gate = new CountDownLatch(1);
+        DevTaskGeneratorService dev = mock(DevTaskGeneratorService.class);
+        when(dev.generate(any(), anyLong(), any())).thenAnswer(inv -> {
+            gate.await(10, TimeUnit.SECONDS);
+            return outcome("t-" + UUID.randomUUID().toString().substring(0, 8));
+        });
+        TaskGenJobService s = service(dev, uniqueEnv(), 1, true);
+        String running = s.start(form("running"), 1L);
+        String queued = s.start(form("queued"), 1L);
+        String other = s.start(form("other"), 1L);
+        s.tick();
+        await(() -> s.status(running).status() == State.RUNNING);
+        java.time.Instant at = java.time.Instant.parse("2030-01-01T00:00:00Z");
+
+        assertThat(jobRepo.touchProgress(List.of(running, queued), at)).isEqualTo(1);
+
+        assertThat(s.status(running).lastProgressAt()).isEqualTo(at);
+        assertThat(s.status(queued).lastProgressAt()).isNull();
+        assertThat(s.status(other).lastProgressAt()).isNull();
+        gate.countDown();
+        await(() -> s.status(running).status() == State.DONE);
+        assertThat(jobRepo.touchProgress(List.of(running), at.plusSeconds(1))).isZero();
+    }
+
+    @Test
     @DisplayName("비개발 작업의 단계 계획은 9단계(문항 있음, 시작 코드와 번역 없음), 이름에 가운데점이 없다")
     void bizStepPlan() {
         var biz = new TaskGenRequest("BIZ", "캠페인", "지표", "SELF", 60, List.of("usage"));

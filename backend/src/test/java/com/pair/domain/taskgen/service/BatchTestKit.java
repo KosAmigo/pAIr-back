@@ -72,6 +72,7 @@ final class BatchTestKit {
         volatile Function<String, Answer> answerFor = id -> new Answer(true, EMPTY_REVIEW, 1000, 2000, 0, "stop", null);
         volatile boolean failCreate;
         volatile boolean failCancel;
+        volatile boolean failStatus;
         private final AtomicInteger seq = new AtomicInteger();
 
         FakeBatch() {
@@ -91,6 +92,7 @@ final class BatchTestKit {
         @Override
         public Status status(String vendor, String id) {
             statusCalls.add(id);
+            if (failStatus) throw new com.pair.infra.ai.AiUnavailableException("배치 상태를 볼 수 없습니다");
             return new Status(id, done.contains(id), null, null, null, "", 0, 0);
         }
 
