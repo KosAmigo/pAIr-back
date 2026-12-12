@@ -183,9 +183,10 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
                        @Value("${pair.ai.fake.latency:30s}") java.time.Duration fakeLatency,
                        @Value("${pair.ai.fake.jitter:0.3}") double fakeJitter,
                        @Value("${pair.ai-http.max-concurrent-calls:32}") int maxConcurrentCalls,
-                       @Value("${pair.ai-http.bulkhead-wait-seconds:300}") int bulkheadWaitSeconds) {
-        this(cfg, fake ? new FakeBackend(fakeLatency, fakeJitter) : new OpenAiBackend(keys),
-                fake ? new FakeBackend(fakeLatency, fakeJitter) : new AnthropicBackend(keys),
+                       @Value("${pair.ai-http.bulkhead-wait-seconds:300}") int bulkheadWaitSeconds,
+                       org.springframework.beans.factory.ObjectProvider<io.micrometer.observation.ObservationRegistry> observations) {
+        this(cfg, fake ? new FakeBackend(fakeLatency, fakeJitter) : new OpenAiBackend(keys, observations.getIfAvailable(() -> io.micrometer.observation.ObservationRegistry.NOOP)),
+                fake ? new FakeBackend(fakeLatency, fakeJitter) : new AnthropicBackend(keys, observations.getIfAvailable(() -> io.micrometer.observation.ObservationRegistry.NOOP)),
                 new ProviderBulkhead("OpenAI", maxConcurrentCalls, java.time.Duration.ofSeconds(bulkheadWaitSeconds)),
                 new ProviderBulkhead("Anthropic", maxConcurrentCalls, java.time.Duration.ofSeconds(bulkheadWaitSeconds)));
         if (fake) log.warn("가짜 AI 모드입니다: 모델을 부르지 않고 {}초(±{}%) 기다린 뒤 빈 결과를 돌려줍니다. 부하 테스트 전용",
@@ -336,14 +337,21 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     static final class OpenAiBackend implements Backend {
         private final AiKeyProperties keys;
         private final ResponsesApi responses = new ResponsesApi();
+        private final io.micrometer.observation.ObservationRegistry observations;
         private volatile ChatModel chatModel;
 
         OpenAiBackend(AiKeyProperties keys) {
+            this(keys, io.micrometer.observation.ObservationRegistry.NOOP);
+        }
+
+        OpenAiBackend(AiKeyProperties keys, io.micrometer.observation.ObservationRegistry observations) {
             this.keys = keys;
+            this.observations = observations;
         }
 
         OpenAiBackend(ChatModel chatModel) {
             this.keys = null;
+            this.observations = io.micrometer.observation.ObservationRegistry.NOOP;
             this.chatModel = chatModel;
         }
 
@@ -355,7 +363,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
                         if (!keys.hasOpenai()) {
                             throw new AiUnavailableException("OpenAI API 키(spring.ai.openai.api-key, 환경 변수 OPENAI_API_KEY)가 없어 OpenAI 모델을 부를 수 없습니다.");
                         }
-                        chatModel = SpringAi.openAi(keys);
+                        chatModel = SpringAi.openAi(keys, observations);
                     }
                 }
             }
@@ -588,7 +596,11 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         private final java.util.function.Function<String, ChatModel> factory;
 
         AnthropicBackend(AiKeyProperties keys) {
-            this(keys, e -> SpringAi.anthropic(keys, e));
+            this(keys, io.micrometer.observation.ObservationRegistry.NOOP);
+        }
+
+        AnthropicBackend(AiKeyProperties keys, io.micrometer.observation.ObservationRegistry observations) {
+            this(keys, e -> SpringAi.anthropic(keys, e, observations));
         }
 
         AnthropicBackend(AiKeyProperties keys, java.util.function.Function<String, ChatModel> factory) {
