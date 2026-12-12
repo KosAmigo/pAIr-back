@@ -777,7 +777,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
             }
             try {
                 JsonNode schema = SCHEMA_PARSER.readTree(t.inputSchema());
-                if (schema instanceof ObjectNode root && strictCompatible(root)) {
+                if (schema instanceof ObjectNode root && strictCompatible(withoutBounds(root))) {
                     root.put(AnthropicEffortInterceptor.STRICT_MARK, true);
                     out.add(new ToolSpec(t.name(), t.description(), root.toString(), true));
                     continue;
@@ -794,6 +794,20 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     private static final ObjectMapper SCHEMA_PARSER = new ObjectMapper();
     private static final java.util.Set<String> STRICT_FORBIDDEN = java.util.Set.of(
             "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength", "maxItems", "pattern", "$ref", "oneOf", "allOf", "not");
+
+    /**
+     * 엄격 모드가 받지 않는 minimum, maximum 을 스키마에서 떼어 낸다(제자리에서 고치고 같은 스키마를 돌려준다).
+     * 이 두 제약은 모델이 낸 답을 받는 쪽(AgentSchemaService.check)이 다시 검사하므로 모델에게 보내는 스키마에서만 빠진다
+     */
+    static JsonNode withoutBounds(JsonNode schema) {
+        if (!(schema instanceof ObjectNode node)) return schema;
+        node.remove("minimum");
+        node.remove("maximum");
+        JsonNode props = node.path("properties");
+        for (java.util.Iterator<String> it = props.fieldNames(); it.hasNext();) withoutBounds(props.get(it.next()));
+        withoutBounds(node.get("items"));
+        return schema;
+    }
 
     /** 모든 객체가 additionalProperties:false 이고, 엄격 모드가 받지 않는 키워드가 없고, required 가 빠지지 않았는지 */
     static boolean strictCompatible(JsonNode schema) {

@@ -170,15 +170,19 @@ class ModelClientStepTest {
         String ok = "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"string\"}},\"required\":[\"q\"],\"additionalProperties\":false}}},\"required\":[\"a\"],\"additionalProperties\":false}";
         String ranged = "{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\",\"minimum\":0}},\"required\":[\"n\"],\"additionalProperties\":false}";
         String open = "{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"string\"}},\"required\":[\"n\"]}";
+        String lengthy = "{\"type\":\"object\",\"properties\":{\"s\":{\"type\":\"string\",\"maxLength\":20}},\"required\":[\"s\"],\"additionalProperties\":false}";
         var out = ModelClient.strictMarked(List.of(
                 new ModelClient.ToolSpec("v", "d", ok, true),
                 new ModelClient.ToolSpec("r", "d", ranged, true),
                 new ModelClient.ToolSpec("o", "d", open, true),
-                new ModelClient.ToolSpec("plain", "d", ok)));
+                new ModelClient.ToolSpec("plain", "d", ok),
+                new ModelClient.ToolSpec("l", "d", lengthy, true)));
         assertThat(out.get(0).inputSchema()).contains(AnthropicEffortInterceptor.STRICT_MARK);
-        assertThat(out.get(1).inputSchema()).doesNotContain(AnthropicEffortInterceptor.STRICT_MARK);
+        // minimum, maximum 은 받는 쪽이 다시 검사하므로 모델에게 가는 스키마에서만 빠지고, 그래도 엄격 도구로 간다
+        assertThat(out.get(1).inputSchema()).contains(AnthropicEffortInterceptor.STRICT_MARK).doesNotContain("minimum");
         assertThat(out.get(2).inputSchema()).doesNotContain(AnthropicEffortInterceptor.STRICT_MARK);
         assertThat(out.get(3).inputSchema()).doesNotContain(AnthropicEffortInterceptor.STRICT_MARK);
+        assertThat(out.get(4).inputSchema()).doesNotContain(AnthropicEffortInterceptor.STRICT_MARK).contains("maxLength");
     }
 
     @Test

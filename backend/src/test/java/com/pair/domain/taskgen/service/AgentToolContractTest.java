@@ -171,7 +171,7 @@ class AgentToolContractTest {
         for (var e : bundles().entrySet()) {
             for (AgentToolDto t : e.getValue()) {
                 String result = bad(t, "{\"zzz\":1}");
-                assertThat(result).as(e.getKey() + "/" + t.name()).startsWith("Invalid arguments").contains("unknown property 'zzz'");
+                assertThat(result).as(e.getKey() + "/" + t.name()).contains("Invalid arguments").contains("unknown property 'zzz'");
             }
         }
     }
