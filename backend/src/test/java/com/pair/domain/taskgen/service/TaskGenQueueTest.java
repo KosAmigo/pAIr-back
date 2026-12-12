@@ -293,8 +293,10 @@ class TaskGenQueueTest extends ExamIntegrationTest {
     void doesNotStoreAgainWhenTaskCodeExists() throws Exception {
         DevTaskGeneratorService dev = mock(DevTaskGeneratorService.class);
         java.util.concurrent.atomic.AtomicBoolean mayStore = new java.util.concurrent.atomic.AtomicBoolean(true);
+        CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch gate = new CountDownLatch(1);
         when(dev.generate(any(), anyLong(), any())).thenAnswer(inv -> {
+            entered.countDown();
             gate.await(10, TimeUnit.SECONDS);
             mayStore.set(JobCallService.current().mayStore());
             return outcome("x-" + UUID.randomUUID().toString().substring(0, 8));
@@ -302,7 +304,8 @@ class TaskGenQueueTest extends ExamIntegrationTest {
         TaskGenJobService s = service(dev, uniqueEnv(), 1, true);
         String id = s.start(form("coded"), 1L);
         s.tick();
-        await(() -> s.status(id).status() == State.RUNNING);
+        // 생성이 시작된 뒤에 과제 코드를 넣는다. RUNNING만 보고 넣으면 작업이 시작하자마자 "이미 저장된 작업"으로 끝나 생성이 불리지 않는다
+        assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
         jdbc.update("update task_gen_jobs set task_code = 'already' where id = ?", id);
         gate.countDown();
         await(() -> s.status(id).status() == State.DONE || s.status(id).status() == State.FAILED);
