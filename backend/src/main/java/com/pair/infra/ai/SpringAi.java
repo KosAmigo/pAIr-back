@@ -19,6 +19,8 @@ import org.springframework.web.client.RestClient;
 
 import com.pair.global.config.AiKeyProperties;
 
+import io.micrometer.observation.ObservationRegistry;
+
 /**
  * Spring AI 자동 설정은 기본 temperature(OpenAI 0.7, Anthropic 0.8)를 넣는데, 최신 추론 모델은 temperature 를 받지 않는다.
  * 그래서 모델은 빌더로 직접 만들고 temperature 는 비워 둔다(모델 기본값 사용). 모델 이름과 옵션은 호출마다 넘긴다.
@@ -48,20 +50,31 @@ final class SpringAi {
     }
 
     static OpenAiChatModel openAi(AiKeyProperties keys) {
+        return openAi(keys, ObservationRegistry.NOOP);
+    }
+
+    /** observations: 모델 호출마다 Spring AI 가 관측(스팬, 호출 시간과 토큰 지표)을 남기는 곳. AiMetrics 와 따로 쌓인다 */
+    static OpenAiChatModel openAi(AiKeyProperties keys, ObservationRegistry observations) {
         return OpenAiChatModel.builder()
                 .openAiApi(OpenAiApi.builder().apiKey(keys.openai()).restClientBuilder(rest(keys)).build())
                 .defaultOptions(OpenAiChatOptions.builder().build())
                 .retryTemplate(noRetry())
+                .observationRegistry(observations)
                 .build();
     }
 
-    /** effort: 추론 강도(low/medium/high/...). Spring AI 1.1 에 옵션이 없어 요청에 직접 넣는다 (AnthropicEffortInterceptor). */
     static AnthropicChatModel anthropic(AiKeyProperties keys, String effort) {
+        return anthropic(keys, effort, ObservationRegistry.NOOP);
+    }
+
+    /** effort: 추론 강도(low/medium/high/...). Spring AI 1.1 에 옵션이 없어 요청에 직접 넣는다 (AnthropicEffortInterceptor). */
+    static AnthropicChatModel anthropic(AiKeyProperties keys, String effort, ObservationRegistry observations) {
         RestClient.Builder rest = rest(keys).requestInterceptor(new AnthropicEffortInterceptor(effort));
         return AnthropicChatModel.builder()
                 .anthropicApi(AnthropicApi.builder().apiKey(keys.anthropic()).restClientBuilder(rest).build())
                 .defaultOptions(AnthropicChatOptions.builder().build())
                 .retryTemplate(noRetry())
+                .observationRegistry(observations)
                 .build();
     }
 

@@ -24,6 +24,8 @@ import reactor.core.publisher.Flux;
 import com.pair.domain.attempt.dto.ChatTurnStateDto.AssistantRequest;
 import com.pair.global.config.AiKeyProperties;
 
+import io.micrometer.observation.ObservationRegistry;
+
 @Component
 public class AssistantClient {
 
@@ -34,13 +36,23 @@ public class AssistantClient {
 
     private final AiKeyProperties keys;
     private final String fallbackModel;
+    private final ObservationRegistry observations;
     private volatile OpenAiChatModel chatModel;
     private volatile AnthropicChatModel fallbackChatModel;
 
     /** fallbackModel: OpenAI 호출이 실패했을 때 대신 쓸 Claude 모델. 비어 있으면 대체하지 않는다 */
-    public AssistantClient(AiKeyProperties keys, @Value("${pair.assistant.fallback-model:}") String fallbackModel) {
+    @org.springframework.beans.factory.annotation.Autowired
+    public AssistantClient(AiKeyProperties keys, @Value("${pair.assistant.fallback-model:}") String fallbackModel,
+            org.springframework.beans.factory.ObjectProvider<ObservationRegistry> observations) {
         this.keys = keys;
         this.fallbackModel = fallbackModel == null ? "" : fallbackModel.trim();
+        this.observations = observations.getIfAvailable(() -> ObservationRegistry.NOOP);
+    }
+
+    AssistantClient(AiKeyProperties keys, String fallbackModel) {
+        this.keys = keys;
+        this.fallbackModel = fallbackModel == null ? "" : fallbackModel.trim();
+        this.observations = ObservationRegistry.NOOP;
     }
 
     /** OpenAI 가 안 될 때 Claude 로 넘길 수 있는지(모델 이름과 Anthropic 키가 모두 있을 때) */
@@ -51,7 +63,7 @@ public class AssistantClient {
     private AnthropicChatModel fallbackChatModel(String effort) {
         if (fallbackChatModel == null) {
             synchronized (this) {
-                if (fallbackChatModel == null) fallbackChatModel = SpringAi.anthropic(keys, effort);
+                if (fallbackChatModel == null) fallbackChatModel = SpringAi.anthropic(keys, effort, observations);
             }
         }
         return fallbackChatModel;
@@ -64,7 +76,7 @@ public class AssistantClient {
                     if (!keys.hasOpenai()) {
                         throw new AiUnavailableException("OpenAI API 키(spring.ai.openai.api-key, 환경 변수 OPENAI_API_KEY)가 없어 AI 어시스턴트를 호출할 수 없습니다.");
                     }
-                    chatModel = SpringAi.openAi(keys);
+                    chatModel = SpringAi.openAi(keys, observations);
                 }
             }
         }

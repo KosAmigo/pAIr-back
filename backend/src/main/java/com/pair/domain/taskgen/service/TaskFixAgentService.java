@@ -28,7 +28,7 @@ import org.springframework.stereotype.Service;
 public class TaskFixAgentService {
 
     static final String AGENT = "task-fix";
-    /** 과제당 비용 상한을 토큰 상한으로 바꿀 때의 값: 캐시 읽기가 대부분이라 보고 1백만 토큰에 0.5달러로 본다 */
+    /** 비용 상한(budget.maxCostUsd, 실제 단가로 계산)과 별개로 두는 토큰 안전 상한: 캐시 읽기가 대부분이라 보고 1백만 토큰에 0.5달러로 본다 */
     static final double USD_PER_MILLION_TOKENS = 0.5;
     private static final int MAX_SECONDS = 900;
 
@@ -78,12 +78,14 @@ public class TaskFixAgentService {
         List<GenCheckResultDto> before = TaskFixToolService.scoped(opt.focus(), checks.run(task, Set.of()));
         TaskFixToolService tools = new TaskFixToolService(task, findings, checks, rewriter, maxRewrites, Math.min(rewriteCostCap, cap), opt.focus());
         AgentDefinitionDto base = definitions.get(AGENT);
-        AgentBudgetDto budget = new AgentBudgetDto(steps, steps * 4, (long) (cap / USD_PER_MILLION_TOKENS * 1_000_000), MAX_SECONDS);
+        AgentBudgetDto budget = new AgentBudgetDto(steps, steps * 4, (long) (cap / USD_PER_MILLION_TOKENS * 1_000_000), MAX_SECONDS, cap);
         AgentDefinitionDto def = new AgentDefinitionDto(base.name(), base.model(), base.effort(), base.maxOutputTokens(), base.tools(), budget, base.verdictSchema(), base.systemPrompt(), base.toolsets());
         AgentResultDto r;
         try {
             r = runner.run(def, input(task, findings, before), new AgentRunnerService.RunOptions(tools.tools(), TaskFixToolService.SUBMIT, SUBMIT_DESCRIPTION, RULES, null)
                     .withToolsets(TaskFixToolService.TOOLSETS).withVerdictGate(tools::gate));
+        } catch (com.pair.domain.taskgen.exception.JobCanceledException e) {
+            throw e;
         } catch (RuntimeException e) {
             log.warn("과제 수정 에이전트 실패: {}", e.toString());
             return new TaskFixRunDto(tools.conclude(null, "agent failed: " + e.getMessage(), before, new TaskFixResultDto.Agent(null, 0, 0, 0, 0, 0, null, false, null), 0), tools.task());

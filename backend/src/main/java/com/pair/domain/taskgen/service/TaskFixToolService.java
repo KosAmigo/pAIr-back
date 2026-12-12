@@ -112,23 +112,23 @@ public final class TaskFixToolService {
                 tool("read_findings", "Read the reviewer's findings you were asked to fix (number, kind, target, description). Kinds ANSWER_KEY, HIDDEN_CASE, ANSWER_CODE, CSV_NUMBER, TRAP_DESIGN, NEW_FACTS cannot be fixed with these tools.",
                         "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}", a -> readFindings()),
                 CalcToolService.tool(Map.of()),
-                tool("edit_text", "Replace one exact piece of text with another in a document, the description, the requirements or a question. 'find' must occur exactly once in the text (add surrounding words to make it unique), including punctuation. A developer task's language versions are all edited together (pass 'language' to edit one only). Refused when a number, date, the head-information lines or a heading would change, or the answer key, hidden cases, answer code or CSV numbers are the target. Use fix_dates for date problems.",
+                writeTool("edit_text","Replace one exact piece of text with another in a document, the description, the requirements or a question. 'find' must occur exactly once in the text (add surrounding words to make it unique), including punctuation. A developer task's language versions are all edited together (pass 'language' to edit one only). Refused when a number, date, the head-information lines or a heading would change, or the answer key, hidden cases, answer code or CSV numbers are the target. Use fix_dates for date problems.",
                         "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"find\":{\"type\":\"string\"},\"replace\":{\"type\":\"string\"},\"language\":{\"type\":\"string\"}},\"required\":[\"file\",\"find\",\"replace\"],\"additionalProperties\":false}",
                         this::editText),
-                tool("add_heading", "Insert a new section (heading + body) into a document before line 'beforeLine' of read_doc's numbering. The code writes the heading in the document's own shape ('## N. title', and renumbers the later headings). 'heading' is the title text only (no # and no number). 'body' must be written only from facts already in the document: a number that is not in the document is refused. Needs at least one sentence of body.",
+                writeTool("add_heading","Insert a new section (heading + body) into a document before line 'beforeLine' of read_doc's numbering. The code writes the heading in the document's own shape ('## N. title', and renumbers the later headings). 'heading' is the title text only (no # and no number). 'body' must be written only from facts already in the document: a number that is not in the document is refused. Needs at least one sentence of body.",
                         "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"beforeLine\":{\"type\":\"integer\",\"minimum\":1},\"heading\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"},\"language\":{\"type\":\"string\"}},\"required\":[\"file\",\"beforeLine\",\"heading\",\"body\"],\"additionalProperties\":false}",
                         this::addHeading),
-                tool("rewrite_section", "Have a model rewrite ONE section (from its heading to the next heading; pass heading 'ALL' for the whole body, and always 'ALL' for description, requirements and questions) following your instruction. The head-information lines are not shown to the model and are put back by the code. Refused when numbers or headings change or a template label leaks. Costs money and is limited: use edit_text for small changes.",
+                writeTool("rewrite_section","Have a model rewrite ONE section (from its heading to the next heading; pass heading 'ALL' for the whole body, and always 'ALL' for description, requirements and questions) following your instruction. The head-information lines are not shown to the model and are put back by the code. Refused when numbers or headings change or a template label leaks. Costs money and is limited: use edit_text for small changes.",
                         "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"heading\":{\"type\":\"string\"},\"instruction\":{\"type\":\"string\"},\"language\":{\"type\":\"string\"}},\"required\":[\"file\",\"heading\",\"instruction\"],\"additionalProperties\":false}",
                         this::rewriteSection),
-                tool("fix_dates", "Run the generator's date repair on one document: the written-date and deadlines are moved so they agree with the document kind's window. This changes dates, so it is allowed only for a document that a DATE finding names; any other document keeps its dates.",
+                writeTool("fix_dates","Run the generator's date repair on one document: the written-date and deadlines are moved so they agree with the document kind's window. This changes dates, so it is allowed only for a document that a DATE finding names; any other document keeps its dates.",
                         "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"}},\"required\":[\"file\"],\"additionalProperties\":false}", this::fixDates),
-                tool("fix_shape", "Run the generator's size repair on one document: too many table rows are cut (rows holding protected facts stay), over-long paragraphs are split, over-long lists are merged, empty headings are removed. Rows that are cut lose their numbers, so use it only when run_checks reports a size problem (분량) for this document, and read the result with show_changes.",
+                writeTool("fix_shape","Run the generator's size repair on one document: too many table rows are cut (rows holding protected facts stay), over-long paragraphs are split, over-long lists are merged, empty headings are removed. Rows that are cut lose their numbers, so use it only when run_checks reports a size problem (분량) for this document, and read the result with show_changes.",
                         "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"}},\"required\":[\"file\"],\"additionalProperties\":false}", this::fixShape),
-                tool("set_question_sources", "Set which task files a question cites as its sources (at least 2 different files). Files that are not in the task are refused; list_docs shows the allowed paths.",
+                writeTool("set_question_sources","Set which task files a question cites as its sources (at least 2 different files). Files that are not in the task are refused; list_docs shows the allowed paths.",
                         "{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\"},\"files\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"question\",\"files\"],\"additionalProperties\":false}",
                         this::setSources),
-                tool("run_checks", "Run the generator's automatic checks (dates, shape, size, format, requirements format, source marks) on the WHOLE task copy, including documents you did not touch. Shows each check with pass or fail. Call it after your edits and before submit_fix.",
+                writeTool("run_checks","Run the generator's automatic checks (dates, shape, size, format, requirements format, source marks) on the WHOLE task copy, including documents you did not touch. Shows each check with pass or fail. Call it after your edits and before submit_fix.",
                         "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}", a -> runChecks()),
                 tool("show_changes", "Show what differs from the original so far: removed lines ('- ') and added lines ('+ ') per text, and changed source marks.",
                         "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}", a -> showChanges()));
@@ -136,6 +136,11 @@ public final class TaskFixToolService {
 
     private static AgentToolDto tool(String name, String description, String schema, java.util.function.Function<JsonNode, String> handler) {
         return new AgentToolDto(name, description, schema, handler);
+    }
+
+    /** 문서, 출처, 재작성 횟수, 검사 결과를 고치는 도구. 같은 턴에 있으면 순서대로 돈다 */
+    private static AgentToolDto writeTool(String name, String description, String schema, java.util.function.Function<JsonNode, String> handler) {
+        return AgentToolDto.serial(name, description, schema, handler);
     }
 
     // ---- 읽기 ----
@@ -336,6 +341,7 @@ public final class TaskFixToolService {
         TaskFixRewriteService.Rewritten r = rewriter.rewrite(instruction, section);
         rewrites++;
         rewriteCost += r.costUsd();
+        if (Thread.currentThread().isInterrupted()) throw new AgentToolException("The rewrite was cancelled (timed out) and was not applied");
         if (r.text() == null || r.text().isBlank()) throw new AgentToolException("The rewrite came back empty and was rejected");
         List<String> rebuilt = new ArrayList<>(all.subList(0, from));
         rebuilt.addAll(lines(r.text().strip()));
