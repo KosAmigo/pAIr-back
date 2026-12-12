@@ -350,7 +350,6 @@ public final class DocKindService {
         return moveDate(pages, meta, key, newDate);
     }
 
-    private static final Pattern MONTH_DAY = Pattern.compile("(?<![\\d-])(1[0-2]|[1-9])월\\s*(3[01]|[12]\\d|[1-9])일");
     private static final Pattern ISO_DATE =Pattern.compile("(?<!\\d)((?:19|20)\\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])(?!\\d)");
 
     /**
@@ -372,7 +371,7 @@ public final class DocKindService {
                 Matcher m = ISO_DATE.matcher(line);
                 while (m.find()) if (latest == null || m.group().compareTo(latest) > 0) latest = m.group();
                 // "9월 30일" 꼴 날짜도 본다(연도는 기본 연도). 5차 facility: 작성일 09-28 보고서가 "9월 30일 반영"을 서술
-                Matcher md = MONTH_DAY.matcher(line);
+                Matcher md = DateParseService.MONTH_DAY.matcher(line);
                 while (md.find()) {
                     String iso = defaultYear() + "-" + String.format("%02d", Integer.parseInt(md.group(1))) + "-" + String.format("%02d", Integer.parseInt(md.group(2)));
                     if (latest == null || iso.compareTo(latest) > 0) latest = iso;

@@ -12,6 +12,9 @@ final class DateParseService {
 
     private DateParseService() {}
 
+    /** 글 속 "N월 N일"(앞이 숫자나 하이픈이 아닌 것): 1 = 월, 2 = 일. 달력에 있는 날인지는 따로 본다 */
+    static final java.util.regex.Pattern MONTH_DAY = java.util.regex.Pattern.compile("(?<![\\d-])(1[0-2]|[1-9])월\\s*(3[01]|[12]\\d|[1-9])일");
+
     /** "yyyy-MM-dd" 를 읽는다. 형식이 틀리거나 달력에 없는 날짜이면 비어 있다 */
     static Optional<LocalDate> iso(String text) {
         if (text == null) return Optional.empty();

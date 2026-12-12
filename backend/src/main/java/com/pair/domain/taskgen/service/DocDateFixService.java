@@ -22,7 +22,6 @@ final class DocDateFixService {
     private DocDateFixService() {}
 
     private static final Pattern ISO = Pattern.compile("(?<!\\d)((?:19|20)\\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])(?!\\d)");
-    private static final Pattern MONTH_DAY = Pattern.compile("(?<![\\d-])(1[0-2]|[1-9])월\\s*(3[01]|[12]\\d|[1-9])일");
     private static final Pattern DEADLINE_WORD = Pattern.compile("기한|마감|까지|납기|예정일");
     /** 이미 끝난 일을 말하는 상태 칸 값("완료", "입금 확인"): 이 줄의 날짜는 기한 칸에 있어도 사건일이다(10차) */
     private static final Pattern FINISHED_ROW = Pattern.compile("완료|종료|확인|입금|마쳤|처리함");
@@ -607,7 +606,7 @@ final class DocDateFixService {
         List<String> out = new ArrayList<>();
         Matcher m = ISO.matcher(text);
         while (m.find()) if (DateParseService.valid(m.group())) out.add(m.group()); // 2024-02-30 처럼 달력에 없는 날짜는 날짜로 세지 않는다
-        Matcher md = MONTH_DAY.matcher(text);
+        Matcher md = DateParseService.MONTH_DAY.matcher(text);
         while (md.find()) {
             DateParseService.of(GenYearService.year(), Integer.parseInt(md.group(1)), Integer.parseInt(md.group(2))).ifPresent(d -> out.add(d.toString()));
         }

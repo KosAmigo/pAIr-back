@@ -81,7 +81,7 @@ final class TextIntegrityService {
     }
 
     private static String clip(String line) {
-        return line.length() <= 140 ? line : line.substring(0, 140) + "…";
+        return TextClipService.clip(line, 140);
     }
 
     /**

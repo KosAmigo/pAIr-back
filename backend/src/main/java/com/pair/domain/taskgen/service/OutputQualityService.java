@@ -615,6 +615,6 @@ final class OutputQualityService {
     }
 
     private static String clip(String s) {
-        return s.length() > 80 ? s.substring(0, 80) + "…" : s;
+        return TextClipService.clip(s, 80);
     }
 }
