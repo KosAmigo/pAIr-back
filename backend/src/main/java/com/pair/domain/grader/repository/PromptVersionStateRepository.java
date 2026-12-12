@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 import com.pair.domain.grader.exception.PromptVersionNotFoundException;
 
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -31,6 +33,7 @@ import com.pair.domain.scoring.repository.PromptVersionRepository;
  * - 버전 한 개 = prompt_versions 한 행. 한 번 저장한 버전은 고치지 않고 새 버전으로 저장한다.
  * - 실제 채점에 쓸 버전 = is_active 인 행 하나(활성 변경은 한 트랜잭션에서 기존 활성 끄기 → 새로 켜기).
  */
+@Slf4j
 @Component
 public class PromptVersionStateRepository {
 
@@ -68,7 +71,25 @@ public class PromptVersionStateRepository {
         ensureDefaults();
     }
 
+    /**
+     * 서버 두 대가 같은 DB 로 동시에 뜰 수 있다(블루그린). 둘 다 같은 기본 버전을 넣거나 서로 다른 행을 활성으로 올리려다
+     * 한쪽이 유일 인덱스(활성 하나)에 걸리면, 그건 다른 서버가 먼저 끝낸 것이므로 다시 읽어 확인한다.
+     * 서버 시작이 이 일 때문에 실패하면 안 되어서, 두 번째도 실패하면 기록만 남기고 넘어간다(활성이 없으면 active() 가 기본 버전을 쓴다).
+     */
     public synchronized void ensureDefaults() {
+        try {
+            ensureOnce();
+        } catch (DataAccessException e) {
+            log.info("다른 서버가 먼저 기본 프롬프트 버전을 맞춘 것으로 보고 다시 확인합니다: {}", e.getMostSpecificCause().getMessage());
+            try {
+                ensureOnce();
+            } catch (DataAccessException again) {
+                log.warn("기본 프롬프트 버전 확인을 마치지 못했습니다(서버는 계속 시작합니다): {}", again.getMostSpecificCause().getMessage());
+            }
+        }
+    }
+
+    private void ensureOnce() {
         Map<String, Long> ids = checkIds();
         tx.executeWithoutResult(s -> {
             if (!versions.existsByName(DEFAULT_ID)) insertRow(builtin(), ids);
