@@ -159,7 +159,8 @@ class ReportSplitIntegrationTest extends BearerIntegrationTest {
                 .andExpect(jsonPath("$.coaching.grow[0].competency").value("control"))
                 .andExpect(jsonPath("$.coaching.grow[0].practice[0]").value("결과를 직접 실행해 보기"))
                 .andExpect(jsonPath("$.coaching.items[0].did").value("AI 답을 받았어요."))
-                .andExpect(jsonPath("$.coaching.history[0].attemptId").value(id));
+                // 첫 응시: 지난 응시와 비교할 것이 없다(자기 자신은 비교 대상이 아니다)
+                .andExpect(jsonPath("$.coaching.history").isEmpty());
     }
 
     @Test
@@ -177,7 +178,7 @@ class ReportSplitIntegrationTest extends BearerIntegrationTest {
                 .andExpect(jsonPath("$.coaching.items").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.coaching.grow[0].reason").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.coaching.grow[0].practice").value(org.hamcrest.Matchers.nullValue()))
-                .andExpect(jsonPath("$.coaching.history[0].scores.control").value(10));
+                .andExpect(jsonPath("$.coaching.history").isEmpty());
     }
 
     @Test
