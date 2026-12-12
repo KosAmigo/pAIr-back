@@ -34,6 +34,9 @@ import com.pair.domain.task.TestTasks;
 import com.pair.domain.task.repository.TaskFileRepository;
 import com.pair.domain.task.repository.TaskQuestionRepository;
 import com.pair.domain.task.repository.TaskRepository;
+import com.pair.global.config.PairProperties;
+import com.pair.infra.ai.ModelClient;
+import com.pair.infra.ai.ModelJudge;
 
 /**
  * 판정 프롬프트 캐시 실측(비용 발생): 레포 샘플 응시(order-deadlock, pricing-plan)를 실제 채점 모델로 채점해
@@ -79,6 +82,8 @@ class JudgeCacheMeasureLiveTest {
     @Autowired TaskFileRepository taskFiles;
     @Autowired TaskQuestionRepository taskQuestions;
     @Autowired ObjectMapper json;
+    @Autowired ModelClient models;
+    @Autowired PairProperties props;
 
     @Test
     @SuppressWarnings("BusyWait")
@@ -97,11 +102,18 @@ class JudgeCacheMeasureLiveTest {
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("attempts", refs.stream().map(GraderService.AttemptRef::id).toList());
-        // 먼저 ON 두 번(첫 번째는 캐시 쓰기, 두 번째는 읽기), 그다음 OFF. OFF 가 ON 이 데운 공통 앞부분을 덕 볼 수 있어 OFF 에게 유리한 쪽이다
-        String[][] passes = {{"on-1", "true"}, {"on-2", "true"}, {"off", "false"}};
+        // 순서 효과를 줄이려고 세 설정을 번갈아 두 바퀴 돈다: OFF(예전 구조), SPLIT(체크 목록 분리 + 첫 호출 먼저), FULL(SPLIT + Claude 캐시)
+        // 설정 = {이름, 체크 목록 분리, 첫 호출 먼저, Claude 캐시}
+        String[][] passes = {{"off-1", "false", "false", "false"}, {"split-1", "true", "true", "false"}, {"full-1", "true", "true", "true"},
+                {"off-2", "false", "false", "false"}, {"split-2", "true", "true", "false"}, {"full-2", "true", "true", "true"}};
         List<Map<String, Object>> results = new ArrayList<>();
         for (String[] p : passes) {
             ReflectionTestUtils.setField(target, "prefixSplit", Boolean.parseBoolean(p[1]));
+            ReflectionTestUtils.setField(target, "firstCallFirst", Boolean.parseBoolean(p[2]));
+            ReflectionTestUtils.setField(target, "judges", List.of(
+                    new ModelJudge("claude", props.judge().claude(), models, Boolean.parseBoolean(p[3])),
+                    new ModelJudge("openai", props.judge().openai(), models)));
+            long startedNs = System.nanoTime();
             var meta = grader.start(new GraderService.RunRequest(refs, versionId, 1, 1, "api", 10));
             System.out.println("[cache-measure] " + p[0] + " 시작 " + meta.id() + " 응시 " + refs.size() + "개");
             long deadline = System.currentTimeMillis() + 40 * 60_000L;
@@ -112,6 +124,9 @@ class JudgeCacheMeasureLiveTest {
             Map<String, Object> pass = new LinkedHashMap<>();
             pass.put("pass", p[0]);
             pass.put("prefixSplit", p[1]);
+            pass.put("firstCallFirst", p[2]);
+            pass.put("claudeCache", p[3]);
+            pass.put("seconds", Math.round((System.nanoTime() - startedNs) / 1e9));
             pass.put("runId", meta.id());
             pass.put("actualUsd", done.actualUsd());
             pass.put("errors", done.errors());

@@ -123,6 +123,12 @@ public class ScoringService {
     /** 판정 프롬프트의 체크 목록을 공유 앞부분에서 빼는 구조(기본 켬). 끄면 예전 구조라 캐시 적중이 낮아진다(실측 비교용) */
     @Value("${pair.scoring.judge-prefix-split:true}")
     private boolean prefixSplit = true;
+    /**
+     * 같은 앞부분의 판정 호출 중 첫 호출이 끝난 뒤에 나머지를 보낸다(기본 끔). 켜면 둘째 호출이 첫 호출의 캐시를 읽지만
+     * 채점 시간이 약 45% 늘었다(레포 샘플 7건 실측). 끄면 모두 동시에 나가 서로의 캐시를 못 읽는다
+     */
+    @Value("${pair.scoring.judge-first-call-first:false}")
+    private boolean firstCallFirst;
     /** 켜져 있고 대상 응시면 score 가 배치 작업만 시작한다 */
     @Autowired
     private ObjectProvider<ScoringBatchService> liveBatches;
@@ -136,7 +142,8 @@ public class ScoringService {
                           ObjectProvider<com.pair.domain.rating.service.RatingService> ratings,
                           ReportNarrativeService narratives, ScoringMetricsService metrics, SplitReviewService splitReviews,
                           @Value("${pair.scoring.shutdown-wait:90s}") Duration shutdownWait,
-                          @Value("${pair.env-name:local}") String env) {
+                          @Value("${pair.env-name:local}") String env,
+                          @Value("${pair.scoring.judge-claude-cache:false}") boolean claudeCache) {
         this.workerId = env + ":" + UUID.randomUUID().toString().substring(0, 8);
         this.splitReviews = splitReviews;
         this.narratives = narratives;
@@ -147,7 +154,7 @@ public class ScoringService {
         this.store = store;
         this.tasks = tasks;
         this.runner = runner;
-        this.judges = List.of(new ModelJudge("claude", props.judge().claude(), models), new ModelJudge("openai", props.judge().openai(), models));
+        this.judges = List.of(new ModelJudge("claude", props.judge().claude(), models, claudeCache), new ModelJudge("openai", props.judge().openai(), models));
         this.props = props;
         this.prompts = prompts;
         this.referenceDocs = referenceDocs;
@@ -191,6 +198,17 @@ public class ScoringService {
     /** 동시 채점 수 × 채점 1건의 모델 호출 수(모델별 calls 합). 최소 8 */
     static int judgeThreads(int parallel, List<Judge> judges) {
         return Math.max(8, parallel * Math.max(1, judges.stream().mapToInt(Judge::calls).sum()));
+    }
+
+    /**
+     * 판정 호출 하나를 채점 모델 호출 풀에 올린다. 같은 앞부분을 쓰는 첫 호출이 있으면(first) 그것이 끝난 뒤에 보내
+     * 첫 호출이 만든 프롬프트 캐시를 읽게 한다(동시에 보내면 서로의 캐시를 못 읽는다). 첫 호출이 실패해도 나머지는 보낸다.
+     * 배치 호출은 바로 나간다.
+     */
+    private CompletableFuture<Judge.Result<JudgeResult>> submitJudge(CompletableFuture<Judge.Result<JudgeResult>> first, boolean batched,
+                                                                     java.util.function.Supplier<Judge.Result<JudgeResult>> call) {
+        if (first == null || batched || !firstCallFirst) return CompletableFuture.supplyAsync(call, judgePool);
+        return first.handle((v, t) -> null).thenApplyAsync(x -> call.get(), judgePool);
     }
 
     /** 채점 모델별 한 번의 채점에 부르는 횟수(pair.judge.*.calls. claude 2 + openai 2 = 4표). 비용 추정용 */
@@ -680,19 +698,27 @@ public class ScoringService {
         for (Judge base : judges) {
             int n = base.calls() * repeat;
             callCounts.put(base.model(), n);
+            CompletableFuture<Judge.Result<JudgeResult>> first = null;
             for (int r = 1; r <= n; r++) {
                 Judge j = n == 1 ? base : new Repeated(base, r);
                 int rr = r;
-                batchedCalls.put(j, calls.batched(base, rr));
-                judgeCalls.put(j, CompletableFuture.supplyAsync(() -> calls.judge(base, rr, judgeSystem, prefix, body), judgePool));
+                boolean batched = calls.batched(base, rr);
+                batchedCalls.put(j, batched);
+                CompletableFuture<Judge.Result<JudgeResult>> f = submitJudge(first, batched, () -> calls.judge(base, rr, judgeSystem, prefix, body));
+                if (first == null) first = f;
+                judgeCalls.put(j, f);
             }
             if (followUpPrefix == null) continue;
+            CompletableFuture<Judge.Result<JudgeResult>> firstFollowUp = null;
             for (int r = 1; r <= n; r++) {
                 Judge j = new Repeated(base, FOLLOW_UP_CALL_OFFSET + r);
                 int rr = FOLLOW_UP_CALL_OFFSET + r;
                 followUpJudges.add(j);
-                batchedCalls.put(j, calls.batched(base, rr));
-                judgeCalls.put(j, CompletableFuture.supplyAsync(() -> calls.judge(base, rr, judgeSystem, followUpPrefix, followUpBody), judgePool));
+                boolean batched = calls.batched(base, rr);
+                batchedCalls.put(j, batched);
+                CompletableFuture<Judge.Result<JudgeResult>> f = submitJudge(firstFollowUp, batched, () -> calls.judge(base, rr, judgeSystem, followUpPrefix, followUpBody));
+                if (firstFollowUp == null) firstFollowUp = f;
+                judgeCalls.put(j, f);
             }
         }
         Map<Judge, Map<String, CheckVerdict>> byJudge = new LinkedHashMap<>();
