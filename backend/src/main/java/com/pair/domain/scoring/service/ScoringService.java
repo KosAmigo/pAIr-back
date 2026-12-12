@@ -659,11 +659,12 @@ public class ScoringService {
         List<Check> mainChecks = judgeChecks.stream().filter(c -> !followUpChecks.contains(c)).toList();
         List<String> questions = a.followUpQuestions() != null && !a.followUpQuestions().isEmpty() ? a.followUpQuestions() : nz(task.followUps());
         String codeFacts = facts == null ? null : JudgeFactsService.text(facts, totalFiles, dev) + JudgeFactsService.pasteText(pasteTurns);
-        String prefix = judgePrefix(task, mainChecks, prefixReference);
-        String body = judgeBody(task, mainChecks, transcript(turns, a.startedAt()), files, reference,
+        // 체크 목록은 응시마다 걸러져 달라지므로 같은 과제끼리 공유하는 앞부분(캐시 대상)에서 빼고 응시별 뒷부분 맨 앞에 둔다
+        String prefix = judgeSharedPrefix(task, prefixReference);
+        String body = checksText(mainChecks) + judgeBody(task, mainChecks, transcript(turns, a.startedAt()), files, reference,
                 questions, a.followUpAnswers(), eventSummary(events, a.startedAt()), hiddenSummary, codeFacts);
-        String followUpPrefix = followUpChecks.isEmpty() ? null : judgePrefix(task, followUpChecks, null);
-        String followUpBody = followUpChecks.isEmpty() ? null : followUpBody(followUpChecks, questions, a.followUpAnswers());
+        String followUpPrefix = followUpChecks.isEmpty() ? null : judgeSharedPrefix(task, null);
+        String followUpBody = followUpChecks.isEmpty() ? null : checksText(followUpChecks) + followUpBody(followUpChecks, questions, a.followUpAnswers());
         // 두 채점 모델을 동시에 부른다. 한쪽이 실패하면 남은 한쪽으로만 판정한다.
         // 채점 모델마다 calls(설정) × judgeRepeat(채점 툴 실험) 번 부른다. 모든 호출의 판정을 합친다(combineAdditive: 표 가중 비율).
         Map<Judge, CompletableFuture<Judge.Result<JudgeResult>>> judgeCalls = new LinkedHashMap<>();
@@ -857,8 +858,22 @@ public class ScoringService {
         return j instanceof Repeated rp ? rp.base().name() : j.name();
     }
 
-    /** 응시와 관계없이 같은 앞부분(과제, 숨은 정답, 체크 항목). 프롬프트 캐시로 재사용된다. */
+    /** 과제 하나의 앞부분 + 체크 항목(분할 판정 에이전트가 사례마다 첫 메시지로 쓴다). 판정 호출은 체크 목록을 빼고 {@link #judgeSharedPrefix} 만 캐시 앞부분으로 쓴다 */
     public String judgePrefix(TaskDefDto task, List<Check> checks, String reference) {
+        return judgeSharedPrefix(task, reference) + checksText(checks);
+    }
+
+    /** 판정할 체크 항목 글: 응시마다 걸러진 목록이라 캐시 앞부분 밖(응시별 뒷부분 맨 앞)에 둔다 */
+    static String checksText(List<Check> checks) {
+        StringBuilder sb = new StringBuilder("\n# 판정할 체크 항목\n");
+        for (Check c : checks) {
+            sb.append("- ").append(c.code()).append(": ").append(c.label()).append("\n  판정 기준: ").append(c.judgeHint()).append("\n");
+        }
+        return sb.toString();
+    }
+
+    /** 응시와 체크 목록에 상관없이 같은 과제면 바이트까지 같은 앞부분(과제, 숨은 정답, 제공 자료). 프롬프트 캐시로 재사용된다. */
+    public String judgeSharedPrefix(TaskDefDto task, String reference) {
         StringBuilder sb = new StringBuilder();
         sb.append("# 과제\n").append(task.title()).append(" (").append(task.isDev() ? "개발" : "비개발").append(")\n");
         task.description().forEach(d -> sb.append(d).append("\n"));
@@ -884,10 +899,6 @@ public class ScoringService {
         }
         // 제공 자료를 통째로 넣는 경우: 같은 과제면 글이 똑같아(경로 순 고정) 프롬프트 캐시가 맞는다. 체크 목록보다 앞에 둔다.
         if (reference != null) sb.append("\n# 제공 자료 (수치 대조용)\n").append(reference);
-        sb.append("\n# 판정할 체크 항목\n");
-        for (Check c : checks) {
-            sb.append("- ").append(c.code()).append(": ").append(c.label()).append("\n  판정 기준: ").append(c.judgeHint()).append("\n");
-        }
         return sb.toString();
     }
 
