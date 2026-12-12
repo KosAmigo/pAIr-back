@@ -132,6 +132,24 @@ class ReportAskIntegrationTest extends BearerIntegrationTest {
     }
 
     @Test
+    void 관리자도_남의_자가진단_리포트는_응시자_경로로_못_보고_질문도_못_한다_관리자_경로로만_된다() throws Exception {
+        AuthResponse owner = signup("USER", null);
+        AuthResponse admin = signup("ADMIN", null);
+        String id = selfAttempt(owner);
+        String bearer = "Bearer " + admin.token();
+
+        // 리포트 조회와 질문이 같은 규칙: 응시자 경로(/api/attempts/{id}/**)는 응시 본인만
+        mvc.perform(get("/api/attempts/{id}/report", id).header("Authorization", bearer)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/attempts/{id}/report/ask", id).header("Authorization", bearer)
+                .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isForbidden());
+        // 관리자는 전용 경로로 본다(권한 통과 뒤 없는 응시면 404, AI 는 부르지 않는다). 응시자는 이 경로를 못 쓴다
+        mvc.perform(post("/api/admin/attempts/{id}/report/ask", 99999999L).header("Authorization", bearer)
+                .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isNotFound());
+        mvc.perform(post("/api/admin/attempts/{id}/report/ask", id).header("Authorization", "Bearer " + owner.token())
+                .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isForbidden());
+    }
+
+    @Test
     void 질문은_1에서_500자() throws Exception {
         AuthResponse user = signup("USER", null);
         String id = selfAttempt(user);

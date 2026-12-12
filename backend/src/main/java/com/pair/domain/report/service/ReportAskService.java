@@ -135,6 +135,7 @@ public class ReportAskService {
             live.requireResultViewer(user, a.getParticipantId());
             return Mode.FULL;
         }
+        // 관리자 본인의 응시만 여기까지 온다(남의 자가진단은 응시자 경로의 AttemptOwnerInterceptor 가 리포트 조회와 같이 막고, 관리자는 /api/admin/attempts/{id}/report/ask 로 본다)
         if (user.isAdmin()) return Mode.FULL;
         if (!a.getUserId().equals(user.userId())) throw new ForbiddenException("다른 회원의 응시입니다.");
         if (user.isCompanyMember()) throw new ForbiddenException(CompanyAccountAccessInterceptor.DENIED_MESSAGE);
