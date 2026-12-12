@@ -50,14 +50,15 @@ public class GraderController {
                 "defaults", Map.of("judgeRepeat", 1, "parallel", props.grader().parallel()));
     }
 
-    public record VersionRow(String id, String name, String note, java.time.Instant createdAt, String parent, boolean active) {}
+    /** legacy: 12-08에 쓰지 않기로 한 옛 감점식 버전(화면에서 사용 안 함으로 표시) */
+    public record VersionRow(String id, String name, String note, java.time.Instant createdAt, String parent, boolean active, boolean legacy) {}
 
     @Operation(summary = "프롬프트 버전 목록 조회")
     @GetMapping("/versions")
     public List<VersionRow> versions() {
         String active = prompts.activeId();
         return prompts.list().stream().map(v -> new VersionRow(v.id(), v.name(), v.note(), v.createdAt(), v.parent(),
-                v.id().equals(active))).toList();
+                v.id().equals(active), v.legacy())).toList();
     }
 
     @Operation(summary = "프롬프트 버전 상세 조회")
