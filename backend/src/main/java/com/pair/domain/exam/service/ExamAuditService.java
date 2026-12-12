@@ -40,6 +40,13 @@ public class ExamAuditService {
                 toJson(summary), clock.instant()));
     }
 
+    /** 바깥 트랜잭션이 없는 호출(대상자별 짧은 트랜잭션으로 일하는 복구 등)이 기록만 따로 커밋할 때 쓴다 */
+    @Transactional
+    public void recordAlone(CurrentUser actor, Long companyId, Long sessionId, Long participantId, ExamAuditLog.Action action,
+            Map<String, Object> summary) {
+        record(actor, companyId, sessionId, participantId, action, summary);
+    }
+
     @Transactional(readOnly = true)
     public Page<ExamAuditLogResponse> ofSession(Long sessionId, int page, int size) {
         return logs.findBySessionIdOrderByIdDesc(sessionId, pageOf(page, size)).map(ExamAuditLogResponse::from);

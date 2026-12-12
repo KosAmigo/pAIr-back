@@ -900,6 +900,27 @@ class ExamFlowIntegrationTest {
         verify(attempts, times(AutoSubmitService.MAX_FAILED_ROUNDS + 1)).finishAll(anyCollection());
     }
 
+    @Autowired com.pair.domain.exam.service.ExamConsoleActionService consoleActions;
+    @Autowired com.pair.domain.exam.service.ExamAuditService audits;
+
+    @Test
+    @DisplayName("콘솔 복구: 한 명이 실패해도 500 없이 결과를 돌려주고 감사 기록은 남는다")
+    void consoleRescueSurvivesOneFailure() {
+        SessionSummaryResponse s = createSession(126L, false);
+        String token = invite(s.id(), "console-rescue@test.dev");
+        clock.set(s.startsAt());
+        entry.start(token);
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE).plusMillis(100));
+        when(attempts.finishAll(anyCollection())).thenThrow(new IllegalStateException("한 명이 깨짐"));
+        com.pair.global.security.CurrentUser manager = new com.pair.global.security.CurrentUser(7L, com.pair.global.security.CurrentUser.Role.ADMIN, null);
+
+        AutoSubmitService.RescueResult r = consoleActions.rescue(manager, s.id());
+
+        assertThat(r.failed()).isEqualTo(1);
+        assertThat(audits.ofSession(s.id(), 0, 10).getContent())
+                .anyMatch(l -> "RESCUE_REQUESTED".equals(String.valueOf(l.action())));
+    }
+
     @Test
     @DisplayName("복구: 아직 끝나지 않은 회차나 취소한 회차에는 쓸 수 없다")
     void rescueOnlyEndedSessions() {
