@@ -260,6 +260,66 @@ class AgentRunnerServiceTest {
         assertThat(seenMessages.get(1)).extracting(ModelClient.StepMessage::role).containsExactly("user", "assistant", "tool");
     }
 
+    @Test
+    @DisplayName("쓰기 도구(parallelSafe=false)가 한 턴에 둘 이상이면 동시에 돌지 않고, 두 수정이 모두 남는다")
+    void serialToolsNeverOverlap() {
+        script.add(n -> calls(10, 1, call("w1", "write_a", "{\"text\":\"a\"}"), call("w2", "write_b", "{\"text\":\"b\"}")));
+        script.add(n -> calls(10, 1, verdict("v", "{\"ok\":true}")));
+        AtomicInteger running = new AtomicInteger();
+        AtomicInteger maxRunning = new AtomicInteger();
+        List<String> doc = new ArrayList<>();
+        Function<String, Function<JsonNode, String>> writer = name -> x -> {
+            maxRunning.accumulateAndGet(running.incrementAndGet(), Math::max);
+            try {
+                List<String> copy = new ArrayList<>(doc);
+                Thread.sleep(50);
+                copy.add(name);
+                doc.clear();
+                doc.addAll(copy);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                running.decrementAndGet();
+            }
+            return name + " written";
+        };
+        var a = AgentToolDto.serial("write_a", "write a", ECHO_SCHEMA, writer.apply("A"));
+        var b = AgentToolDto.serial("write_b", "write b", ECHO_SCHEMA, writer.apply("B"));
+
+        var r = runner(a, b).run(def(BIG, "write_a", "write_b"), "x");
+
+        assertThat(r.decided()).isTrue();
+        assertThat(maxRunning.get()).isEqualTo(1);
+        assertThat(doc).containsExactlyInAnyOrder("A", "B");
+        assertThat(seenMessages.get(1).get(2).toolResults()).extracting(ModelClient.ToolResult::content).containsExactly("A written", "B written");
+    }
+
+    @Test
+    @DisplayName("읽기 도구와 쓰기 도구가 한 턴에 섞이면 부른 순서대로 하나씩 돈다")
+    void mixedTurnRunsInCallOrder() {
+        script.add(n -> calls(10, 1, call("m1", "write_a", "{\"text\":\"a\"}"), call("m2", "read_b", "{\"text\":\"b\"}")));
+        script.add(n -> calls(10, 1, verdict("v", "{\"ok\":true}")));
+        List<String> order = java.util.Collections.synchronizedList(new ArrayList<>());
+        var write = AgentToolDto.serial("write_a", "write a", ECHO_SCHEMA, x -> {
+            order.add("write:start");
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            order.add("write:end");
+            return "w";
+        });
+        var read = tool("read_b", x -> {
+            order.add("read");
+            return "r";
+        });
+
+        runner(write, read).run(def(BIG, "write_a", "read_b"), "x");
+
+        assertThat(order).containsExactly("write:start", "write:end", "read");
+    }
+
     private static String await(CountDownLatch mine, CountDownLatch other, String name) {
         mine.countDown();
         try {

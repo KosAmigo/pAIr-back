@@ -190,7 +190,7 @@ public class AgentRunnerService {
                 textOnly = 0;
                 messages.add(ModelClient.StepMessage.assistant(r));
 
-                // 같은 턴의 다른 도구는 실행하지 않는다
+                // 판정은 먼저 검사하고, 나머지 도구는 아래에서 함께(쓰기 도구가 있으면 순서대로) 실행한다
                 List<ModelClient.ToolResult> results = new ArrayList<>();
                 boolean first = true;
                 // 한 턴에 판정을 여러 번 낸 경우: 먼저 낸 것이 틀리면 다음 것을 보고, 받아들여지면 거기서 끝낸다
@@ -274,24 +274,36 @@ public class AgentRunnerService {
     }
 
     private List<Outcome> execute(List<ModelClient.ToolCall> calls, Map<String, AgentToolDto> byName, int timeoutSeconds, String verdictName) {
+        boolean serial = calls.stream().anyMatch(c -> {
+            AgentToolDto t = byName.get(c.name());
+            return t != null && !t.parallelSafe();
+        });
         List<CompletableFuture<Outcome>> futures = new ArrayList<>();
-        for (ModelClient.ToolCall c : calls) futures.add(CompletableFuture.supplyAsync(() -> invoke(c, byName, verdictName), executor));
+        if (!serial) {
+            for (ModelClient.ToolCall c : calls) futures.add(CompletableFuture.supplyAsync(() -> invoke(c, byName, verdictName), executor));
+        }
         List<Outcome> out = new ArrayList<>();
         for (int i = 0; i < calls.size(); i++) {
             ModelClient.ToolCall c = calls.get(i);
-            try {
-                out.add(futures.get(i).get(timeoutSeconds, TimeUnit.SECONDS));
-            } catch (TimeoutException e) {
-                futures.get(i).cancel(true);
-                out.add(new Outcome(c, "Tool timed out; try a narrower request.", true, timeoutSeconds * 1000L, null));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                out.add(new Outcome(c, "Tool was interrupted.", true, 0, null));
-            } catch (Exception e) {
-                out.add(new Outcome(c, "Tool failed: " + e.getMessage(), true, 0, null));
-            }
+            // 쓰기 도구가 섞인 턴은 앞 도구가 끝난 뒤에 다음 도구를 시작한다
+            CompletableFuture<Outcome> f = serial ? CompletableFuture.supplyAsync(() -> invoke(c, byName, verdictName), executor) : futures.get(i);
+            out.add(await(f, c, timeoutSeconds));
         }
         return out;
+    }
+
+    private Outcome await(CompletableFuture<Outcome> f, ModelClient.ToolCall c, int timeoutSeconds) {
+        try {
+            return f.get(timeoutSeconds, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            f.cancel(true);
+            return new Outcome(c, "Tool timed out; try a narrower request.", true, timeoutSeconds * 1000L, null);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new Outcome(c, "Tool was interrupted.", true, 0, null);
+        } catch (Exception e) {
+            return new Outcome(c, "Tool failed: " + e.getMessage(), true, 0, null);
+        }
     }
 
     private Outcome invoke(ModelClient.ToolCall c, Map<String, AgentToolDto> byName, String verdictName) {
