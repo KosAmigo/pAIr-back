@@ -1,11 +1,15 @@
 package com.pair.domain.exam.service;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.pair.domain.attempt.dto.AttemptStateDto;
 import com.pair.domain.attempt.entity.Attempt;
@@ -25,24 +29,36 @@ import com.pair.global.error.BusinessException;
 public class AttemptSubmitService {
     private final AttemptService attempts;
     private final AttemptStateRepository store;
+    private final PlatformTransactionManager txManager;
 
     /** 응시 행에 작업 파일을 만든다. definitionCode: 과제 내용이 있는 원본 code */
     public void prepare(Attempt r, String definitionCode) {
         attempts.createFiles(r, definitionCode);
     }
 
-    /** @return 실제로 제출한 응시 수 */
-    public int submitAll(Collection<String> attemptIds) {
-        int n = 0;
+    /**
+     * 응시마다 새 트랜잭션으로 처리한다. 한 응시가 던진 예외가 바깥(참가자 단위) 트랜잭션을 롤백 전용으로 만들어
+     * 같은 참가자의 다른 응시 제출까지 취소하지 않게 한다.
+     * @return 제출이 끝난 응시 id (방금 제출했거나 이미 제출돼 있던 것). 실패한 응시는 빠진다
+     */
+    public List<String> submitAll(Collection<String> attemptIds) {
+        List<String> handled = new ArrayList<>();
         for (String attemptId : attemptIds) {
             try {
-                if (submitOne(attemptId)) n++;
+                isolated().executeWithoutResult(status -> submitOne(attemptId));
+                handled.add(attemptId);
             } catch (RuntimeException e) {
                 // 한 응시 파일이 깨져도 나머지 응시자의 제출은 계속한다
                 log.error("응시 제출 실패: {}", attemptId, e);
             }
         }
-        return n;
+        return handled;
+    }
+
+    private TransactionTemplate isolated() {
+        TransactionTemplate t = new TransactionTemplate(txManager);
+        t.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return t;
     }
 
     /**
@@ -56,7 +72,7 @@ public class AttemptSubmitService {
         int failed = 0;
         for (String attemptId : attemptIds) {
             try {
-                finishOne(attemptId);
+                isolated().executeWithoutResult(status -> finishOne(attemptId));
             } catch (RuntimeException e) {
                 failed++;
                 log.error("종료 시각 응시 마무리 실패: {}", attemptId, e);

@@ -32,7 +32,7 @@ class AttemptSubmitterFinishTest {
     void setUp() {
         service = mock(AttemptService.class);
         store = mock(AttemptStateRepository.class);
-        submitter = new AttemptSubmitService(service, store);
+        submitter = new AttemptSubmitService(service, store, mock(org.springframework.transaction.PlatformTransactionManager.class));
     }
 
     private AttemptStateDto attempt(String id, AttemptStateDto.Status status) {
@@ -85,6 +85,18 @@ class AttemptSubmitterFinishTest {
 
         assertThat(failed).isEqualTo(1);
         verify(service).followUps("6", List.of());
+    }
+
+    @Test
+    @DisplayName("제출: 한 응시가 실패하면 그것만 빠지고 나머지는 제출 완료로 돌려준다")
+    void submitAll_oneFails_othersReturned() {
+        when(store.load("a")).thenReturn(attempt("a", AttemptStateDto.Status.SOLVING));
+        when(store.load("b")).thenReturn(attempt("b", AttemptStateDto.Status.SOLVING));
+        when(store.load("c")).thenReturn(attempt("c", AttemptStateDto.Status.SOLVING));
+        doThrow(new RuntimeException("깨진 응시")).when(service).submit("b");
+
+        assertThat(submitter.submitAll(List.of("a", "b", "c"))).containsExactly("a", "c");
+        verify(service).submit("c");
     }
 
     @Test

@@ -143,7 +143,7 @@ class ExamFlowIntegrationTest {
         when(mail.createMimeMessage()).thenAnswer(inv -> new MimeMessage((jakarta.mail.Session) null));
         // 테스트 DB 는 Flyway 를 안 돌리므로 V3 시드와 같은 과제 행을 넣는다
         com.pair.domain.task.TestTasks.seed(taskRecords, taskFiles, taskQuestions);
-        when(attempts.submitAll(anyCollection())).thenAnswer(inv -> ((java.util.Collection<?>) inv.getArgument(0)).size());
+        when(attempts.submitAll(anyCollection())).thenAnswer(inv -> new java.util.ArrayList<String>(inv.getArgument(0)));
         when(attempts.submitOne(anyString())).thenReturn(true);
     }
 
