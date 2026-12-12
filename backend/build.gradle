@@ -181,6 +181,16 @@ tasks.register('fullTest', Test) {
     maxParallelForks = Math.max(1, Math.min(3, Runtime.runtime.availableProcessors().intdiv(2)))
 }
 
+// 실제 PostgreSQL 을 가리키면(PAIR_PG_TEST_URL) 테스트 JVM 이 여러 개 떠도 DB 는 하나라, 서로의 행을 지우거나 잠그며 교착이 난다
+// (예: 측정 테스트와 RubricSyncPostgresTest). 그래서 이때는 JVM 하나로 차례로 돌린다. 메모리 DB(H2)만 쓰는 평소 실행은 그대로 병렬이다.
+if (System.getenv('PAIR_PG_TEST_URL')) {
+    tasks.withType(Test).configureEach {
+        maxParallelForks = 1
+        // 캐시된 다른 테스트의 스프링 컨텍스트가 20초마다 배치 채점 대기 작업을 집어 가지 않게 한다(공유 DB 의 다른 테스트 작업을 키 없이 처리하려 해 측정이 섞임). 테스트는 tick() 을 직접 부른다
+        systemProperty 'pair.scoring.live-batch.poll-interval-ms', '3600000'
+    }
+}
+
 // 패키지 구조·이름 규칙 검사(ArchitectureTest)만 돌린다. 규칙은 global/config/PackageRulesConfig 에 있다.
 // build 는 test 로, bootRun·bootJar 는 아래 dependsOn 으로 이 검사를 거친다.
 def archTest = tasks.register('archTest', Test) {
