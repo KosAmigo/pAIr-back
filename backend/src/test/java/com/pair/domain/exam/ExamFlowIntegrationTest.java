@@ -869,6 +869,39 @@ class ExamFlowIntegrationTest {
 
         assertThat(appEvents.stream(com.pair.domain.exam.dto.ExamSessionClosedDto.class))
                 .anySatisfy(e -> assertThat(e.sessionId()).isEqualTo(s.id()));
+        settleAttempts(s.id());
+    }
+
+    @Test
+    @DisplayName("전원 제출로 일찍 닫힌 회차도 종료 시각이 지나면 후속 질문 단계에 남은 응시를 마무리해 채점으로 넘긴다")
+    void earlyClosedSessionStillFinishesFollowUpsAfterEnd() {
+        SessionSummaryResponse s = createSession(128L, false);
+        String token = invite(s.id(), "early-followup@test.dev");
+        clock.set(s.startsAt());
+        entry.start(token);
+        entry.submit(token); // 후속 질문 단계(FOLLOWUP)에 머문다
+        autoSubmit.closeWhenAllSubmitted();
+        assertThat(autoSubmit.dueSessionIds()).doesNotContain(s.id()); // 종료 시각 전에는 할 일이 없다
+        long announced = appEvents.stream(com.pair.domain.exam.dto.ExamSessionClosedDto.class)
+                .filter(e -> e.sessionId() == s.id()).count();
+        org.mockito.Mockito.clearInvocations(attempts);
+
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE).plusMillis(100));
+
+        assertThat(autoSubmit.dueSessionIds()).contains(s.id());
+        autoSubmit.close(s.id());
+        verify(attempts).finishAll(org.mockito.ArgumentMatchers.argThat(ids -> ids.size() == 1));
+        // 이미 닫힌 회차라 종료 이벤트를 다시 보내지 않는다
+        assertThat(appEvents.stream(com.pair.domain.exam.dto.ExamSessionClosedDto.class)
+                .filter(e -> e.sessionId() == s.id()).count()).isEqualTo(announced);
+        settleAttempts(s.id());
+    }
+
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbcForSettle;
+
+    /** 공유 DB 에 후속 질문 단계 응시를 남기지 않는다(다른 테스트의 자동 제출 대상에 끼지 않게) */
+    private void settleAttempts(Long sessionId) {
+        jdbcForSettle.update("update attempts set status = 'SCORING' where participant_id in (select participant_id from exam_participants where session_id = ?)", sessionId);
     }
 
     @Test
