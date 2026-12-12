@@ -359,7 +359,13 @@ public class TaskGenJobService {
             TaskGenJob job = jobs.findById(jobId).orElseThrow();
             boolean batch = TaskGenJob.BATCH.equals(job.getMode()) && batchWindow != null;
             recorder = new JobCallService(jobId, calls, json, batch ? batchWindow : null, batch ? job.getDeadlineAt() : null);
+            if (job.getTaskCode() != null) { // 앞선 워커가 과제를 저장했지만 완료 기록 전에 죽었다: 다시 만들지 않고 그 과제로 끝낸다
+                log.warn("이미 과제가 저장된 작업을 이어 받아 완료 처리합니다: {} -> {}", jobId, job.getTaskCode());
+                jobs.finish(jobId, workerId, TaskGenJob.DONE, "완료", job.getTaskCode(), job.getPassed(), job.getChecks(), null, job.getCostUsd(), Instant.now());
+                return;
+            }
             recorder.ownedBy(() -> jobs.existsByIdAndStatusAndWorkerIdAndTaskCodeIsNull(jobId, TaskGenJob.RUNNING, workerId));
+            recorder.claimTaskWith(code -> jobs.claimTask(jobId, workerId, code) == 1);
             recorder.canceledWhen(() -> jobs.existsByIdAndStatus(jobId, TaskGenJob.CANCELED));
             recorder.bind();
             TaskGenRequest form = json.readValue(job.getForm(), TaskGenRequest.class);

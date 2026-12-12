@@ -10,6 +10,7 @@ import com.pair.domain.taskgen.dto.LanguageVariantDto;
 import com.pair.domain.taskgen.service.BizCheckService;
 import com.pair.domain.taskgen.service.PdfHtmlService;
 import com.pair.domain.taskgen.service.PdfService;
+import com.pair.domain.taskgen.service.JobCallService;
 import com.pair.domain.taskgen.service.TaskGeneratorService;
 import com.pair.domain.taskgen.service.TranslationService;
 import com.pair.domain.taskgen.dto.TaskGenRequest;
@@ -160,6 +161,7 @@ public class GeneratedTaskRepository {
     private String saveDevOnce(TaskGenRequest form, DevDraftDto d, TaskGeneratorService.GenReport report, long adminId,
             Map<String, String> soloFiles, List<LanguageVariantDto> variants, int attempt) {
         String code = uniqueCode(d.code(), d.title(), "dev-task", attempt);
+        claimJob(code);
         Instant now = clock.instant();
         long id = nextTaskId();
 
@@ -345,6 +347,7 @@ public class GeneratedTaskRepository {
             });
         }
         String code = uniqueCode(d.code(), d.title(), "biz-task", attempt);
+        claimJob(code);
         Instant now = clock.instant();
         long id = nextTaskId();
         DeliverableDto deliverable = d.deliverable() == null ? DeliverableDto.plan() : d.deliverable();
@@ -438,6 +441,17 @@ public class GeneratedTaskRepository {
      * 시도마다 새 트랜잭션이라, 실패한 시도의 tasks/task_files 는 롤백으로 남지 않고 과제 id 도 다시 받는다.
      * 이 메서드는 트랜잭션 밖에서 불려야 한다(바깥 트랜잭션이 있으면 롤백 뒤 이어 쓸 수 없다).
      */
+    /**
+     * 생성 작업에서 부른 저장이면 저장 트랜잭션 안에서 작업에 과제 code 를 묶는다. 이미 다른 저장이 묶였거나 내 작업이 아니면 저장 전체를 롤백한다
+     * (저장과 작업 기록이 따로 커밋돼 서버가 그 사이에 죽으면 재시도가 같은 과제를 또 저장하던 문제)
+     */
+    private static void claimJob(String code) {
+        JobCallService job = JobCallService.current();
+        if (job != null && !job.claimTask(code)) {
+            throw new com.pair.domain.taskgen.exception.JobLostException("작업이 다른 워커에게 넘어갔거나 이미 과제가 저장되어 저장하지 않습니다: " + job.jobId());
+        }
+    }
+
     private String withCodeRetry(IntFunction<String> attemptSave) {
         DataIntegrityViolationException last = null;
         for (int attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt++) {
