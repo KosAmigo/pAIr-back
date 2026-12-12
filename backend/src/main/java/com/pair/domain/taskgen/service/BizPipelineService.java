@@ -105,6 +105,27 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
         return text.toString().strip();
     }
 
+    /** 관련 적은 자료를 쓰는 가상 스레드 작업. execute 가 예외로 끝나면 이 작업이 AI 호출을 계속하지 않게 멈춘다 */
+    static final class FillerRun {
+        volatile java.util.concurrent.CompletableFuture<FillerDto> job;
+        final java.util.concurrent.atomic.AtomicReference<Thread> thread = new java.util.concurrent.atomic.AtomicReference<>();
+
+        /** 아직 도는 작업을 취소하고 끊는다. 이어 만들 때 옛 작업이 같은 실행 상태를 쓰지 않게 끝나기를 최대 10초 기다린다 */
+        void stop() {
+            java.util.concurrent.CompletableFuture<FillerDto> j = job;
+            if (j == null || j.isDone()) return;
+            j.cancel(true);
+            Thread t = thread.get();
+            if (t == null) return;
+            t.interrupt();
+            try {
+                t.join(java.time.Duration.ofSeconds(10));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
     private static final class BizRun extends StagedRunService<BizDraftDto> {
         private BizWritingDto writing;
         private BizQuestionsDto questions;
@@ -150,6 +171,15 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
 
         @Override
         BizDraftDto execute(StageRouteService.Plan plan, Consumer<GenStepDto> onStep) {
+            FillerRun run = new FillerRun();
+            try {
+                return executeStages(plan, onStep, run);
+            } finally {
+                run.stop();
+            }
+        }
+
+        private BizDraftDto executeStages(StageRouteService.Plan plan, Consumer<GenStepDto> onStep, FillerRun run) {
             Set<Stage> st = stagesOf(plan);
             boolean restart = restarts(plan);
             if (st.contains(Stage.BLUEPRINT)) {
@@ -167,7 +197,8 @@ public class BizPipelineService implements TaskPipelineService<BizDraftDto> {
                 List<GenCheckResultDto> fillerFailed = restart || st.contains(Stage.BLUEPRINT) ? List.of() : nz(plan.byStage().get(Stage.FILLER));
                 String fillerFeedback = restart ? "" : StageRouteService.feedback(plan.byStage().get(Stage.FILLER));
                 BizWritingDto written = st.contains(Stage.BLUEPRINT) ? null : writing; // 동시에 도는 작성이 바꾸기 전의 글
-                fillerJob = java.util.concurrent.CompletableFuture.supplyAsync(() -> fill(fillerFeedback, fillerFailed, written), r -> Thread.ofVirtual().start(r));
+                fillerJob = java.util.concurrent.CompletableFuture.supplyAsync(() -> fill(fillerFeedback, fillerFailed, written), r -> run.thread.set(Thread.ofVirtual().start(r)));
+                run.job = fillerJob;
             }
             if (st.contains(Stage.WRITING)) {
                 onStep.accept(GenStepDto.of(GenStep.WRITING, STEP_WRITING));

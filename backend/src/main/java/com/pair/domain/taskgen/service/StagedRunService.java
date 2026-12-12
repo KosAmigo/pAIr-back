@@ -36,7 +36,7 @@ abstract class StagedRunService<D> implements Run<D> {
     final List<List<String>> blueprintRetries = new ArrayList<>();
     List<GenCheckResultDto> previous = List.of();
     /** 기계적 수정·부분 수정 기록(report blueprintFixes) */
-    final List<String> blueprintFixes = new ArrayList<>();
+    final List<String> blueprintFixes = java.util.Collections.synchronizedList(new ArrayList<>()); // BIZ 는 관련 적은 자료 스레드와 메인이 함께 적는다
     /** 마지막으로 받은(기계적 수정까지 한) 설계도 원본. 다시 만들기에서 부분 수정의 바탕 */
     private Object lastRaw;
     /** 다음 설계도 단계에서 처음부터 쓰지 않고 lastRaw 를 고칠 위반 목록(설계도 검사만 실패해 다시 만들 때). 없으면 null */
@@ -304,6 +304,8 @@ abstract class StagedRunService<D> implements Run<D> {
 
     @Override
     public List<String> blueprintFixes() {
-        return List.copyOf(blueprintFixes);
+        synchronized (blueprintFixes) {
+            return List.copyOf(blueprintFixes);
+        }
     }
 }
