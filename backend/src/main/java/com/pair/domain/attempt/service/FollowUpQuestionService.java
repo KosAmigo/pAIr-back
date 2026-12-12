@@ -10,9 +10,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -57,7 +62,7 @@ public class FollowUpQuestionService {
     private static final int MAX_CALLS = 2;
     private static final long TOOL_TIMEOUT_MS = 120_000;
     private static final long WAIT_GRACE_MS = 1500;
-    private static final long POLL_MS = 200;
+    private static final long POLL_MS = 1000;
     private static final Pattern TOKEN_SPLIT = Pattern.compile("[^\\p{L}\\p{N}_]+");
     /** 인용 비교에서 무시하는 글자: 글자와 숫자가 아닌 것(따옴표, 마크다운 기호, 공백) */
     private static final Pattern NOT_LETTERS = Pattern.compile("[^\\p{L}\\p{N}]+");
@@ -84,7 +89,9 @@ public class FollowUpQuestionService {
         t.setDaemon(true);
         return t;
     });
-    private final String devSystem = resource("followup/dev-system.md");
+    /** 질문을 기다리는 요청(응시 id 별). 저장되면 깨운다 */
+    private final ConcurrentMap<String, CompletableFuture<Void>> waiters = new ConcurrentHashMap<>();
+    private final String devSystem =resource("followup/dev-system.md");
     private final String bizSystem = resource("followup/biz-system.md");
 
     public FollowUpQuestionService(AttemptStateRepository store, TaskDefRepository tasks, AttemptRepository records, ModelClient models,
@@ -144,15 +151,25 @@ public class FollowUpQuestionService {
         if (id == null) return a;
         long deadline = a.submittedAt() == null ? 0 : a.submittedAt().toEpochMilli() + timeoutMs + WAIT_GRACE_MS;
         AttemptStateDto now = a;
-        while (isEmpty(now.followUpQuestions()) && System.currentTimeMillis() < deadline) {
-            try {
-                Thread.sleep(POLL_MS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
+        // 이 서버에서 만든 질문은 저장되는 순간 깨운다(200ms 마다 DB 를 읽지 않는다). 다른 서버에서 만든 것은 POLL_MS 마다 확인한다
+        CompletableFuture<Void> saved = waiters.computeIfAbsent(a.id(), k -> new CompletableFuture<>());
+        try {
+            while (isEmpty(now.followUpQuestions()) && System.currentTimeMillis() < deadline) {
+                try {
+                    saved.get(Math.min(POLL_MS, Math.max(1, deadline - System.currentTimeMillis())), TimeUnit.MILLISECONDS);
+                } catch (TimeoutException e) {
+                    // 시간이 지났으니 DB 를 다시 읽는다
+                } catch (ExecutionException e) {
+                    break;
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+                now = store.load(a.id());
+                if (now.status() != AttemptStateDto.Status.FOLLOWUP) return now;
             }
-            now = store.load(a.id());
-            if (now.status() != AttemptStateDto.Status.FOLLOWUP) return now;
+        } finally {
+            waiters.remove(a.id(), saved);
         }
         if (isEmpty(now.followUpQuestions())) {
             fill(id, fixedOnly(tasks.get(a.taskId())));
@@ -329,7 +346,12 @@ public class FollowUpQuestionService {
                     records.save(r);
                     return true;
                 }).orElse(false));
-        return Boolean.TRUE.equals(filled);
+        if (Boolean.TRUE.equals(filled)) {
+            CompletableFuture<Void> waiting = waiters.get(String.valueOf(id));
+            if (waiting != null) waiting.complete(null);
+            return true;
+        }
+        return false;
     }
 
     private String toJson(Object v) {
