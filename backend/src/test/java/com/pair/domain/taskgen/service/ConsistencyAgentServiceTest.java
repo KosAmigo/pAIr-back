@@ -139,12 +139,13 @@ class ConsistencyAgentServiceTest {
     }
 
     @Test
-    @DisplayName("게이트: 에이전트 오류, 예산 초과, 판정 없음은 통과로 두고 생성을 멈추지 않는다")
-    void gatePassesWhenAgentCannotDecide() {
+    @DisplayName("게이트: 에이전트 오류, 예산 초과, 판정 없음은 미확인으로 두고 글을 다시 쓰게 하지 않는다")
+    void gateIsUnverifiedWhenAgentCannotDecide() {
         var failedRun = ConsistencyAgentService.gateResult(service.run(false, null, material())); // 스크립트가 비어 모델 호출 실패
-        assertThat(failedRun.ok()).isTrue();
+        assertThat(failedRun.ok()).isFalse();
+        assertThat(failedRun.unverified()).isTrue();
         assertThat(failedRun.needsRegeneration()).isFalse();
-        assertThat(failedRun.detail()).contains("판정하지 못해 통과");
+        assertThat(failedRun.detail()).contains("미확인");
         for (int i = 0; i < 14; i++) script.add(tool("c" + i, "list_files", "{}"));
         var overBudget = ConsistencyAgentService.gateResult(service.run(false, null, material()));
         assertThat(overBudget.needsRegeneration()).isFalse();

@@ -155,7 +155,7 @@ public final class BizCheckService {
                     try {
                         text = solver.solve(solverModel, solvePrompt(d));
                     } catch (RuntimeException e) {
-                        return fail("풀이 모델 호출 실패: " + e.getMessage());
+                        return GenCheckResultDto.unverified(SOLVE, "풀이 모델 호출 실패(검사 못 함): " + e.getMessage());
                     }
                     List<String> answers = parseAnswers(text);
                     if (answers == null) return fail("풀이 모델 답변에서 answers JSON 을 찾지 못했습니다.");

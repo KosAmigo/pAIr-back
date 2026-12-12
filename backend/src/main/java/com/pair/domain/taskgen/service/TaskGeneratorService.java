@@ -292,6 +292,17 @@ public abstract class TaskGeneratorService<D> {
     /** 품질 게이트 1번의 실행 결과 */
     record GateRun(TaskReviewService.Gate gate, GenCheckResultDto result, List<Violation> warnings, int dropped, Map<String, Object> notes) {}
 
+    /** 게이트 호출이 예외로 실패하면 한 번만 더 시도한다(일시적 오류가 과제를 미확인으로 만들지 않게). 크레딧 부족은 다시 해도 같아 바로 던진다 */
+    private List<GateRun> runGatesOnce(TaskReviewService reviewer, TaskGenRequest form, BlueprintDto bp, D draft, boolean backingChecked) {
+        try {
+            return runGates(reviewer, form, bp, draft, backingChecked);
+        } catch (RuntimeException e) {
+            if (e.getMessage() != null && e.getMessage().contains(CREDIT_SHORT)) throw e;
+            log.warn("품질 게이트 호출 실패, 한 번 다시 시도: {}", e.getMessage());
+            return runGates(reviewer, form, bp, draft, backingChecked);
+        }
+    }
+
     private List<GateRun> runGates(TaskReviewService reviewer, TaskGenRequest form, BlueprintDto bp, D draft, boolean backingChecked) {
         List<GateRun> out = new ArrayList<>();
         for (TaskReviewService.Gate g : TaskReviewService.gates(devTrack())) {
@@ -437,9 +448,9 @@ public abstract class TaskGeneratorService<D> {
             if (gated && allPassed(results)) { // 코드 검사를 통과한 뒤에만 AI 품질 게이트를 돈다(비용)
                 onStep.accept(GenStepDto.of(GenStep.GATE, STEP_REVIEW));
                 try {
-                    gates = runGates(reviewer, form, run.blueprint(), draft, run.backingChecked());
+                    gates = runGatesOnce(reviewer, form, run.blueprint(), draft, run.backingChecked());
                     round.put("gates", GenReportService.gateRecords(gates));
-                } catch (RuntimeException e) { // 품질 게이트 호출이 실패하면 과제를 버리지 않고 경고로 남긴다
+                } catch (RuntimeException e) { // 한 번 더 해도 호출이 실패하면 과제를 버리지 않되 통과로 저장하지도 않는다(미확인)
                     retryError = "품질 게이트 검사 호출 실패: " + e.getMessage();
                     gateSkipped = true;
                     round.put("gates", "호출 실패: " + e.getMessage());
@@ -447,7 +458,7 @@ public abstract class TaskGeneratorService<D> {
             } else if (gated) {
                 round.put("gates", "코드 검사가 실패해 돌리지 않음");
             }
-            if (allPassed(results) && !gateSkipped && gates.stream().allMatch(g -> g.result().ok())) {
+            if (allPassed(results) && !gateSkipped && gates.stream().allMatch(g -> g.result().ok() || g.result().unverified())) {
                 if (soloInChecks()) onStep.accept(GenStepDto.of(GenStep.SOLO, STEP_SOLO));
                 List<GenCheckResultDto> last = lastChecks(form, draft, run.blueprint());
                 if (!last.isEmpty()) {
@@ -566,7 +577,7 @@ public abstract class TaskGeneratorService<D> {
         if (finalFixed) finalChecks.add(new GenCheckResultDto(FINAL_FIX_UNVERIFIED, false, "글을 마무리 수정한 뒤 품질 게이트와 AI 단독 풀이는 다시 돌리지 않았습니다. 검수에서 답 노출과 문서 간 모순을 직접 확인하세요", GenCheckResultDto.WARN));
         if (budget.capStopped()) finalChecks.add(new GenCheckResultDto(COST_CAP_CHECK, false, budget.capDetail()));
         if (budget.sameFailDetail() != null) finalChecks.add(new GenCheckResultDto(SAME_FAIL_CHECK, false, budget.sameFailDetail()));
-        if (gateSkipped) finalChecks.add(new GenCheckResultDto(GATE_SKIPPED, false, "품질 게이트 검사를 하지 못했어요(" + retryError + ")", GenCheckResultDto.WARN));
+        if (gateSkipped) finalChecks.add(GenCheckResultDto.unverified(GATE_SKIPPED, "품질 게이트 검사를 하지 못해 통과로 보지 않습니다(" + retryError + ")"));
         Map<String, Object> warnLog = new LinkedHashMap<>();
         if (gated && !gateSkipped && allPassed(finalChecks)) warnLog = addWarnings(reviewer, form, run, draft, gates, finalChecks);
         // 번역(afterChecks) 예산 = 생성 상한에서 남은 돈 + 번역 전용 추가 예산(통과한 과제를 번역 비용 때문에 버리지 않도록). AI 단독 풀이는 luna 라 몇 센트 미만이어서 빼지 않았다
@@ -587,7 +598,7 @@ public abstract class TaskGeneratorService<D> {
         long in = usage.stream().mapToLong(StageUsageDto::inputTokens).sum();
         long out = usage.stream().mapToLong(StageUsageDto::outputTokens).sum();
 
-        boolean passed = results.stream().noneMatch(GenCheckResultDto::needsRegeneration);
+        boolean passed = results.stream().noneMatch(c -> c.needsRegeneration() || c.unverified());
         if (job != null && !job.mayStore()) {
             throw new com.pair.domain.taskgen.exception.JobLostException("작업이 다른 워커에게 넘어갔거나 이미 과제가 저장되어 저장하지 않습니다: " + job.jobId());
         }

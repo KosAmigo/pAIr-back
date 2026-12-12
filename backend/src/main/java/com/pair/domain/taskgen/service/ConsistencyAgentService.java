@@ -65,11 +65,11 @@ public class ConsistencyAgentService {
 
     /**
      * 품질 게이트 결과. 에이전트가 확정한 모순이 있으면 실패(글 단계를 다시 쓴다. 시작 코드, 테스트 파일을 가리키면 시작 코드 단계).
-     * 판정하지 못했거나(오류, 예산 초과) 위반이 없으면 통과: 이 게이트가 생성을 멈추게 하면 안 된다
+     * 위반이 없으면 통과. 판정하지 못했으면(오류, 예산 초과) 미확인: 글을 다시 쓰게 하지는 않지만 통과로 저장하지도 않는다
      */
     static GenCheckResultDto gateResult(Result r) {
         String name = TaskPipelineService.CONSISTENCY_GATE;
-        if (!r.decided()) return new GenCheckResultDto(name, true, "판정하지 못해 통과로 둠(" + r.reason() + ")", GenCheckResultDto.INFO);
+        if (!r.decided()) return GenCheckResultDto.unverified(name, "판정하지 못해 미확인으로 둠(" + r.reason() + ")");
         if (r.violations().isEmpty()) return new GenCheckResultDto(name, true, "위반 없음");
         boolean code = r.violations().stream().anyMatch(v -> v.location() != null && (v.location().contains("src/") || v.location().contains("test/")));
         return new GenCheckResultDto(name, false, TaskReviewService.describe(r.violations())).withStages(code ? "CODE" : "WRITING");
