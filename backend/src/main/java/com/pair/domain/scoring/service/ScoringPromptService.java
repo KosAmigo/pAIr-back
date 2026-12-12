@@ -1,8 +1,9 @@
 package com.pair.domain.scoring.service;
 
 /**
- * 채점 프롬프트의 코드 기본값. 채점 툴의 기본 버전(v2_기본)이 이 값으로 만들어진다.
- * 실제 채점은 활성 프롬프트 버전을 쓴다.
+ * 채점 프롬프트의 코드 값. 채점 툴의 기본 버전(v2_기본)이 이 값(감점식 JUDGE_SYSTEM)으로 만들어진다.
+ * 실제 채점(가산식)은 버전에 저장된 프롬프트를 읽지 않고 ADDITIVE_JUDGE_SYSTEM 과 AdditiveRubricService 의 체크 문구(코드)를 쓴다.
+ * 버전은 채점 기록의 이름표(id)로만 쓰이므로, 버전을 바꿔도 채점 결과는 달라지지 않는다.
  */
 public final class ScoringPromptService {
 
