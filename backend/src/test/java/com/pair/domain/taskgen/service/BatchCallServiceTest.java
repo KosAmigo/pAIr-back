@@ -175,6 +175,27 @@ class BatchCallServiceTest {
     }
 
     @Test
+    @DisplayName("배치 결과를 기다리는 동안 상태 확인이 성공할 때마다(아직 진행 중이어도) 그 작업의 진행 시각을 갱신한다. 확인이 안 되는 동안과 확인 간격 사이에는 갱신하지 않는다")
+    void touchesProgressWhilePollingSucceeds() {
+        running.set(1);
+        submit("job-1", "gpt-6.2-sol", false, "a");
+        await(() -> svc.queuedCount() == 1);
+        svc.tick();
+        clock.advance(Duration.ofSeconds(10));
+        svc.tick(); // 아직 확인 간격 전: 상태를 보지 않으니 갱신도 없다
+        org.mockito.Mockito.verify(jobs, org.mockito.Mockito.never()).touchProgress(any(), any());
+
+        clock.advance(Duration.ofSeconds(20));
+        svc.tick(); // 30초: 확인 성공, 아직 끝나지 않음
+        org.mockito.Mockito.verify(jobs).touchProgress(java.util.List.of("job-1"), clock.instant());
+
+        batch.failStatus = true;
+        clock.advance(Duration.ofSeconds(30));
+        svc.tick(); // 공급사 확인 실패: 진짜 멈춘 것과 구분할 수 없으니 갱신하지 않는다
+        org.mockito.Mockito.verify(jobs, org.mockito.Mockito.times(1)).touchProgress(any(), any());
+    }
+
+    @Test
     @DisplayName("대기 상한: 품질 게이트는 10분, 생성은 20분이 넘으면 그 요청만 빼고 바로 호출로 바꾼다. 배치는 남은 요청이 모두 빠졌을 때만 취소한다")
     void waitLimitDropsOnlyThatRequest() {
         running.set(1);

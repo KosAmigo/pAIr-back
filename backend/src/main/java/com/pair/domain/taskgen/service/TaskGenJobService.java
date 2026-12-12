@@ -62,7 +62,8 @@ public class TaskGenJobService {
     /**
      * 작업 응답(GET /api/admin/task-gen/{jobId}, jobs 목록의 한 줄). DONE 이어도 passed 가 false 면 확인에 실패한 채 검수 전으로 저장된 것.
      * queuePosition 은 QUEUED 일 때만(내 env 의 대기 순번, 1부터). topic·track·minutes·trap·usage 는 폼에서 꺼낸 값.
-     * finishedAt: 끝난 시각(목록의 '3분 전'). seenAt: 관리자가 확인한 시각(확인 안 했으면 null).
+     * startedAt: 작업을 집어 돌리기 시작한 시각(대기 중이면 null). lastProgressAt: 마지막으로 단계가 바뀐 시각(옛 작업은 startedAt, 대기 중이면 null). 프런트는 실행 중인데 15분 넘게 같으면 '응답 없음'을 붙인다.
+     * finishedAt: 끝난 시각(목록의 '3분 전').seenAt: 관리자가 확인한 시각(확인 안 했으면 null).
      * stepKey: 지금 단계 키(steps 의 key 중 하나, 옛 작업은 null). attempt: 몇 번째 시도(1부터). stepDetail: 단계 안의 세부(예: "C++ 2/3", 배치 결과를 기다리면 "결과 기다리는 중").
      * redoKeys: 다시 만드는 중이면 다시 도는 만들기 단계 키들. steps: 이 직군의 단계 계획(실제 도는 순서, group 은 BUILD, CHECK, SAVE).
      * costCapUsd: 이 작업의 비용 상한($, 번역 허용치 포함; 폼을 읽을 수 없으면 null). 프런트가 costUsd 와 견줘 색을 정한다.
@@ -73,7 +74,7 @@ public class TaskGenJobService {
             String batchId, String topic, String track, Integer minutes, Double costUsd, Instant createdAt, Boolean waitingBatch,
             String trap, String usage, boolean taskDeleted, Instant finishedAt, Instant seenAt,
             String stepKey, Integer attempt, String stepDetail, List<String> redoKeys, List<StepPlanDto> steps,
-            String waitingReason, Double costCapUsd) {}
+            String waitingReason, Double costCapUsd, Instant startedAt, Instant lastProgressAt) {}
 
     /** 자동 생성으로 한 번에 넣은 작업들 */
     public record Batch(String batchId, List<String> jobIds) {}
@@ -405,7 +406,7 @@ public class TaskGenJobService {
     private void step(String jobId, GenStepDto step, double costUsd) {
         try {
             String redo = step.redo().isEmpty() ? null : step.redo().stream().map(Enum::name).collect(java.util.stream.Collectors.joining(","));
-            jobs.updateStep(jobId, workerId, step.text(), step.key() == null ? null : step.key().name(), step.attempt(), step.detail(), redo, costUsd);
+            jobs.updateStep(jobId, workerId, step.text(), step.key() == null ? null : step.key().name(), step.attempt(), step.detail(), redo, costUsd, Instant.now());
         } catch (RuntimeException e) {
             log.warn("단계 기록 실패: {}", e.getMessage());
         }
@@ -426,7 +427,8 @@ public class TaskGenJobService {
                 TaskGenJob.DONE.equals(j.getStatus()) && j.getTaskCode() == null, j.getFinishedAt(), j.getSeenAt(),
                 j.getStepKey(), j.getAttempt(), detail, redo, plan,
                 TaskGenJob.QUEUED.equals(j.getStatus()) && env.equals(j.getEnv()) && pausedForExam() ? WAITING_EXAM : null,
-                form == null ? null : props.maxJobCost("DEV".equals(form.track()), form.minutes(), !TaskGenJob.BATCH.equals(j.getMode())));
+                form == null ? null : props.maxJobCost("DEV".equals(form.track()), form.minutes(), !TaskGenJob.BATCH.equals(j.getMode())),
+                j.getStartedAt(), j.getProgressAt() != null ? j.getProgressAt() : j.getStartedAt());
     }
 
     /** 실행 중인 배치 작업이 배치에 맡긴 호출의 결과를 기다리는 중인가(task_gen_calls 에 PENDING 이 있음) */

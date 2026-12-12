@@ -55,7 +55,7 @@ public interface TaskGenJobRepository extends JpaRepository<TaskGenJob, String> 
     /** 대기 → 실행. 1행이면 내가 집은 것 */
     @Transactional
     @Modifying
-    @Query("update TaskGenJob j set j.status = 'RUNNING', j.workerId = :worker, j.startedAt = :now, j.heartbeatAt = :now, j.step = '시작', j.stepKey = null, j.attempt = null, j.stepDetail = null, j.redoKeys = null "
+    @Query("update TaskGenJob j set j.status = 'RUNNING', j.workerId = :worker, j.startedAt = :now, j.heartbeatAt = :now, j.progressAt = :now, j.step = '시작', j.stepKey = null, j.attempt = null, j.stepDetail = null, j.redoKeys = null "
             + "where j.id = :id and j.status = 'QUEUED'")
     int claim(@Param("id") String id, @Param("worker") String worker, @Param("now") Instant now);
 
@@ -68,6 +68,12 @@ public interface TaskGenJobRepository extends JpaRepository<TaskGenJob, String> 
 
     /** 취소된 작업 여부(돌던 스레드와 배치 창구가 다음 호출 전에 본다) */
     boolean existsByIdAndStatus(String id, String status);
+
+    /** 배치 결과를 기다리는 동안 상태 확인이 성공하면 진행으로 본다(단계가 안 바뀌어도 '응답 없음'이 붙지 않게). 실행 중인 작업만 */
+    @Transactional
+    @Modifying
+    @Query("update TaskGenJob j set j.progressAt = :now where j.status = 'RUNNING' and j.id in :ids")
+    int touchProgress(@Param("ids") Collection<String> ids, @Param("now") Instant now);
 
     /** 주어진 작업 중 취소된 것의 id(배치 창구가 기다리는 요청을 풀어 줄 때) */
     @Query("select j.id from TaskGenJob j where j.id in :ids and j.status = 'CANCELED'")
@@ -98,10 +104,11 @@ public interface TaskGenJobRepository extends JpaRepository<TaskGenJob, String> 
 
     @Transactional
     @Modifying
-    @Query("update TaskGenJob j set j.step = :step, j.stepKey = :key, j.attempt = :attempt, j.stepDetail = :detail, j.redoKeys = :redo, j.costUsd = :cost "
+    @Query("update TaskGenJob j set j.step = :step, j.stepKey = :key, j.attempt = :attempt, j.stepDetail = :detail, j.redoKeys = :redo, j.costUsd = :cost, j.progressAt = :now "
             + "where j.id = :id and j.status = 'RUNNING' and j.workerId = :worker")
     void updateStep(@Param("id") String id, @Param("worker") String worker, @Param("step") String step, @Param("key") String key,
-            @Param("attempt") Integer attempt, @Param("detail") String detail, @Param("redo") String redo, @Param("cost") Double cost);
+            @Param("attempt") Integer attempt, @Param("detail") String detail, @Param("redo") String redo, @Param("cost") Double cost,
+            @Param("now") Instant now);
 
     /** 끝남(내가 줍은 실행 중 작업만) */
     @Transactional
