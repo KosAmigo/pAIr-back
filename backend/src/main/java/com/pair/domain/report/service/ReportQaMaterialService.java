@@ -14,6 +14,7 @@ import com.pair.domain.attempt.exception.AttemptNotFoundException;
 import com.pair.domain.attempt.repository.AttemptReportRepository;
 import com.pair.domain.attempt.repository.AttemptRepository;
 import com.pair.domain.report.dto.ReportQaMaterialDto;
+import com.pair.domain.scoring.service.AdditiveRubricService;
 import com.pair.domain.scoring.service.RubricService;
 import com.pair.domain.task.entity.Task;
 import com.pair.domain.task.repository.TaskDefRepository;
@@ -99,12 +100,15 @@ public class ReportQaMaterialService {
         return taskText(t, true);
     }
 
+    /** 실제 채점이 쓰는 가산식 기준표의 판정 힌트들(폐기된 감점식 기준표가 아니라) */
+    static List<String> rubricHints(Task t) {
+        return AdditiveRubricService.checksFor("DEV".equalsIgnoreCase(t.getTrack())).stream()
+                .map(RubricService.Check::judgeHint).filter(h -> h != null && !h.isBlank()).toList();
+    }
+
     /** 응시자에게 숨겨진 자료의 글들: 채점 기준의 숨은 힌트, 숨은 파일(숨은 사례, 기대 출력, 정답 키), 함정 설명 */
     private List<String> hiddenTexts(Task t) {
-        List<String> out = new java.util.ArrayList<>();
-        for (RubricService.Check c : RubricService.checksFor("DEV".equalsIgnoreCase(t.getTrack()))) {
-            if (c.judgeHint() != null && !c.judgeHint().isBlank()) out.add(c.judgeHint());
-        }
+        List<String> out = new java.util.ArrayList<>(rubricHints(t));
         if (defs.has(t.getCode())) {
             out.addAll(defs.hiddenFiles(t.getCode()).values());
             String trap = defs.trapNotes(t.getCode());
@@ -120,7 +124,7 @@ public class ReportQaMaterialService {
         sb.append("\n[설명]\n").append(t.getDescription() == null ? "" : t.getDescription());
         sb.append("\n\n[요구사항]\n").append(t.getRequirements() == null ? "" : t.getRequirements());
         sb.append("\n\n[채점 기준표]\n");
-        for (RubricService.Check c : RubricService.checksFor(dev)) {
+        for (RubricService.Check c : AdditiveRubricService.checksFor(dev)) {
             sb.append(c.code()).append(' ').append(c.label()).append(" (배점 ").append(c.points()).append(")");
             if (withHints && c.judgeHint() != null && !c.judgeHint().isBlank()) sb.append(" 기준: ").append(c.judgeHint());
             sb.append('\n');

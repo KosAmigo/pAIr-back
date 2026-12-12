@@ -3,10 +3,13 @@ package com.pair.domain.report.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import com.pair.domain.report.dto.ReportQaMaterialDto;
+import com.pair.domain.scoring.service.AdditiveRubricService;
 import com.pair.domain.scoring.service.RubricService;
 import com.pair.domain.task.entity.Task;
 
@@ -22,7 +25,7 @@ class ReportQaMaterialServiceTest {
     @Test
     @DisplayName("전체 모드는 기준표 힌트까지, 응시자 모드는 코드와 이름과 배점만")
     void applicantTaskTextHasNoHints() {
-        String hint = RubricService.checksFor(true).stream().map(RubricService.Check::judgeHint)
+        String hint = AdditiveRubricService.checksFor(true).stream().map(RubricService.Check::judgeHint)
                 .filter(h -> h != null && !h.isBlank()).findFirst().orElseThrow();
 
         String full = ReportQaMaterialService.taskText(task(), true);
@@ -30,8 +33,21 @@ class ReportQaMaterialServiceTest {
 
         assertThat(full).contains(hint);
         assertThat(applicant).doesNotContain(hint);
-        assertThat(applicant).contains("우편번호를 정리하는 과제").contains("5자리로 맞춘다").contains("U1").contains("(배점 4)");
+        assertThat(applicant).contains("우편번호를 정리하는 과제").contains("5자리로 맞춘다").contains("A1").contains("(배점 4)");
         assertThat(ReportQaMaterialService.taskText(task())).isEqualTo(full);
+    }
+
+    @Test
+    @DisplayName("숨김 검사는 실제 채점이 쓰는 가산식 기준표의 힌트를 거른다")
+    void hiddenCheckCoversAdditiveHints() {
+        List<String> hints = ReportQaMaterialService.rubricHints(task());
+        assertThat(hints).isNotEmpty();
+        assertThat(hints).containsAll(AdditiveRubricService.checksFor(true).stream()
+                .map(RubricService.Check::judgeHint).filter(h -> h != null && !h.isBlank()).toList());
+
+        String hint = hints.getFirst();
+        ReportQaMaterialDto applicant = new ReportQaMaterialDto("총점 10 / 100", ReportQaMaterialService.taskText(task(), false), true, hints);
+        assertThat(ReportQaAgentService.leaksHidden(applicant, "이 항목의 기준은 " + hint)).isTrue();
     }
 
     @Test
