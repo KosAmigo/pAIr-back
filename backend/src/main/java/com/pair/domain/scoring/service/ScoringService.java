@@ -695,7 +695,7 @@ public class ScoringService {
         Map<Judge, CompletableFuture<Judge.Result<JudgeResult>>> judgeCalls = new LinkedHashMap<>();
         Map<Judge, Boolean> batchedCalls = new HashMap<>();
         Set<Judge> followUpJudges = new java.util.HashSet<>();
-        String judgeSystem = ScoringPromptService.ADDITIVE_JUDGE_SYSTEM;
+        String judgeSystem = ScoringPromptService.judgeSystemOf(opt.version() == null ? null : opt.version().judgeSystem());
         int repeat = Math.max(1, opt.judgeRepeat());
         Map<String, Integer> callCounts = new LinkedHashMap<>();
         for (Judge base : judges) {

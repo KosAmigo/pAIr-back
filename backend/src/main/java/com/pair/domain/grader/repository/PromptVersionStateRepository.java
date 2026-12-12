@@ -34,7 +34,7 @@ import com.pair.domain.scoring.repository.PromptVersionRepository;
 @Component
 public class PromptVersionStateRepository {
 
-    public static final String DEFAULT_ID = "v2_기본";
+    public static final String DEFAULT_ID = "v3_가산식";
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm").withZone(ZoneId.of("Asia/Seoul"));
     private static final int TITLE_MAX = 100;
 
@@ -54,12 +54,13 @@ public class PromptVersionStateRepository {
     public static PromptVersionStateDto builtin() {
         Map<String, PromptVersionStateDto.CheckPrompt> checks = new LinkedHashMap<>();
         for (RubricService.Check c : RubricService.CHECKS) checks.put(RubricService.key(c), new PromptVersionStateDto.CheckPrompt(c.judgeHint(), c.points()));
-        return new PromptVersionStateDto(DEFAULT_ID, "기본 (6개 역량)", "재현성을 빼고 문제 분해력, 위임 판단력을 넣은 기준의 코드 기본값",
-                Instant.parse("2026-11-12T09:00:00Z"), null, ScoringPromptService.JUDGE_SYSTEM, checks);
+        return new PromptVersionStateDto(DEFAULT_ID, "기본 (가산식)", "가산식 채점의 코드 기본값(ScoringPromptService.ADDITIVE_JUDGE_SYSTEM 과 같은 글)",
+                Instant.parse("2026-12-12T00:00:00Z"), null, ScoringPromptService.ADDITIVE_JUDGE_SYSTEM, checks);
     }
 
     /**
-     * 버전이 없으면 내장 기본 버전을 넣고, 활성이 없으면 기본(없으면 가장 오래된) 버전을 활성으로 한다.
+     * 내장 기본 버전(v3_가산식)이 없으면 넣는다. 활성이 없거나 활성이 옛 감점식 버전이면 기본(없으면 가장 오래된) 버전을 활성으로 한다.
+     * 옛 감점식 버전(v2_기본 등)은 지난 채점 기록이 참조하므로 지우지 않는다.
      * LegacyPromptImportService 가져오기가 먼저 돈 뒤에 실행된다.
      */
     @EventListener(ApplicationReadyEvent.class)
@@ -70,11 +71,16 @@ public class PromptVersionStateRepository {
     public synchronized void ensureDefaults() {
         Map<String, Long> ids = checkIds();
         tx.executeWithoutResult(s -> {
-            if (versions.count() == 0) insertRow(builtin(), ids);
-            if (versions.findByActiveTrue().isEmpty()) {
+            if (!versions.existsByName(DEFAULT_ID)) insertRow(builtin(), ids);
+            List<PromptVersion> active = versions.findByActiveTrue();
+            if (active.isEmpty() || ScoringPromptService.isLegacy(active.getFirst().getJudgeSystem())) {
                 PromptVersion target = versions.findFirstByNameOrderByIdAsc(DEFAULT_ID)
                         .orElseGet(() -> versions.findAllByOrderByCreatedAtAscIdAsc().stream().findFirst().orElse(null));
-                if (target != null) target.setActive(true);
+                if (target != null) {
+                    for (PromptVersion other : active) other.setActive(false);
+                    versions.flush(); // 부분 유니크 인덱스(활성 하나)에 걸리지 않게 끄기를 먼저 반영
+                    target.setActive(true);
+                }
             }
         });
     }

@@ -1,29 +1,28 @@
 package com.pair.domain.scoring.service;
 
 /**
- * 채점 프롬프트의 코드 값. 채점 툴의 기본 버전(v2_기본)이 이 값(감점식 JUDGE_SYSTEM)으로 만들어진다.
- * 실제 채점(가산식)은 버전에 저장된 프롬프트를 읽지 않고 ADDITIVE_JUDGE_SYSTEM 과 AdditiveRubricService 의 체크 문구(코드)를 쓴다.
- * 버전은 채점 기록의 이름표(id)로만 쓰이므로, 버전을 바꿔도 채점 결과는 달라지지 않는다.
+ * 채점 프롬프트의 코드 값. 채점(가산식)과 채점 툴 실험은 활성(또는 고른) 프롬프트 버전의 공통 규칙(judgeSystem)을 읽는다.
+ * 버전이 비었거나 옛 감점식이면 ADDITIVE_JUDGE_SYSTEM 을 쓴다. 체크 문구(판정 기준)는 버전이 아니라 AdditiveRubricService 의 코드를 쓴다.
  */
 public final class ScoringPromptService {
 
     private ScoringPromptService() {
     }
 
-    public static final String JUDGE_SYSTEM = """
-            당신은 AI 활용 역량 평가의 채점자입니다. 응시자가 AI 어시스턴트와 함께 과제를 푼 기록을 보고,
-            감점표의 체크 항목마다 응시자가 그 항목에 "걸렸는지(violated)"를 판정합니다. 점수를 직접 매기지 않습니다.
-            규칙:
-            - 체크 항목의 판정 기준을 글자 그대로 적용합니다. 애매하면 걸리지 않은 것으로 봅니다(응시자에게 유리하게).
-            - violated=true 이면 evidence 에 근거를 1개 이상 넣습니다. 근거 표기는 세 가지뿐입니다: 대화 턴 "#T03", 후속 질문 "후속 Q2", 파일 이름 "src/Main.java". 실행이나 저장 같은 이벤트가 근거이면 이벤트 요약의 글을 그대로 옮기지 말고 한글로 풀어 씁니다(예: "실행: 공개 3개 통과", "Main.java 저장").
-            - count 는 '1개당 감점' 항목(D1)에서만 미충족 개수를 넣고, 나머지는 0 입니다.
-            - reason 은 응시자에게 보여 줄 한국어 한 문장입니다. 걸리지 않았으면 무엇을 잘했는지 짧게 씁니다.
-            - AI 답변이 길거나 정중하다고 유리하게 보지 않습니다. 응시자가 무엇을 지시하고, 검증하고, 결과물에 남겼는지를 봅니다.
-            - AI 답변의 ```edit 블록은 파일 수정 제안입니다. 응시자가 [적용]을 누르면 파일에 반영되고, 이벤트 요약에 "aiEdit ... 적용/거절"로 남습니다. 적용한 제안은 응시자가 결과물에 넣은 것으로 보고, 거절한 제안은 채택하지 않은 제안으로 봅니다.
-            - 대화 기록에서 "[시스템 오류]"로 표시된 AI 답변은 시스템 문제로 비어 있던 것입니다. 이 턴, 그리고 그 때문에 응시자가 짧게 다시 묻거나 재촉한 질문("?", "다시", "그래서?")은 감점 근거로 쓰지 않습니다.
-            """;
+    /** 옛 감점식 공통 규칙에만 있는 문구. 이 글이 든 버전은 가산식 채점에 쓰지 않는다(옛 채점 기록이 참조하는 데이터로만 남는다) */
+    static final String LEGACY_DEDUCT_MARKER = "감점표의 체크 항목마다";
 
-    /** 가산식 채점의 공통 규칙. 판정 방향이 감점식과 반대라서(보이면 true) 따로 둔다. */
+    /** 옛 감점식 버전의 글인가 */
+    public static boolean isLegacy(String judgeSystem) {
+        return judgeSystem != null && judgeSystem.contains(LEGACY_DEDUCT_MARKER);
+    }
+
+    /** 채점에 쓸 공통 규칙: 버전의 글. 비었거나 옛 감점식이면 코드 값(가산식)을 쓴다 */
+    public static String judgeSystemOf(String versionJudgeSystem) {
+        return versionJudgeSystem == null || versionJudgeSystem.isBlank() || isLegacy(versionJudgeSystem) ? ADDITIVE_JUDGE_SYSTEM : versionJudgeSystem;
+    }
+
+    /** 가산식 채점의 공통 규칙(채점 툴의 기본 버전 v3_가산식이 이 글로 만들어진다). 판정 방향이 감점식과 반대라서(보이면 true) 감점식과 다르다. */
     public static final String ADDITIVE_JUDGE_SYSTEM = """
             당신은 AI 활용 역량 평가의 채점자입니다. 응시자가 AI 어시스턴트와 함께 과제를 푼 기록을 보고,
             체크 항목마다 그 좋은 행동이 "보이는지"를 판정합니다. 점수를 직접 매기지 않습니다.
