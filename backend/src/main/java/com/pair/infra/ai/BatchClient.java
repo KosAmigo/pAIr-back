@@ -43,6 +43,11 @@ public class BatchClient {
     private final PairProperties props;
     private final ObjectMapper json;
 
+    static final String ONE_HOUR = "1h";
+    /** Anthropic 배치 요청의 캐시 유지 시간: 1h 또는 5m(pair.ai.batch-cache-ttl, 기본 1h). 직접 만든 객체(테스트)는 5m */
+    @org.springframework.beans.factory.annotation.Value("${pair.ai.batch-cache-ttl:1h}")
+    private String cacheTtl = "5m";
+
     public record Req(String customId, ObjectNode body) {}
 
     /** done: 성공, 실패, 만료, 취소 모두 끝난 것으로 본다. */
@@ -146,11 +151,14 @@ public class BatchClient {
         return new Req(customId, b);
     }
 
-    private static void cachedSystem(ObjectNode params, String text) {
+    private void cachedSystem(ObjectNode params, String text) {
         ObjectNode block = params.putArray("system").addObject();
         block.put("type", "text");
         block.put("text", text);
-        block.putObject("cache_control").put("type", "ephemeral");
+        ObjectNode control = block.putObject("cache_control");
+        control.put("type", "ephemeral");
+        // 배치는 처리 순서가 섞이고 몇 분씩 걸려 5분 캐시를 놓치기 쉽다. 1h 면 쓰기가 2배(5분은 1.25배)지만 읽을 기회가 늘어난다
+        if (ONE_HOUR.equals(cacheTtl)) control.put("ttl", ONE_HOUR);
     }
 
     @SuppressWarnings("ConstantValue")
