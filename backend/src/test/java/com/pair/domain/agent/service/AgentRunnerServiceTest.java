@@ -236,6 +236,63 @@ class AgentRunnerServiceTest {
     }
 
     @Test
+    @DisplayName("모델 호출이 남은 시간을 넘기면 기다리지 않고 판정 못 함으로 끝내며, 호출 스레드는 인터럽트된다")
+    void slowModelCallIsCutAtTheTimeBudget() throws Exception {
+        CountDownLatch interrupted = new CountDownLatch(1);
+        script.add(n -> {
+            try {
+                Thread.sleep(30_000);
+            } catch (InterruptedException e) {
+                interrupted.countDown();
+                Thread.currentThread().interrupt();
+            }
+            return calls(10, 1, verdict("v", "{\"ok\":true}"));
+        });
+        long started = System.nanoTime();
+
+        var r = runner(tool("echo", a -> "x")).run(def(new AgentBudgetDto(10, 30, 1_000_000, 1), "echo"), "x");
+
+        assertThat(r.decided()).isFalse();
+        assertThat(r.reason()).contains("time budget").contains("model call");
+        assertThat(TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - started)).isLessThan(10);
+        assertThat(interrupted.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(savedRuns.getLast().getStatus()).isEqualTo(AgentRun.Status.UNDECIDED);
+    }
+
+    @Test
+    @DisplayName("비용 예산: 토큰 합은 한참 모자라도 실제 단가(출력이 비쌈)로 센 비용이 상한을 넘으면 끝낸다")
+    void stopsAtCostBudgetUsingRealPrices() {
+        script.add(n -> calls(100_000, 50_000, call("a", "echo", "{\"text\":\"1\"}")));
+        script.add(n -> calls(10, 1, verdict("v", "{\"ok\":true}")));
+        var pricing = java.util.Map.of("claude-haiku-5-5", new com.pair.global.config.TaskGenProperties.Price(1.0, 10.0));
+        var props = new com.pair.global.config.TaskGenProperties(null, null, "medium", 48000, null, null, null, null, null, null, null, null, null, null, null, pricing, null, null, null, null, null, null);
+        AgentToolService svc = () -> List.of(tool("echo", a -> "x"));
+        var runner = new AgentRunnerService(null, List.of(svc), model, new AgentSchemaService(), runs, steps, JSON, clock::get, props);
+
+        // 100k 입력 $0.1 + 50k 출력 $0.5 = $0.6
+        var r = runner.run(def(new AgentBudgetDto(10, 30, 1_000_000, 100, 0.5), "echo"), "x");
+
+        assertThat(r.decided()).isFalse();
+        assertThat(r.reason()).contains("cost budget");
+        assertThat(seenMessages).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("비용 예산 안이면 계속 돌아 판정까지 간다")
+    void staysWithinCostBudget() {
+        script.add(n -> calls(100_000, 50_000, call("a", "echo", "{\"text\":\"1\"}")));
+        script.add(n -> calls(10, 1, verdict("v", "{\"ok\":true}")));
+        var pricing = java.util.Map.of("claude-haiku-5-5", new com.pair.global.config.TaskGenProperties.Price(1.0, 10.0));
+        var props = new com.pair.global.config.TaskGenProperties(null, null, "medium", 48000, null, null, null, null, null, null, null, null, null, null, null, pricing, null, null, null, null, null, null);
+        AgentToolService svc = () -> List.of(tool("echo", a -> "x"));
+        var runner = new AgentRunnerService(null, List.of(svc), model, new AgentSchemaService(), runs, steps, JSON, clock::get, props);
+
+        var r = runner.run(def(new AgentBudgetDto(10, 30, 1_000_000, 100, 1.0), "echo"), "x");
+
+        assertThat(r.decided()).isTrue();
+    }
+
+    @Test
     @DisplayName("루프 도중 작업이 취소되면 다음 모델 호출을 보내지 않고, 기록은 ERROR 로 마감된다")
     void canceledMidLoopStopsAndClosesRun() {
         script.add(n -> calls(10, 1, call("c1", "echo", "{\"text\":\"1\"}")));
