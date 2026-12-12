@@ -170,6 +170,8 @@ pair:
     max-concurrent-calls: ${PAIR_AI_MAX_CONCURRENT_CALLS:32}
     bulkhead-wait-seconds: ${PAIR_AI_BULKHEAD_WAIT_SECONDS:300}
   ai:
+    # 켜면 Claude 에이전트 루프가 서명 있는 생각 블록(thinking, redacted_thinking)을 받아 다음 요청에 그대로 되돌려 보낸다. 기본 꺼짐(측정 뒤 결정)
+    keep-thinking: ${PAIR_AI_KEEP_THINKING:false}
     # Anthropic 프롬프트 캐시 표시를 단계마다 정한다. none = 표시 안 함(입력 1배), 5m = 쓰기 1.25배, 1h = 쓰기 2배(읽기는 둘 다 약 0.1배).
     # 이름은 단계 이름 소문자(filler-review 처럼), 채점 판정은 judge, 에이전트는 agent-<이름> 또는 agent. 값이 없으면 배치는 batch-cache-ttl(기본 1h),
     # 바로 호출과 에이전트는 5m(예전 동작). 바로 호출은 이름 앞에 direct- 를 붙여 따로 정할 수 있고, 안 정하면 1h 는 5m 으로 낮춰 쓴다.

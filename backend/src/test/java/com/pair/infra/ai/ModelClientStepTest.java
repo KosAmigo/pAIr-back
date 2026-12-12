@@ -97,6 +97,44 @@ class ModelClientStepTest {
     }
 
     @Test
+    @DisplayName("Anthropic 생각 보존을 켜면: 받은 생각 블록이 StepResult.raw 로 나오고, 다음 호출에 같은 값이 assistant 순서대로 실린다. 끄면 raw 는 null")
+    void anthropicKeepThinkingRoundTripsRaw() {
+        String blocks = "[{\"type\":\"thinking\",\"thinking\":\"t\",\"signature\":\"sig\"}]";
+        var seenOutgoing = new java.util.ArrayList<String>();
+        var chat = new Capture() {
+            @Override
+            @NonNull
+            public ChatResponse call(@NonNull Prompt prompt) {
+                var relay = Objects.requireNonNull(ThinkingRelay.current());
+                seenOutgoing.add(relay.outgoing(0));
+                relay.capture(blocks);
+                return super.call(prompt);
+            }
+        };
+        chat.response = response(List.of(gen(new AssistantMessage("답"), "end_turn")), new DefaultUsage(5, 1, 6));
+        var keep = client(null, new ModelClient.AnthropicBackend(new AiKeyProperties("", "sk-test"), e -> chat, true));
+
+        var first = keep.step("claude-sonnet-5-5", "system", HISTORY, TOOLS, 4000, "medium");
+        assertThat(first.raw()).isEqualTo(blocks);
+        assertThat(ThinkingRelay.current()).isNull(); // 호출이 끝나면 통로는 닫힌다
+
+        var next = new java.util.ArrayList<>(HISTORY);
+        next.set(1, new ModelClient.StepMessage("assistant", "먼저 대화를 읽겠다", HISTORY.get(1).toolCalls(), List.of(), blocks));
+        keep.step("claude-sonnet-5-5", "system", next, TOOLS, 4000, "medium");
+        assertThat(seenOutgoing).containsExactly(null, blocks);
+
+        var off = client(null, new ModelClient.AnthropicBackend(new AiKeyProperties("", "sk-test"), e -> new Capture() {
+            @Override
+            @NonNull
+            public ChatResponse call(@NonNull Prompt prompt) {
+                assertThat(ThinkingRelay.current()).isNull();
+                return chat.response;
+            }
+        }));
+        assertThat(off.step("claude-sonnet-5-5", "system", HISTORY, TOOLS, 4000, "medium").raw()).isNull();
+    }
+
+    @Test
     @DisplayName("Anthropic: 생각 블록은 글에서 빼고, 글·도구 호출이 따로 온 응답을 합친다. 내부 실행 끔, 캐시 SYSTEM_AND_TOOLS")
     void anthropicReturnsToolCallsWithoutExecuting() {
         var chat = new Capture();
