@@ -64,6 +64,26 @@ class ReportQaAgentServiceTest {
     }
 
     @Test
+    @DisplayName("루프 도중 작업이 취소되면 FAILED 응답으로 바꾸지 않고 취소 예외가 그대로 나간다")
+    void cancelIsRethrownNotSwallowed() {
+        script.add(call("1", "read_scores", "{}"));
+        script.add(verdict("2", "true", "총점은 62점입니다.", "[{\"source\":\"scores\",\"quote\":\"총점 62 / 100\"}]"));
+        var checks = new java.util.concurrent.atomic.AtomicInteger();
+        var job = new com.pair.domain.taskgen.service.JobCallService("job-1", null, JSON);
+        job.canceledWhen(() -> checks.incrementAndGet() >= 2);
+
+        job.bind();
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.ask(MATERIAL, "총점이 몇 점이야?"))
+                    .isInstanceOf(com.pair.domain.taskgen.exception.JobCanceledException.class);
+        } finally {
+            com.pair.domain.taskgen.service.JobCallService.unbind();
+        }
+
+        assertThat(script).as("취소 뒤에는 다음 모델 호출을 보내지 않는다").hasSize(1);
+    }
+
+    @Test
     @DisplayName("원문에 있는 인용으로 답하면 ANSWERED")
     void answeredWithVerifiedCitation() {
         script.add(call("1", "read_scores", "{}"));
