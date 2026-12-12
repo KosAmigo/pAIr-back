@@ -34,8 +34,14 @@ class GenYearServiceTest {
     @DisplayName("해가 바뀌면 업무 자료 경로와 프롬프트 연도도 따라간다")
     void artifactNamesFollowClock() {
         pin("2033-01-01T00:00:00Z");
-        ArtifactService.Names names = ArtifactService.pickNames(List.of(ArtifactService.LOG, ArtifactService.DATA_CSV), new Random(7));
-        assertThat(names.paths().values()).anyMatch(p -> p.contains("2033-"));
-        assertThat(names.paths().values()).noneMatch(p -> p.contains("2026"));
+        List<String> before = ArtifactService.forcedKinds; // 다른 테스트가 형태를 고정해 두면 이름을 정하지 않는다
+        ArtifactService.forcedKinds = null;
+        try {
+            ArtifactService.Names names = ArtifactService.pickNames(List.of(ArtifactService.LOG, ArtifactService.DATA_CSV), new Random(7));
+            assertThat(names.paths().values()).anyMatch(p -> p.contains("2033-"));
+            assertThat(names.paths().values()).noneMatch(p -> p.contains("2026"));
+        } finally {
+            ArtifactService.forcedKinds = before;
+        }
     }
 }
