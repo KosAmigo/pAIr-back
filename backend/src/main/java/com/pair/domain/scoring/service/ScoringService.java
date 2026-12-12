@@ -120,6 +120,9 @@ public class ScoringService {
     /** 실패해도 채점은 계속된다. */
     @Autowired
     private ReportSummaryService summaries;
+    /** 판정 프롬프트의 체크 목록을 공유 앞부분에서 빼는 구조(기본 켬). 끄면 예전 구조라 캐시 적중이 낮아진다(실측 비교용) */
+    @Value("${pair.scoring.judge-prefix-split:true}")
+    private boolean prefixSplit = true;
     /** 켜져 있고 대상 응시면 score 가 배치 작업만 시작한다 */
     @Autowired
     private ObjectProvider<ScoringBatchService> liveBatches;
@@ -660,11 +663,12 @@ public class ScoringService {
         List<String> questions = a.followUpQuestions() != null && !a.followUpQuestions().isEmpty() ? a.followUpQuestions() : nz(task.followUps());
         String codeFacts = facts == null ? null : JudgeFactsService.text(facts, totalFiles, dev) + JudgeFactsService.pasteText(pasteTurns);
         // 체크 목록은 응시마다 걸러져 달라지므로 같은 과제끼리 공유하는 앞부분(캐시 대상)에서 빼고 응시별 뒷부분 맨 앞에 둔다
-        String prefix = judgeSharedPrefix(task, prefixReference);
-        String body = checksText(mainChecks) + judgeBody(task, mainChecks, transcript(turns, a.startedAt()), files, reference,
+        // prefixSplit=false 는 캐시 효과 실측용으로 예전 구조(체크 목록이 앞부분에 섞임)를 재현한다
+        String prefix = prefixSplit ? judgeSharedPrefix(task, prefixReference) : judgePrefix(task, mainChecks, prefixReference);
+        String body = (prefixSplit ? checksText(mainChecks) : "") + judgeBody(task, mainChecks, transcript(turns, a.startedAt()), files, reference,
                 questions, a.followUpAnswers(), eventSummary(events, a.startedAt()), hiddenSummary, codeFacts);
-        String followUpPrefix = followUpChecks.isEmpty() ? null : judgeSharedPrefix(task, null);
-        String followUpBody = followUpChecks.isEmpty() ? null : checksText(followUpChecks) + followUpBody(followUpChecks, questions, a.followUpAnswers());
+        String followUpPrefix = followUpChecks.isEmpty() ? null : (prefixSplit ? judgeSharedPrefix(task, null) : judgePrefix(task, followUpChecks, null));
+        String followUpBody = followUpChecks.isEmpty() ? null : (prefixSplit ? checksText(followUpChecks) : "") + followUpBody(followUpChecks, questions, a.followUpAnswers());
         // 두 채점 모델을 동시에 부른다. 한쪽이 실패하면 남은 한쪽으로만 판정한다.
         // 채점 모델마다 calls(설정) × judgeRepeat(채점 툴 실험) 번 부른다. 모든 호출의 판정을 합친다(combineAdditive: 표 가중 비율).
         Map<Judge, CompletableFuture<Judge.Result<JudgeResult>>> judgeCalls = new LinkedHashMap<>();
