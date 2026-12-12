@@ -80,10 +80,14 @@ public interface TaskGenJobRepository extends JpaRepository<TaskGenJob, String> 
             + "j.error = null, j.finishedAt = null, j.seenAt = null where j.id = :id and j.status in ('FAILED', 'CANCELED') and j.taskCode is null")
     int retry(@Param("id") String id);
 
+    /**
+     * 이 프로세스가 지금 실제로 돌리는 작업(ids)의 heartbeat 만 갱신한다. 서버 단위로 갱신하면 스레드가 죽은 작업도
+     * 서버가 살아 있는 동안 계속 살아 있는 것으로 보여 requeueStale 에 잡히지 않는다. ids 는 비어 있으면 안 된다
+     */
     @Transactional
     @Modifying
-    @Query("update TaskGenJob j set j.heartbeatAt = :now where j.status = 'RUNNING' and j.workerId = :worker")
-    void heartbeat(@Param("worker") String worker, @Param("now") Instant now);
+    @Query("update TaskGenJob j set j.heartbeatAt = :now where j.status = 'RUNNING' and j.workerId = :worker and j.id in :ids")
+    void heartbeatJobs(@Param("worker") String worker, @Param("ids") Collection<String> ids, @Param("now") Instant now);
 
     /** 내 env 에서 heartbeat 가 끊긴 실행 중 작업을 대기로 되돌린다(서버가 꺼졌던 것) */
     @Transactional
