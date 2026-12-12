@@ -170,6 +170,8 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     private final TaskGenProperties cfg;
     private final Backend openai;
     private final Backend anthropic;
+    private final ProviderBulkhead openaiGate;
+    private final ProviderBulkhead anthropicGate;
 
     /**
      * fake=true 면 실제 모델을 부르지 않고 latency(± jitter 비율)만큼 기다린 뒤 빈 결과를 돌려준다(부하 테스트 전용, loadtest/).
@@ -179,9 +181,13 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     public ModelClient(TaskGenProperties cfg, AiKeyProperties keys,
                        @Value("${pair.ai.fake.enabled:false}") boolean fake,
                        @Value("${pair.ai.fake.latency:30s}") java.time.Duration fakeLatency,
-                       @Value("${pair.ai.fake.jitter:0.3}") double fakeJitter) {
+                       @Value("${pair.ai.fake.jitter:0.3}") double fakeJitter,
+                       @Value("${pair.ai-http.max-concurrent-calls:32}") int maxConcurrentCalls,
+                       @Value("${pair.ai-http.bulkhead-wait-seconds:300}") int bulkheadWaitSeconds) {
         this(cfg, fake ? new FakeBackend(fakeLatency, fakeJitter) : new OpenAiBackend(keys),
-                fake ? new FakeBackend(fakeLatency, fakeJitter) : new AnthropicBackend(keys));
+                fake ? new FakeBackend(fakeLatency, fakeJitter) : new AnthropicBackend(keys),
+                new ProviderBulkhead("OpenAI", maxConcurrentCalls, java.time.Duration.ofSeconds(bulkheadWaitSeconds)),
+                new ProviderBulkhead("Anthropic", maxConcurrentCalls, java.time.Duration.ofSeconds(bulkheadWaitSeconds)));
         if (fake) log.warn("가짜 AI 모드입니다: 모델을 부르지 않고 {}초(±{}%) 기다린 뒤 빈 결과를 돌려줍니다. 부하 테스트 전용",
                 fakeLatency.toSeconds(), Math.round(fakeJitter * 100));
     }
@@ -192,9 +198,15 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     }
 
     ModelClient(TaskGenProperties cfg, Backend openai, Backend anthropic) {
+        this(cfg, openai, anthropic, ProviderBulkhead.UNLIMITED, ProviderBulkhead.UNLIMITED);
+    }
+
+    ModelClient(TaskGenProperties cfg, Backend openai, Backend anthropic, ProviderBulkhead openaiGate, ProviderBulkhead anthropicGate) {
         this.cfg = cfg;
         this.openai = openai;
         this.anthropic = anthropic;
+        this.openaiGate = openaiGate;
+        this.anthropicGate = anthropicGate;
     }
 
     /** effort 가 비면 추론 강도를 보내지 않는다 */
@@ -209,14 +221,15 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
 
     public <T> Result<T> json(String model, String system, String cachedPrefix, String user, Class<T> type, int maxTokens, String effort, CacheHint hint) {
         Backend b = backend(model);
+        ProviderBulkhead gate = gate(model);
         try {
-            return b.json(model, system, cachedPrefix, user, type, maxTokens, effort, hint);
+            return gate.call(() -> b.json(model, system, cachedPrefix, user, type, maxTokens, effort, hint));
         } catch (OutputLimitException first) {
             // 생각 토큰이 한도를 다 써 빈 답이 오면 추론 강도를 한 단계 낮춰 한 번만 다시 부른다. 버린 토큰도 센다
             String lower = lowerEffort(effort);
             if (lower == null) throw first;
             try {
-                Result<T> r = b.json(model, system, cachedPrefix, user, type, maxTokens, lower, hint);
+                Result<T> r = gate.call(() -> b.json(model, system, cachedPrefix, user, type, maxTokens, lower, hint));
                 return new Result<>(r.value(), r.usage().plus(TokenUsage.of(first.inputTokens(), first.outputTokens())), true);
             } catch (OutputLimitException second) {
                 throw new OutputLimitException(second.getMessage() + " (추론 강도 " + effort + "→" + lower + " 로 다시 불러도 끊김)",
@@ -236,16 +249,21 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     }
 
     public TextResult text(String model, String system, String user, int maxTokens, String effort) {
-        return backend(model).text(model, system, user, maxTokens, effort);
+        return gate(model).call(() -> backend(model).text(model, system, user, maxTokens, effort));
     }
 
     /** 에이전트용: 도구는 실행하지 않고 모델이 고른 호출 목록만 돌려준다(루프는 부르는 쪽 몫). */
     public StepResult step(String model, String system, List<StepMessage> messages, List<ToolSpec> tools, int maxTokens, String effort) {
-        return backend(model).step(model, system, messages, tools, maxTokens, effort);
+        return gate(model).call(() -> backend(model).step(model, system, messages, tools, maxTokens, effort));
     }
 
     private Backend backend(String model) {
         return "anthropic".equals(vendorOf(model)) ? anthropic : openai;
+    }
+
+    /** 공급자별 동시 호출 상한(pair.ai-http.max-concurrent-calls) */
+    private ProviderBulkhead gate(String model) {
+        return "anthropic".equals(vendorOf(model)) ? anthropicGate : openaiGate;
     }
 
     static String vendorOf(String model) {

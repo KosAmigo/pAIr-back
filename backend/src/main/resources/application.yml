@@ -165,6 +165,10 @@ pair:
   ai-http:
     connect-timeout-seconds: ${PAIR_AI_CONNECT_TIMEOUT_SECONDS:5}
     read-timeout-seconds: ${PAIR_AI_READ_TIMEOUT_SECONDS:180}
+    # 공급자(OpenAI, Anthropic) 하나마다 동시에 나가는 모델 호출 수의 상한(0 이면 제한 없음). 상한이 차면 자리가 날 때까지 기다리고,
+    # bulkhead-wait-seconds 안에 자리가 안 나면 그 호출은 실패한다
+    max-concurrent-calls: ${PAIR_AI_MAX_CONCURRENT_CALLS:32}
+    bulkhead-wait-seconds: ${PAIR_AI_BULKHEAD_WAIT_SECONDS:300}
   # 이 서버의 환경 이름. 공용 DB 의 AI 과제 생성 작업(task_gen_jobs.env)을 서버별로 나눈다: 서버는 자기 env 의 작업만 줍는다.
   # 운영은 PAIR_ENV_NAME=prod 로 정한다(docker-compose.prod.yml). 정하지 않으면 local-<컴퓨터 이름>(팀원 PC 의 OS 사용자 이름이 같을 수 있어 컴퓨터 이름을 쓴다)
   env-name: ${PAIR_ENV_NAME:local-${COMPUTERNAME:${HOSTNAME:dev}}}
