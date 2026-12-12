@@ -66,6 +66,23 @@ class ScoringBatchServiceTest {
         when(scoring.defaultOptions()).thenReturn(opt);
         when(scoring.live()).thenReturn(liveCalls);
         when(records.start(anyLong(), any())).thenReturn(5L);
+        when(jobs.owned(any(), org.mockito.ArgumentMatchers.anyLong())).thenReturn(1L);
+    }
+
+    @Test
+    void 임대를_잃었으면_최종_채점을_하지_않고_결과도_저장하지_않는다() {
+        ScoringBatch j = job(9L);
+        j.sent(1, "{\"claude\":\"b1\"}");
+        when(jobs.claim(eq(9L), any(), any())).thenReturn(1);
+        when(jobs.findById(9L)).thenReturn(Optional.of(j));
+        when(jobs.owned(any(), org.mockito.ArgumentMatchers.anyLong())).thenReturn(0L);
+        when(batch.anthropicStatus("b1")).thenReturn(status(true));
+        when(batch.anthropicResults("url")).thenReturn(Map.of());
+        when(scoring.evaluate(any(), anyString(), any(), any(ScoringService.Calls.class))).thenReturn(Map.of());
+        svc.process(9L, new ScoringBatchService.Round());
+        verify(scoring, never()).scoreWith(anyLong(), anyString(), any(), any(), any());
+        verify(jobs, never()).save(any());
+        assertThat(j.getStatus()).isEqualTo("WAITING");
     }
 
     void setNow(Instant t) {

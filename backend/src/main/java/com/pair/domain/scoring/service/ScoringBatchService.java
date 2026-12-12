@@ -21,6 +21,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -200,8 +201,19 @@ public class ScoringBatchService {
             jobs.release(jobId);
             return;
         }
-        advance(job, round);
-        saveAndRelease(job);
+        try {
+            advance(job, round);
+            saveAndRelease(job);
+        } catch (OptimisticLockingFailureException e) {
+            log.warn("임대를 잃어 이 서버의 결과를 버립니다(다른 서버가 이어받음): job={}", jobId);
+        }
+    }
+
+    /** 최종 채점(결과 저장, 요약 호출)에 들어가기 전에 임대를 아직 내가 쥐고 있는지 본다. 잃었으면 중복 채점을 하지 않는다 */
+    private void requireLease(ScoringBatch job) {
+        if (jobs.owned(job.getId(), job.getVersion()) == 0) {
+            throw new OptimisticLockingFailureException("배치 작업 임대를 잃었습니다: job=" + job.getId());
+        }
     }
 
     private void saveAndRelease(ScoringBatch job) {
@@ -266,6 +278,8 @@ public class ScoringBatchService {
             }
             job.queued(job.getRound() + 1, write(pending), now);
             log.info("배치 {}단계 요청 {}건을 대기열에 둠: attempt={}", job.getRound(), pending.size(), attemptId);
+        } catch (OptimisticLockingFailureException e) {
+            throw e;
         } catch (RuntimeException e) {
             String msg = e.getMessage() == null ? e.toString() : e.getMessage();
             int n = job.failedOnce(msg);
@@ -306,7 +320,7 @@ public class ScoringBatchService {
         if (!due && total < maxRequests) return;
         Map<Long, ScoringBatch> mine = new LinkedHashMap<>();
         for (ScoringBatch j : queued) {
-            if (jobs.claim(j.getId(), now, now.plus(LEASE)) == 1) mine.put(j.getId(), j);
+            if (jobs.claim(j.getId(), now, now.plus(LEASE)) == 1) mine.put(j.getId(), jobs.findById(j.getId()).orElse(j)); // 임대가 올린 version 으로 다시 읽는다
         }
         if (mine.isEmpty()) return;
         Map<String, List<BatchClient.Req>> groups = new LinkedHashMap<>();
@@ -340,7 +354,11 @@ public class ScoringBatchService {
             Map<String, String> own = new LinkedHashMap<>();
             for (String g : groupsOfJob.getOrDefault(j.getId(), Set.of())) own.put(g, ids.get(g));
             j.flushed(write(own));
-            saveAndRelease(j);
+            try {
+                saveAndRelease(j);
+            } catch (OptimisticLockingFailureException e) {
+                log.warn("임대를 잃어 보낸 배치 기록을 버립니다: job={}", j.getId());
+            }
         }
     }
 
@@ -349,11 +367,14 @@ public class ScoringBatchService {
         String attemptId = String.valueOf(job.getAttemptId());
         String mode = job.isFallback() ? "batch+fallback" : "batch";
         try {
+            requireLease(job);
             BatchCallService calls = new BatchCallService("u0", known, new ArrayList<>(), true, batch, scoring,
                     job.isFallback() ? scoring.live() : null);
             scoring.scoreWith(job.getScoringId(), attemptId, calls, mode, isolated());
             job.done(clock.instant());
             ended(job, job.isFallback() ? "fallback" : "batch");
+        } catch (OptimisticLockingFailureException e) {
+            throw e;
         } catch (RuntimeException e) {
             if (job.isFallback()) {
                 giveUp(job, e);
@@ -368,10 +389,13 @@ public class ScoringBatchService {
     private void goLive(ScoringBatch job, RuntimeException cause) {
         read(job.getBatches(), STRING_MAP).forEach((g, id) -> cancelIfUnshared(null, job, g, id));
         try {
+            requireLease(job);
             scoring.scoreWith(job.getScoringId(), String.valueOf(job.getAttemptId()), scoring.live(), "live", isolated());
             job.done(clock.instant());
             ended(job, "live");
             job.noteError("배치 대신 바로 채점함: " + cause.getMessage());
+        } catch (OptimisticLockingFailureException e) {
+            throw e;
         } catch (RuntimeException e) {
             giveUp(job, e);
         }

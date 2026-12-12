@@ -70,6 +70,11 @@ public class ScoringBatch {
     @Column(name = "finished_at")
     private Instant finishedAt;
 
+    /** 임대(claim)할 때마다 올라간다. 임대를 잃은 서버가 늦게 저장하면 번호가 달라 거부된다 */
+    @jakarta.persistence.Version
+    @Column(nullable = false)
+    private long version;
+
     /** 이 시각까지 한 서버가 처리 중(임대). 비었거나 지났으면 다른 서버가 잡을 수 있다 */
     @Column(name = "lease_until")
     private Instant leaseUntil;

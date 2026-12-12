@@ -191,6 +191,29 @@ class ScoringBatchPostgresTest {
     }
 
     @Test
+    void 임대를_잃은_서버가_늦게_저장하면_거부되고_새_주인의_상태가_남는다() {
+        ScoringBatch j = newJob();
+        Instant now = Instant.now();
+        assertThat(jobs.claim(j.getId(), now, now.plusSeconds(60))).isEqualTo(1);
+        ScoringBatch slow = jobs.findById(j.getId()).orElseThrow(); // 느린 서버가 읽은 사본
+        assertThat(jobs.owned(slow.getId(), slow.getVersion())).isEqualTo(1);
+        // 임대가 지나 다른 서버가 이어받고 끝까지 처리한다
+        assertThat(jobs.claim(j.getId(), now.plusSeconds(61), now.plusSeconds(120))).isEqualTo(1);
+        ScoringBatch fast = jobs.findById(j.getId()).orElseThrow();
+        fast.done(Instant.now());
+        fast.releaseLease();
+        jobs.save(fast);
+        // 늦게 끝난 서버: 임대 확인에서 이미 주인이 아니고, 저장도 거부된다
+        assertThat(jobs.owned(slow.getId(), slow.getVersion())).isZero();
+        slow.queued(2, "[]", Instant.now());
+        slow.releaseLease();
+        assertThatThrownBy(() -> jobs.save(slow)).isInstanceOf(org.springframework.dao.OptimisticLockingFailureException.class);
+        ScoringBatch back = jobs.findById(j.getId()).orElseThrow();
+        assertThat(back.getStatus()).isEqualTo("DONE");
+        assertThat(back.getOutbox()).isNull();
+    }
+
+    @Test
     void 끝난_작업은_임대할_수_없다() {
         ScoringBatch j = newJob();
         TransactionTemplate tx = new TransactionTemplate(tm);

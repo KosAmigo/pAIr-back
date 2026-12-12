@@ -40,8 +40,12 @@ public interface ScoringBatchRepository extends JpaRepository<ScoringBatch, Long
      */
     @Transactional
     @Modifying(clearAutomatically = true)
-    @Query("update ScoringBatch b set b.leaseUntil = :until where b.id = :id and b.status = 'WAITING' and (b.leaseUntil is null or b.leaseUntil < :now)")
+    @Query("update ScoringBatch b set b.leaseUntil = :until, b.version = b.version + 1 where b.id = :id and b.status = 'WAITING' and (b.leaseUntil is null or b.leaseUntil < :now)")
     int claim(@Param("id") Long id, @Param("now") Instant now, @Param("until") Instant until);
+
+    /** 이 번호(임대를 잡았을 때 읽은 version)가 아직 최신인가. 1이면 내가 주인이다 */
+    @Query("select count(b) from ScoringBatch b where b.id = :id and b.version = :version")
+    long owned(@Param("id") Long id, @Param("version") long version);
 
     /** 처리를 마치지 못하고 돌려놓는다(상태는 그대로) */
     @Transactional
