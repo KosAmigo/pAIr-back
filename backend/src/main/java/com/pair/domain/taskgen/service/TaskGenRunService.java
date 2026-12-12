@@ -30,10 +30,24 @@ public class TaskGenRunService {
     private final CodeRunner sandbox;
     private final Semaphore slots;
 
+    /**
+     * 응시용 실행기가 docker·remote 면 Java 도 같은 샌드박스로 보낸다(격리). 응시자 실행을 밀어내지 않게 생성기가 쓰는 자리는
+     * 샌드박스 동시 상한(pair.run.max-concurrent)의 절반(최소 1)과 생성기 설정 중 작은 값으로 따로 센다.
+     * local 이면 서버의 별도 JVM 에서 돈다(개발용, 운영은 시작 때 거부).
+     */
     @org.springframework.beans.factory.annotation.Autowired
     public TaskGenRunService(TaskGenRunProperties cfg, PairProperties pair, ObjectProvider<CodeRunner> appRunner) {
-        this(new LocalJvmRunner(cfg.timeoutOr(pair.run().timeoutSeconds()), List.of("-Xmx" + cfg.heapMb() + "m")),
-                sandboxOrNull(appRunner.getIfAvailable()), cfg.maxConcurrent());
+        this(runnerFor(cfg, pair, sandboxOrNull(appRunner.getIfAvailable())), sandboxOrNull(appRunner.getIfAvailable()),
+                slotsFor(cfg, pair, sandboxOrNull(appRunner.getIfAvailable())));
+    }
+
+    private static CodeRunner runnerFor(TaskGenRunProperties cfg, PairProperties pair, CodeRunner sandbox) {
+        return sandbox != null ? sandbox
+                : new LocalJvmRunner(cfg.timeoutOr(pair.run().timeoutSeconds()), List.of("-Xmx" + cfg.heapMb() + "m"));
+    }
+
+    static int slotsFor(TaskGenRunProperties cfg, PairProperties pair, CodeRunner sandbox) {
+        return sandbox == null ? cfg.maxConcurrent() : Math.min(cfg.maxConcurrent(), Math.max(1, pair.run().maxConcurrent() / 2));
     }
 
     /** 테스트용: 실행기와 동시 실행 수를 직접 넘긴다(Java 만) */
@@ -63,7 +77,8 @@ public class TaskGenRunService {
      */
     public Map<String, String> environment() {
         Map<String, String> m = new java.util.LinkedHashMap<>();
-        Map<String, String> jvm = delegate.versions();
+        // 샌드박스가 Java 도 돌리면 서버 JVM 이 아니므로 testJvm 은 적지 않는다
+        Map<String, String> jvm = delegate == sandbox ? Map.of() : delegate.versions();
         jvm.forEach((k, v) -> m.put("testJvm." + k, v));
         Map<String, String> box = sandbox == null ? Map.of() : sandbox.versions();
         box.forEach((k, v) -> m.put("sandbox." + k, v));

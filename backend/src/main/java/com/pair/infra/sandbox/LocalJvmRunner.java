@@ -38,8 +38,21 @@ public class LocalJvmRunner implements CodeRunner {
     private final List<String> jvmArgs;
 
     @org.springframework.beans.factory.annotation.Autowired
+    public LocalJvmRunner(PairProperties props, @org.springframework.beans.factory.annotation.Value("${pair.env-name:local}") String envName) {
+        this(props);
+        requireNotProduction(envName);
+    }
+
+    /** 직접 만들 때(테스트 등): 운영 여부는 보지 않는다 */
     public LocalJvmRunner(PairProperties props) {
         this(props.run().timeoutSeconds(), List.of());
+    }
+
+    /** 운영(pair.env-name=prod)에서 local 실행은 격리가 없어 앱 서버가 시작하지 않게 막는다 */
+    static void requireNotProduction(String envName) {
+        if ("prod".equalsIgnoreCase(envName)) {
+            throw new IllegalStateException("운영(pair.env-name=prod)에서는 pair.run.mode=local 을 쓸 수 없습니다(격리 없이 앱 서버에서 코드가 실행됩니다). PAIR_RUN_MODE 를 remote 또는 docker 로 두세요.");
+        }
     }
 
     /** 직접 만들 때(스프링 빈이 아님): 시간 제한과 테스트 JVM 에 더할 옵션(예: -Xmx256m). 과제 생성기 전용 실행 장치가 쓴다 */
@@ -51,6 +64,24 @@ public class LocalJvmRunner implements CodeRunner {
     @Override
     public Map<String, String> versions() {
         return RuntimeVersions.serverJvm();
+    }
+
+    /** 하위 JVM 이 부모에게서 물려받아도 되는 환경 변수 이름. 비밀이 들어올 수 있는 나머지(DB 비밀번호, API 키 등)는 모두 버린다 */
+    private static final List<String> ENV_ALLOWED = List.of("PATH", "JAVA_HOME", "SystemRoot", "SYSTEMROOT", "windir", "COMSPEC", "LANG", "LC_ALL");
+
+    /** 하위 프로세스에 줄 환경: 허용 목록의 값만 부모에서 가져오고, 임시 폴더는 이 실행의 작업 폴더로 고정한다 */
+    static Map<String, String> minimalEnvironment(Map<String, String> parent, Path work) {
+        Map<String, String> env = new java.util.LinkedHashMap<>();
+        for (String name : ENV_ALLOWED) {
+            String v = parent.get(name);
+            if (v != null) env.put(name, v);
+        }
+        String tmp = work.toString();
+        env.put("TMPDIR", tmp);
+        env.put("TEMP", tmp);
+        env.put("TMP", tmp);
+        env.put("HOME", tmp);
+        return env;
     }
 
     /**
@@ -91,6 +122,8 @@ public class LocalJvmRunner implements CodeRunner {
                     "--details-theme=ascii",
                     "--reports-dir", reports.toString()));
             ProcessBuilder pb = new ProcessBuilder(cmd);
+            pb.environment().clear();
+            pb.environment().putAll(minimalEnvironment(System.getenv(), work));
             pb.redirectErrorStream(true);
             Process proc = pb.start();
             Thread reader = Thread.ofPlatform().daemon().start(() -> {

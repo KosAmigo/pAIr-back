@@ -72,6 +72,44 @@ class TaskGenRunServiceTest {
         assertFalse(new TaskGenRunService(local, 2).multiLanguage(), "응시용 실행기가 local 이면 Python·C++ 를 실행할 수 없다");
     }
 
+    private static org.springframework.beans.factory.ObjectProvider<CodeRunner> provider(CodeRunner r) {
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<CodeRunner> p = org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
+        org.mockito.Mockito.when(p.getIfAvailable()).thenReturn(r);
+        return p;
+    }
+
+    private static final com.pair.global.config.PairProperties PAIR =
+            new com.pair.global.config.PairProperties(null, null, null, null, new com.pair.global.config.PairProperties.Run(60), null, null);
+
+    @Test
+    void 샌드박스_모드면_Java_도_샌드박스로_가고_자리는_샌드박스_상한의_절반이다() throws Exception {
+        Counting sandbox = new Counting();
+        var cfg = new com.pair.global.config.TaskGenRunProperties(8, null, null);
+
+        TaskGenRunService svc = new TaskGenRunService(cfg, PAIR, provider(sandbox));
+        svc.runner().run(Map.of("src/shop/A.java", ""));
+        svc.runner().run(Map.of("src/shop/a.py", ""));
+
+        assertEquals(2, sandbox.calls.get(), "Java 도 샌드박스 실행기로 간다");
+        assertTrue(svc.multiLanguage());
+        assertEquals(2, TaskGenRunService.slotsFor(cfg, PAIR, sandbox), "run.max-concurrent 4 의 절반");
+        assertEquals(1, TaskGenRunService.slotsFor(new com.pair.global.config.TaskGenRunProperties(1, null, null), PAIR, sandbox));
+        assertFalse(svc.environment().containsKey("testJvm.java"), "서버 JVM 이 아니므로 적지 않는다");
+    }
+
+    @Test
+    void local_모드면_서버의_별도_JVM_실행기를_쓰고_Python_C플러스플러스는_못_돌린다() {
+        var cfg = new com.pair.global.config.TaskGenRunProperties(3, null, null);
+        var appLocal = new com.pair.infra.sandbox.LocalJvmRunner(PAIR);
+
+        TaskGenRunService svc = new TaskGenRunService(cfg, PAIR, provider(appLocal));
+
+        assertFalse(svc.multiLanguage());
+        assertEquals(3, TaskGenRunService.slotsFor(cfg, PAIR, null));
+        assertTrue(svc.environment().containsKey("testJvm.java"));
+    }
+
     @Test
     void passesResultThrough() {
         var r = new TaskGenRunService(new Counting(), 1).runner().run(Map.of());
