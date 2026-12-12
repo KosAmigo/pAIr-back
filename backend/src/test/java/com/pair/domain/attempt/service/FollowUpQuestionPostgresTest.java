@@ -45,6 +45,9 @@ class FollowUpQuestionPostgresTest {
         r.add("spring.datasource.username", () -> System.getenv().getOrDefault("PAIR_PG_TEST_USER", "postgres"));
         r.add("spring.datasource.password", () -> System.getenv("PAIR_PG_TEST_PASSWORD"));
         r.add("pair.exam.scheduler-enabled", () -> "false");
+        r.add("pair.scoring.recovery-enabled", () -> "false");
+        r.add("pair.auth.jwt.secret", () -> "dGVzdC1vbmx5LXNpZ25pbmcta2V5LTMyaXRlbXMtbG9uZw=="); // 테스트용 임의 키
+        r.add("pair.auth.withdrawn-email.secret", () -> "dGVzdC1vbmx5LXNpZ25pbmcta2V5LTMyaXRlbXMtbG9uZw==");
         r.add("spring.ai.openai.api-key", () -> "");
         r.add("spring.ai.anthropic.api-key", () -> "");
     }
