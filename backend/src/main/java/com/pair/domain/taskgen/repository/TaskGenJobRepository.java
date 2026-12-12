@@ -55,7 +55,7 @@ public interface TaskGenJobRepository extends JpaRepository<TaskGenJob, String> 
     /** 대기 → 실행. 1행이면 내가 집은 것 */
     @Transactional
     @Modifying
-    @Query("update TaskGenJob j set j.status = 'RUNNING', j.workerId = :worker, j.startedAt = :now, j.heartbeatAt = :now, j.step = '시작', j.stepKey = null, j.attempt = null, j.stepDetail = null, j.redoKeys = null "
+    @Query("update TaskGenJob j set j.status = 'RUNNING', j.workerId = :worker, j.startedAt = :now, j.heartbeatAt = :now, j.progressAt = :now, j.step = '시작', j.stepKey = null, j.attempt = null, j.stepDetail = null, j.redoKeys = null "
             + "where j.id = :id and j.status = 'QUEUED'")
     int claim(@Param("id") String id, @Param("worker") String worker, @Param("now") Instant now);
 
@@ -98,10 +98,11 @@ public interface TaskGenJobRepository extends JpaRepository<TaskGenJob, String> 
 
     @Transactional
     @Modifying
-    @Query("update TaskGenJob j set j.step = :step, j.stepKey = :key, j.attempt = :attempt, j.stepDetail = :detail, j.redoKeys = :redo, j.costUsd = :cost "
+    @Query("update TaskGenJob j set j.step = :step, j.stepKey = :key, j.attempt = :attempt, j.stepDetail = :detail, j.redoKeys = :redo, j.costUsd = :cost, j.progressAt = :now "
             + "where j.id = :id and j.status = 'RUNNING' and j.workerId = :worker")
     void updateStep(@Param("id") String id, @Param("worker") String worker, @Param("step") String step, @Param("key") String key,
-            @Param("attempt") Integer attempt, @Param("detail") String detail, @Param("redo") String redo, @Param("cost") Double cost);
+            @Param("attempt") Integer attempt, @Param("detail") String detail, @Param("redo") String redo, @Param("cost") Double cost,
+            @Param("now") Instant now);
 
     /** 끝남(내가 줍은 실행 중 작업만) */
     @Transactional

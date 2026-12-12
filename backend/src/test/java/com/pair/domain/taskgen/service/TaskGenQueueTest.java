@@ -133,6 +133,39 @@ class TaskGenQueueTest extends ExamIntegrationTest {
     }
 
     @Test
+    @DisplayName("응답에 startedAt 과 lastProgressAt 이 나간다: 대기 중엔 둘 다 없고, 단계가 바뀔 때마다 lastProgressAt 이 갱신되며, 옛 작업(기록 없음)은 startedAt 으로 대신한다")
+    @SuppressWarnings("ResultOfMethodCallIgnored")
+    void progressTimesInStatus() throws Exception {
+        CountDownLatch gate = new CountDownLatch(1);
+        CountDownLatch stepped = new CountDownLatch(1);
+        DevTaskGeneratorService dev = mock(DevTaskGeneratorService.class);
+        when(dev.generate(any(), anyLong(), any())).thenAnswer(inv -> {
+            java.util.function.Consumer<com.pair.domain.taskgen.dto.GenStepDto> onStep = inv.getArgument(2);
+            onStep.accept(new com.pair.domain.taskgen.dto.GenStepDto(com.pair.domain.taskgen.entity.GenStep.WRITING, "글 쓰는 중", 1, null, List.of()));
+            stepped.countDown();
+            gate.await(10, TimeUnit.SECONDS);
+            return outcome("p-" + UUID.randomUUID().toString().substring(0, 8));
+        });
+        TaskGenJobService s = service(dev, uniqueEnv(), 5, true);
+        String id = s.start(form("progress"), 1L);
+        assertThat(s.status(id).startedAt()).isNull();
+        assertThat(s.status(id).lastProgressAt()).isNull();
+
+        s.tick();
+        assertThat(stepped.await(10, TimeUnit.SECONDS)).isTrue();
+        await(() -> "WRITING".equals(s.status(id).stepKey()));
+        var running = s.status(id);
+        assertThat(running.startedAt()).isNotNull();
+        assertThat(running.lastProgressAt()).isAfterOrEqualTo(running.startedAt());
+
+        // 진행 기록이 없는 옛 작업은 시작 시각으로 대신한다
+        jdbc.update("update task_gen_jobs set progress_at = null where id = ?", id);
+        assertThat(s.status(id).lastProgressAt()).isEqualTo(s.status(id).startedAt());
+        gate.countDown();
+        await(() -> s.status(id).status() == State.DONE);
+    }
+
+    @Test
     @DisplayName("비개발 작업의 단계 계획은 9단계(문항 있음, 시작 코드와 번역 없음), 이름에 가운데점이 없다")
     void bizStepPlan() {
         var biz = new TaskGenRequest("BIZ", "캠페인", "지표", "SELF", 60, List.of("usage"));

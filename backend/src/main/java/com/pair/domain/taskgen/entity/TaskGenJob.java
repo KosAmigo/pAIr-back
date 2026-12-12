@@ -94,6 +94,10 @@ public class TaskGenJob {
     @Column(name = "started_at")
     private Instant startedAt;
 
+    /** 마지막으로 단계가 바뀐(또는 작업을 집은) 시각. 옛 작업은 비어 있다 */
+    @Column(name = "progress_at")
+    private Instant progressAt;
+
     @Column(name = "finished_at")
     private Instant finishedAt;
 
