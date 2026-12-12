@@ -5,6 +5,7 @@ import com.pair.global.config.BearerIntegrationTest;
 import com.pair.domain.auth.dto.AuthResponse;
 import com.pair.domain.credit.entity.CreditLedger;
 import com.pair.domain.credit.repository.CreditLedgerRepository;
+import com.pair.domain.credit.service.CreditChatHoldCleanupService;
 import com.pair.domain.credit.service.CreditService;
 import com.pair.domain.credit.exception.InsufficientCreditException;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -12,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -27,7 +29,6 @@ import java.util.List;
 import java.util.Map;
 import java.time.Instant;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -64,6 +65,7 @@ class CreditIntegrationTest extends BearerIntegrationTest {
     @Autowired CheckpointService checkpoints;
     @Autowired TaskRepository tasks;
     @Autowired MockMvc mvc;
+    @Autowired org.springframework.transaction.PlatformTransactionManager txManager;
 
     @BeforeEach
     void seed() {
@@ -287,12 +289,8 @@ class CreditIntegrationTest extends BearerIntegrationTest {
         for (int i = 0; i < 2; i++) ids.add(attempts.startSelf(TestTasks.SELF_DEV, userId).id());
         ledger.save(new CreditLedger(userId, -95, 5, "ADJUST", null, null));
         List<String> chatting = ids.subList(0, 2);
-        // 두 요청이 모두 AI 호출까지 와야 답을 준다 = 둘 다 사전 잔액 확인을 통과한 상태에서 차감이 겹친다
-        var bothInAiCall = new CyclicBarrier(2);
-        when(assistant.send(any())).thenAnswer(invocation -> {
-            bothInAiCall.await(10, TimeUnit.SECONDS);
-            return new AssistantClient.Reply("answer", "test", 10, 20, 0, "stop", 1);
-        });
+        // 크레딧을 AI 호출 전에 먼저 차감하므로, 잔액이 1번 값뿐이면 한쪽은 AI 를 부르기 전에 402 로 막힌다
+        when(assistant.send(any())).thenReturn(new AssistantClient.Reply("answer", "test", 10, 20, 0, "stop", 1));
         var charged = new ArrayList<String>();
         var rejected = new ArrayList<String>();
         try (var executor = Executors.newFixedThreadPool(2)) {
@@ -311,9 +309,73 @@ class CreditIntegrationTest extends BearerIntegrationTest {
         assertThat(rejected).hasSize(1);
         assertThat(credits.balance(userId)).isZero();
         assertThat(store.turns(charged.getFirst())).hasSize(2);
-        // 차감에 실패한 쪽은 질문·답·체크포인트도 남지 않는다
+        // 차감에 실패한 쪽은 질문·답·체크포인트도 남지 않고 AI 도 부르지 않는다(답이 화면에 나간 뒤 막히지 않는다)
         assertThat(store.turns(rejected.getFirst())).isEmpty();
         assertThat(checkpoints.list(rejected.getFirst())).isEmpty();
+        verify(assistant, times(1)).send(any());
+    }
+
+    @Test
+    void 답을_못_만든_질문은_미리_차감한_크레딧을_한_번만_돌려준다() {
+        var user = signup();
+        long userId = user.user().id();
+        String id = attempts.startSelf(TestTasks.SELF_DEV, userId).id();
+        when(assistant.send(any())).thenThrow(new AiUnavailableException("failure"));
+
+        assertThatThrownBy(() -> attempts.chat(id, "hello")).isInstanceOf(AiUnavailableException.class);
+
+        assertThat(credits.balance(userId)).isEqualTo(200);
+        var rows = ledger.findByUserIdOrderByIdDesc(userId, org.springframework.data.domain.PageRequest.of(0, 2)).getContent();
+        assertThat(rows).extracting(CreditLedger::getReason).containsExactly("CHAT_REFUND", "CHAT_HOLD");
+        assertThat(rows.getFirst().getRefundOfLedgerId()).isEqualTo(rows.get(1).getId());
+        // 같은 차감을 다시 돌려주려 해도 잔액이 늘지 않는다
+        new org.springframework.transaction.support.TransactionTemplate(txManager)
+                .executeWithoutResult(s -> credits.refundChat(userId, rows.get(1).getId()));
+        assertThat(credits.balance(userId)).isEqualTo(200);
+    }
+
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @Autowired CreditChatHoldCleanupService holdCleanup;
+
+    @Test
+    void 오래_남은_미확정_차감만_돌려주고_정상_차감과_확정된_행은_건드리지_않는다() {
+        long userId = signup().user().id();
+        var tx = new org.springframework.transaction.support.TransactionTemplate(txManager);
+        Long stale = tx.execute(s -> credits.holdChat(userId, 0));
+        Long confirmed = tx.execute(s -> credits.holdChat(userId, 0));
+        tx.executeWithoutResult(s -> credits.confirmChat(confirmed, 9001L));
+        Long fresh = tx.execute(s -> credits.holdChat(userId, 0));
+        int cost = credits.chatTotal(0);
+        int before = credits.balance(userId);
+        java.time.Instant old = java.time.Instant.now().minus(java.time.Duration.ofHours(2));
+        jdbc.update("update credit_ledger set created_at = ? where ledger_id in (?, ?)", java.sql.Timestamp.from(old), stale, confirmed);
+
+        int n = holdCleanup.refundStaleHolds(java.time.Instant.now().minus(java.time.Duration.ofMinutes(30)), 50);
+
+        assertThat(n).isEqualTo(1);
+        assertThat(credits.balance(userId)).isEqualTo(before + cost);
+        assertThat(ledger.existsByRefundOfLedgerId(stale)).isTrue();
+        assertThat(ledger.existsByRefundOfLedgerId(fresh)).isFalse();
+        assertThat(ledger.existsByRefundOfLedgerId(confirmed)).isFalse();
+        // 다시 돌려도 같은 차감을 두 번 돌려주지 않는다
+        assertThat(holdCleanup.refundStaleHolds(java.time.Instant.now().minus(java.time.Duration.ofMinutes(30)), 50)).isZero();
+        assertThat(credits.balance(userId)).isEqualTo(before + cost);
+    }
+
+    @Test
+    void 잔액이_모자라면_답이_나가기_전에_402와_INSUFFICIENT_CREDIT_이다() throws Exception {
+        var user = signup();
+        long userId = user.user().id();
+        String id = null;
+        for (int i = 0; i < 3; i++) id = attempts.startSelf(TestTasks.SELF_DEV, userId).id();
+        String attemptId = id;
+
+        mvc.perform(post("/api/attempts/{id}/chat", attemptId).header("Authorization", "Bearer " + user.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"message\":\"hello\"}"))
+                .andExpect(status().isPaymentRequired())
+                .andExpect(jsonPath("$.code").value("INSUFFICIENT_CREDIT"));
+        verify(assistant, never()).send(any());
+        verify(assistant, never()).stream(any(), any());
     }
 
     @Test
