@@ -97,7 +97,7 @@ final class DocDateFixService {
         }
         Matcher m = TARGET_MONTH.matcher(line);
         while (m.find()) {
-            int year = m.group(1) == null ? Integer.parseInt(DocKindService.DEFAULT_YEAR) : Integer.parseInt(m.group(1));
+            int year = m.group(1) == null ? GenYearService.year() : Integer.parseInt(m.group(1));
             int mon = Integer.parseInt(m.group(2));
             out.add(java.time.YearMonth.of(year, mon).atEndOfMonth().toString());
         }
@@ -288,7 +288,7 @@ final class DocDateFixService {
             if (m.group(1) != null) {
                 sb.append(LocalDate.parse(m.group()).plusDays(days));
             } else {
-                LocalDate d = LocalDate.of(Integer.parseInt(DocKindService.DEFAULT_YEAR), Integer.parseInt(m.group(4)), Integer.parseInt(m.group(5))).plusDays(days);
+                LocalDate d = LocalDate.of(GenYearService.year(),Integer.parseInt(m.group(4)), Integer.parseInt(m.group(5))).plusDays(days);
                 sb.append(d.getMonthValue()).append("월 ").append(d.getDayOfMonth()).append('일');
             }
             last = m.end();
@@ -606,7 +606,7 @@ final class DocDateFixService {
         while (m.find()) out.add(m.group());
         Matcher md = MONTH_DAY.matcher(text);
         while (md.find()) {
-            out.add(DocKindService.DEFAULT_YEAR + "-" + String.format("%02d", Integer.parseInt(md.group(1))) + "-" + String.format("%02d", Integer.parseInt(md.group(2))));
+            out.add(GenYearService.yearText() + "-" + String.format("%02d", Integer.parseInt(md.group(1))) + "-" + String.format("%02d", Integer.parseInt(md.group(2))));
         }
         return out;
     }
