@@ -110,7 +110,7 @@ final class StageCallService {
             }
         }
         try {
-            out = ai.generate(cfg.model(), system, user, type, cfg.maxTokens(), cfg.effort(), cacheKey);
+            out = com.pair.infra.ai.CacheScope.with(stage.name(), () -> ai.generate(cfg.model(), system, user, type, cfg.maxTokens(), cfg.effort(), cacheKey));
         } catch (com.pair.infra.ai.OutputLimitException e) {
             // 추론 강도를 낮춰도 출력 한도에서 끊김: 버린 토큰도 비용으로 남기고, 생성 단계면 단계 실패로 넘겨 그 단계부터 다시 만들게 한다(품질 게이트 단계는 예전처럼)
             usage.add(new StageUsageDto(name, cfg.model(), cfg.effort(), e.inputTokens(), e.outputTokens(), Math.round((System.nanoTime() - started) / 1e9), OUTPUT_LIMIT_FAILED));

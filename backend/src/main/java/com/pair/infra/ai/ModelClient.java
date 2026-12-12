@@ -184,9 +184,11 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
                        @Value("${pair.ai.fake.jitter:0.3}") double fakeJitter,
                        @Value("${pair.ai-http.max-concurrent-calls:32}") int maxConcurrentCalls,
                        @Value("${pair.ai-http.bulkhead-wait-seconds:300}") int bulkheadWaitSeconds,
-                       org.springframework.beans.factory.ObjectProvider<io.micrometer.observation.ObservationRegistry> observations) {
+                       org.springframework.beans.factory.ObjectProvider<io.micrometer.observation.ObservationRegistry> observations,
+                       org.springframework.beans.factory.ObjectProvider<CacheTtlPolicy> cacheTtl) {
         this(cfg, fake ? new FakeBackend(fakeLatency, fakeJitter) : new OpenAiBackend(keys, observations.getIfAvailable(() -> io.micrometer.observation.ObservationRegistry.NOOP)),
-                fake ? new FakeBackend(fakeLatency, fakeJitter) : new AnthropicBackend(keys, observations.getIfAvailable(() -> io.micrometer.observation.ObservationRegistry.NOOP)),
+                fake ? new FakeBackend(fakeLatency, fakeJitter) : new AnthropicBackend(keys, observations.getIfAvailable(() -> io.micrometer.observation.ObservationRegistry.NOOP),
+                        cacheTtl.getIfAvailable(() -> CacheTtlPolicy.LEGACY)),
                 new ProviderBulkhead("OpenAI", maxConcurrentCalls, java.time.Duration.ofSeconds(bulkheadWaitSeconds)),
                 new ProviderBulkhead("Anthropic", maxConcurrentCalls, java.time.Duration.ofSeconds(bulkheadWaitSeconds)));
         if (fake) log.warn("가짜 AI 모드입니다: 모델을 부르지 않고 {}초(±{}%) 기다린 뒤 빈 결과를 돌려줍니다. 부하 테스트 전용",
@@ -600,7 +602,11 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         }
 
         AnthropicBackend(AiKeyProperties keys, io.micrometer.observation.ObservationRegistry observations) {
-            this(keys, e -> SpringAi.anthropic(keys, e, observations));
+            this(keys, observations, CacheTtlPolicy.LEGACY);
+        }
+
+        AnthropicBackend(AiKeyProperties keys, io.micrometer.observation.ObservationRegistry observations, CacheTtlPolicy cacheTtl) {
+            this(keys, e -> SpringAi.anthropic(keys, e, observations, cacheTtl));
         }
 
         AnthropicBackend(AiKeyProperties keys, java.util.function.Function<String, ChatModel> factory) {

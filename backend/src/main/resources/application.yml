@@ -169,6 +169,34 @@ pair:
     # bulkhead-wait-seconds 안에 자리가 안 나면 그 호출은 실패한다
     max-concurrent-calls: ${PAIR_AI_MAX_CONCURRENT_CALLS:32}
     bulkhead-wait-seconds: ${PAIR_AI_BULKHEAD_WAIT_SECONDS:300}
+  ai:
+    # Anthropic 프롬프트 캐시 표시를 단계마다 정한다. none = 표시 안 함(입력 1배), 5m = 쓰기 1.25배, 1h = 쓰기 2배(읽기는 둘 다 약 0.1배).
+    # 이름은 단계 이름 소문자(filler-review 처럼), 채점 판정은 judge, 에이전트는 agent-<이름> 또는 agent. 값이 없으면 배치는 batch-cache-ttl(기본 1h),
+    # 바로 호출과 에이전트는 5m(예전 동작). 바로 호출은 이름 앞에 direct- 를 붙여 따로 정할 수 있고, 안 정하면 1h 는 5m 으로 낮춰 쓴다.
+    # 근거(지난 배치 기록 rds-export-1209, Anthropic 배치 5m 캐시): 5m 이 표시 없음보다 싼 경계는 읽기/쓰기 > 0.28(1.25W+0.1R < W+R).
+    #   review 쓰기 377k 읽기 349k(0.92): 표시 없음 726k, 5m 507k(-30%).  review2 115k/104k(0.91): 219k 대 154k(-30%).
+    #   filler-review 100k/113k(1.13): 213k 대 136k(-36%). 그래서 셋 다 5m. 1h 는 쓰기를 40% 넘게 줄여야 5m 보다 싼데(2W1 + 0.1R1 < 1.25W5 + 0.1R5),
+    #   앞부분이 과제마다 달라 그럴 근거가 없다.
+    #   바로 호출 review, review2, filler-review 는 358건에서 읽기 0, 쓰기만 17k 라 none. translate 는 적중 0% 라 none.
+    #   여러 과제와 응시가 같은 앞부분을 쓰는 배치 단계(blueprint, writing, questions, answer, judge)만 1h: 읽기가 쓰기의 2배 이상 기대된다
+    #   (2W+0.1·2W=2.2W 대 표시 없음 3W, 5m 은 처리 순서가 섞여 놓치기 쉽다). 개발 answer, code, cases 는 한 작업에 한 번만 써서 none.
+    cache-ttl:
+      blueprint: 1h
+      writing: 1h
+      questions: 1h
+      answer: 1h
+      code: none
+      cases: none
+      filler: 5m
+      review: 5m
+      review2: 5m
+      filler-review: 5m
+      translate: none
+      judge: 1h
+      agent: 5m
+      direct-review: none
+      direct-review2: none
+      direct-filler-review: none
   # 이 서버의 환경 이름. 공용 DB 의 AI 과제 생성 작업(task_gen_jobs.env)을 서버별로 나눈다: 서버는 자기 env 의 작업만 줍는다.
   # 운영은 PAIR_ENV_NAME=prod 로 정한다(docker-compose.prod.yml). 정하지 않으면 local-<컴퓨터 이름>(팀원 PC 의 OS 사용자 이름이 같을 수 있어 컴퓨터 이름을 쓴다)
   env-name: ${PAIR_ENV_NAME:local-${COMPUTERNAME:${HOSTNAME:dev}}}
