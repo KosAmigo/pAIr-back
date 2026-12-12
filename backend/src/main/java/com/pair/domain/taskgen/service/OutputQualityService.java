@@ -460,11 +460,7 @@ final class OutputQualityService {
     private static final Pattern REAL_ID = Pattern.compile("(?<![A-Za-z])([A-Z]{1,4})-\\d{3,5}");
 
     private static LocalDate parse(String text) {
-        try {
-            return LocalDate.parse(text);
-        } catch (DateTimeException e) {
-            return null;
-        }
+        return DateParseService.iso(text).orElse(null);
     }
 
     /**
