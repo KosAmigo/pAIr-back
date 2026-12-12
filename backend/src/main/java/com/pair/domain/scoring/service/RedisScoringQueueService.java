@@ -79,7 +79,7 @@ public class RedisScoringQueueService implements ScoringQueueService {
 
     /** KEYS: 스트림, 표시. ARGV: 그룹, 메시지 id. 처리 중 목록과 스트림에서 빼고 표시를 지운다 */
     private static final DefaultRedisScript<Long> COMPLETE = new DefaultRedisScript<>("""
-            redis.call('XACK', KEYS[1], ARGV[1], ARGV[2])
+            if redis.call('XACK', KEYS[1], ARGV[1], ARGV[2]) == 0 then return 0 end
             redis.call('XDEL', KEYS[1], ARGV[2])
             redis.call('DEL', KEYS[2])
             return 1
@@ -87,16 +87,16 @@ public class RedisScoringQueueService implements ScoringQueueService {
 
     /** KEYS: 재시도 목록, 스트림. ARGV: 멤버, 다시 넣을 시각(ms), 그룹, 메시지 id. 재시도 목록에 넣은 뒤 처리 중에서 뺀다(표시는 둔다) */
     private static final DefaultRedisScript<Long> RETRY = new DefaultRedisScript<>("""
+            if redis.call('XACK', KEYS[2], ARGV[3], ARGV[4]) == 0 then return 0 end
             redis.call('ZADD', KEYS[1], ARGV[2], ARGV[1])
-            redis.call('XACK', KEYS[2], ARGV[3], ARGV[4])
             redis.call('XDEL', KEYS[2], ARGV[4])
             return 1
             """, Long.class);
 
     /** KEYS: 죽은 작업 스트림, 스트림, 표시. ARGV: 그룹, 메시지 id, 응시 id, 시도 횟수, 오류, 실패 시각 */
     private static final DefaultRedisScript<Long> FAIL = new DefaultRedisScript<>("""
+            if redis.call('XACK', KEYS[2], ARGV[1], ARGV[2]) == 0 then return 0 end
             redis.call('XADD', KEYS[1], '*', 'attemptId', ARGV[3], 'attempt', ARGV[4], 'error', ARGV[5], 'failedAt', ARGV[6])
-            redis.call('XACK', KEYS[2], ARGV[1], ARGV[2])
             redis.call('XDEL', KEYS[2], ARGV[2])
             redis.call('DEL', KEYS[3])
             return 1
@@ -113,7 +113,7 @@ public class RedisScoringQueueService implements ScoringQueueService {
 
     /** KEYS: 스트림. ARGV: 그룹, 메시지 id, 응시 id, 다음 시도 횟수. 처리 중에서 빼고 같은 작업을 새 메시지로 다시 넣는다 */
     private static final DefaultRedisScript<Long> REQUEUE = new DefaultRedisScript<>("""
-            redis.call('XACK', KEYS[1], ARGV[1], ARGV[2])
+            if redis.call('XACK', KEYS[1], ARGV[1], ARGV[2]) == 0 then return 0 end
             redis.call('XDEL', KEYS[1], ARGV[2])
             redis.call('XADD', KEYS[1], '*', 'attemptId', ARGV[3], 'attempt', ARGV[4])
             return 1
@@ -151,9 +151,15 @@ public class RedisScoringQueueService implements ScoringQueueService {
 
     @Override
     public void fail(ScoringJobDto job, String error) {
-        redis.execute(FAIL, List.of(dead, jobs, activePrefix + job.attemptId()), GROUP, job.messageId(), job.attemptId(), String.valueOf(job.attempt()),
+        failIfOwned(job, error);
+    }
+
+    /** 처리 중 목록에서 이 메시지를 빼는 데 성공한 한 곳만 실패 보관함에 넣는다. 넣었으면 true */
+    private boolean failIfOwned(ScoringJobDto job, String error) {
+        Long done = redis.execute(FAIL, List.of(dead, jobs, activePrefix + job.attemptId()), GROUP, job.messageId(), job.attemptId(), String.valueOf(job.attempt()),
                 error == null ? "" : error.substring(0, Math.min(error.length(), 500)), Instant.now().toString());
         streams.trim(dead, DEAD_KEEP, true);
+        return Long.valueOf(1).equals(done);
     }
 
     @Override
@@ -192,11 +198,14 @@ public class RedisScoringQueueService implements ScoringQueueService {
                 continue;
             }
             ScoringJobDto job = toJob(body.getFirst());
+            // 여러 서버가 동시에 돌아도 처리 중 목록에서 빼는 데 성공한 한 곳만 옮긴다(나머지는 0 을 받고 넘어간다)
+            boolean moved;
             if (job.attempt() >= maxAttempts) {
-                fail(job, "처리 중 응답이 없어 포기했습니다");
+                moved = failIfOwned(job, "처리 중 응답이 없어 포기했습니다");
             } else {
-                redis.execute(REQUEUE, List.of(jobs), GROUP, job.messageId(), job.attemptId(), String.valueOf(job.attempt() + 1));
+                moved = Long.valueOf(1).equals(redis.execute(REQUEUE, List.of(jobs), GROUP, job.messageId(), job.attemptId(), String.valueOf(job.attempt() + 1)));
             }
+            if (!moved) continue;
             log.warn("끝나지 않은 채점 작업을 되살렸습니다: attemptId={} attempt={}", job.attemptId(), job.attempt());
             handled++;
         }
