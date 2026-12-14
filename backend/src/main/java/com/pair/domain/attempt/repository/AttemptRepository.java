@@ -116,6 +116,30 @@ public interface AttemptRepository extends JpaRepository<Attempt, Long> {
             """)
     int startScoring(@Param("id") Long id, @Param("at") java.time.Instant at);
 
+    /**
+     * 제출을 차지한다: 풀이 중인 응시만 FOLLOWUP 으로 바꾸고 제출 시각을 적는다. 바뀐 행 수(0이면 다른 요청이 먼저 제출했다).
+     * 응시자가 두 번 누르거나 직접 제출과 시험 종료 자동 제출이 겹쳐도 하나만 통과한다.
+     */
+    @org.springframework.transaction.annotation.Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update Attempt a set a.status = com.pair.domain.attempt.dto.AttemptStateDto.Status.FOLLOWUP,a.submittedAt = :at
+            where a.id = :id and a.status = com.pair.domain.attempt.dto.AttemptStateDto.Status.SOLVING
+            """)
+    int submit(@Param("id") Long id, @Param("at") java.time.Instant at);
+
+    /** 첫 유효 시각만 적는다(이미 있으면 그대로). 먼저 읽어 둔 응시 전체를 저장하다 상태를 되돌리지 않게 이 한 칸만 바꾼다. 바뀐 행 수 */
+    @org.springframework.transaction.annotation.Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update Attempt a set a.firstValidAt = :at where a.id = :id and a.firstValidAt is null")
+    int markFirstValid(@Param("id") Long id, @Param("at") java.time.Instant at);
+
+    /** 풀이 시간 기록: 쌓인 시간과 마지막 신호 시각만 바꾼다. 제출한 응시에는 쓰지 않는다. 바뀐 행 수 */
+    @org.springframework.transaction.annotation.Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update Attempt a set a.activeSeconds = :seconds, a.activeAt = :at where a.id = :id and a.submittedAt is null")
+    int updateActive(@Param("id") Long id, @Param("seconds") long seconds, @Param("at") java.time.Instant at);
+
     /** 회차별 제출 완료 인원: 응시가 있고, 제출 안 한 응시가 하나도 없는 대상자 수 */
     interface SessionSubmitted {
         Long getSessionId();

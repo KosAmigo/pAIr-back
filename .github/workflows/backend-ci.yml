@@ -37,6 +37,16 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # Redis 가 없으면 건너뛰던 테스트(RedisScoringQueueServiceTest, RateCounterRedisTest)를 CI 에서 돌린다. 테스트는 localhost:6379 로 붙는다
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       PAIR_E2E_PG_URL: jdbc:postgresql://localhost:5432/pair
       PAIR_E2E_PG_USER: postgres

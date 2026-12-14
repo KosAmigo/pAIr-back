@@ -81,11 +81,14 @@ public class SoloAgentService {
         try {
             AgentDefinitionDto base = definitions.get(BIZ_AGENT);
             AgentDefinitionDto def = withAssistant(base, new AgentBudgetDto(lim.turns() + 4, lim.turns() * 4 + 4, base.budget().maxTokens(), base.budget().maxSeconds()));
+            JobCallService.checkCanceled();
             AgentResultDto r = runner.run(def, input, options(tools, false));
             if (!r.decided()) return new BizSolve(failed(r, tools), List.of());
             List<SoloBizItemDto> items = new ArrayList<>();
             for (JsonNode a : r.verdict().path("answers")) items.add(new SoloBizItemDto(a.path("no").asInt(), a.path("answer").asText()));
             return new BizSolve(done(r, tools, def.model()), items);
+        } catch (com.pair.domain.taskgen.exception.JobCanceledException e) {
+            throw e;
         } catch (RuntimeException e) {
             log.warn("풀어 보기 에이전트(비개발) 실패: {}", e.toString());
             return new BizSolve(failedBy(e.toString(), tools), List.of());
@@ -101,9 +104,12 @@ public class SoloAgentService {
         try {
             AgentDefinitionDto base = definitions.get(DEV_AGENT);
             AgentDefinitionDto def = withAssistant(base, new AgentBudgetDto(lim.turns() * 3 + 10, lim.turns() * 6 + 20, base.budget().maxTokens(), base.budget().maxSeconds()));
+            JobCallService.checkCanceled();
             AgentResultDto r = runner.run(def, input, options(tools, true));
             if (!r.decided()) return new DevSolve(failed(r, tools), Map.of());
             return new DevSolve(done(r, tools, def.model()), tools.changed());
+        } catch (com.pair.domain.taskgen.exception.JobCanceledException e) {
+            throw e;
         } catch (RuntimeException e) {
             log.warn("풀어 보기 에이전트(개발) 실패: {}", e.toString());
             return new DevSolve(failedBy(e.toString(), tools), Map.of());

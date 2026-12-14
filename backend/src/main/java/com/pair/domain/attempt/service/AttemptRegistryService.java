@@ -71,6 +71,21 @@ public class AttemptRegistryService {
         return id == null || records.startScoring(id, at) > 0;
     }
 
+    /**
+     * 제출을 차지한다: 풀이 중인 응시만 FOLLOWUP 으로 바꾼다(DB 에서 한 번에).
+     * @return 이 요청이 바꿨으면 true, 다른 요청이 먼저 제출했으면 false. DB 응시가 아니면 막을 것이 없어 true
+     */
+    public boolean submit(String attemptId, Instant at) {
+        Long id = parse(attemptId);
+        return id == null || records.submit(id, at) > 0;
+    }
+
+    /** 첫 유효 시각만 적는다. 응시의 다른 칸(상태, 후속 질문)은 건드리지 않는다. DB 응시가 아니면 false */
+    public boolean markFirstValid(String attemptId, Instant at) {
+        Long id = parse(attemptId);
+        return id != null && records.markFirstValid(id, at) > 0;
+    }
+
     public static Long parse(String attemptId) {
         if (attemptId == null || !attemptId.matches("\\d{1,18}")) return null;
         return Long.valueOf(attemptId);

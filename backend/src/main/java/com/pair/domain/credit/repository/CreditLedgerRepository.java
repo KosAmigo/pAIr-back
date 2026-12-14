@@ -11,6 +11,17 @@ public interface CreditLedgerRepository extends JpaRepository<CreditLedger, Long
     Optional<CreditLedger> findFirstByUserIdOrderByIdDesc(Long userId);
     Page<CreditLedger> findByUserIdOrderByIdDesc(Long userId, Pageable pageable);
     boolean existsByPurchaseIdAndReason(Long purchaseId, String reason);
+    boolean existsByRefundOfLedgerId(Long refundOfLedgerId);
+
+    /** 미리 차감만 되고 확정도 환불도 안 된 채 오래 남은 채팅 행(서버가 죽거나 응답이 끊긴 경우) */
+    @org.springframework.data.jpa.repository.Query("""
+            select l from CreditLedger l
+            where l.reason = 'CHAT_HOLD' and l.createdAt < :before
+              and not exists (select 1 from CreditLedger r where r.refundOfLedgerId = l.id)
+            order by l.id asc
+            """)
+    java.util.List<CreditLedger> findStaleChatHolds(@org.springframework.data.repository.query.Param("before") java.time.Instant before,
+            Pageable pageable);
 
     /** 이 사용자가 이 시즌 보상을 이미 받았는지 / 받은 보상 */
     java.util.Optional<CreditLedger> findFirstByUserIdAndSeasonIdAndReason(Long userId, Integer seasonId, String reason);

@@ -20,8 +20,25 @@ class ModelJudgeTest {
     }
 
     @Test
+    void claudeJudgeKeepsDefaultHintWhenCacheIsOn() {
+        assertThat(ModelJudge.cacheHint("claude-haiku-4-5", true)).isNull();
+    }
+
+    @Test
     void openAiJudgeKeepsDefaultHint() {
         assertThat(callHint("gpt-5.1")).isNull();
+    }
+
+    @Test
+    void claudeCacheFlagIsPassedThroughTheJudgeCall() {
+        ModelClient client = mock(ModelClient.class);
+        when(client.json(any(), any(), any(), any(), any(), anyInt(), any(), any()))
+                .thenReturn(new ModelClient.Result<>("ok", 1, 1, 0, 0, false));
+        new ModelJudge("test", new PairProperties.Model("claude-haiku-4-5", "low", 1000, 1), client, true).judge("sys", "prefix", "user", String.class);
+
+        ArgumentCaptor<ModelClient.CacheHint> hint = ArgumentCaptor.forClass(ModelClient.CacheHint.class);
+        verify(client).json(eq("claude-haiku-4-5"), eq("sys"), eq("prefix"), eq("user"), eq(String.class), eq(1000), eq("low"), hint.capture());
+        assertThat(hint.getValue()).isNull();
     }
 
     private static ModelClient.CacheHint callHint(String model) {

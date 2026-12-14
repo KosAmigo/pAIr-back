@@ -71,6 +71,44 @@ class RateCounterTest {
     }
 
     @Test
+    void Redis_가_죽은_뒤_다시_시도할_때는_한_요청만_시험한다() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        // execute 를 부르면 느리게 실패하는 Redis(가변 인자 매칭을 피해 기본 응답으로 처리)
+        StringRedisTemplate template = org.mockito.Mockito.mock(StringRedisTemplate.class, inv -> {
+            if (!inv.getMethod().getName().equals("execute")) return null;
+            calls.incrementAndGet();
+            Thread.sleep(150); // 응답이 느린 Redis: 다른 요청이 겹치는 동안 시험 요청이 기다린다
+            throw new IllegalStateException("redis down");
+        });
+        RateCounter counter = new RateCounter(clock, template, "pair:rate:test:");
+        Map<String, Integer> one = limits("k", 100);
+        counter.tryAcquire(one, RateCounter.ONE_MINUTE); // 첫 실패: 여기서부터 Redis 를 건너뛴다
+        assertThat(calls.get()).isEqualTo(1);
+
+        clock.advance(RateCounter.REDIS_RETRY_AFTER.plusSeconds(1));
+        int threads = 20;
+        var start = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        try {
+            List<java.util.concurrent.Future<?>> done = new java.util.ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                done.add(pool.submit(() -> {
+                    start.await();
+                    counter.tryAcquire(one, RateCounter.ONE_MINUTE);
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (var f : done) f.get();
+        } finally {
+            pool.shutdownNow();
+        }
+
+        // 기다림이 끝난 순간 20개 요청이 한꺼번에 Redis 를 두드리지 않고, 시험 요청 하나만 보낸다
+        assertThat(calls.get()).isEqualTo(2);
+    }
+
+    @Test
     void Redis_에_못_붙으면_메모리로_센다() {
         // 열려 있지 않은 포트: 연결이 곧바로 거절된다
         var factory = new LettuceConnectionFactory(new RedisStandaloneConfiguration("127.0.0.1", 1));

@@ -24,14 +24,16 @@ public class CreditService {
     private final int chatCost;
     private final int attachmentCost;
     private final int rollbackCost;
+    private final int reportAskCost;
 
     public CreditService(AuthAccountRepository accounts, CreditLedgerRepository ledger,
-            @Value("${pair.credit.signup:200}") int signupCredits,
-            @Value("${pair.credit.attempt:10}") int attemptCost,
-            @Value("${pair.credit.chat:10}") int chatCost,
+            @Value("${pair.credit.signup:300}") int signupCredits,
+            @Value("${pair.credit.attempt:100}") int attemptCost,
+            @Value("${pair.credit.chat:5}") int chatCost,
             @Value("${pair.credit.attachment:5}") int attachmentCost,
-            @Value("${pair.credit.rollback:10}") int rollbackCost) {
-        if (signupCredits <= 0 || attemptCost <= 0 || chatCost <= 0 || attachmentCost < 0 || rollbackCost <= 0) {
+            @Value("${pair.credit.rollback:100}") int rollbackCost,
+            @Value("${pair.credit.report-ask:20}") int reportAskCost) {
+        if (signupCredits <= 0 || attemptCost <= 0 || chatCost <= 0 || attachmentCost < 0 || rollbackCost <= 0 || reportAskCost <= 0) {
             throw new IllegalArgumentException("크레딧 지급량과 차감량은 양수여야 합니다.");
         }
         this.accounts = accounts;
@@ -41,6 +43,34 @@ public class CreditService {
         this.chatCost = chatCost;
         this.attachmentCost = attachmentCost;
         this.rollbackCost = rollbackCost;
+        this.reportAskCost = reportAskCost;
+    }
+
+    /** 리포트 근거 질문 1번의 크레딧 */
+    public int reportAskCost() {
+        return reportAskCost;
+    }
+
+    /** 질문 전에 차감한다(잠그고 잔액 확인). 관리자는 면제. 차감한 원장 행의 id(면제면 null) */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Long chargeReportAsk(Long userId) {
+        if (unlimited(userId)) return null;
+        int current = check(userId, reportAskCost);
+        return ledger.save(new CreditLedger(userId, -reportAskCost, current - reportAskCost, "REPORT_ASK", null, null)).getId();
+    }
+
+    /**
+     * 답을 만들지 못한 질문의 크레딧을 돌려준다. 돌려준 뒤 잔액.
+     * 환불 행이 돌려준 차감 행의 id 를 갖고, 같은 차감은 한 번만 돌려준다(재시도, 겹친 실패 처리는 잔액 그대로).
+     * 유일 인덱스(uq_credit_ledger_refund_of)가 마지막 방어선이다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int refundReportAsk(Long userId, Long chargeLedgerId) {
+        lock(userId);
+        if (ledger.existsByRefundOfLedgerId(chargeLedgerId)) return currentBalance(userId);
+        int next = Math.addExact(currentBalance(userId), reportAskCost);
+        ledger.save(CreditLedger.reportAskRefund(userId, reportAskCost, next, chargeLedgerId));
+        return next;
     }
 
     /** 크레딧 제한이 없는 회원인지 (관리자) */
@@ -106,6 +136,40 @@ public class CreditService {
         if (current < need) {
             throw new InsufficientCreditException("크레딧이 부족합니다. 필요: " + need + ", 잔액: " + current);
         }
+    }
+
+    /**
+     * 채팅 질문 1번의 크레딧을 AI 를 부르기 전에 차감한다(잠그고 잔액 확인, 모자라면 InsufficientCreditException).
+     * 관리자는 면제(null). 차감한 원장 행의 id 를 돌려준다. 답을 저장하면 confirmChat, 못 만들면 refundChat 으로 마무리한다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Long holdChat(Long userId, int newAttachments) {
+        if (unlimited(userId)) return null;
+        int cost = chatTotal(newAttachments);
+        int current = check(userId, cost);
+        return ledger.save(CreditLedger.chatHold(userId, cost, current - cost)).getId();
+    }
+
+    /** 미리 차감한 행을 답이 저장된 대화(turnId)에 묶는다. holdId 가 null(면제)이면 아무것도 하지 않는다 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void confirmChat(Long holdId, Long turnId) {
+        if (holdId == null) return;
+        findHold(holdId).confirmChatTurn(turnId);
+    }
+
+    private CreditLedger findHold(Long holdId) {
+        return ledger.findById(holdId).orElseThrow(() -> new com.pair.global.error.NotFoundException("CHAT_HOLD_NOT_FOUND", "미리 차감한 행을 찾을 수 없습니다: " + holdId));
+    }
+
+    /** 답을 만들지 못한 질문의 미리 차감을 돌려준다. 같은 차감은 한 번만 돌려주고(유일 인덱스가 마지막 방어선), 이미 확정된 행은 돌려주지 않는다 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void refundChat(Long userId, Long holdId) {
+        if (holdId == null) return;
+        lock(userId);
+        CreditLedger hold = findHold(holdId);
+        if (!"CHAT_HOLD".equals(hold.getReason()) || ledger.existsByRefundOfLedgerId(holdId)) return;
+        int amount = -hold.getAmount();
+        ledger.save(CreditLedger.chatRefund(userId, amount, Math.addExact(currentBalance(userId), amount), holdId));
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

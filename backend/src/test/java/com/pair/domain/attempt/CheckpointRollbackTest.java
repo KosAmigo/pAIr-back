@@ -149,10 +149,10 @@ class CheckpointRollbackTest {
         assertThat(store.turns(res.attemptId())).extracting(ChatTurnStateDto::turn).containsExactly(1, 2);
         // 원래 응시는 그대로
         assertThat(store.turns(id)).hasSize(4);
-        assertThat(credits.balance(userId)).isEqualTo(190);
+        assertThat(credits.balance(userId)).isEqualTo(200);
         CreditLedger entry = ledger.findFirstByUserIdOrderByIdDesc(userId).orElseThrow();
         assertThat(entry.getReason()).isEqualTo("ROLLBACK");
-        assertThat(entry.getAmount()).isEqualTo(-10);
+        assertThat(entry.getAmount()).isEqualTo(-100);
         assertThat(entry.getAttemptId()).isEqualTo(fork.getId());
     }
 
@@ -171,7 +171,7 @@ class CheckpointRollbackTest {
         ask(a, 3, checkpoints.restore(a, Integer.MAX_VALUE));                      // A 에서 새 질문 3
         Long aCp = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(a)).getFirst().getId();
         String b = rollbacks.rollback(userId, aCp).attemptId();                   // A → B (질문 3에서)
-        assertThat(credits.balance(userId)).isEqualTo(180);
+        assertThat(credits.balance(userId)).isEqualTo(100);
 
         // 어느 노드에서 물어도 같은 트리
         for (String from : List.of(id, a, b)) {
@@ -247,7 +247,7 @@ class CheckpointRollbackTest {
         String first = rollbacks.rollback(userId, cp).attemptId();
         String second = rollbacks.rollback(userId, cp).attemptId();
         assertThat(first).isNotEqualTo(second);
-        assertThat(credits.balance(userId)).isEqualTo(180);
+        assertThat(credits.balance(userId)).isEqualTo(100);
         assertThat(ledger.findFirstByUserIdOrderByIdDesc(userId).orElseThrow().getAttemptId())
                 .isEqualTo(Long.valueOf(second));
     }
@@ -255,7 +255,7 @@ class CheckpointRollbackTest {
     @Test
     void 잔액_부족이면_응시와_원장을_만들지_않는다() {
         Long cp = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).getFirst().getId();
-        for (int i = 0; i < 20; i++) rollbacks.rollback(userId, cp);
+        for (int i = 0; i < 3; i++) rollbacks.rollback(userId, cp);
         int before = records.findByUserIdAndModeOrderByStartedAtDesc(userId, Attempt.Mode.SELF).size();
         long ledgerCount = ledger.count();
         assertThatThrownBy(() -> rollbacks.rollback(userId, cp)).isInstanceOf(InsufficientCreditException.class);
@@ -274,7 +274,7 @@ class CheckpointRollbackTest {
                 .isInstanceOf(IllegalStateException.class).hasMessage("restore failed");
         assertThat(records.findByUserIdAndModeOrderByStartedAtDesc(userId, Attempt.Mode.SELF)).hasSize(before);
         assertThat(ledger.count()).isEqualTo(ledgerCount);
-        assertThat(credits.balance(userId)).isEqualTo(200);
+        assertThat(credits.balance(userId)).isEqualTo(300);
     }
 
     @Test
@@ -287,14 +287,14 @@ class CheckpointRollbackTest {
                 .isInstanceOf(IllegalStateException.class).hasMessage("ledger failed");
         assertThat(records.findByUserIdAndModeOrderByStartedAtDesc(userId, Attempt.Mode.SELF)).hasSize(before);
         assertThat(ledger.count()).isEqualTo(ledgerCount);
-        assertThat(credits.balance(userId)).isEqualTo(200);
+        assertThat(credits.balance(userId)).isEqualTo(300);
         assertThat(store.turns(id)).hasSize(4);
     }
 
     @Test
     void 동시_롤백은_잔액을_초과할_수_없다() throws Exception {
         Long cp = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).getFirst().getId();
-        for (int i = 0; i < 19; i++) rollbacks.rollback(userId, cp);
+        for (int i = 0; i < 2; i++) rollbacks.rollback(userId, cp);
         var ready = new CountDownLatch(2);
         var go = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
@@ -313,7 +313,7 @@ class CheckpointRollbackTest {
             assertThat(results.get(0).get(30, TimeUnit.SECONDS) ^ results.get(1).get(30, TimeUnit.SECONDS)).isTrue();
         }
         assertThat(credits.balance(userId)).isZero();
-        assertThat(records.findByUserIdAndModeOrderByStartedAtDesc(userId, Attempt.Mode.SELF)).hasSize(21);
+        assertThat(records.findByUserIdAndModeOrderByStartedAtDesc(userId, Attempt.Mode.SELF)).hasSize(4);
     }
 
     // ── 도우미 ───────────────────────────

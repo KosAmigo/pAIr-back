@@ -120,6 +120,15 @@ public class ScoringService {
     /** 실패해도 채점은 계속된다. */
     @Autowired
     private ReportSummaryService summaries;
+    /** 판정 프롬프트의 체크 목록을 공유 앞부분에서 빼는 구조(기본 켬). 끄면 예전 구조라 캐시 적중이 낮아진다(실측 비교용) */
+    @Value("${pair.scoring.judge-prefix-split:true}")
+    private boolean prefixSplit = true;
+    /**
+     * 같은 앞부분의 판정 호출 중 첫 호출이 끝난 뒤에 나머지를 보낸다(기본 끔). 켜면 둘째 호출이 첫 호출의 캐시를 읽지만
+     * 채점 시간이 약 45% 늘었다(레포 샘플 7건 실측). 끄면 모두 동시에 나가 서로의 캐시를 못 읽는다
+     */
+    @Value("${pair.scoring.judge-first-call-first:false}")
+    private boolean firstCallFirst;
     /** 켜져 있고 대상 응시면 score 가 배치 작업만 시작한다 */
     @Autowired
     private ObjectProvider<ScoringBatchService> liveBatches;
@@ -133,7 +142,8 @@ public class ScoringService {
                           ObjectProvider<com.pair.domain.rating.service.RatingService> ratings,
                           ReportNarrativeService narratives, ScoringMetricsService metrics, SplitReviewService splitReviews,
                           @Value("${pair.scoring.shutdown-wait:90s}") Duration shutdownWait,
-                          @Value("${pair.env-name:local}") String env) {
+                          @Value("${pair.env-name:local}") String env,
+                          @Value("${pair.scoring.judge-claude-cache:false}") boolean claudeCache) {
         this.workerId = env + ":" + UUID.randomUUID().toString().substring(0, 8);
         this.splitReviews = splitReviews;
         this.narratives = narratives;
@@ -144,7 +154,7 @@ public class ScoringService {
         this.store = store;
         this.tasks = tasks;
         this.runner = runner;
-        this.judges = List.of(new ModelJudge("claude", props.judge().claude(), models), new ModelJudge("openai", props.judge().openai(), models));
+        this.judges = List.of(new ModelJudge("claude", props.judge().claude(), models, claudeCache), new ModelJudge("openai", props.judge().openai(), models));
         this.props = props;
         this.prompts = prompts;
         this.referenceDocs = referenceDocs;
@@ -188,6 +198,17 @@ public class ScoringService {
     /** 동시 채점 수 × 채점 1건의 모델 호출 수(모델별 calls 합). 최소 8 */
     static int judgeThreads(int parallel, List<Judge> judges) {
         return Math.max(8, parallel * Math.max(1, judges.stream().mapToInt(Judge::calls).sum()));
+    }
+
+    /**
+     * 판정 호출 하나를 채점 모델 호출 풀에 올린다. 같은 앞부분을 쓰는 첫 호출이 있으면(first) 그것이 끝난 뒤에 보내
+     * 첫 호출이 만든 프롬프트 캐시를 읽게 한다(동시에 보내면 서로의 캐시를 못 읽는다). 첫 호출이 실패해도 나머지는 보낸다.
+     * 배치 호출은 바로 나간다.
+     */
+    private CompletableFuture<Judge.Result<JudgeResult>> submitJudge(CompletableFuture<Judge.Result<JudgeResult>> first, boolean batched,
+                                                                     java.util.function.Supplier<Judge.Result<JudgeResult>> call) {
+        if (first == null || batched || !firstCallFirst) return CompletableFuture.supplyAsync(call, judgePool);
+        return first.handle((v, t) -> null).thenApplyAsync(x -> call.get(), judgePool);
     }
 
     /** 채점 모델별 한 번의 채점에 부르는 횟수(pair.judge.*.calls. claude 2 + openai 2 = 4표). 비용 추정용 */
@@ -427,8 +448,8 @@ public class ScoringService {
     }
 
     /**
-     * 채점 결과를 저장한다. 순서: 리포트 JSON → 채점 표(DONE 확정) → 응시 상태 DONE.
-     * 채점 표의 DONE 이 마지막에 정해지므로 "DONE 인데 리포트 없음"이 생기지 않는다. 중간에 실패하면 ERROR 로 남긴다.
+     * 채점 결과를 저장한다. 순서: 채점 표(소유권 확인과 DONE 확정, 같은 트랜잭션에서 리포트 JSON과 문항 결과) → 응시 상태 DONE.
+     * 소유권을 잃은 채점(끊김 처리됨)은 리포트 파일도 문항 결과도 쓰지 않는다. 쓰다 실패하면 DONE 이 롤백되고 ERROR 로 남긴다.
      */
     @SuppressWarnings("unchecked")
     void saveResult(long scoringId, String attemptId, Map<String, Object> report) {
@@ -437,10 +458,14 @@ public class ScoringService {
         try {
             summaries.attach(report);
             narratives.attach(report, Long.parseLong(a.id()));
-            store.writeReport(a.id(), report);
-            questions.grade(scoringId, Long.parseLong(a.id())); // 문항 채점: 코드로만, 6개 역량 점수와 따로
-            records.finish(scoringId, tasks.get(a.taskId()).isDev(), items,
-                    (List<JudgeUsage>) report.get("judgeCalls"));
+            // 리포트 파일과 문항 결과는 소유권 확인(DONE 확정) 뒤, 같은 트랜잭션 안에서 쓴다: 끊김 처리된 늦은 서버는 하나도 못 쓰고, 쓰다 실패하면 DONE 도 롤백된다
+            boolean owned = records.finish(scoringId, tasks.get(a.taskId()).isDev(), items, (List<JudgeUsage>) report.get("judgeCalls"), () -> {
+                store.writeReport(a.id(), report);
+                questions.grade(scoringId, Long.parseLong(a.id())); // 문항 채점: 코드로만, 6개 역량 점수와 따로
+            });
+            if (!owned) {
+                return; // 끊김 처리돼 다른 서버가 다시 채점한다. 응시 상태와 후처리는 그쪽이 맡는다
+            }
             store.save(store.load(a.id()).withStatus(AttemptStateDto.Status.DONE));
         } catch (RuntimeException | Error e) {
             records.fail(scoringId, e.getMessage() == null ? e.toString() : e.getMessage());
@@ -658,35 +683,45 @@ public class ScoringService {
         List<Check> mainChecks = judgeChecks.stream().filter(c -> !followUpChecks.contains(c)).toList();
         List<String> questions = a.followUpQuestions() != null && !a.followUpQuestions().isEmpty() ? a.followUpQuestions() : nz(task.followUps());
         String codeFacts = facts == null ? null : JudgeFactsService.text(facts, totalFiles, dev) + JudgeFactsService.pasteText(pasteTurns);
-        String prefix = judgePrefix(task, mainChecks, prefixReference);
-        String body = judgeBody(task, mainChecks, transcript(turns, a.startedAt()), files, reference,
+        // 체크 목록은 응시마다 걸러져 달라지므로 같은 과제끼리 공유하는 앞부분(캐시 대상)에서 빼고 응시별 뒷부분 맨 앞에 둔다
+        // prefixSplit=false 는 캐시 효과 실측용으로 예전 구조(체크 목록이 앞부분에 섞임)를 재현한다
+        String prefix = prefixSplit ? judgeSharedPrefix(task, prefixReference) : judgePrefix(task, mainChecks, prefixReference);
+        String body = (prefixSplit ? checksText(mainChecks) : "") + judgeBody(task, mainChecks, transcript(turns, a.startedAt()), files, reference,
                 questions, a.followUpAnswers(), eventSummary(events, a.startedAt()), hiddenSummary, codeFacts);
-        String followUpPrefix = followUpChecks.isEmpty() ? null : judgePrefix(task, followUpChecks, null);
-        String followUpBody = followUpChecks.isEmpty() ? null : followUpBody(followUpChecks, questions, a.followUpAnswers());
+        String followUpPrefix = followUpChecks.isEmpty() ? null : (prefixSplit ? judgeSharedPrefix(task, null) : judgePrefix(task, followUpChecks, null));
+        String followUpBody = followUpChecks.isEmpty() ? null : (prefixSplit ? checksText(followUpChecks) : "") + followUpBody(followUpChecks, questions, a.followUpAnswers());
         // 두 채점 모델을 동시에 부른다. 한쪽이 실패하면 남은 한쪽으로만 판정한다.
         // 채점 모델마다 calls(설정) × judgeRepeat(채점 툴 실험) 번 부른다. 모든 호출의 판정을 합친다(combineAdditive: 표 가중 비율).
         Map<Judge, CompletableFuture<Judge.Result<JudgeResult>>> judgeCalls = new LinkedHashMap<>();
         Map<Judge, Boolean> batchedCalls = new HashMap<>();
         Set<Judge> followUpJudges = new java.util.HashSet<>();
-        String judgeSystem = ScoringPromptService.ADDITIVE_JUDGE_SYSTEM;
+        String judgeSystem = ScoringPromptService.judgeSystemOf(opt.version() == null ? null : opt.version().judgeSystem());
         int repeat = Math.max(1, opt.judgeRepeat());
         Map<String, Integer> callCounts = new LinkedHashMap<>();
         for (Judge base : judges) {
             int n = base.calls() * repeat;
             callCounts.put(base.model(), n);
+            CompletableFuture<Judge.Result<JudgeResult>> first = null;
             for (int r = 1; r <= n; r++) {
                 Judge j = n == 1 ? base : new Repeated(base, r);
                 int rr = r;
-                batchedCalls.put(j, calls.batched(base, rr));
-                judgeCalls.put(j, CompletableFuture.supplyAsync(() -> calls.judge(base, rr, judgeSystem, prefix, body), judgePool));
+                boolean batched = calls.batched(base, rr);
+                batchedCalls.put(j, batched);
+                CompletableFuture<Judge.Result<JudgeResult>> f = submitJudge(first, batched, () -> calls.judge(base, rr, judgeSystem, prefix, body));
+                if (first == null) first = f;
+                judgeCalls.put(j, f);
             }
             if (followUpPrefix == null) continue;
+            CompletableFuture<Judge.Result<JudgeResult>> firstFollowUp = null;
             for (int r = 1; r <= n; r++) {
                 Judge j = new Repeated(base, FOLLOW_UP_CALL_OFFSET + r);
                 int rr = FOLLOW_UP_CALL_OFFSET + r;
                 followUpJudges.add(j);
-                batchedCalls.put(j, calls.batched(base, rr));
-                judgeCalls.put(j, CompletableFuture.supplyAsync(() -> calls.judge(base, rr, judgeSystem, followUpPrefix, followUpBody), judgePool));
+                boolean batched = calls.batched(base, rr);
+                batchedCalls.put(j, batched);
+                CompletableFuture<Judge.Result<JudgeResult>> f = submitJudge(firstFollowUp, batched, () -> calls.judge(base, rr, judgeSystem, followUpPrefix, followUpBody));
+                if (firstFollowUp == null) firstFollowUp = f;
+                judgeCalls.put(j, f);
             }
         }
         Map<Judge, Map<String, CheckVerdict>> byJudge = new LinkedHashMap<>();
@@ -820,7 +855,7 @@ public class ScoringService {
         if (!splitReviews.enabled(task.isDev())) return;
         // 배치 채점의 중간 단계처럼 일부 판정만 모인 결과는 조사하지 않는다(표가 모두 모인 SPLIT 만)
         List<SplitReviewService.Candidate> candidates = judgeChecks.stream()
-                .filter(c -> SplitReviewService.isSplit(results.get(c.code())) && results.get(c.code()).judges().size() == expectedVotes.applyAsInt(c))
+                .filter(c -> splitReviews.isCandidate(results.get(c.code()), task.isDev()) && results.get(c.code()).judges().size() == expectedVotes.applyAsInt(c))
                 .map(c -> new SplitReviewService.Candidate(c, results.get(c.code()), judgePrefix(task, List.of(c), null))).toList();
         if (candidates.isEmpty()) return;
         Map<String, String> materials = new java.util.TreeMap<>();
@@ -856,8 +891,22 @@ public class ScoringService {
         return j instanceof Repeated rp ? rp.base().name() : j.name();
     }
 
-    /** 응시와 관계없이 같은 앞부분(과제, 숨은 정답, 체크 항목). 프롬프트 캐시로 재사용된다. */
+    /** 과제 하나의 앞부분 + 체크 항목(분할 판정 에이전트가 사례마다 첫 메시지로 쓴다). 판정 호출은 체크 목록을 빼고 {@link #judgeSharedPrefix} 만 캐시 앞부분으로 쓴다 */
     public String judgePrefix(TaskDefDto task, List<Check> checks, String reference) {
+        return judgeSharedPrefix(task, reference) + checksText(checks);
+    }
+
+    /** 판정할 체크 항목 글: 응시마다 걸러진 목록이라 캐시 앞부분 밖(응시별 뒷부분 맨 앞)에 둔다 */
+    static String checksText(List<Check> checks) {
+        StringBuilder sb = new StringBuilder("\n# 판정할 체크 항목\n");
+        for (Check c : checks) {
+            sb.append("- ").append(c.code()).append(": ").append(c.label()).append("\n  판정 기준: ").append(c.judgeHint()).append("\n");
+        }
+        return sb.toString();
+    }
+
+    /** 응시와 체크 목록에 상관없이 같은 과제면 바이트까지 같은 앞부분(과제, 숨은 정답, 제공 자료). 프롬프트 캐시로 재사용된다. */
+    public String judgeSharedPrefix(TaskDefDto task, String reference) {
         StringBuilder sb = new StringBuilder();
         sb.append("# 과제\n").append(task.title()).append(" (").append(task.isDev() ? "개발" : "비개발").append(")\n");
         task.description().forEach(d -> sb.append(d).append("\n"));
@@ -883,10 +932,6 @@ public class ScoringService {
         }
         // 제공 자료를 통째로 넣는 경우: 같은 과제면 글이 똑같아(경로 순 고정) 프롬프트 캐시가 맞는다. 체크 목록보다 앞에 둔다.
         if (reference != null) sb.append("\n# 제공 자료 (수치 대조용)\n").append(reference);
-        sb.append("\n# 판정할 체크 항목\n");
-        for (Check c : checks) {
-            sb.append("- ").append(c.code()).append(": ").append(c.label()).append("\n  판정 기준: ").append(c.judgeHint()).append("\n");
-        }
         return sb.toString();
     }
 

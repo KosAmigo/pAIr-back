@@ -166,11 +166,16 @@ final class FillerService {
     /** 기록 줄 하나의 글자 수 어림(기록 줄 개수로도 길이를 준다) */
     static final int RECORD_LINE_CHARS = 50;
 
-    /** 비개발 필러 문서 하나에 모델에게 요청하는 글자 수: 필요한 글자 수(want)를 수율로 나누되 종류 상한의 0.95배를 넘지 않는다 */
+    /** 필러 요청 글자 수가 종류별 상한(DocKindService.limitOf)에서 차지할 수 있는 최대 비율 */
+    static final double REQUEST_CAP_RATIO = 0.90;
+
+    /** 비개발 필러 문서 하나에 모델에게 요청하는 글자 수: 필요한 글자 수(want)를 수율로 나누되 종류 상한의 0.9배를 넘지 않는다 */
+
     static int requestChars(BlueprintDto bp, String path, int want) {
         DocKindService.Limit limit = path.endsWith(".pdf") ? DocKindService.limitOf(kindOf(bp, path)) : null;
         int asked = (int) Math.ceil(want / FILLER_YIELD / 100.0) * 100;
-        return limit == null ? asked : Math.max(want, Math.min((int) (limit.chars() * 0.95), asked));
+        // 요청은 종류별 상한의 90% 이하(19차: 요청 5225자에 실제 6259자가 나와 상한 5500자를 넘었다. 모델은 요청보다 길게 쓰기도 한다)
+        return limit == null ? asked : Math.min((int) (limit.chars() * REQUEST_CAP_RATIO), asked);
     }
     /** 파일마다 분량이 다른 입력들(BIZ: BizLengthService) */
     static List<String> inputs(BlueprintDto bp, Map<String, Integer> requested, String feedback) {

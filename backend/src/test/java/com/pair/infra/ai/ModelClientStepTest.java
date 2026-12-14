@@ -97,6 +97,44 @@ class ModelClientStepTest {
     }
 
     @Test
+    @DisplayName("Anthropic 생각 보존을 켜면: 받은 생각 블록이 StepResult.raw 로 나오고, 다음 호출에 같은 값이 assistant 순서대로 실린다. 끄면 raw 는 null")
+    void anthropicKeepThinkingRoundTripsRaw() {
+        String blocks = "[{\"type\":\"thinking\",\"thinking\":\"t\",\"signature\":\"sig\"}]";
+        var seenOutgoing = new java.util.ArrayList<String>();
+        var chat = new Capture() {
+            @Override
+            @NonNull
+            public ChatResponse call(@NonNull Prompt prompt) {
+                var relay = Objects.requireNonNull(ThinkingRelay.current());
+                seenOutgoing.add(relay.outgoing(0));
+                relay.capture(blocks);
+                return super.call(prompt);
+            }
+        };
+        chat.response = response(List.of(gen(new AssistantMessage("답"), "end_turn")), new DefaultUsage(5, 1, 6));
+        var keep = client(null, new ModelClient.AnthropicBackend(new AiKeyProperties("", "sk-test"), e -> chat, true));
+
+        var first = keep.step("claude-sonnet-5-5", "system", HISTORY, TOOLS, 4000, "medium");
+        assertThat(first.raw()).isEqualTo(blocks);
+        assertThat(ThinkingRelay.current()).isNull(); // 호출이 끝나면 통로는 닫힌다
+
+        var next = new java.util.ArrayList<>(HISTORY);
+        next.set(1, new ModelClient.StepMessage("assistant", "먼저 대화를 읽겠다", HISTORY.get(1).toolCalls(), List.of(), blocks));
+        keep.step("claude-sonnet-5-5", "system", next, TOOLS, 4000, "medium");
+        assertThat(seenOutgoing).containsExactly(null, blocks);
+
+        var off = client(null, new ModelClient.AnthropicBackend(new AiKeyProperties("", "sk-test"), e -> new Capture() {
+            @Override
+            @NonNull
+            public ChatResponse call(@NonNull Prompt prompt) {
+                assertThat(ThinkingRelay.current()).isNull();
+                return chat.response;
+            }
+        }));
+        assertThat(off.step("claude-sonnet-5-5", "system", HISTORY, TOOLS, 4000, "medium").raw()).isNull();
+    }
+
+    @Test
     @DisplayName("Anthropic: 생각 블록은 글에서 빼고, 글·도구 호출이 따로 온 응답을 합친다. 내부 실행 끔, 캐시 SYSTEM_AND_TOOLS")
     void anthropicReturnsToolCallsWithoutExecuting() {
         var chat = new Capture();
@@ -162,6 +200,27 @@ class ModelClientStepTest {
         assertThatThrownBy(() -> c.step("gpt-6-luna", null, HISTORY, TOOLS, 100, null)).isInstanceOf(OutputLimitException.class);
         openaiChat.response = response(List.of(gen(new AssistantMessage(""), "stop")), new DefaultUsage(5, 1, 6));
         assertThatThrownBy(() -> c.step("gpt-6-luna", null, HISTORY, TOOLS, 100, null)).isInstanceOf(AiUnavailableException.class);
+    }
+
+    @Test
+    @DisplayName("strict 도구는 조건을 맞출 때만 스키마에 표시가 달리고, 못 맞추면 일반 도구로 남는다")
+    void strictMarkOnlyWhenSchemaFits() {
+        String ok = "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"string\"}},\"required\":[\"q\"],\"additionalProperties\":false}}},\"required\":[\"a\"],\"additionalProperties\":false}";
+        String ranged = "{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\",\"minimum\":0}},\"required\":[\"n\"],\"additionalProperties\":false}";
+        String open = "{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"string\"}},\"required\":[\"n\"]}";
+        String lengthy = "{\"type\":\"object\",\"properties\":{\"s\":{\"type\":\"string\",\"maxLength\":20}},\"required\":[\"s\"],\"additionalProperties\":false}";
+        var out = ModelClient.strictMarked(List.of(
+                new ModelClient.ToolSpec("v", "d", ok, true),
+                new ModelClient.ToolSpec("r", "d", ranged, true),
+                new ModelClient.ToolSpec("o", "d", open, true),
+                new ModelClient.ToolSpec("plain", "d", ok),
+                new ModelClient.ToolSpec("l", "d", lengthy, true)));
+        assertThat(out.get(0).inputSchema()).contains(AnthropicEffortInterceptor.STRICT_MARK);
+        // minimum, maximum 은 받는 쪽이 다시 검사하므로 모델에게 가는 스키마에서만 빠지고, 그래도 엄격 도구로 간다
+        assertThat(out.get(1).inputSchema()).contains(AnthropicEffortInterceptor.STRICT_MARK).doesNotContain("minimum");
+        assertThat(out.get(2).inputSchema()).doesNotContain(AnthropicEffortInterceptor.STRICT_MARK);
+        assertThat(out.get(3).inputSchema()).doesNotContain(AnthropicEffortInterceptor.STRICT_MARK);
+        assertThat(out.get(4).inputSchema()).doesNotContain(AnthropicEffortInterceptor.STRICT_MARK).contains("maxLength");
     }
 
     @Test

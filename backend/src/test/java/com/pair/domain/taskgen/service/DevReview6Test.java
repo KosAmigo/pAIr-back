@@ -195,6 +195,25 @@ class DevReview6Test {
     }
 
     @Test
+    @DisplayName("취소된 작업에서는 번역 모델 호출을 더 보내지 않는다")
+    void canceledJobSendsNoTranslationCall() {
+        TaskGenCallRepository repo = mock(TaskGenCallRepository.class);
+        TaskGenAiService ai = mock(TaskGenAiService.class);
+        var cfg = new TaskGenTranslateProperties("claude-sonnet-5-5", "medium", 48000, 2, true);
+        TranslationService service = new TranslationService(ai, cfg);
+        JobCallService job = new JobCallService("job-c", repo, new ObjectMapper());
+        job.canceledWhen(() -> true);
+        job.bind();
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.call(SourceLanguage.PYTHON, "s", "u", OutputTranslationDto.class))
+                    .isInstanceOf(com.pair.domain.taskgen.exception.JobCanceledException.class);
+        } finally {
+            JobCallService.unbind();
+        }
+        verify(ai, never()).generate(anyString(), anyString(), anyString(), eq(OutputTranslationDto.class), anyInt(), anyString());
+    }
+
+    @Test
     @DisplayName("생성 작업 밖에서는 저장하지 않고 그냥 부른다")
     void outsideAJobNothingIsSaved() {
         TaskGenCallRepository repo = mock(TaskGenCallRepository.class);

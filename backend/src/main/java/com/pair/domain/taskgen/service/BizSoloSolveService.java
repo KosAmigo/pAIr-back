@@ -2,6 +2,7 @@ package com.pair.domain.taskgen.service;
 
 import com.pair.domain.task.dto.AiLimitsDto;
 import com.pair.domain.taskgen.dto.BizDraftDto;
+import com.pair.domain.taskgen.dto.StageUsageDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.SoloBizAnswerDto;
 import com.pair.domain.taskgen.dto.SoloBizItemDto;
@@ -153,19 +154,30 @@ public class BizSoloSolveService {
         return s == null ? "" : s.replaceAll("[\\s\\p{Punct}。、·…]+", "").toLowerCase();
     }
 
+    /** 단독 풀이가 실제로 쓰는 모델(solo-model 이 비면 응시자 AI 모델). report details 에 남긴다 */
+    String modelName() {
+        return props.soloModel() == null || props.soloModel().isBlank() ? pair.assistant().model() : props.soloModel();
+    }
+
     /** 함정 문항을 모두 맞히면 "잡음", 하나라도 틀리면 "지나침"을 기록한다(항상 ok, warn 등급) */
     public Result run(BizDraftDto d) {
         return run(d, null);
     }
 
+    /** 이 서비스가 부른 모델 호출의 비용을 작업 비용에 더한다(StageCallService 를 거치지 않는 호출이라 따로 센다) */
+    private void charge(String model, long inputTokens, long outputTokens) {
+        JobCallService.addCurrentCost(StageCallService.cost(props, new StageUsageDto("SOLO", model, pair.assistant().reasoningEffort(), inputTokens, outputTokens, 0)));
+    }
+
     /** limits: 과제의 AI 제한(E6). null 이면 자료를 제한 없이 모두 붙인다 */
     public Result run(BizDraftDto d, AiLimitsDto limits) {
-        String model = props.soloModel() == null || props.soloModel().isBlank() ? pair.assistant().model() : props.soloModel();
+        String model = modelName();
         String system = pair.assistant().systemPrompt() == null ? "" : pair.assistant().systemPrompt();
         // pair.agent.solo-solver.enabled: 응시자 흉내 에이전트가 도구로 자료를 열어 푼다. 못 풀면(예산 초과·호출 실패) 아래 한 번 풀이로 바꾼다
         String agentFail = "";
         if (agent != null && agent.enabled()) {
             SoloAgentService.BizSolve s = agent.solveBiz(d, limits);
+            charge(model, s.solve().inputTokens(), s.solve().outputTokens());
             if (s.solve().decided() && !s.items().isEmpty()) {
                 return gradeItems(d, s.items(), s.solve().note(), NAME, s.solve().inputTokens(), s.solve().outputTokens());
             }
@@ -176,7 +188,9 @@ public class BizSoloSolveService {
     }
 
     private Result runOneShot(BizDraftDto d, AiLimitsDto limits, String model, String system, String agentFail, long inBefore, long outBefore) {
+        JobCallService.checkCanceled();
         SoloLimitService.Picked picked = SoloLimitService.pick(ai, model, system, (int) pair.assistant().maxOutputTokens(), pair.assistant().reasoningEffort(), taskText(d), materials(d), limits);
+        charge(model, picked.inputTokens(), picked.outputTokens());
         return answer(d, picked.attached(), agentFail + SoloLimitService.note(picked, limits), NAME, picked.inputTokens() + inBefore, picked.outputTokens() + outBefore);
     }
 
@@ -262,14 +276,16 @@ public class BizSoloSolveService {
     }
 
     private Result answer(BizDraftDto d, SoloLimitService.Attached attached, String pickNote, String name, long inBefore, long outBefore) {
-        String model = props.soloModel() == null || props.soloModel().isBlank() ? pair.assistant().model() : props.soloModel();
+        String model = modelName();
         String system = pair.assistant().systemPrompt() == null ? "" : pair.assistant().systemPrompt();
         TaskGenAiService.Output<SoloBizAnswerDto> o;
+        JobCallService.checkCanceled();
         try {
             o = ai.generate(model, system, prompt(d, attached), SoloBizAnswerDto.class, (int) pair.assistant().maxOutputTokens(), pair.assistant().reasoningEffort());
         } catch (RuntimeException e) {
             return new Result(unchecked(name, "모델 호출 실패: " + e.getMessage()), inBefore, outBefore, List.of());
         }
+        charge(model, o.inputTokens(), o.outputTokens());
         long in = o.inputTokens() + inBefore, out = o.outputTokens() + outBefore;
         List<SoloBizItemDto> items = o.value() == null || o.value().answers() == null ? List.of() : o.value().answers();
         return gradeItems(d, items, pickNote, name, in, out);
@@ -277,7 +293,7 @@ public class BizSoloSolveService {
 
     /** 풀이가 낸 답(문항 번호 + 답)을 정답·함정과 맞춰 본다. 한 번 풀이와 에이전트 풀이가 같이 쓴다 */
     private Result gradeItems(BizDraftDto d, List<SoloBizItemDto> items, String pickNote, String name, long in, long out) {
-        String model = props.soloModel() == null || props.soloModel().isBlank() ? pair.assistant().model() : props.soloModel();
+        String model = modelName();
         if (items.isEmpty()) return new Result(unchecked(name, "풀이 모델이 답을 주지 않음"), in, out, List.of());
         List<String> answers = matchByNumber(items, d.questions().size());
         if (answers == null) {

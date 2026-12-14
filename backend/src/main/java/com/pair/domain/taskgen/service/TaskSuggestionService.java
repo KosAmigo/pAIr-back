@@ -4,13 +4,7 @@ import com.pair.domain.taskgen.dto.AutoTopicDto;
 import com.pair.domain.taskgen.exception.TooManyJobsException;
 import com.pair.global.error.BadRequestException;
 import com.pair.global.config.TaskGenProperties;
-import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -20,9 +14,9 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.pair.global.security.RateCounter;
 import com.pair.infra.ai.AiUnavailableException;
 import com.pair.domain.scoring.service.RubricService;
 import com.pair.domain.task.entity.Task;
@@ -91,8 +85,7 @@ public class TaskSuggestionService {
     private final TaskGenAiService ai;
     private final TaskGenProperties props;
     private final TaskRepository records;
-    private final Clock clock;
-    private final Map<Long, Deque<Instant>> calls = new HashMap<>();
+    private final RateCounter rates;
 
     /** 요청 검사. 잘못되면 BadRequestException(400). track 은 대문자로 맞춘 새 요청을 돌려준다 */
     static Request validated(Request r) {
@@ -113,7 +106,7 @@ public class TaskSuggestionService {
         return new Request(t, topic, ex);
     }
 
-    @Transactional(readOnly = true)
+    /** 트랜잭션을 걸지 않는다: 기존 과제 조회는 저장소가 짧게 열고 닫고, AI 호출 동안 DB 연결을 쥐지 않는다 */
     public Result suggest(Request raw, long adminId) {
         Request req = validated(raw);
         checkRate(adminId);
@@ -146,7 +139,6 @@ public class TaskSuggestionService {
      * 기존 과제와 겹치거나(제목·요약), 서로 겹치거나, exclude 와 겹치거나, 빈 칸이 있는 후보는 코드가 거른다.
      * 그래도 모자라면 받은 만큼만 돌려준다(하나도 없으면 AiUnavailableException)
      */
-    @Transactional(readOnly = true)
     public List<AutoTopicDto> suggestMany(Request raw, int minutes, int count, List<TrapTypeService.TrapType> types, long adminId) {
         Request req = validated(raw);
         if (count < 1 || count > MAX_MANY) throw new BadRequestException("count 는 1~" + MAX_MANY + " 이어야 합니다.");
@@ -328,13 +320,8 @@ public class TaskSuggestionService {
 
     /** 관리자 1명당 1분에 PER_MINUTE 번까지. 넘으면 TooManyJobsException(429) */
     private void checkRate(long adminId) {
-        Instant now = clock.instant();
-        synchronized (calls) {
-            Deque<Instant> q = calls.computeIfAbsent(adminId, k -> new ArrayDeque<>());
-            while (!q.isEmpty() && Duration.between(q.peekFirst(), now).compareTo(Duration.ofMinutes(1)) >= 0) q.pollFirst();
-            if (q.size() >= PER_MINUTE) throw new TooManyJobsException("추천은 1분에 " + PER_MINUTE + "번까지 받을 수 있습니다. 잠시 후 다시 시도하세요.");
-            q.addLast(now);
-        }
+        RateCounter.Result r = rates.tryAcquire(Map.of("suggest:" + adminId, PER_MINUTE), RateCounter.ONE_MINUTE);
+        if (!r.allowed()) throw new TooManyJobsException("추천은 1분에 " + PER_MINUTE + "번까지 받을 수 있습니다. 잠시 후 다시 시도하세요.");
     }
 
     private static String typeKey(Suggestion s) {

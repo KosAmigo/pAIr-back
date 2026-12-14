@@ -48,6 +48,8 @@ public class SplitJudgeAgentService {
             AgentResultDto r = runner.run(def, input(c, props.showVotesOrFalse()), new AgentRunnerService.RunOptions(SplitToolService.tools(m), null, null, null, null).withToolsets(SplitToolService.toolsets(m)));
             if (!r.decided()) return new SplitResultDto(false, null, null, List.of(), 0, r.reason(), r.inputTokens(), r.outputTokens(), r.steps(), r.toolCalls(), r.millis(), r.runId(), model, effort);
             return checked(r, m, model, effort);
+        } catch (com.pair.domain.taskgen.exception.JobCanceledException e) {
+            throw e;
         } catch (RuntimeException e) {
             log.warn("판정 갈림 조사 에이전트 실패 ({} {}): {}", c.attemptId(), c.code(), e.toString());
             return SplitResultDto.failed("agent failed: " + e.getMessage(), model, effort);

@@ -92,6 +92,10 @@ final class StageRouteService {
             return s;
         }
         if (n.equals(TaskPipelineService.FILLER_GATE)) return EnumSet.of(Stage.FILLER);
+        if (n.equals(TaskPipelineService.CONSISTENCY_GATE)) { // 게이트가 결과에 담은 단계(글 단계, 시작 코드), 없으면 글 단계
+            Set<Stage> given = given(c);
+            return given != null ? given : EnumSet.of(Stage.WRITING);
+        }
         if (n.equals(TaskPipelineService.KEY_GATE) || n.equals(TaskPipelineService.BACKING_GATE) || n.equals(TaskPipelineService.ALT_GATE)) {
             Set<Stage> marked = markedStages(c.detail());
             if (!marked.isEmpty()) return marked;

@@ -149,8 +149,18 @@ public class DbAttemptStateRepository implements AttemptStateRepository {
     @Override
     @Transactional(readOnly = true)
     public List<JsonNode> events(String id) {
+        return view(events.findByAttemptIdOrderByIdAsc(key(id)));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<JsonNode> events(String id, String type) {
+        return view(events.findByAttemptIdAndTypeOrderByIdAsc(key(id), dbType(type)));
+    }
+
+    private List<JsonNode> view(List<AttemptEvent> rows) {
         List<JsonNode> out = new ArrayList<>();
-        for (AttemptEvent e : events.findByAttemptIdOrderByIdAsc(key(id))) {
+        for (AttemptEvent e : rows) {
             ObjectNode n = e.getPayload() == null ? json.createObjectNode() : (ObjectNode) readTree(e.getPayload());
             n.put("type", appType(e.getType()));
             n.put("at", e.getCreatedAt().toString());

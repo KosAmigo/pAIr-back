@@ -28,7 +28,6 @@ final class DocDateService {
     private static final int MIN_SPAN_DAYS = 60;
     private static final int FALLBACK_SPAN_DAYS = 120;
     private static final int SALTS = 12;
-    private static final int YEAR = Integer.parseInt(DocKindService.DEFAULT_YEAR);
 
     /** 경로 → yyyy-MM-dd. 문서(docs)와 관련 적은 문서(fillers) 중 PDF 만 */
     static Map<String, String> schedule(BlueprintDto bp) {
@@ -65,11 +64,11 @@ final class DocDateService {
         LocalDate start, end;
         if (max == 0) {
             int endMonth = 4 + Math.floorMod(String.valueOf(bp.code()).hashCode(), 8);
-            end = YearMonth.of(YEAR, endMonth).atEndOfMonth();
+            end = YearMonth.of(GenYearService.year(), endMonth).atEndOfMonth();
             start = end.minusDays(FALLBACK_SPAN_DAYS);
         } else {
-            end = YearMonth.of(YEAR, max).atEndOfMonth();
-            start = YearMonth.of(YEAR, min).atDay(1);
+            end = YearMonth.of(GenYearService.year(), max).atEndOfMonth();
+            start = YearMonth.of(GenYearService.year(), min).atDay(1);
             if (start.plusDays(MIN_SPAN_DAYS).isAfter(end)) start = end.minusDays(MIN_SPAN_DAYS);
         }
         return new LocalDate[] {start, end};

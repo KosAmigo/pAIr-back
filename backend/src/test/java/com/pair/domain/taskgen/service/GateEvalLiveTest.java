@@ -60,6 +60,7 @@ class GateEvalLiveTest {
     }
 
     @Autowired ConsistencyAgentService consistencyAgent;
+    @Autowired com.pair.domain.agent.repository.AgentStepRepository agentSteps;
 
     private record Item(String id, String group, GateEvalSupport.GoldTask gold, GateEvalSupport.Loaded loaded, PlantedContradictionSupport.Spot spot) {}
 
@@ -86,6 +87,7 @@ class GateEvalLiveTest {
 
         int violationLimit = Integer.parseInt(env("PAIR_EVAL_VIOLATIONS", "99"));
         int cleanLimit = Integer.parseInt(env("PAIR_EVAL_CLEAN", "99"));
+        int variants = Integer.parseInt(env("PAIR_EVAL_VARIANTS", "2")); // 과제마다 심을 사본 수(1이면 과제당 하나)
         List<Item> items = new ArrayList<>();
         int planted = 0, violations = 0, cleans = 0;
         for (var t : GateEvalSupport.loadGold(goldDir.resolve("gold-final.json"))) {
@@ -96,7 +98,7 @@ class GateEvalLiveTest {
             var loaded = GateEvalSupport.loadTask(t.path());
             String id = t.path().getParent().getFileName() + "/" + t.path().getFileName();
             items.add(new Item(id, violation ? "violation" : "clean", t, loaded, null));
-            for (int variant = 0; !violation && variant < 2 && planted < plantedCount; variant++) { // 값이 적은 과제가 많아 한 과제에서 두 곳까지 따로 심는다
+            for (int variant = 0; !violation && variant < variants && planted < plantedCount; variant++) { // 값이 적은 과제가 많아 한 과제에서 두 곳까지 따로 심는다
                 var p = PlantedContradictionSupport.plant(loaded, variant);
                 if (p.isPresent()) {
                     planted++;
@@ -143,6 +145,7 @@ class GateEvalLiveTest {
     }
 
     private ConsistencyEvalSupport.Run evaluateOne(Item item, String method) {
+        long started = System.currentTimeMillis();
         var l = item.loaded();
         boolean dev = l.dev() != null;
         List<Violation> flags;
@@ -154,7 +157,7 @@ class GateEvalLiveTest {
             StageCallService calls = new StageCallService(ai, props, dev);
             TaskGenRequest form = new TaskGenRequest(l.track(), "", "", "SELF", l.minutes());
             String input = dev ? TaskReviewService.devInput(TaskReviewService.Check.CONSISTENCY, form, l.bp(), l.dev()) : TaskReviewService.bizInput(TaskReviewService.Check.CONSISTENCY, form, l.bp(), l.biz());
-            flags = TaskReviewService.withoutFlawEvidence(new TaskReviewService(calls).run(TaskReviewService.Check.CONSISTENCY, TaskPipelineService.Stage.REVIEW, input).violations(), l.bp()).stream().filter(Violation::mustFix).toList();
+            flags = TaskReviewService.withoutFlawEvidence(new TaskReviewService(calls).run(TaskReviewService.Check.CONSISTENCY, TaskPipelineService.Stage.REVIEW, input).violations(), l.bp()).stream().filter(Violation::mustFix).filter(v -> !v.isSpelling()).toList();
             in = calls.usage().stream().mapToLong(com.pair.domain.taskgen.dto.StageUsageDto::inputTokens).sum();
             out = calls.usage().stream().mapToLong(com.pair.domain.taskgen.dto.StageUsageDto::outputTokens).sum();
             usd = calls.cost();
@@ -165,8 +168,11 @@ class GateEvalLiveTest {
             out = r.outputTokens();
             usd = StageCallService.cost(props, new com.pair.domain.taskgen.dto.StageUsageDto("AGENT", r.model(), r.effort(), in, out, 0));
             decided = r.decided();
-            note = "model calls " + r.steps() + ", tool calls " + r.toolCalls() + ", dropped " + r.dropped() + (r.decided() ? "" : ", reason: " + r.reason());
+            java.util.Map<String, Long> byTool = r.runId() == null ? java.util.Map.of() : agentSteps.findByRunIdOrderByIdAsc(r.runId()).stream().filter(s -> s.getToolName() != null)
+                    .collect(java.util.stream.Collectors.groupingBy(com.pair.domain.agent.entity.AgentStep::getToolName, java.util.TreeMap::new, java.util.stream.Collectors.counting()));
+            note = "model " + r.model() + ", model calls " + r.steps() + ", tool calls " + r.toolCalls() + ", tools " + byTool + ", ms " + r.millis() + ", dropped " + r.dropped() + (r.decided() ? "" : ", reason: " + r.reason());
         }
+        if (method.equals(ConsistencyEvalSupport.CLASSIC)) note = "model " + props.stage(dev, "REVIEW").model() + ", ms " + (System.currentTimeMillis() - started);
         var gate = method.equals(ConsistencyEvalSupport.CLASSIC) ? GateEvalSupport.EvalGate.CONSISTENCY : GateEvalSupport.EvalGate.CONSISTENCY_AGENT;
         int gold, hits;
         List<String> notes = new ArrayList<>();

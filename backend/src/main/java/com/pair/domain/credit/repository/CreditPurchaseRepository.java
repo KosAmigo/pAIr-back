@@ -21,6 +21,12 @@ public interface CreditPurchaseRepository extends JpaRepository<CreditPurchase, 
     java.util.List<CreditPurchase> findByStatusAndRefundStartedAtBeforeOrderByIdAsc(
             CreditPurchase.Status status, Instant startedBefore, Pageable pageable);
 
+    /** 자동 재확인: 이 시각보다 먼저 승인을 시작해 아직 CONFIRMING 인 구매 (토스는 승인했는데 크레딧 지급을 못 끝낸 것일 수 있다) */
+    java.util.List<CreditPurchase> findByStatusAndConfirmationStartedAtBeforeOrderByIdAsc(
+            CreditPurchase.Status status, Instant startedBefore, Pageable pageable);
+
+    long countByStatusAndConfirmationStartedAtBefore(CreditPurchase.Status status, Instant startedBefore);
+
     @Modifying
     @Query("update CreditPurchase p set p.status = com.pair.domain.credit.entity.CreditPurchase.Status.CANCELED "
             + "where p.status = com.pair.domain.credit.entity.CreditPurchase.Status.READY and p.createdAt < :before")

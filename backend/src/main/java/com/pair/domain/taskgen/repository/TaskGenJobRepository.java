@@ -55,7 +55,7 @@ public interface TaskGenJobRepository extends JpaRepository<TaskGenJob, String> 
     /** 대기 → 실행. 1행이면 내가 집은 것 */
     @Transactional
     @Modifying
-    @Query("update TaskGenJob j set j.status = 'RUNNING', j.workerId = :worker, j.startedAt = :now, j.heartbeatAt = :now, j.step = '시작', j.stepKey = null, j.attempt = null, j.stepDetail = null, j.redoKeys = null "
+    @Query("update TaskGenJob j set j.status = 'RUNNING', j.workerId = :worker, j.startedAt = :now, j.heartbeatAt = :now, j.progressAt = :now, j.step = '시작', j.stepKey = null, j.attempt = null, j.stepDetail = null, j.redoKeys = null "
             + "where j.id = :id and j.status = 'QUEUED'")
     int claim(@Param("id") String id, @Param("worker") String worker, @Param("now") Instant now);
 
@@ -69,6 +69,12 @@ public interface TaskGenJobRepository extends JpaRepository<TaskGenJob, String> 
     /** 취소된 작업 여부(돌던 스레드와 배치 창구가 다음 호출 전에 본다) */
     boolean existsByIdAndStatus(String id, String status);
 
+    /** 배치 결과를 기다리는 동안 상태 확인이 성공하면 진행으로 본다(단계가 안 바뀌어도 '응답 없음'이 붙지 않게). 실행 중인 작업만 */
+    @Transactional
+    @Modifying
+    @Query("update TaskGenJob j set j.progressAt = :now where j.status = 'RUNNING' and j.id in :ids")
+    int touchProgress(@Param("ids") Collection<String> ids, @Param("now") Instant now);
+
     /** 주어진 작업 중 취소된 것의 id(배치 창구가 기다리는 요청을 풀어 줄 때) */
     @Query("select j.id from TaskGenJob j where j.id in :ids and j.status = 'CANCELED'")
     List<String> findCanceledIds(@Param("ids") Collection<String> ids);
@@ -80,10 +86,14 @@ public interface TaskGenJobRepository extends JpaRepository<TaskGenJob, String> 
             + "j.error = null, j.finishedAt = null, j.seenAt = null where j.id = :id and j.status in ('FAILED', 'CANCELED') and j.taskCode is null")
     int retry(@Param("id") String id);
 
+    /**
+     * 이 프로세스가 지금 실제로 돌리는 작업(ids)의 heartbeat 만 갱신한다. 서버 단위로 갱신하면 스레드가 죽은 작업도
+     * 서버가 살아 있는 동안 계속 살아 있는 것으로 보여 requeueStale 에 잡히지 않는다. ids 는 비어 있으면 안 된다
+     */
     @Transactional
     @Modifying
-    @Query("update TaskGenJob j set j.heartbeatAt = :now where j.status = 'RUNNING' and j.workerId = :worker")
-    void heartbeat(@Param("worker") String worker, @Param("now") Instant now);
+    @Query("update TaskGenJob j set j.heartbeatAt = :now where j.status = 'RUNNING' and j.workerId = :worker and j.id in :ids")
+    void heartbeatJobs(@Param("worker") String worker, @Param("ids") Collection<String> ids, @Param("now") Instant now);
 
     /** 내 env 에서 heartbeat 가 끊긴 실행 중 작업을 대기로 되돌린다(서버가 꺼졌던 것) */
     @Transactional
@@ -94,10 +104,11 @@ public interface TaskGenJobRepository extends JpaRepository<TaskGenJob, String> 
 
     @Transactional
     @Modifying
-    @Query("update TaskGenJob j set j.step = :step, j.stepKey = :key, j.attempt = :attempt, j.stepDetail = :detail, j.redoKeys = :redo, j.costUsd = :cost "
+    @Query("update TaskGenJob j set j.step = :step, j.stepKey = :key, j.attempt = :attempt, j.stepDetail = :detail, j.redoKeys = :redo, j.costUsd = :cost, j.progressAt = :now "
             + "where j.id = :id and j.status = 'RUNNING' and j.workerId = :worker")
     void updateStep(@Param("id") String id, @Param("worker") String worker, @Param("step") String step, @Param("key") String key,
-            @Param("attempt") Integer attempt, @Param("detail") String detail, @Param("redo") String redo, @Param("cost") Double cost);
+            @Param("attempt") Integer attempt, @Param("detail") String detail, @Param("redo") String redo, @Param("cost") Double cost,
+            @Param("now") Instant now);
 
     /** 끝남(내가 줍은 실행 중 작업만) */
     @Transactional
@@ -107,6 +118,12 @@ public interface TaskGenJobRepository extends JpaRepository<TaskGenJob, String> 
     void finish(@Param("id") String id, @Param("worker") String worker, @Param("status") String status, @Param("step") String step,
             @Param("taskCode") String taskCode, @Param("passed") Boolean passed, @Param("checks") String checks,
             @Param("error") String error, @Param("cost") Double cost, @Param("now") Instant now);
+
+    /** 과제를 저장하는 트랜잭션 안에서 작업에 과제 code 를 묶는다(내 RUNNING 작업이고 아직 과제가 없을 때만 1행). 0행이면 저장을 롤백한다 */
+    @Transactional
+    @Modifying
+    @Query("update TaskGenJob j set j.taskCode = :taskCode where j.id = :id and j.status = 'RUNNING' and j.workerId = :worker and j.taskCode is null")
+    int claimTask(@Param("id") String id, @Param("worker") String worker, @Param("taskCode") String taskCode);
 
     /** 이 작업이 아직 그 워커의 것(RUNNING)이고 과제가 저장되지 않았는가(저장 직전 확인) */
     boolean existsByIdAndStatusAndWorkerIdAndTaskCodeIsNull(String id, String status, String workerId);

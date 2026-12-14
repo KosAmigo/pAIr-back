@@ -65,6 +65,8 @@ class TaskGenFlowTest {
     static void props(DynamicPropertyRegistry r) {
         r.add("pair.data-dir", () -> dataDir.toString());
         r.add("pair.taskgen.max-concurrent", () -> "2");
+        r.add("pair.taskgen.min-free-heap-ratio", () -> "0"); // 테스트 JVM 의 힙 여유에 따라 작업을 못 집는 일이 없게(대기 순번 검사가 힙 상태에 흔들렸다)
+        r.add("pair.taskgen.max-pick-per-tick", () -> "10");
         r.add("pair.taskgen.worker.enabled", () -> "true");
         r.add("pair.taskgen.pipeline", () -> "oneshot");
     }
@@ -584,7 +586,12 @@ class TaskGenFlowTest {
         String a = startJob();
         String b = startJob();
         String c = startJob();
-        jobSvc.tick();
+        // 두 작업이 실제로 RUNNING 이 될 때까지 기다린다(한 번의 tick 으로 집힌다고 가정하지 않는다)
+        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(20)).pollInterval(java.time.Duration.ofMillis(50)).untilAsserted(() -> {
+            jobSvc.tick();
+            assertThat(jobSvc.status(a).status()).isEqualTo(TaskGenJobService.State.RUNNING);
+            assertThat(jobSvc.status(b).status()).isEqualTo(TaskGenJobService.State.RUNNING);
+        });
         assertThat(jobSvc.status(c).status()).isEqualTo(TaskGenJobService.State.QUEUED);
         assertThat(jobSvc.status(c).queuePosition()).isEqualTo(1);
 

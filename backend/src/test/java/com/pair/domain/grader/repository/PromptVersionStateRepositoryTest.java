@@ -78,6 +78,40 @@ class PromptVersionStateRepositoryTest {
     }
 
     @Test
+    void 기본_버전의_글은_채점에_쓰는_가산식_상수와_글자_하나_다르지_않다() {
+        PromptVersionStateDto v = store.get(PromptVersionStateRepository.DEFAULT_ID);
+
+        assertThat(v.judgeSystem()).isEqualTo(com.pair.domain.scoring.service.ScoringPromptService.ADDITIVE_JUDGE_SYSTEM);
+        assertThat(v.legacy()).isFalse();
+        assertThat(com.pair.domain.scoring.service.ScoringPromptService.judgeSystemOf(v.judgeSystem()))
+                .isEqualTo(com.pair.domain.scoring.service.ScoringPromptService.ADDITIVE_JUDGE_SYSTEM);
+    }
+
+    @Test
+    void 비었거나_옛_감점식인_버전은_채점에_코드_상수를_쓰고_새_글은_그대로_쓴다() {
+        String additive = com.pair.domain.scoring.service.ScoringPromptService.ADDITIVE_JUDGE_SYSTEM;
+        assertThat(com.pair.domain.scoring.service.ScoringPromptService.judgeSystemOf(null)).isEqualTo(additive);
+        assertThat(com.pair.domain.scoring.service.ScoringPromptService.judgeSystemOf("  ")).isEqualTo(additive);
+        assertThat(com.pair.domain.scoring.service.ScoringPromptService.judgeSystemOf("감점표의 체크 항목마다 판정합니다")).isEqualTo(additive);
+        assertThat(com.pair.domain.scoring.service.ScoringPromptService.judgeSystemOf("실험용 규칙")).isEqualTo("실험용 규칙");
+    }
+
+    @Test
+    void 활성이_옛_감점식_버전이면_기본_가산식_버전으로_바꾸고_옛_버전은_남긴다() {
+        PromptVersionStateDto old = new PromptVersionStateDto("legacy_deduct_test", "옛 감점식", "", Instant.parse("2026-11-12T09:00:00Z"), null,
+                "감점표의 체크 항목마다 판정합니다.", Map.of());
+        store.insert(old);
+        store.setActive(old.id());
+        assertThat(store.activeId()).isEqualTo(old.id());
+
+        store.ensureDefaults();
+
+        assertThat(store.activeId()).isEqualTo(PromptVersionStateRepository.DEFAULT_ID);
+        assertThat(store.get(old.id()).legacy()).isTrue();
+        assertThat(versions.findByActiveTrue()).hasSize(1);
+    }
+
+    @Test
     void 저장한_버전을_목록과_조회에서_똑같이_읽는다() {
         PromptVersionStateDto base = store.create(draft("저장 테스트", null, "  새 판정 기준  "));
         PromptVersionStateDto child = store.create(draft("저장 테스트", base.id(), null));

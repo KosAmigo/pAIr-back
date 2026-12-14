@@ -15,6 +15,7 @@ import com.pair.infra.sandbox.CodeRunner;
 import com.pair.infra.sandbox.OutputCases;
 import com.pair.infra.sandbox.RuntimeVersions;
 import com.pair.infra.sandbox.LocalJvmRunner;
+import com.pair.infra.sandbox.RemoteDockerRunner;
 import com.pair.infra.sandbox.SourceLanguage;
 
 /**
@@ -30,10 +31,28 @@ public class TaskGenRunService {
     private final CodeRunner sandbox;
     private final Semaphore slots;
 
+    /**
+     * 기본은 Java 를 서버의 별도 JVM 에서 돌린다(환경 변수는 비워서). pair.taskgen.run.sandbox-java=true 이고 응시용 실행기가 docker·remote 면
+     * Java 도 같은 샌드박스로 보낸다(격리). 그중 remote 만 응시자와 샌드박스 서버를 나눠 쓰므로, 생성기 자리를
+     * 샌드박스 동시 상한(pair.run.max-concurrent)의 절반(최소 1)과 생성기 설정 중 작은 값으로 줄인다. docker 는 예전 자리 수 그대로.
+     */
     @org.springframework.beans.factory.annotation.Autowired
     public TaskGenRunService(TaskGenRunProperties cfg, PairProperties pair, ObjectProvider<CodeRunner> appRunner) {
-        this(new LocalJvmRunner(cfg.timeoutOr(pair.run().timeoutSeconds()), List.of("-Xmx" + cfg.heapMb() + "m")),
-                sandboxOrNull(appRunner.getIfAvailable()), cfg.maxConcurrent());
+        this(appRunner.getIfAvailable(), cfg, pair);
+    }
+
+    private TaskGenRunService(CodeRunner app, TaskGenRunProperties cfg, PairProperties pair) {
+        this(runnerFor(cfg, pair, sandboxOrNull(app)), sandboxOrNull(app), slotsFor(cfg, pair, app));
+    }
+
+    private static CodeRunner runnerFor(TaskGenRunProperties cfg, PairProperties pair, CodeRunner sandbox) {
+        return sandbox != null && cfg.sandboxJava() ? sandbox
+                : new LocalJvmRunner(cfg.timeoutOr(pair.run().timeoutSeconds()), List.of("-Xmx" + cfg.heapMb() + "m"));
+    }
+
+    static int slotsFor(TaskGenRunProperties cfg, PairProperties pair, CodeRunner app) {
+        boolean sharedRemote = cfg.sandboxJava() && app instanceof RemoteDockerRunner;
+        return sharedRemote ? Math.min(cfg.maxConcurrent(), Math.max(1, pair.run().maxConcurrent() / 2)) : cfg.maxConcurrent();
     }
 
     /** 테스트용: 실행기와 동시 실행 수를 직접 넘긴다(Java 만) */
@@ -63,7 +82,8 @@ public class TaskGenRunService {
      */
     public Map<String, String> environment() {
         Map<String, String> m = new java.util.LinkedHashMap<>();
-        Map<String, String> jvm = delegate.versions();
+        // 샌드박스가 Java 도 돌리면 서버 JVM 이 아니므로 testJvm 은 적지 않는다
+        Map<String, String> jvm = delegate == sandbox ? Map.of() : delegate.versions();
         jvm.forEach((k, v) -> m.put("testJvm." + k, v));
         Map<String, String> box = sandbox == null ? Map.of() : sandbox.versions();
         box.forEach((k, v) -> m.put("sandbox." + k, v));

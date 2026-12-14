@@ -92,6 +92,38 @@ class BizSoloSolveServiceTest {
     }
 
     @Test
+    @DisplayName("작업 안에서 풀면 호출 비용이 작업 비용에 합산된다(예전에는 report 에만 있고 작업 비용에는 빠짐)")
+    void soloCostIsChargedToJob() {
+        JobCallService job = new JobCallService("solo-cost", null, BatchTestKit.JSON);
+        job.bind();
+        try {
+            ai.script.add(answers("1", "2", "21080", "2000"));
+            service().run(BizFixtures.good("biz-solo"));
+        } finally {
+            JobCallService.unbind();
+        }
+        // gpt-6-luna: 입력 0.10, 출력 0.50 ($/백만 토큰), 3000 / 200 토큰
+        assertThat(job.costUsd()).isEqualTo((3000 * 0.10 + 200 * 0.50) / 1_000_000.0);
+    }
+
+    @Test
+    @DisplayName("취소된 작업에서는 AI 단독 풀이 모델을 부르지 않는다")
+    void canceledJobSendsNoSoloCall() {
+        JobCallService job = new JobCallService("solo-cancel", null, BatchTestKit.JSON);
+        job.canceledWhen(() -> true);
+        job.bind();
+        try {
+            ai.script.add(answers("1", "2", "21080", "2000"));
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service().run(BizFixtures.good("biz-solo")))
+                    .isInstanceOf(com.pair.domain.taskgen.exception.JobCanceledException.class);
+        } finally {
+            JobCallService.unbind();
+        }
+        assertThat(ai.models).isEmpty();
+        assertThat(job.costUsd()).isZero();
+    }
+
+    @Test
     @DisplayName("(b) 함정 문항을 하나라도 틀리면 ok (AI 가 함정에 빠진 값을 냄)")
     void trapMissed() {
         ai.script.add(answers("1", "2", "23560", "2000"));

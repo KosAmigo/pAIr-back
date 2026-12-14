@@ -56,6 +56,18 @@ class BatchClientGenerateReqTest {
     }
 
     @Test
+    @DisplayName("Anthropic 배치 본문: 캐시 유지 시간을 1h 로 두면 cache_control 에 ttl 이 실리고, 5m 이면 싣지 않는다")
+    void anthropicCacheTtl() {
+        JsonNode five = client.generateReq("c5", "claude-sonnet-5-5", "SYS", "USER", ReviewResultDto.class, 16000, "medium", "job-1").body();
+        assertThat(five.path("system").path(0).path("cache_control").has("ttl")).isFalse();
+        BatchClient hour = new BatchClient(null, null, JSON);
+        org.springframework.test.util.ReflectionTestUtils.setField(hour, "cacheTtl", "1h");
+        JsonNode body = hour.generateReq("c5", "claude-sonnet-5-5", "SYS", "USER", ReviewResultDto.class, 16000, "medium", "job-1").body();
+        assertThat(body.path("system").path(0).path("cache_control").path("ttl").asText()).isEqualTo("1h");
+        assertThat(body.path("system").path(0).path("cache_control").path("type").asText()).isEqualTo("ephemeral");
+    }
+
+    @Test
     @DisplayName("Anthropic 본문(작은 스키마): 엄격 모드 스키마 output_config.format, effort 소문자, max_tokens")
     void anthropicStrictBody() throws Exception {
         String schema = new BeanOutputConverter<>(ReviewResultDto.class).getJsonSchema();

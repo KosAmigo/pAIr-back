@@ -286,6 +286,6 @@ public class LanguageVariantService {
     }
 
     private static String clip(String s, int max) {
-        return s == null ? "" : s.length() > max ? s.substring(0, max) + "…" : s;
+        return TextClipService.clip(s, max);
     }
 }

@@ -100,12 +100,12 @@ class BizM6TotalFixTest {
     }
 
     @Test
-    @DisplayName("#1 요청 글자 수는 수율 55%로 나눠 키우고 종류 상한의 0.95배에서 멈춘다")
+    @DisplayName("#1 요청 글자 수는 수율 55%로 나눠 키우고 종류 상한의 0.9배에서 멈춘다")
     void requestIsScaledByYieldAndCapped() {
         BlueprintDto bp = blueprint();
         int limit = DocKindService.limitOf(FillerService.kindOf(bp, PDF)).chars();
         assertThat(FillerService.requestChars(bp, PDF, 2200)).isEqualTo(4000);
-        assertThat(FillerService.requestChars(bp, PDF, (int) (limit * 0.9))).isEqualTo((int) (limit * 0.95));
+        assertThat(FillerService.requestChars(bp, PDF, (int) (limit * 0.9))).isEqualTo((int) (limit * 0.9));
     }
 
     @Test

@@ -124,10 +124,13 @@ public class ExamConsoleActionService {
         return view;
     }
 
-    @Transactional
+    /**
+     * 바깥 트랜잭션을 잡지 않는다: 복구는 대상자 한 명씩 짧은 트랜잭션으로 일하도록 만들어져 있어, 여기서 하나로 감싸면 모든 대상자의 행 잠금이
+     * 끝까지 유지되고 한 명의 실패가 전체 롤백(500)이 된다. 감사 기록만 따로 커밋한다.
+     */
     public AutoSubmitService.RescueResult rescue(CurrentUser actor, Long sessionId) {
         AutoSubmitService.RescueResult result = autoSubmit.rescue(sessionId);
-        audit.record(actor, companyOf(sessionId), sessionId, null, Action.RESCUE_REQUESTED,
+        audit.recordAlone(actor, companyOf(sessionId), sessionId, null, Action.RESCUE_REQUESTED,
                 Map.of("pending", result.pending(), "failed", result.failed()));
         return result;
     }

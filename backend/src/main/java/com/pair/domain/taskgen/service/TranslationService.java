@@ -160,6 +160,7 @@ public class TranslationService {
         JobCallService saved = JobCallService.current();
         if (saved == null) return ai.generate(cfg.model(), system, user, type, cfg.maxTokens(), cfg.effort());
         String hash = JobCallService.hash(cfg.model(), cfg.effort(), cfg.maxTokens(), system, user, type.getName());
+        saved.throwIfCanceled(); // StageCallService 와 같게: 취소된 작업이면 번역 호출을 더 보내지 않는다
         int nth = saved.nextNth(hash);
         var stored = saved.find(hash, nth);
         if (stored.isPresent()) {

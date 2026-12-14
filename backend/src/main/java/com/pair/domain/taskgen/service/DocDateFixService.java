@@ -22,7 +22,6 @@ final class DocDateFixService {
     private DocDateFixService() {}
 
     private static final Pattern ISO = Pattern.compile("(?<!\\d)((?:19|20)\\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])(?!\\d)");
-    private static final Pattern MONTH_DAY = Pattern.compile("(?<![\\d-])(1[0-2]|[1-9])월\\s*(3[01]|[12]\\d|[1-9])일");
     private static final Pattern DEADLINE_WORD = Pattern.compile("기한|마감|까지|납기|예정일");
     /** 이미 끝난 일을 말하는 상태 칸 값("완료", "입금 확인"): 이 줄의 날짜는 기한 칸에 있어도 사건일이다(10차) */
     private static final Pattern FINISHED_ROW = Pattern.compile("완료|종료|확인|입금|마쳤|처리함");
@@ -38,7 +37,9 @@ final class DocDateFixService {
         return FINISHED_ROW.matcher(cell).find() && !STILL_OPEN.matcher(cell).find();
     }
     /** 과거형으로 끝나는 문장("…진행함", "…접수했다", "…살펴봄", "…마쳤습니다"). 앞날 말이 든 문장은 뺀다 */
-    private static final Pattern PAST_END = Pattern.compile("(했다|했습니다|하였다|였다|었다|았다|됐다|되었다|함|됨|마침|받음|살펴봄|해 봄|둠|겼음|냄|져옴|쳤습니다|었습니다|았습니다|였습니다|겼습니다)[.]?$");
+    private static final Pattern PAST_END = Pattern.compile("(했다|했습니다|하였다|였다|었다|았다|됐다|되었다|함|됨|마침|받음|살펴봄|해 봄|둠|겼음|냄|져옴|쳤습니다|었습니다|았습니다|였습니다|겼습니다|겼다|렸다|냈다|왔다|폈다|썼다|췄다|렸습니다|냈습니다|썼습니다)[.]?$");
+    /** 앞날, 의무, 요청을 말하는 끝말(기한 말이 없어도 이 문장의 날짜는 한 일이 아니다) */
+    private static final Pattern FUTURE_VERB = Pattern.compile("하겠|할 것|하려|바랍니다|바람|요청|부탁|예정|계획");
     /** 12차: "08-31까지 접수된 20건", "09-11까지 반영한 이수율"처럼 이미 끝난 일을 꾸미는 말. 이런 줄의 "까지" 날짜는 기한이 아니라 지난 사건일이다 */
     private static final Pattern PAST_MOD = Pattern.compile("(접수된|접수한|반영한|반영된|집계한|집계된|들어온|마친|받은|제출된|완료된)\\s");
     /** 12차: 보고서 건의, 계획 표의 앞날 행 끝말("~일정으로 둠", "~계획", "~제안함", "~예정") */
@@ -47,7 +48,10 @@ final class DocDateFixService {
     /** 12차: 작성일에서 이만큼(일) 넘게 벗어난 날짜는 오류로 보고 작성일 가까이로 당긴다 */
     static final int FAR_DAYS = 90;
     /** 기한이 아닌 쓰임의 "마감": 마감본, 마감값, 마감 자료 같은 명사 */
-    private static final Pattern CLOSED_NOUN = Pattern.compile("마감\\s?(본|값|분|자료|대장|표|내역|실적|수치|결과|월|액|대조|처리|확인|점검|검토|정리|작업)");
+    private static final Pattern CLOSED_NOUN = Pattern.compile("마감\\s?(본|값|분|자료|대장|표|내역|실적|수치|결과|월|액|대조|처리|확인|점검|검토|정리|작업|용|반영|입력|보고|건|안건|상태|집계|서식|화면|회의)");
+    /** 날짜가 기한이 아닌 사건 문장임을 정하는 말이 없는 "마감", "까지"만 든 과거형 문장. 기한, 납기, 예정일이 직접 있으면 기한이다 */
+    private static final Pattern OBLIGATION = Pattern.compile("야\\s?(함|한다|합니다|됨)|할 것|하기로|하도록|할 예정|한다[.]?$");
+    private static final Pattern STRONG_DEADLINE_WORD =Pattern.compile("기한|납기|예정일");
     /** "N부터 M까지" 기간 범위(앞날 말이 아니라 대상 기간) */
     private static final Pattern RANGE = Pattern.compile("부터([^\\n]{0,60}?)까지");
     private static final Pattern QUOTED = Pattern.compile("\"[^\"\\n]*\"|“[^”\\n]*”|'[^'\\n]*'|‘[^’\\n]*’|「[^」\\n]*」");
@@ -70,7 +74,14 @@ final class DocDateFixService {
         String t = QUOTED.matcher(text).replaceAll(" ");
         t = RANGE.matcher(t).replaceAll(" ");
         t = CLOSED_NOUN.matcher(t).replaceAll(" ");
-        return DEADLINE_WORD.matcher(t).find();
+        for (String sentence : t.split("(?<=[.!?])\\s+")) {
+            String s = sentence.strip();
+            if (!DEADLINE_WORD.matcher(s).find()) continue;
+            // 과거형으로 끝나는 문장("…마감 검토에서 구분함.")의 "마감", "까지"는 지난 사건 말이다
+            if (PAST_END.matcher(s).find() && !OBLIGATION.matcher(s).find() && !STRONG_DEADLINE_WORD.matcher(s).find()) continue;
+            return true;
+        }
+        return false;
     }
 
     /** 이 줄이 가리키는 대상 기간의 끝날들(앞날 말이 든 줄은 없음) */
@@ -85,7 +96,7 @@ final class DocDateFixService {
         }
         Matcher m = TARGET_MONTH.matcher(line);
         while (m.find()) {
-            int year = m.group(1) == null ? Integer.parseInt(DocKindService.DEFAULT_YEAR) : Integer.parseInt(m.group(1));
+            int year = m.group(1) == null ? GenYearService.year() : Integer.parseInt(m.group(1));
             int mon = Integer.parseInt(m.group(2));
             out.add(java.time.YearMonth.of(year, mon).atEndOfMonth().toString());
         }
@@ -131,16 +142,16 @@ final class DocDateFixService {
                     continue;
                 }
                 header = List.of();
-                boolean pastMod = PAST_MOD.matcher(line).find();
-                boolean isDeadline = isDeadlineText(line) && !pastMod;
-                for (String iso : dates(line)) {
-                    latestAny = max(latestAny, iso);
-                    if (isDeadline) deadline = min(deadline, iso);
-                    else event = min(event, iso);
-                }
-                if (pastMod || (!isDeadline && !PLAN_WORD.matcher(line).find())) {
-                    for (String sentence : line.split("(?<=[.!?])\\s+")) {
-                        if (!PAST_END.matcher(sentence.strip()).find() && !(pastMod && PAST_MOD.matcher(sentence).find())) continue;
+                // 기한 판정은 문장 단위다: 기한 말이 없는 문장의 날짜는 같은 줄에 기한 문장이 붙어 있어도 사건일이다(20차 local-side-dish)
+                for (String sentence : line.split("(?<=[.!?])\\s+")) {
+                    boolean pastMod = PAST_MOD.matcher(sentence).find();
+                    boolean isDeadline = isDeadlineText(sentence) && !pastMod;
+                    for (String iso : dates(sentence)) {
+                        latestAny = max(latestAny, iso);
+                        if (isDeadline) deadline = min(deadline, iso);
+                        else event = min(event, iso);
+                    }
+                    if ((pastMod || (!isDeadline && !PLAN_WORD.matcher(sentence).find())) && (isNarrated(sentence) || pastMod)) {
                         for (String iso : dates(sentence)) latestPast = max(latestPast, iso);
                     }
                 }
@@ -151,7 +162,8 @@ final class DocDateFixService {
     }
 
     /** 앞날이나 기한을 말하는 문장(과거형 끝말이어도 그 날짜는 서술한 사건일이 아니다). "마감 대조"처럼 사건에 붙은 "마감"은 기한이 아니다 */
-    private static final Pattern FUTURE_SENTENCE = Pattern.compile("기한|까지|납기|예정|계획");
+    private static final Pattern ASSIGNEE_DATE = Pattern.compile("^\\s*(?:[-*]\\s*)?(?:담당자?|확인자?|작성자?|결재자?|검토자?)[^\\n|/]{0,30}/\\s*(?:(?:19|20)\\d{2}-\\d{2}-\\d{2}|\\d{1,2}월\\s*\\d{1,2}일)\\s*$");
+    private static final Pattern FUTURE_SENTENCE =Pattern.compile("기한|까지|납기|예정|계획");
 
     /**
      * 과거형으로 끝나는 본문 문장(표와 머리 정보 밖)에 적힌 가장 늦은 날짜. bounds 와 달리 "접수", "제출" 같은 앞날 말이 줄에 있어도 문장이 과거형이면 센다
@@ -159,6 +171,26 @@ final class DocDateFixService {
      */
     static String latestNarrated(List<String> pages) {
         String latest = null;
+        for (NarratedHit h : narratedHits(pages)) latest = max(latest, h.iso());
+        return latest;
+    }
+
+    /** 한 일로 서술된 날짜와 그 날짜가 든 문장(표 행은 행 전체) */
+    record NarratedHit(String iso, String text) {}
+
+    /**
+     * 이 문장이 한 일을 서술하는가. 과거형 끝말이거나, 기한 말, 앞날 말, 의무 말이 없는 문장이다(끝말 목록에 없는 "옮겼다"류도 잡으려고
+     * 기한 말이 없는 문장의 날짜는 사건으로 본다, 20차 food-bank)
+     */
+    static boolean isNarrated(String sentence) {
+        String s = sentence.strip();
+        if (FUTURE_SENTENCE.matcher(QUOTED.matcher(s).replaceAll(" ")).find()) return false;
+        if (PAST_END.matcher(s).find()) return true;
+        return !PLAN_WORD.matcher(s).find() && !OBLIGATION.matcher(s).find() && !FUTURE_VERB.matcher(s).find() && !PLAN_ROW_END.matcher(s).find();
+    }
+
+    static List<NarratedHit> narratedHits(List<String> pages) {
+        List<NarratedHit> hits = new ArrayList<>();
         boolean first = true;
         for (String page : pages == null ? List.<String>of() : pages) {
             String text = page == null ? "" : page;
@@ -167,20 +199,39 @@ final class DocDateFixService {
                 text = parts.length < 2 ? "" : parts[1];
                 first = false;
             }
+            List<String> header = List.of();
             for (String line : text.split("\\R")) {
-                if (line.strip().startsWith("|")) continue;
+                String t = line.strip();
+                if (t.startsWith("|")) {
+                    // 표 행: 기한 칸, 앞날 행, 앞날 말이 든 칸이 아닌 칸의 날짜는 한 일의 날짜다
+                    if (t.matches("\\|[\\s:|-]+\\|?")) continue;
+                    List<String> cells = cells(t);
+                    if (header.isEmpty()) { header = cells; continue; }
+                    if (planKind(header, cells) != 0) continue;
+                    for (int c = 0; c < cells.size(); c++) {
+                        boolean deadlineCell = c < header.size() && (isDeadlineText(header.get(c)) || PLAN_DATE_HEADER.matcher(header.get(c)).find());
+                        if (deadlineCell || FUTURE_SENTENCE.matcher(QUOTED.matcher(cells.get(c)).replaceAll(" ")).find()) continue;
+                        for (String iso : dates(cells.get(c))) hits.add(new NarratedHit(iso, t));
+                    }
+                    continue;
+                }
+                header = List.of();
+                if (ASSIGNEE_DATE.matcher(line).find()) { // "담당자 윤지원 차장 / 2026-09-01"
+                    for (String iso : dates(line)) hits.add(new NarratedHit(iso, t));
+                    continue;
+                }
                 for (String sentence : line.split("(?<=[.!?])\\s+")) {
-                    if (!PAST_END.matcher(sentence.strip()).find() || FUTURE_SENTENCE.matcher(QUOTED.matcher(sentence).replaceAll(" ")).find()) continue;
-                    for (String iso : dates(sentence)) latest = max(latest, iso);
+                    if (!isNarrated(sentence)) continue;
+                    for (String iso : dates(sentence)) hits.add(new NarratedHit(iso, sentence.strip()));
                 }
             }
         }
-        return latest;
+        return hits;
     }
 
     /** 작성일이 본문 날짜와 맞게 고친 날짜(고칠 것이 없으면 그대로) */
     static String reconcile(String date, List<String> pages) {
-        if (date == null || !ISO.matcher(date).matches()) return date;
+        if (date == null || !DateParseService.valid(date)) return date;
         Bounds b = bounds(pages);
         String out = date;
         if (b.earliestEvent() != null && out.compareTo(b.earliestEvent()) < 0) out = b.earliestEvent();
@@ -233,11 +284,12 @@ final class DocDateFixService {
             if (onlyDeadlinePhrase && !UNTIL_AFTER.matcher(text.substring(m.end())).find()
                     && !DEADLINE_BEFORE.matcher(text.substring(Math.max(0, m.start() - 12), m.start())).find()) continue;
             sb.append(text, last, m.start());
+            // 달력에 없는 날짜(2월 30일 등)는 옮기지 않고 그대로 둔다
             if (m.group(1) != null) {
-                sb.append(LocalDate.parse(m.group()).plusDays(days));
+                sb.append(DateParseService.iso(m.group()).map(d -> d.plusDays(days).toString()).orElse(m.group()));
             } else {
-                LocalDate d = LocalDate.of(Integer.parseInt(DocKindService.DEFAULT_YEAR), Integer.parseInt(m.group(4)), Integer.parseInt(m.group(5))).plusDays(days);
-                sb.append(d.getMonthValue()).append("월 ").append(d.getDayOfMonth()).append('일');
+                sb.append(DateParseService.of(GenYearService.year(), Integer.parseInt(m.group(4)), Integer.parseInt(m.group(5)))
+                        .map(d -> d.plusDays(days)).map(d -> d.getMonthValue() + "월 " + d.getDayOfMonth() + "일").orElse(m.group()));
             }
             last = m.end();
         }
@@ -250,7 +302,7 @@ final class DocDateFixService {
      */
     static List<String> shiftDeadlines(List<String> pagesIn, String date) {
         List<String> pages = shiftPlanRows(pagesIn, date);
-        if (pages == null || date == null || !ISO.matcher(date).matches()) return pages;
+        if (pages == null || date == null || !DateParseService.valid(date)) return pages;
         String earliest = bounds(pages).earliestDeadline();
         if (earliest == null || earliest.compareTo(date) > 0) return pages;
         long days = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(earliest), weekdayAfter(LocalDate.parse(date).plusDays(1)));
@@ -286,7 +338,7 @@ final class DocDateFixService {
                     continue;
                 }
                 header = List.of();
-                sb.append(isDeadlineText(line) ? shiftDates(line, days, true) : line);
+                sb.append(mapSentences(line, DocDateFixService::isDeadlineText, s -> shiftDates(s, days, true)));
             }
             first = false;
             out.add(sb.toString());
@@ -325,7 +377,8 @@ final class DocDateFixService {
                 text = text.substring(cut);
                 first = false;
             }
-            out.add(head + ISO.matcher(text).replaceAll(r -> r.group(1).equals(old) ? year + "-" + r.group(2) + "-" + r.group(3) : r.group()));
+            // 연도만 바꾸되 윤일(02-29)이 없는 해가 되면 LocalDate.withYear 가 28일로 보정한다. 읽을 수 없는 날짜는 그대로 둔다
+            out.add(head + ISO.matcher(text).replaceAll(r -> r.group(1).equals(old) ? DateParseService.withYear(r.group(), Integer.parseInt(year)).orElse(r.group()) : r.group()));
         }
         return out;
     }
@@ -335,14 +388,15 @@ final class DocDateFixService {
      * 작성일 다음 평일부터 같은 간격으로 당긴다. 앞선 날짜(지난 기록)는 건드리지 않는다. 바뀐 것이 없으면 같은 목록
      */
     static List<String> pullFarDates(List<String> pages, String anchor) {
-        if (pages == null || anchor == null || !ISO.matcher(anchor).matches()) return pages;
+        if (pages == null || anchor == null || !DateParseService.valid(anchor)) return pages;
         LocalDate base = LocalDate.parse(anchor);
         LocalDate limit = base.plusDays(FAR_DAYS);
         LocalDate[] first = new LocalDate[1];
         mapDeadlineText(pages, text -> {
             Matcher m = ISO.matcher(text);
             while (m.find()) {
-                LocalDate d = LocalDate.parse(m.group());
+                LocalDate d = DateParseService.iso(m.group()).orElse(null);
+                if (d == null) continue;
                 if (d.isAfter(limit) && (first[0] == null || d.isBefore(first[0]))) first[0] = d;
             }
             return text;
@@ -350,8 +404,8 @@ final class DocDateFixService {
         if (first[0] == null) return pullStrayDates(pages, anchor);
         long gap = java.time.temporal.ChronoUnit.DAYS.between(first[0], weekdayAfter(base.plusDays(1)));
         return pullStrayDates(mapDeadlineText(pages, text -> ISO.matcher(text).replaceAll(r -> {
-            LocalDate d = LocalDate.parse(r.group());
-            return d.isAfter(limit) ? d.plusDays(gap).toString() : r.group();
+            LocalDate d = DateParseService.iso(r.group()).orElse(null);
+            return d != null && d.isAfter(limit) ? d.plusDays(gap).toString() : r.group();
         })), anchor);
     }
 
@@ -386,7 +440,7 @@ final class DocDateFixService {
                     continue;
                 }
                 header = List.of();
-                sb.append(isDeadlineText(line) && !PAST_MOD.matcher(line).find() ? fn.apply(line) : line);
+                sb.append(mapSentences(line, s -> isDeadlineText(s) && !PAST_MOD.matcher(s).find(), fn));
             }
             first = false;
             out.add(sb.toString());
@@ -394,12 +448,19 @@ final class DocDateFixService {
         return out;
     }
 
+    /** 줄을 문장으로 나눠 pick 인 문장에만 fn 을 적용한다(기한 문장 옆의 사건 문장 날짜는 건드리지 않는다). 공백은 그대로 보존 */
+    private static String mapSentences(String line, java.util.function.Predicate<String> pick, java.util.function.UnaryOperator<String> fn) {
+        StringBuilder sb = new StringBuilder();
+        for (String piece : line.split("(?<=[.!?])(?=\\s)")) sb.append(pick.test(piece) ? fn.apply(piece) : piece);
+        return sb.toString();
+    }
+
     /**
      * 12차 423, 422, 426: 보고서 "건의", 계획 표의 행("…일정으로 둠", "…계획", "…제안함", "…예정")은 앞날 일인데 날짜가 작성일(date)과 같거나 앞서면
      * 그 행들의 날짜를 같은 간격으로 작성일 다음 평일 뒤로 민다. 상태 칸이 "완료, 확인" 같은 끝난 행과 다른 표의 날짜는 그대로 둔다. 바뀐 것이 없으면 같은 목록
      */
     static List<String> shiftPlanRows(List<String> pages, String date) {
-        if (pages == null || date == null || !ISO.matcher(date).matches()) return pages;
+        if (pages == null || date == null || !DateParseService.valid(date)) return pages;
         String earliest = null;
         boolean first = true;
         List<String> header = List.of();
@@ -497,7 +558,7 @@ final class DocDateFixService {
      * 120일 넘게 벗어난 날짜는 오류로 보고, 그중 가장 이른 날짜가 작성일 다음 평일이 되게 같은 간격으로 옮긴다. 바뀐 것이 없으면 같은 목록
      */
     static List<String> pullStrayDates(List<String> pages, String anchor) {
-        if (pages == null || anchor == null || !ISO.matcher(anchor).matches()) return pages;
+        if (pages == null || anchor == null || !DateParseService.valid(anchor)) return pages;
         LocalDate base = LocalDate.parse(anchor);
         java.util.function.Predicate<LocalDate> stray = d -> d.getYear() != base.getYear()
                 || Math.abs(java.time.temporal.ChronoUnit.DAYS.between(base, d)) > STRAY_DAYS;
@@ -507,8 +568,8 @@ final class DocDateFixService {
         mapDeadlineText(pages, text -> {
             Matcher m = ISO.matcher(text);
             while (m.find()) {
-                LocalDate d = LocalDate.parse(m.group());
-                if (!stray.test(d)) continue;
+                LocalDate d = DateParseService.iso(m.group()).orElse(null);
+                if (d == null || !stray.test(d)) continue;
                 LocalDate[] side = d.isBefore(base) ? firstBefore : firstAfter;
                 if (side[0] == null || d.isBefore(side[0])) side[0] = d;
             }
@@ -519,8 +580,8 @@ final class DocDateFixService {
         long gapBefore = firstBefore[0] == null ? 0 : java.time.temporal.ChronoUnit.DAYS.between(firstBefore[0], target);
         long gapAfter = firstAfter[0] == null ? 0 : java.time.temporal.ChronoUnit.DAYS.between(firstAfter[0], target);
         return mapDeadlineText(pages, text -> ISO.matcher(text).replaceAll(r -> {
-            LocalDate d = LocalDate.parse(r.group());
-            if (!stray.test(d)) return r.group();
+            LocalDate d = DateParseService.iso(r.group()).orElse(null);
+            if (d == null || !stray.test(d)) return r.group();
             return d.plusDays(d.isBefore(base) ? gapBefore : gapAfter).toString();
         }));
     }
@@ -541,13 +602,13 @@ final class DocDateFixService {
         return out;
     }
 
-    private static List<String> dates(String text) {
+    static List<String> dates(String text) {
         List<String> out = new ArrayList<>();
         Matcher m = ISO.matcher(text);
-        while (m.find()) out.add(m.group());
-        Matcher md = MONTH_DAY.matcher(text);
+        while (m.find()) if (DateParseService.valid(m.group())) out.add(m.group()); // 2024-02-30 처럼 달력에 없는 날짜는 날짜로 세지 않는다
+        Matcher md = DateParseService.MONTH_DAY.matcher(text);
         while (md.find()) {
-            out.add(DocKindService.DEFAULT_YEAR + "-" + String.format("%02d", Integer.parseInt(md.group(1))) + "-" + String.format("%02d", Integer.parseInt(md.group(2))));
+            DateParseService.of(GenYearService.year(), Integer.parseInt(md.group(1)), Integer.parseInt(md.group(2))).ifPresent(d -> out.add(d.toString()));
         }
         return out;
     }

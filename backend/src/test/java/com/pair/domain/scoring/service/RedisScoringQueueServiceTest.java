@@ -107,6 +107,45 @@ class RedisScoringQueueServiceTest {
     }
 
     @Test
+    @DisplayName("재시도 시각이 된 작업은 서버 둘이 동시에 옮겨도 스트림에 한 번만 들어가고 표시가 남는다")
+    void promoteMovesExactlyOnce() throws Exception {
+        queue.enqueue("20");
+        queue.retryLater(take(), Duration.ofHours(1));
+        redis.opsForZSet().add(prefix + ":retry", "20|2", 0);
+        RedisScoringQueueService other = new RedisScoringQueueService(redis, new ScoringQueueProperties(true, 1, 3, null, null, prefix));
+
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var a = pool.submit(queue::promoteDue);
+            var b = pool.submit(other::promoteDue);
+            assertThat(a.get() + b.get()).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(redis.opsForStream().size(prefix + ":jobs")).isEqualTo(1);
+        assertThat(redis.opsForZSet().size(prefix + ":retry")).isZero();
+        assertThat(redis.hasKey(prefix + ":active:20")).isTrue();
+    }
+
+    @Test
+    @DisplayName("넣기, 끝내기, 되살리기 뒤에는 스트림과 처리 중 목록과 표시가 어긋나지 않는다")
+    void movesLeaveNoOrphans() {
+        assertThat(queue.enqueue("21")).isTrue();
+        assertThat(redis.opsForStream().size(prefix + ":jobs")).isEqualTo(1);
+        assertThat(redis.hasKey(prefix + ":active:21")).isTrue();
+
+        take();
+        assertThat(queue.recoverStale(Duration.ZERO, 3)).isEqualTo(1);
+        assertThat(redis.opsForStream().size(prefix + ":jobs")).isEqualTo(1); // 옛 메시지는 지워지고 새 메시지 하나
+        assertThat(redis.hasKey(prefix + ":active:21")).isTrue();
+
+        queue.complete(take());
+        assertThat(redis.opsForStream().size(prefix + ":jobs")).isZero();
+        assertThat(redis.hasKey(prefix + ":active:21")).isFalse();
+    }
+
+    @Test
     @DisplayName("끝까지 실패한 작업은 실패 보관함에 남고, 같은 응시를 다시 넣을 수 있다")
     void failKeepsDeadLetter() {
         queue.enqueue("10");
@@ -133,7 +172,42 @@ class RedisScoringQueueServiceTest {
     }
 
     @Test
-    @DisplayName("꺼낸 뒤 끝나지 않은 작업은 되살리고, 최대 시도를 넘으면 실패 보관함으로 보낸다")
+    @DisplayName("서버 둘이 동시에 되살려도 작업은 한 번만 다시 들어간다")
+    void recoverStaleMovesExactlyOnce() throws Exception {
+        queue.enqueue("30");
+        take();
+        RedisScoringQueueService other = new RedisScoringQueueService(redis, new ScoringQueueProperties(true, 1, 3, null, null, prefix));
+
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var start = new java.util.concurrent.CountDownLatch(1);
+            var a = pool.submit(() -> { start.await(); return queue.recoverStale(Duration.ZERO, 3); });
+            var b = pool.submit(() -> { start.await(); return other.recoverStale(Duration.ZERO, 3); });
+            start.countDown();
+            assertThat(a.get() + b.get()).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(redis.opsForStream().size(prefix + ":jobs")).isEqualTo(1);
+        assertThat(redis.hasKey(prefix + ":active:30")).isTrue();
+    }
+
+    @Test
+    @DisplayName("되살려진 작업을 옛 작업자가 뒤늦게 끝내도 다시 들어간 작업과 표시는 그대로 남는다")
+    void lateCompleteAfterRecoverKeepsRequeued() {
+        queue.enqueue("31");
+        ScoringJobDto old = take();
+        assertThat(queue.recoverStale(Duration.ZERO, 3)).isEqualTo(1);
+
+        queue.complete(old);
+
+        assertThat(redis.opsForStream().size(prefix + ":jobs")).isEqualTo(1);
+        assertThat(redis.hasKey(prefix + ":active:31")).isTrue();
+    }
+
+    @Test
+    @DisplayName("꺼낸 뒤 끝나지 않은 작업은 되살리고,최대 시도를 넘으면 실패 보관함으로 보낸다")
     void recoverStale() {
         queue.enqueue("11");
         take(); // 작업자가 꺼내 갔다가 죽은 것으로 본다 (끝내지 않음)

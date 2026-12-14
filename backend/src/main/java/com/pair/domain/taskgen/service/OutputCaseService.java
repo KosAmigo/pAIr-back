@@ -15,7 +15,6 @@ import com.pair.domain.taskgen.dto.DevDraftDto.FileDraft;
 import com.pair.domain.taskgen.dto.DevOutputBlueprintDto;
 import com.pair.domain.taskgen.dto.OutputCaseDto;
 import com.pair.infra.sandbox.CodeRunner;
-import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -691,12 +690,7 @@ final class OutputCaseService {
     }
 
     private static boolean date(String v) {
-        try {
-            LocalDate.parse(v);
-            return true;
-        } catch (DateTimeException e) {
-            return false;
-        }
+        return DateParseService.valid(v);
     }
 
     /** 실행 결과 하나: 사례 이름 → 표준 출력(정상 종료한 사례만), 컴파일 여부, 끝나지 못한 사례 이름 → 이유 */

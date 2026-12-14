@@ -73,6 +73,7 @@ import com.pair.domain.exam.dto.ConsentRequest;
 import com.pair.domain.exam.dto.EntryInfoResponse;
 import com.pair.domain.exam.dto.ParticipantInputDto;
 import com.pair.domain.exam.dto.ProctorEventRequest;
+import com.pair.domain.exam.dto.ProctorEventResponse;
 import com.pair.domain.exam.dto.ExamSessionRequest;
 import com.pair.domain.exam.dto.SessionSummaryResponse;
 
@@ -142,7 +143,7 @@ class ExamFlowIntegrationTest {
         when(mail.createMimeMessage()).thenAnswer(inv -> new MimeMessage((jakarta.mail.Session) null));
         // 테스트 DB 는 Flyway 를 안 돌리므로 V3 시드와 같은 과제 행을 넣는다
         com.pair.domain.task.TestTasks.seed(taskRecords, taskFiles, taskQuestions);
-        when(attempts.submitAll(anyCollection())).thenAnswer(inv -> ((java.util.Collection<?>) inv.getArgument(0)).size());
+        when(attempts.submitAll(anyCollection())).thenAnswer(inv -> new java.util.ArrayList<String>(inv.getArgument(0)));
         when(attempts.submitOne(anyString())).thenReturn(true);
     }
 
@@ -482,6 +483,22 @@ class ExamFlowIntegrationTest {
         grace.expireAbsent();
         grace.expireAbsent(); // 다시 점검해도 기록은 한 번만
         assertThat(lostEvents(id)).singleElement().satisfies(e -> assertThat(e.getType()).isEqualTo(ProctorEvent.Type.LINK_EXPIRED));
+    }
+
+    @Test
+    @DisplayName("연결 유예: 주기 점검이 읽은 뒤 신호가 들어오면 만료시키지도, 신호를 덮어쓰지도 않는다")
+    void sweepKeepsHeartbeatThatArrivedAfterRead() {
+        String token = startedParticipant(124L, "beat@test.dev");
+        Long id = participant(sessionIdOf(token), "beat@test.dev").getId();
+        clock.advance(java.time.Duration.ofMinutes(4));
+        // 점검이 이 대상자를 "마지막 신호가 오래됨"으로 읽어 둔 뒤, 하트비트가 새 신호를 남겼다
+        entry.heartbeat(token);
+        java.time.Instant cutoff = clock.instant().minus(java.time.Duration.ofMinutes(1)); // 점검이 읽을 때 정한 기준
+
+        assertThat(participants.expireIfAbsent(id, cutoff, clock.instant())).isZero();
+        ExamParticipant fresh = participants.findById(id).orElseThrow();
+        assertThat(fresh.getLinkExpiredAt()).isNull();
+        assertThat(fresh.getLastSeenAt()).isEqualTo(clock.instant());
     }
 
     @Test
@@ -840,6 +857,54 @@ class ExamFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("전원이 일찍 제출해 닫힌 회차도 종료 이벤트를 보낸다(과제 자동 은퇴가 받는다)")
+    void closeWhenAllSubmittedAnnounces() {
+        SessionSummaryResponse s = createSession(127L, false);
+        String token = invite(s.id(), "early-all@test.dev");
+        clock.set(s.startsAt());
+        entry.start(token);
+        entry.submit(token);
+
+        autoSubmit.closeWhenAllSubmitted();
+
+        assertThat(appEvents.stream(com.pair.domain.exam.dto.ExamSessionClosedDto.class))
+                .anySatisfy(e -> assertThat(e.sessionId()).isEqualTo(s.id()));
+        settleAttempts(s.id());
+    }
+
+    @Test
+    @DisplayName("전원 제출로 일찍 닫힌 회차도 종료 시각이 지나면 후속 질문 단계에 남은 응시를 마무리해 채점으로 넘긴다")
+    void earlyClosedSessionStillFinishesFollowUpsAfterEnd() {
+        SessionSummaryResponse s = createSession(128L, false);
+        String token = invite(s.id(), "early-followup@test.dev");
+        clock.set(s.startsAt());
+        entry.start(token);
+        entry.submit(token); // 후속 질문 단계(FOLLOWUP)에 머문다
+        autoSubmit.closeWhenAllSubmitted();
+        assertThat(autoSubmit.dueSessionIds()).doesNotContain(s.id()); // 종료 시각 전에는 할 일이 없다
+        long announced = appEvents.stream(com.pair.domain.exam.dto.ExamSessionClosedDto.class)
+                .filter(e -> e.sessionId() == s.id()).count();
+        org.mockito.Mockito.clearInvocations(attempts);
+
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE).plusMillis(100));
+
+        assertThat(autoSubmit.dueSessionIds()).contains(s.id());
+        autoSubmit.close(s.id());
+        verify(attempts).finishAll(org.mockito.ArgumentMatchers.argThat(ids -> ids.size() == 1));
+        // 이미 닫힌 회차라 종료 이벤트를 다시 보내지 않는다
+        assertThat(appEvents.stream(com.pair.domain.exam.dto.ExamSessionClosedDto.class)
+                .filter(e -> e.sessionId() == s.id()).count()).isEqualTo(announced);
+        settleAttempts(s.id());
+    }
+
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbcForSettle;
+
+    /** 공유 DB 에 후속 질문 단계 응시를 남기지 않는다(다른 테스트의 자동 제출 대상에 끼지 않게) */
+    private void settleAttempts(Long sessionId) {
+        jdbcForSettle.update("update attempts set status = 'SCORING' where participant_id in (select participant_id from exam_participants where session_id = ?)", sessionId);
+    }
+
+    @Test
     @DisplayName("재시도에서 마무리에 성공하면 그때 회차를 닫는다")
     void autoSubmitRetrySucceeds() {
         SessionSummaryResponse s = createSession(123L, false);
@@ -881,6 +946,27 @@ class ExamFlowIntegrationTest {
         assertThat(r.pending()).isEqualTo(1);
         assertThat(r.failed()).isZero();
         verify(attempts, times(AutoSubmitService.MAX_FAILED_ROUNDS + 1)).finishAll(anyCollection());
+    }
+
+    @Autowired com.pair.domain.exam.service.ExamConsoleActionService consoleActions;
+    @Autowired com.pair.domain.exam.service.ExamAuditService audits;
+
+    @Test
+    @DisplayName("콘솔 복구: 한 명이 실패해도 500 없이 결과를 돌려주고 감사 기록은 남는다")
+    void consoleRescueSurvivesOneFailure() {
+        SessionSummaryResponse s = createSession(126L, false);
+        String token = invite(s.id(), "console-rescue@test.dev");
+        clock.set(s.startsAt());
+        entry.start(token);
+        clock.set(s.endsAt().plus(AttemptDeadlineService.GRACE).plusMillis(100));
+        when(attempts.finishAll(anyCollection())).thenThrow(new IllegalStateException("한 명이 깨짐"));
+        com.pair.global.security.CurrentUser manager = new com.pair.global.security.CurrentUser(7L, com.pair.global.security.CurrentUser.Role.ADMIN, null);
+
+        AutoSubmitService.RescueResult r = consoleActions.rescue(manager, s.id());
+
+        assertThat(r.failed()).isEqualTo(1);
+        assertThat(audits.ofSession(s.id(), 0, 10).getContent())
+                .anyMatch(l -> "RESCUE_REQUESTED".equals(String.valueOf(l.action())));
     }
 
     @Test
@@ -1274,6 +1360,34 @@ class ExamFlowIntegrationTest {
                 .hasMessageContaining("판정한 사람");
         assertThatThrownBy(() -> proctor.review(s.id() + 999, ev.id(), ProctorEvent.Review.OK, null, 7L))
                 .isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("묶음 판정: 카메라 이벤트에 같은 판정을 한 번에, 섞인 브라우저 이벤트는 건너뛰고 다른 회차 번호면 아무것도 안 바꾼다")
+    void reviewEpisode() {
+        SessionSummaryResponse s = createSession(126L, true);
+        String token = startWithConsent(s, "episode@test.dev");
+        var a = seedCam(s, "episode@test.dev", ProctorEvent.Type.NO_FACE, s.startsAt().plusSeconds(10), null, false);
+        var b = seedCam(s, "episode@test.dev", ProctorEvent.Type.HEAD_TURN, s.startsAt().plusSeconds(13), null, false);
+        var browser = proctor.record(token, new ProctorEventRequest(ProctorEvent.Type.TAB_HIDDEN, ProctorEvent.Source.BROWSER,
+                s.startsAt().plusSeconds(12), 2000, null, null, null, "brw-evt-0002"));
+
+        var done = proctor.reviewAll(s.id(), List.of(a.id(), b.id(), browser.id(), a.id()), ProctorEvent.Review.OK, " 자리 정리 ", 7L);
+
+        assertThat(done).extracting(ProctorEventResponse::id).containsExactly(a.id(), b.id());
+        assertThat(done).allSatisfy(x -> {
+            assertThat(x.review()).isEqualTo(ProctorEvent.Review.OK);
+            assertThat(x.reviewNote()).isEqualTo("자리 정리");
+            assertThat(x.reviewedBy()).isEqualTo(7L);
+        });
+        assertThat(eventRepo.findById(browser.id()).orElseThrow().getReview()).isNull();
+
+        SessionSummaryResponse other = createSession(127L, true);
+        startWithConsent(other, "episode-other@test.dev");
+        var foreign = seedCam(other, "episode-other@test.dev", ProctorEvent.Type.NO_FACE, other.startsAt(), null, false);
+        assertThatThrownBy(() -> proctor.reviewAll(s.id(), List.of(a.id(), foreign.id()), ProctorEvent.Review.SUSPECT, null, 7L))
+                .isInstanceOf(NotFoundException.class);
+        assertThat(eventRepo.findById(a.id()).orElseThrow().getReview()).isEqualTo(ProctorEvent.Review.OK);
     }
 
     @Test

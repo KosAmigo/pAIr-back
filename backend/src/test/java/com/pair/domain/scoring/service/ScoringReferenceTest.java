@@ -82,7 +82,9 @@ class ScoringReferenceTest {
 
     static final String BIG = "big-biz";
     final Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
-    final PromptVersionStateDto version = new PromptVersionStateDto("20261120-1100_ref-test", "ref", null, now, null, "규칙", Map.of());
+    // 채점은 버전의 공통 규칙을 그대로 쓴다: 운영 기본 버전(v3_가산식)과 같은 가산식 규칙을 넣는다
+    final PromptVersionStateDto version = new PromptVersionStateDto("20261120-1100_ref-test", "ref", null, now, null,
+            ScoringPromptService.ADDITIVE_JUDGE_SYSTEM, Map.of());
 
     @BeforeEach
     void setUp() {
@@ -272,7 +274,8 @@ class ScoringReferenceTest {
                 .contains("- 문항 1: 자료/큰보고서.pdf 5,6쪽")
                 .contains("- 문항 2: 자료/큰보고서.pdf");
         assertThat(prefix.indexOf("## 숨은 체크리스트")).isLessThan(prefix.indexOf("## 함정과 근거"));
-        assertThat(prefix.indexOf("## 함정과 근거")).isLessThan(prefix.indexOf("# 판정할 체크 항목"));
+        assertThat(prefix).doesNotContain("# 판정할 체크 항목"); // 체크 목록은 응시마다 달라 캐시 앞부분 밖(body)에 있다
+        assertThat(p1.getFirst().body()).startsWith("\n# 판정할 체크 항목");
         assertThat(p2.getFirst().prefix()).isEqualTo(prefix);
         assertThat(p1.getFirst().body()).doesNotContain("## 함정과 근거");
     }
@@ -337,9 +340,12 @@ class ScoringReferenceTest {
             assertThat(Math.max(0, it.max() - it.checks().stream().mapToInt(ScoringService.CheckOutcome::deducted).sum())).as(it.key()).isEqualTo(it.score());
         }
         // 첨부 파일 이름이 판정 입력에 들어가고, 가산식 규칙과 판정 방향 안내가 들어간다
-        assertThat(seen.getFirst().body()).contains("첨부: 자료/큰보고서.pdf(6쪽)").contains("그 행동이 보이면 true");
-        assertThat(seen.getFirst().system()).contains("가점식");
-        assertThat(seen.getFirst().prefix()).contains("A2:").contains("S1:").doesNotContain("U1:");
+        // 판정 호출은 병렬이라 순서가 정해지지 않는다: 대화 기록을 보는 호출(후속 답변만 보는 F1, F3 호출이 아닌 것)을 고른다
+        Prompt chat = seen.stream().filter(p -> p.body().contains("# 대화 기록")).findFirst().orElseThrow();
+        assertThat(chat.body()).contains("첨부: 자료/큰보고서.pdf(6쪽)").contains("그 행동이 보이면 true");
+        assertThat(chat.system()).contains("가점식");
+        assertThat(chat.body()).contains("A2:").contains("S1:").doesNotContain("U1:");
+        assertThat(chat.prefix()).doesNotContain("A2:").doesNotContain("S1:");
     }
 
     @Test

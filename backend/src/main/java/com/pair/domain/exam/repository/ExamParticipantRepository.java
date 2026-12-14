@@ -87,6 +87,21 @@ public interface ExamParticipantRepository extends JpaRepository<ExamParticipant
     @EntityGraph(attributePaths = "session")
     List<ExamParticipant> findBySessionIdOrderByIdAsc(Long sessionId);
 
+    long countBySessionId(Long sessionId);
+
+    /**
+     * 회차 과제를 모두 제출하지 않은 대상자 수(응시가 없거나, 과제 수보다 적게 시작했거나, 제출하지 않은 응시가 있음).
+     * "모두 제출했는가"만 알면 되는 주기 점검이 응시와 과제를 통째로 읽지 않게 DB 에서 센다.
+     */
+    @Query("""
+            select count(p) from ExamParticipant p
+            where p.session.id = :sessionId
+              and (not exists (select 1 from Attempt a where a.participantId = p.id)
+                   or exists (select 1 from Attempt a where a.participantId = p.id and a.submittedAt is null)
+                   or (select count(a) from Attempt a where a.participantId = p.id) < size(p.session.tasks))
+            """)
+    long countNotFinishedBySessionId(@Param("sessionId") Long sessionId);
+
     /** 연결 유예 점검: 진행 중인 회차에서 마지막 신호가 cutoff 보다 오래됐고 아직 링크가 만료되지 않은 대상자 */
     @Query("""
             select p from ExamParticipant p join fetch p.session s
@@ -94,6 +109,15 @@ public interface ExamParticipantRepository extends JpaRepository<ExamParticipant
               and s.canceledAt is null and s.startsAt <= :now and s.endsAt > :now
             """)
     List<ExamParticipant> findAbsentSince(@Param("cutoff") Instant cutoff, @Param("now") Instant now);
+
+    /**
+     * 주기 점검의 만료: 읽은 뒤에도 마지막 신호가 cutoff 보다 오래됐고 아직 만료 전일 때만 만료 시각을 적는다. 바뀐 행 수(0이면 그 사이 신호가 왔다).
+     * 엔티티를 저장하면 읽은 때의 last_seen_at 으로 그 사이 들어온 신호를 덮어쓴다.
+     */
+    @org.springframework.transaction.annotation.Transactional
+    @Modifying
+    @Query("update ExamParticipant p set p.linkExpiredAt = :at where p.id = :id and p.linkExpiredAt is null and p.lastSeenAt < :cutoff")
+    int expireIfAbsent(@Param("id") Long id, @Param("cutoff") Instant cutoff, @Param("at") Instant at);
 
     /** 일괄 복구 대상 후보: 링크가 만료된 대상자 */
     @Query("select p.id from ExamParticipant p where p.session.id = :sessionId and p.linkExpiredAt is not null order by p.id")

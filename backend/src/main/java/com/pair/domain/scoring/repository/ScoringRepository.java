@@ -28,6 +28,14 @@ public interface ScoringRepository extends JpaRepository<Scoring, Long> {
     int heartbeat(@Param("worker") String worker, @Param("now") java.time.Instant now);
 
     /**
+     * 채점을 DONE 으로 확정한다. 아직 RUNNING 일 때만(조건부 UPDATE) 바꿔서, 끊김 처리(ERROR)된 채점이 뒤늦게 끝나
+     * 결과를 덮어쓰지 못하게 한다. 바뀐 행 수(0 이면 이 채점은 더 이상 내 것이 아니다)
+     */
+    @Modifying
+    @Query("update Scoring s set s.status = 'DONE', s.finishedAt = :now where s.id = :id and s.status = 'RUNNING'")
+    int markDone(@Param("id") Long id, @Param("now") java.time.Instant now);
+
+    /**
      * 생존 신호가 limit 전에 끊긴 채점(RUNNING). V45 전 기록은 시작 시각으로 본다.
      * 실전 시험 배치 채점(scoring_batches 가 WAITING)의 채점 행은 뺀다: 배치 결과를 최대 wait-minutes 동안 기다리며
      * 생존 신호를 남기지 않고, 상태가 DB 에 있어 ScoringBatchService 가 어느 서버에서든 이어 간다.

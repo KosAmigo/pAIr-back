@@ -70,12 +70,9 @@ public class Scoring {
         return heartbeatAt == null ? startedAt : heartbeatAt;
     }
 
-    public void done(Instant at) {
-        this.status = "DONE";
-        this.finishedAt = at;
-    }
-
+    /** RUNNING 일 때만 ERROR 로 바꾼다. 이미 DONE 이나 ERROR 가 된 채점은 건드리지 않는다 */
     public void fail(String error, Instant at) {
+        if (!"RUNNING".equals(this.status)) return;
         this.status = "ERROR";
         this.error = error;
         this.finishedAt = at;

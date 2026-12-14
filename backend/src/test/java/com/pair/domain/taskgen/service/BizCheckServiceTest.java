@@ -46,6 +46,16 @@ class BizCheckServiceTest {
     }
 
     @Test
+    @DisplayName("풀이 모델 호출이 실패하면 품질 실패가 아니라 미확인으로 남고, 글을 다시 쓰게 하지 않는다")
+    void solverOutageIsUnverifiedNotQualityFailure() {
+        solver.error = new IllegalStateException("429");
+        var solve = run(BizFixtures.good("c")).stream().filter(r -> r.name().equals(BizCheckService.SOLVE)).findFirst().orElseThrow();
+        assertThat(solve.unverified()).isTrue();
+        assertThat(solve.needsRegeneration()).isFalse();
+        assertThat(solve.detail()).contains("풀이 모델 호출 실패");
+    }
+
+    @Test
     @DisplayName("E2: 판단 지점이 비었거나 선택지가 1개거나 근거 문장이 응시자 자료에 없으면 '판단 지점과 근거가 자료에 있음' 만 실패한다")
     void judgmentPoints() {
         BizDraftDto d = BizFixtures.good("c");

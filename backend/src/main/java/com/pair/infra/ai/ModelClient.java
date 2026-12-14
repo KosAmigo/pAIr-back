@@ -33,7 +33,9 @@ import org.springframework.stereotype.Component;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import com.pair.domain.taskgen.service.TaskGenAiService;
 import com.pair.domain.taskgen.service.TaskGenSolverService;
@@ -80,7 +82,12 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         }
     }
 
-    public record ToolSpec(String name, String description, String inputSchema) {}
+    /** strict: Anthropic 에 엄격한 도구 입력(strict)을 요청한다. 스키마가 조건을 못 맞추면 조용히 끄고 일반 도구로 보낸다. OpenAI 는 무시한다 */
+    public record ToolSpec(String name, String description, String inputSchema, boolean strict) {
+        public ToolSpec(String name, String description, String inputSchema) {
+            this(name, description, inputSchema, false);
+        }
+    }
 
     public record ToolCall(String id, String name, String arguments) {}
 
@@ -163,6 +170,8 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     private final TaskGenProperties cfg;
     private final Backend openai;
     private final Backend anthropic;
+    private final ProviderBulkhead openaiGate;
+    private final ProviderBulkhead anthropicGate;
 
     /**
      * fake=true 면 실제 모델을 부르지 않고 latency(± jitter 비율)만큼 기다린 뒤 빈 결과를 돌려준다(부하 테스트 전용, loadtest/).
@@ -172,9 +181,18 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     public ModelClient(TaskGenProperties cfg, AiKeyProperties keys,
                        @Value("${pair.ai.fake.enabled:false}") boolean fake,
                        @Value("${pair.ai.fake.latency:30s}") java.time.Duration fakeLatency,
-                       @Value("${pair.ai.fake.jitter:0.3}") double fakeJitter) {
-        this(cfg, fake ? new FakeBackend(fakeLatency, fakeJitter) : new OpenAiBackend(keys),
-                fake ? new FakeBackend(fakeLatency, fakeJitter) : new AnthropicBackend(keys));
+                       @Value("${pair.ai.fake.jitter:0.3}") double fakeJitter,
+                       @Value("${pair.ai-http.max-concurrent-calls:32}") int maxConcurrentCalls,
+                       @Value("${pair.ai-http.bulkhead-wait-seconds:300}") int bulkheadWaitSeconds,
+                       org.springframework.beans.factory.ObjectProvider<io.micrometer.observation.ObservationRegistry> observations,
+                       org.springframework.beans.factory.ObjectProvider<CacheTtlPolicy> cacheTtl,
+                       @Value("${pair.ai.keep-thinking:false}") boolean keepThinking,
+                       @Value("${pair.ai.request-thinking:false}") boolean requestThinking) {
+        this(cfg, fake ? new FakeBackend(fakeLatency, fakeJitter) : new OpenAiBackend(keys, observations.getIfAvailable(() -> io.micrometer.observation.ObservationRegistry.NOOP)),
+                fake ? new FakeBackend(fakeLatency, fakeJitter) : new AnthropicBackend(keys, observations.getIfAvailable(() -> io.micrometer.observation.ObservationRegistry.NOOP),
+                        cacheTtl.getIfAvailable(() -> CacheTtlPolicy.LEGACY), keepThinking, requestThinking),
+                new ProviderBulkhead("OpenAI", maxConcurrentCalls, java.time.Duration.ofSeconds(bulkheadWaitSeconds)),
+                new ProviderBulkhead("Anthropic", maxConcurrentCalls, java.time.Duration.ofSeconds(bulkheadWaitSeconds)));
         if (fake) log.warn("가짜 AI 모드입니다: 모델을 부르지 않고 {}초(±{}%) 기다린 뒤 빈 결과를 돌려줍니다. 부하 테스트 전용",
                 fakeLatency.toSeconds(), Math.round(fakeJitter * 100));
     }
@@ -184,10 +202,26 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         this(cfg, new OpenAiBackend(keys), new AnthropicBackend(keys));
     }
 
+    /** 실제 모델을 부르되 생각 블록 보존을 직접 정하는 구성(측정용) */
+    public ModelClient(TaskGenProperties cfg, AiKeyProperties keys, boolean keepThinking) {
+        this(cfg, keys, keepThinking, false);
+    }
+
+    /** requestThinking: 에이전트 루프 요청에 thinking(adaptive)을 넣는다(측정용) */
+    public ModelClient(TaskGenProperties cfg, AiKeyProperties keys, boolean keepThinking, boolean requestThinking) {
+        this(cfg, new OpenAiBackend(keys), new AnthropicBackend(keys, io.micrometer.observation.ObservationRegistry.NOOP, CacheTtlPolicy.LEGACY, keepThinking, requestThinking));
+    }
+
     ModelClient(TaskGenProperties cfg, Backend openai, Backend anthropic) {
+        this(cfg, openai, anthropic, ProviderBulkhead.UNLIMITED, ProviderBulkhead.UNLIMITED);
+    }
+
+    ModelClient(TaskGenProperties cfg, Backend openai, Backend anthropic, ProviderBulkhead openaiGate, ProviderBulkhead anthropicGate) {
         this.cfg = cfg;
         this.openai = openai;
         this.anthropic = anthropic;
+        this.openaiGate = openaiGate;
+        this.anthropicGate = anthropicGate;
     }
 
     /** effort 가 비면 추론 강도를 보내지 않는다 */
@@ -202,14 +236,15 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
 
     public <T> Result<T> json(String model, String system, String cachedPrefix, String user, Class<T> type, int maxTokens, String effort, CacheHint hint) {
         Backend b = backend(model);
+        ProviderBulkhead gate = gate(model);
         try {
-            return b.json(model, system, cachedPrefix, user, type, maxTokens, effort, hint);
+            return gate.call(() -> b.json(model, system, cachedPrefix, user, type, maxTokens, effort, hint));
         } catch (OutputLimitException first) {
             // 생각 토큰이 한도를 다 써 빈 답이 오면 추론 강도를 한 단계 낮춰 한 번만 다시 부른다. 버린 토큰도 센다
             String lower = lowerEffort(effort);
             if (lower == null) throw first;
             try {
-                Result<T> r = b.json(model, system, cachedPrefix, user, type, maxTokens, lower, hint);
+                Result<T> r = gate.call(() -> b.json(model, system, cachedPrefix, user, type, maxTokens, lower, hint));
                 return new Result<>(r.value(), r.usage().plus(TokenUsage.of(first.inputTokens(), first.outputTokens())), true);
             } catch (OutputLimitException second) {
                 throw new OutputLimitException(second.getMessage() + " (추론 강도 " + effort + "→" + lower + " 로 다시 불러도 끊김)",
@@ -229,16 +264,21 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     }
 
     public TextResult text(String model, String system, String user, int maxTokens, String effort) {
-        return backend(model).text(model, system, user, maxTokens, effort);
+        return gate(model).call(() -> backend(model).text(model, system, user, maxTokens, effort));
     }
 
     /** 에이전트용: 도구는 실행하지 않고 모델이 고른 호출 목록만 돌려준다(루프는 부르는 쪽 몫). */
     public StepResult step(String model, String system, List<StepMessage> messages, List<ToolSpec> tools, int maxTokens, String effort) {
-        return backend(model).step(model, system, messages, tools, maxTokens, effort);
+        return gate(model).call(() -> backend(model).step(model, system, messages, tools, maxTokens, effort));
     }
 
     private Backend backend(String model) {
         return "anthropic".equals(vendorOf(model)) ? anthropic : openai;
+    }
+
+    /** 공급자별 동시 호출 상한(pair.ai-http.max-concurrent-calls) */
+    private ProviderBulkhead gate(String model) {
+        return "anthropic".equals(vendorOf(model)) ? anthropicGate : openaiGate;
     }
 
     static String vendorOf(String model) {
@@ -311,14 +351,21 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
     static final class OpenAiBackend implements Backend {
         private final AiKeyProperties keys;
         private final ResponsesApi responses = new ResponsesApi();
+        private final io.micrometer.observation.ObservationRegistry observations;
         private volatile ChatModel chatModel;
 
         OpenAiBackend(AiKeyProperties keys) {
+            this(keys, io.micrometer.observation.ObservationRegistry.NOOP);
+        }
+
+        OpenAiBackend(AiKeyProperties keys, io.micrometer.observation.ObservationRegistry observations) {
             this.keys = keys;
+            this.observations = observations;
         }
 
         OpenAiBackend(ChatModel chatModel) {
             this.keys = null;
+            this.observations = io.micrometer.observation.ObservationRegistry.NOOP;
             this.chatModel = chatModel;
         }
 
@@ -330,7 +377,7 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
                         if (!keys.hasOpenai()) {
                             throw new AiUnavailableException("OpenAI API 키(spring.ai.openai.api-key, 환경 변수 OPENAI_API_KEY)가 없어 OpenAI 모델을 부를 수 없습니다.");
                         }
-                        chatModel = SpringAi.openAi(keys.openai());
+                        chatModel = SpringAi.openAi(keys, observations);
                     }
                 }
             }
@@ -561,14 +608,45 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         /** 추론 강도는 요청 본문에 직접 넣는 인터셉터(AnthropicEffortInterceptor)라 강도마다 모델을 하나씩 둔다 */
         private final Map<String, ChatModel> models = new ConcurrentHashMap<>();
         private final java.util.function.Function<String, ChatModel> factory;
+        /** 켜면 에이전트 루프에서 서명 있는 생각 블록을 받아 다음 요청에 그대로 되돌려 보낸다(pair.ai.keep-thinking, 기본 꺼짐) */
+        private final boolean keepThinking;
+        /** keepThinking 과 함께 켜면 에이전트 루프 요청에 thinking(adaptive)을 넣어 모델이 생각하게 한다(pair.ai.request-thinking, 기본 꺼짐). 안 넣으면 모델이 생각하지 않아 보존할 블록이 없다 */
+        private final boolean requestThinking;
 
         AnthropicBackend(AiKeyProperties keys) {
-            this(keys, e -> SpringAi.anthropic(keys.anthropic(), e));
+            this(keys, io.micrometer.observation.ObservationRegistry.NOOP);
+        }
+
+        AnthropicBackend(AiKeyProperties keys, io.micrometer.observation.ObservationRegistry observations) {
+            this(keys, observations, CacheTtlPolicy.LEGACY);
+        }
+
+        AnthropicBackend(AiKeyProperties keys, io.micrometer.observation.ObservationRegistry observations, CacheTtlPolicy cacheTtl) {
+            this(keys, observations, cacheTtl, false);
+        }
+
+        AnthropicBackend(AiKeyProperties keys, io.micrometer.observation.ObservationRegistry observations, CacheTtlPolicy cacheTtl, boolean keepThinking) {
+            this(keys, observations, cacheTtl, keepThinking, false);
+        }
+
+        AnthropicBackend(AiKeyProperties keys, io.micrometer.observation.ObservationRegistry observations, CacheTtlPolicy cacheTtl, boolean keepThinking,
+                boolean requestThinking) {
+            this(keys, e -> SpringAi.anthropic(keys, e, observations, cacheTtl), keepThinking, requestThinking);
         }
 
         AnthropicBackend(AiKeyProperties keys, java.util.function.Function<String, ChatModel> factory) {
+            this(keys, factory, false);
+        }
+
+        AnthropicBackend(AiKeyProperties keys, java.util.function.Function<String, ChatModel> factory, boolean keepThinking) {
+            this(keys, factory, keepThinking, false);
+        }
+
+        AnthropicBackend(AiKeyProperties keys, java.util.function.Function<String, ChatModel> factory, boolean keepThinking, boolean requestThinking) {
             this.keys = keys;
             this.factory = factory;
+            this.keepThinking = keepThinking;
+            this.requestThinking = requestThinking;
         }
 
         private ChatModel chatModel(String effort) {
@@ -661,12 +739,22 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         public StepResult step(String model, String system, List<StepMessage> messages, List<ToolSpec> tools, int maxTokens, String effort) {
             ChatModel chat = chatModel(effort);
             AnthropicChatOptions.Builder options = AnthropicChatOptions.builder().model(model).maxTokens(maxTokens)
-                    .toolCallbacks(toolCallbacks(tools)).internalToolExecutionEnabled(false);
+                    .toolCallbacks(toolCallbacks(strictMarked(tools))).internalToolExecutionEnabled(false);
             // 도구 정의와 시스템 글은 루프 동안 바뀌지 않으므로 캐시한다(대화 기록은 AnthropicEffortInterceptor 의 자동 캐시)
             options.cacheOptions(AnthropicCacheOptions.builder().strategy(AnthropicCacheStrategy.SYSTEM_AND_TOOLS).build());
             Prompt prompt = new Prompt(stepMessages(system, messages), options.build());
-            ChatResponse res = SpringAi.call("Claude " + model, () -> chat.call(prompt));
-            return stepResult(res, "Claude", model);
+            if (!keepThinking && !requestThinking) return stepResult(SpringAi.call("Claude " + model, () -> chat.call(prompt)), "Claude", model);
+            // 보존 없이 thinking 만 요청하는 조합은 측정용(보존하지 않으면 도구 호출 다음 턴이 400 으로 거절되는지 보려고)
+            List<String> saved = keepThinking ? messages.stream().filter(m -> "assistant".equals(m.role())).map(StepMessage::raw).toList() : List.of();
+            ThinkingRelay relay = ThinkingRelay.open(saved, requestThinking);
+            try {
+                StepResult r = stepResult(SpringAi.call("Claude " + model, () -> chat.call(prompt)), "Claude", model);
+                if (!keepThinking) return r;
+                if (relay.captured() != null) log.info("Claude 생각 블록 보존: {} {}자", model, relay.captured().length());
+                return new StepResult(r.text(), r.toolCalls(), r.inputTokens(), r.outputTokens(), r.cachedInputTokens(), r.cacheWriteTokens(), r.finishReason(), relay.captured());
+            } finally {
+                ThinkingRelay.close();
+            }
         }
     }
 
@@ -736,6 +824,72 @@ public class ModelClient implements TaskGenAiService, TaskGenSolverService {
         public String call(@NonNull String toolInput) {
             throw new IllegalStateException("도구는 ModelClient 가 실행하지 않습니다: " + definition.name());
         }
+    }
+
+    /**
+     * strict 를 원하는 도구의 스키마 맨 위에 표시(AnthropicEffortInterceptor.STRICT_MARK)를 단다. 인터셉터가 표시를 떼고 도구에 strict:true 를 넣는다.
+     * Anthropic 엄격 모드는 모든 객체에 additionalProperties:false 가 있어야 하고 minimum, maxLength 같은 제약을 받지 않아서, 못 맞추는 스키마는 표시하지 않는다
+     */
+    static List<ToolSpec> strictMarked(List<ToolSpec> tools) {
+        if (tools == null) return List.of();
+        List<ToolSpec> out = new ArrayList<>();
+        for (ToolSpec t : tools) {
+            if (!t.strict()) {
+                out.add(t);
+                continue;
+            }
+            try {
+                JsonNode schema = SCHEMA_PARSER.readTree(t.inputSchema());
+                if (schema instanceof ObjectNode root && strictCompatible(withoutBounds(root))) {
+                    root.put(AnthropicEffortInterceptor.STRICT_MARK, true);
+                    out.add(new ToolSpec(t.name(), t.description(), root.toString(), true));
+                    continue;
+                }
+                log.warn("도구 {} 의 스키마가 엄격 모드 조건을 못 맞춰 일반 도구로 보냅니다", t.name());
+            } catch (java.io.IOException e) {
+                log.warn("도구 {} 의 스키마를 읽지 못해 일반 도구로 보냅니다: {}", t.name(), e.getMessage());
+            }
+            out.add(t);
+        }
+        return out;
+    }
+
+    private static final ObjectMapper SCHEMA_PARSER = new ObjectMapper();
+    private static final java.util.Set<String> STRICT_FORBIDDEN = java.util.Set.of(
+            "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength", "maxItems", "pattern", "$ref", "oneOf", "allOf", "not");
+
+    /**
+     * 엄격 모드가 받지 않는 minimum, maximum 을 스키마에서 떼어 낸다(제자리에서 고치고 같은 스키마를 돌려준다).
+     * 이 두 제약은 모델이 낸 답을 받는 쪽(AgentSchemaService.check)이 다시 검사하므로 모델에게 보내는 스키마에서만 빠진다
+     */
+    static JsonNode withoutBounds(JsonNode schema) {
+        if (!(schema instanceof ObjectNode node)) return schema;
+        node.remove("minimum");
+        node.remove("maximum");
+        JsonNode props = node.path("properties");
+        for (java.util.Iterator<String> it = props.fieldNames(); it.hasNext();) withoutBounds(props.get(it.next()));
+        withoutBounds(node.get("items"));
+        return schema;
+    }
+
+    /** 모든 객체가 additionalProperties:false 이고, 엄격 모드가 받지 않는 키워드가 없고, required 가 빠지지 않았는지 */
+    static boolean strictCompatible(JsonNode schema) {
+        if (schema == null || !schema.isObject()) return true;
+        for (String k : STRICT_FORBIDDEN) if (schema.has(k)) return false;
+        if (schema.has("minItems") && schema.get("minItems").asInt() > 1) return false;
+        if ("object".equals(schema.path("type").asText())) {
+            if (!schema.path("additionalProperties").isBoolean() || schema.get("additionalProperties").asBoolean()) return false;
+            JsonNode props = schema.path("properties");
+            JsonNode required = schema.path("required");
+            for (java.util.Iterator<String> it = props.fieldNames(); it.hasNext();) {
+                String f = it.next();
+                boolean listed = false;
+                for (JsonNode r : required) listed |= f.equals(r.asText());
+                if (!listed) return false;
+                if (!strictCompatible(props.get(f))) return false;
+            }
+        }
+        return strictCompatible(schema.get("items"));
     }
 
     static List<ToolCallback> toolCallbacks(List<ToolSpec> tools) {

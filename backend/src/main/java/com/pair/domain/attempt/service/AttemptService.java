@@ -352,7 +352,8 @@ public class AttemptService {
 
     /**
      * 질문 하나의 처리는 세 단계다. AI 호출(수 초~수 분)은 트랜잭션 밖에 두어 DB 연결과 회원 행 잠금을 잡지 않는다.
-     * 1) 잔액 확인(읽기만)  2) AI 호출  3) 질문·답 저장 + 체크포인트 + 채팅 차감을 짧은 트랜잭션 하나로
+     * 1) 크레딧 미리 차감(짧은 트랜잭션, 잠그고 잔액 확인)  2) AI 호출  3) 질문·답 저장 + 체크포인트 + 차감 확정을 짧은 트랜잭션 하나로
+     * (2, 3 이 실패하면 미리 차감한 크레딧을 돌려준다)
      */
     private List<ChatTurnStateDto> chatLocked(String id, String message, List<Ref> refs, java.util.function.Consumer<String> onDelta) {
         deadline.requireOpen(id);
@@ -366,7 +367,6 @@ public class AttemptService {
         Map<String, String> filesAtAsk = store.readFiles(id);
         AiLimitsDto limits = tasks.get(a.taskId()).aiLimits();
         List<Resolved> resolved = attachments.resolve(record.getId(), filesAtAsk, refs, limits);
-        if (record.getUserId() != null) credits.checkChat(record.getUserId(), resolved.size());
         List<ChatTurnStateDto> history = store.turns(id);
         int maxTurns = limits == null ? props.assistant().maxTurns() : limits.turns();
         if (history.size() / 2 >= maxTurns) {
@@ -380,6 +380,30 @@ public class AttemptService {
         AssistantRequest req = new AssistantRequest(a.model(), props.assistant().maxOutputTokens(),
                 props.assistant().reasoningEffort(), system, List.copyOf(msgs));
         Instant askedAt = Instant.now();
+        // AI 를 부르기 전에 크레딧을 먼저 차감한다(잠그고 잔액 확인): 동시에 질문해도 잔액만큼만 답이 나간다. 답을 못 만들면 아래에서 돌려준다
+        Long userId = record.getUserId();
+        Long holdId = userId == null ? null : transactions.execute(status -> credits.holdChat(userId, resolved.size()));
+        try {
+            return answer(id, a, record, req, onDelta, history, message, resolved, filesAtAsk, askedAt, holdId);
+        } catch (RuntimeException e) {
+            refundChatHold(userId, holdId);
+            throw e;
+        }
+    }
+
+    /** 미리 차감한 채팅 크레딧을 돌려준다. 돌려주기가 실패하면 오류 로그를 남기고 원래 오류를 그대로 던지게 둔다 */
+    private void refundChatHold(Long userId, Long holdId) {
+        if (holdId == null) return;
+        try {
+            transactions.executeWithoutResult(status -> credits.refundChat(userId, holdId));
+        } catch (RuntimeException refundFailure) {
+            log.error("채팅 크레딧 환불에 실패했습니다: userId={} holdId={}", userId, holdId, refundFailure);
+        }
+    }
+
+    private List<ChatTurnStateDto> answer(String id, AttemptStateDto a, Attempt record, AssistantRequest req, java.util.function.Consumer<String> onDelta,
+                                          List<ChatTurnStateDto> history, String message, List<Resolved> resolved,
+                                          Map<String, String> filesAtAsk, Instant askedAt, Long holdId) {
         // 실패하면 예외 → 질문도 저장하지 않는다
         AssistantClient.Reply reply = ask(req, onDelta);
         if (reply.text().isBlank()) {
@@ -392,17 +416,17 @@ public class AttemptService {
         ChatTurnStateDto user = new ChatTurnStateDto(n + 1, "user", askedAt, message, null, null, null, null, null, null);
         ChatTurnStateDto ai = new ChatTurnStateDto(n + 2, "ai", Instant.now(), reply.text(), a.provider(), reply.model(), req,
                 reply.inputTokens(), reply.outputTokens(), reply.latencyMs());
-        // 하나라도 실패하면(예: AI 호출 중 잔액이 바닥남) 질문·답·체크포인트·차감이 모두 취소된다
+        // 하나라도 실패하면 질문·답·체크포인트·차감 확정이 모두 취소되고, 호출한 쪽이 미리 차감한 크레딧을 돌려준다
         transactions.executeWithoutResult(status -> {
             checkpoints.appendQuestion(id, user, filesAtAsk);
             store.appendTurn(id, ai);
             Long userTurnId = chatRecords.findByAttemptIdAndTurnNo(record.getId(), user.turn())
                     .orElseThrow(() -> new IllegalStateException("질문 대화 기록을 찾을 수 없습니다.")).getId();
             attachments.save(userTurnId, resolved);
-            if (record.getUserId() != null) {
+            if (holdId != null) {
                 Long turnId = chatRecords.findByAttemptIdAndTurnNo(record.getId(), ai.turn())
                         .orElseThrow(() -> new IllegalStateException("AI 대화 기록을 찾을 수 없습니다.")).getId();
-                credits.chargeChat(record.getUserId(), turnId, resolved.size());
+                credits.confirmChat(holdId, turnId);
             }
             store.appendEvent(id, "chat", Map.of("turn", ai.turn(), "inputTokens", reply.inputTokens(), "outputTokens", reply.outputTokens()));
         });
@@ -432,7 +456,7 @@ public class AttemptService {
 
     public Map<Integer, List<EditView>> edits(String id) {
         Map<String, String> files = store.readFiles(id);
-        Map<String, String> decided = decisions(store.events(id));
+        Map<String, String> decided = decisions(store.events(id, "aiEdit"));
         java.util.Set<String> readOnly = readOnlyFiles(id);
         SourceLanguage language = languageOf(id);
         Map<Integer, List<EditView>> out = new LinkedHashMap<>();
@@ -464,13 +488,15 @@ public class AttemptService {
     }
 
     private EditDecision decideEditLocked(String id, int turn, int index, boolean apply) {
+        // 마감 확인을 맨 앞에서: 시험이 끝난 뒤에는 빈 파일도 [적용함] 기록도 남기지 않는다
+        deadline.requireOpen(id);
         requireStatus(id, AttemptStateDto.Status.SOLVING);
         ChatTurnStateDto t = store.turns(id).stream().filter(x -> x.turn() == turn && "ai".equals(x.role())).findFirst()
                 .orElseThrow(() -> new BadRequestException("AI 답변 #T" + turn + " 이 없습니다."));
         EditProposalService.Proposal p = EditProposalService.parse(t.text()).stream().filter(x -> x.index() == index).findFirst()
                 .orElseThrow(() -> new BadRequestException("수정 제안을 찾을 수 없습니다."));
         String key = turn + ":" + index;
-        String prev = decisions(store.events(id)).get(key);
+        String prev = decisions(store.events(id, "aiEdit")).get(key);
         if ("APPLIED".equals(prev)) throw new AttemptStateException("이미 적용한 제안입니다.");
         if (!apply) {
             store.appendEvent(id, "aiEdit", Map.of("turn", turn, "index", index, "path", p.path(), "action", "reject"));
@@ -486,10 +512,13 @@ public class AttemptService {
         if (next.isEmpty()) {
             throw new AttemptStateException("지금 파일에서 바꿀 부분을 찾지 못해 적용할 수 없습니다. 코드 보기로 내용을 확인하고 직접 고쳐 주세요.");
         }
-        if (!files.containsKey(p.path())) store.createWorkspaceFile(id, p.path());
-        store.appendEvent(id, "aiEdit", Map.of("turn", turn, "index", index, "path", p.path(), "action", "apply",
-                "newFile", !files.containsKey(p.path())));
-        saveFile(id, p.path(), next.get());
+        // 새 파일 만들기, 적용 기록, 내용 저장은 하나로 묶는다: 하나라도 실패하면 빈 파일도 "적용함" 기록도 남지 않는다
+        boolean newFile = !files.containsKey(p.path());
+        transactions.executeWithoutResult(status -> {
+            if (newFile) store.createWorkspaceFile(id, p.path());
+            store.appendEvent(id, "aiEdit", Map.of("turn", turn, "index", index, "path", p.path(), "action", "apply", "newFile", newFile));
+            saveFile(id, p.path(), next.get());
+        });
         return new EditDecision("APPLIED", p.path(), next.get());
     }
 
@@ -505,15 +534,19 @@ public class AttemptService {
         return m;
     }
 
-    /** 후속 질문 단계인데 응시별 질문이 아직 없으면 만들어지길 기다리고(최대 8초), 그래도 없으면 고정 질문을 채운 상태를 돌려준다 */
-    public AttemptStateDto withFollowUpQuestions(AttemptStateDto a) {
+    /** 후속 질문 단계인데 응시별 질문이 아직 없으면 기다리지 않고 만드는 중으로 돌려준다. 제한 시간이 지났으면 고정 질문을 채운 상태를 돌려준다 */
+    public FollowUpQuestionService.Questions withFollowUpQuestions(AttemptStateDto a) {
         return followUpQuestions.ensureQuestions(a);
     }
 
     public AttemptStateDto submit(String id) {
         AttemptStateDto a = requireStatus(id, AttemptStateDto.Status.SOLVING);
         AttemptStateDto next = a.withSubmitted(Instant.now());
-        store.save(next);
+        // 읽은 뒤 다른 요청이 먼저 제출했을 수 있으니 DB 에서 "풀이 중일 때만" 바꾼다. 진 쪽은 기록도 후속 질문 생성도 하지 않는다
+        if (!registry.submit(id, next.submittedAt())) {
+            throw new AttemptStateException("이미 제출한 응시입니다.");
+        }
+        if (AttemptRegistryService.parse(id) == null) store.save(next);
         store.appendEvent(id, "submit", Map.of());
         followUpQuestions.startAsync(id);
         return next;
@@ -541,7 +574,12 @@ public class AttemptService {
 
     private void markFirstValid(AttemptStateDto a) {
         if (a.firstValidAt() != null) return;
-        store.save(a.withFirstValid(Instant.now()));
+        Instant at = Instant.now();
+        if (AttemptRegistryService.parse(a.id()) == null) {
+            store.save(a.withFirstValid(at));
+        } else if (!registry.markFirstValid(a.id(), at)) {
+            return; // 그 사이 다른 요청이 이미 적었다
+        }
         store.appendEvent(a.id(), "firstValid", Map.of());
     }
 

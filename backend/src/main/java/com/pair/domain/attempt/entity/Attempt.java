@@ -171,6 +171,9 @@ public class Attempt {
         if (this.submittedAt == null && submittedAt != null) this.submittedAt = submittedAt;
         if (this.followupsDoneAt == null && followupsDoneAt != null) this.followupsDoneAt = followupsDoneAt;
         // 풀이 중이 아니면 제출 시각, 채점 단계면 후속 질문 완료 시각이 있어야 한다
+        // 오래된 값으로 저장해도 단계가 뒤로 가지 않는다: 풀이 중 → 후속 질문 → 채점 순으로만 나아간다
+        if (status == AttemptStateDto.Status.SOLVING && this.status != AttemptStateDto.Status.SOLVING) return;
+        if (status == AttemptStateDto.Status.FOLLOWUP && this.status != AttemptStateDto.Status.SOLVING && this.status != AttemptStateDto.Status.FOLLOWUP) return;
         if (status != AttemptStateDto.Status.SOLVING && this.submittedAt == null) return;
         if (status != AttemptStateDto.Status.SOLVING && status != AttemptStateDto.Status.FOLLOWUP && this.followupsDoneAt == null) return;
         this.status = status;
@@ -193,11 +196,15 @@ public class Attempt {
      * 화면 신호: 직전 신호에서 maxGap 안이면 그 사이를 푼 시간으로 더한다. 더 오래 비었으면(자리 비움·창 닫음) 더하지 않고 다시 센다.
      */
     public void touchActive(Instant now, java.time.Duration maxGap) {
-        if (activeAt != null) {
-            long gap = java.time.Duration.between(activeAt, now).toSeconds();
-            if (gap > 0 && gap <= maxGap.toSeconds()) activeSeconds += gap;
-        }
+        activeSeconds = activeSecondsAfter(now, maxGap);
         activeAt = now;
+    }
+
+    /** 지금 신호를 받으면 쌓일 풀이 시간(초). 엔티티를 바꾸지 않는다 */
+    public long activeSecondsAfter(Instant now, java.time.Duration maxGap) {
+        if (activeAt == null) return activeSeconds;
+        long gap = java.time.Duration.between(activeAt, now).toSeconds();
+        return gap > 0 && gap <= maxGap.toSeconds() ? activeSeconds + gap : activeSeconds;
     }
 
     /** 지금까지 푼 시간(초): 쌓인 시간 + 마지막 신호 뒤 아직 maxGap 안이면 그 시간 */

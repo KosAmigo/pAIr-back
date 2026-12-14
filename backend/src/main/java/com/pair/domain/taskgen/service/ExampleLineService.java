@@ -30,7 +30,7 @@ final class ExampleLineService {
     static final int MAX_LIST_ITEMS = 3;
     static final int MAX_PER_METHOD = 2;
 
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = PlainJsonService.MAPPER;
     /** 표시값 속 이름·코드 낱말(글자로 시작, 2자 이상). true/false/null 은 뺀다 */
     private static final Pattern WORD = Pattern.compile("(?<![\\p{L}\\p{N}])(?!(?:true|false|null)(?![\\p{L}\\p{N}]))\\p{L}[\\p{L}\\p{N}_-]+");
     /** 시각 표시값의 시간대 오프셋(10:00+09:00, 10:00Z) */

@@ -40,6 +40,7 @@ import com.pair.domain.exam.dto.AddParticipantsRequest;
 import com.pair.domain.exam.dto.AddParticipantsResponse;
 import com.pair.domain.exam.dto.ParticipantResponse;
 import com.pair.domain.exam.dto.ProctorEventResponse;
+import com.pair.domain.exam.dto.BulkReviewRequest;
 import com.pair.domain.exam.dto.ReviewRequest;
 import com.pair.domain.exam.dto.SessionDetailResponse;
 import com.pair.domain.exam.dto.ExamSessionRequest;
@@ -248,6 +249,14 @@ public class ExamConsoleController {
             @Valid @RequestBody ReviewRequest req) {
         access.requireSession(user, sessionId);
         return proctor.review(sessionId, eventId, req.review(), req.note(), user.userId());
+    }
+
+    /** 묶음 판정: 가까이 이어진 이벤트들에 같은 판정을 한 번에. 브라우저 이벤트는 건너뛰고 바뀐 카메라 이벤트만 돌려준다 */
+    @Operation(summary = "감독 이벤트 묶음 판정")
+    @PutMapping("/{sessionId}/events/review")
+    public List<ProctorEventResponse> reviewAll(CurrentUser user, @PathVariable Long sessionId, @Valid @RequestBody BulkReviewRequest req) {
+        access.requireSession(user, sessionId);
+        return proctor.reviewAll(sessionId, req.eventIds(), req.review(), req.note(), user.userId());
     }
 
     @Operation(summary = "감독 이벤트 스냅샷 이미지")

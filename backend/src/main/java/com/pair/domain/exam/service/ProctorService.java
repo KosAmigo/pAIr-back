@@ -231,6 +231,20 @@ public class ProctorService {
         return ProctorEventResponse.from(e);
     }
 
+    /**
+     * 묶음 판정. 묶음에 섞인 브라우저 이벤트는 판정 대상이 아니라 건너뛴다(이력만).
+     * 한 건이라도 다른 회차 것이면 아무것도 바꾸지 않는다(한 트랜잭션)
+     */
+    @Transactional
+    public List<ProctorEventResponse> reviewAll(Long sessionId, List<Long> eventIds, ProctorEvent.Review review, String note, Long reviewerId) {
+        String trimmed = note == null || note.isBlank() ? null : note.trim();
+        Instant at = clock.instant();
+        List<ProctorEvent> cams = eventIds.stream().distinct().map(id -> eventOf(sessionId, id)) // 전부 확인한 뒤에 바꾼다
+                .filter(e -> e.getSource().isCamera()).toList();
+        cams.forEach(e -> e.review(review, trimmed, reviewerId, at));
+        return cams.stream().map(ProctorEventResponse::from).toList();
+    }
+
     /** 콘솔에서 사진 보기. 보관 기간이 지나 지운 사진은 ProctorPhotoDeletedException */
     @Transactional(readOnly = true)
     public byte[] snapshot(Long sessionId, Long eventId) {

@@ -1,5 +1,6 @@
 package com.pair.domain.report.service;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -67,10 +68,10 @@ public class ReportCoachingService {
         JsonNode text = report.path("coachingText");
 
         List<Attempt> mine = attempts.findByUserIdAndModeOrderByStartedAtDesc(a.getUserId(), Attempt.Mode.SELF);
-        List<Attempt> recent = recentDone(mine);
+        List<Attempt> recent = recentDone(mine, a);
         Map<Long, JsonNode> recentReports = reportsOf(recent);
         List<CoachingResponse.History> history = history(recent, recentReports);
-        Map<String, Integer> repeats = repeats(recentReports, a.getId());
+        Map<String, Integer> repeats = repeats(recentReports);
 
         List<CoachingResponse.Grow> grow = new ArrayList<>();
         List<TaskCandidate> candidates = candidates(mine);
@@ -102,11 +103,26 @@ public class ReportCoachingService {
         return v.isTextual() && !v.asText().isBlank() ? v.asText() : null;
     }
 
-    /** 이 사용자의 채점이 끝난 자가진단 응시, 최신순으로 HISTORY_SIZE 개 */
-    private static List<Attempt> recentDone(List<Attempt> mine) {
+    /**
+     * 보고 있는 응시보다 먼저 끝난, 이 사용자의 채점 끝난 자가진단 응시를 최신순으로 HISTORY_SIZE 개.
+     * 보고 있는 응시 자신과 그 뒤에 친 응시는 뺀다(넣으면 최신 리포트가 자기 자신과 비교되고, 예전 리포트가 나중 응시와 비교된다)
+     */
+    static List<Attempt> recentDone(List<Attempt> mine, Attempt viewing) {
+        Instant viewingEnd = finishedAt(viewing);
         return mine.stream()
                 .filter(x -> x.getDeletedAt() == null && x.getStatus() == AttemptStateDto.Status.DONE)
+                .filter(x -> !x.getId().equals(viewing.getId()))
+                .filter(x -> {
+                    Instant end = finishedAt(x);
+                    return end != null && viewingEnd != null && end.isBefore(viewingEnd);
+                })
                 .limit(HISTORY_SIZE).toList();
+    }
+
+    /** 응시가 끝난 시각: 후속 질문까지 끝났으면 그 시각, 아니면 제출 시각, 둘 다 없으면 시작 시각 */
+    private static Instant finishedAt(Attempt x) {
+        if (x.getFollowupsDoneAt() != null) return x.getFollowupsDoneAt();
+        return x.getSubmittedAt() != null ? x.getSubmittedAt() : x.getStartedAt();
     }
 
     private List<CoachingResponse.History> history(List<Attempt> recent, Map<Long, JsonNode> reports) {
@@ -125,11 +141,10 @@ public class ReportCoachingService {
         return out;
     }
 
-    /** 역량 key → 이번 응시를 뺀 최근 응시들 중 그 역량에서 감점이 있었던 응시 수 */
-    private static Map<String, Integer> repeats(Map<Long, JsonNode> reports, Long currentId) {
+    /** 역량 key → 지난 응시들(recentDone, 이번 응시와 이후 응시는 이미 빠짐) 중 그 역량에서 감점이 있었던 응시 수 */
+    private static Map<String, Integer> repeats(Map<Long, JsonNode> reports) {
         Map<String, Integer> out = new HashMap<>();
-        reports.forEach((id, report) -> {
-            if (id.equals(currentId)) return;
+        reports.values().forEach(report -> {
             for (JsonNode it : report.path("items")) {
                 for (JsonNode c : it.path("checks")) {
                     if (c.path("deducted").asInt() > 0) {

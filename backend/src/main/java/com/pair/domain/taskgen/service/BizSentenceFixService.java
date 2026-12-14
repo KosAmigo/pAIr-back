@@ -128,6 +128,14 @@ final class BizSentenceFixService {
         Map<String, Set<String>> t = emptyTargets(String.join("\n", pages.stream().map(PdfMarkdownService::plain).toList()), facts);
         if (t.isEmpty()) return null;
         BizSentenceFixDto r = calls.call(stage, SYSTEM_EMPTY, input(kindGuide, t), BizSentenceFixDto.class);
+        return applyEmpty(pages, r, t);
+    }
+
+    /**
+     * 순환·메타 문장의 고침을 넣는다. 문장을 지우면(after 가 빈 글) 그 소제목 아래가 비는 경우는 지우지 않는다
+     * (20차: 회의록 "1. 안건" 아래 "…를 안건으로 다뤘다" 한 문장을 지워 "소제목 아래 본문이 없습니다"가 나왔다)
+     */
+    static List<String> applyEmpty(List<String> pages, BizSentenceFixDto r, Map<String, Set<String>> t) {
         List<String> out = new ArrayList<>(pages);
         if (r == null || r.fixes() == null) return out;
         for (var fix : r.fixes()) {
@@ -136,7 +144,12 @@ final class BizSentenceFixService {
             if (!t.containsKey(before) || !BizNumbersService.numbers(before).equals(BizNumbersService.numbers(after))) continue;
             for (int i = 0; i < out.size(); i++) {
                 if (out.get(i).contains(before)) {
-                    out.set(i, out.get(i).replace(before, after));
+                    String replaced = out.get(i).replace(before, after);
+                    boolean wasEmpty = BizCheckService.emptyHeading(out) != null;
+                    List<String> tried = new ArrayList<>(out);
+                    tried.set(i, replaced);
+                    if (after.isEmpty() && !wasEmpty && BizCheckService.emptyHeading(tried) != null) break;
+                    out.set(i, replaced);
                     break;
                 }
             }

@@ -54,15 +54,25 @@ public class SplitReviewService {
         return "SPLIT".equals(o.status());
     }
 
+    /** 에이전트에게 넘길 체크인가: 갈린 체크, 또는 항상 에이전트 목록에 든 심판 체크(건너뜀 제외) */
+    public boolean isCandidate(CheckOutcome o, boolean dev) {
+        if (isSplit(o)) return true;
+        return "JUDGE".equals(o.method()) && !"SKIPPED".equals(o.status()) && props.alwaysChecks(dev).contains(o.code());
+    }
+
     /** 갈린 항목들을 한꺼번에(병렬) 조사한다. 체크 코드 → 결과. 스위치가 off 면 빈 결과 */
     public Map<String, Reviewed> review(String attemptId, List<Candidate> candidates, SplitMaterialDto material) {
         Map<String, Reviewed> out = new LinkedHashMap<>();
         if (!enabled(material.dev()) || candidates.isEmpty()) return out;
         boolean adopt = SplitAgentProperties.AGENT.equals(props.modeOrOff(material.dev()));
         int cap = props.maxCasesPerAttemptOr();
+        // 상한을 넘을 때 항상 보내는 체크가 먼저 들어가도록 앞으로 보낸다(나머지 순서는 그대로)
+        List<Candidate> ordered = candidates.stream()
+                .sorted(java.util.Comparator.comparing((Candidate c) -> !props.alwaysChecks(material.dev()).contains(c.check().code())))
+                .toList();
         Map<String, CompletableFuture<Reviewed>> futures = new LinkedHashMap<>();
-        for (int i = 0; i < candidates.size(); i++) {
-            Candidate c = candidates.get(i);
+        for (int i = 0; i < ordered.size(); i++) {
+            Candidate c = ordered.get(i);
             SplitCaseDto split = toCase(attemptId, c);
             if (i >= cap) {
                 out.put(c.check().code(), new Reviewed(c.base(), log(split, c.base(), SplitResultDto.failed("case cap per attempt (" + cap + ")", props.modelOrDefault(), props.effortOrMedium()), false)));

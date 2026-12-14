@@ -36,7 +36,8 @@ final class BizTrapPresolveService {
         List<Integer> traps = trapCases(bp);
         if (traps.isEmpty()) return "[shadow] 함정 사전 풀이: 함정 문항이 정해지지 않아 건너뜀";
         try {
-            SoloBizAnswerDto a = calls.call(Stage.REVIEW, "TRAP_PRESOLVE", SYSTEM, input(bp), SoloBizAnswerDto.class);
+            // review(1차 검사)는 12-10에 sol 로 바뀌었다. sol 은 설계도 사실만 줘도 함정을 다 맞혀 신호가 사라지니(19차) 응시자 AI 쪽 모델인 review2(Sonnet)로 푼다
+            SoloBizAnswerDto a = calls.call(Stage.REVIEW2, "TRAP_PRESOLVE", SYSTEM, input(bp), SoloBizAnswerDto.class);
             return note(bp, traps, a);
         } catch (RuntimeException e) {
             return "[shadow] 함정 사전 풀이: 호출 실패(" + e.getMessage() + ")";

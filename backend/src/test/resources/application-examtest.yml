@@ -27,6 +27,7 @@ pair:
   toss:
     expiration-enabled: false
     refund-recheck-enabled: false   # 환불 자동 재확인 주기 작업을 끈다(다른 테스트의 REFUNDING 행을 몰래 건드리지 않게). 동작은 recheckStaleRefunds 를 직접 불러 확인한다
+    confirmation-recheck-enabled: false   # 승인 자동 재확인 주기 작업을 끈다(다른 테스트의 CONFIRMING 행을 몰래 건드리지 않게). 동작은 recheckStaleConfirmations 를 직접 불러 확인한다
   retention:
     purge-enabled: false   # 탈퇴 기록 파기 주기 작업을 끈다(다른 테스트의 데이터를 몰래 비우지 않게). 동작은 purge(now) 를 직접 불러 확인한다
   scoring:
@@ -34,6 +35,8 @@ pair:
   taskgen:
     worker:
       enabled: false   # 테스트는 대기열 워커를 끈다(작업을 서버가 몰래 줍지 않게). 워커 동작은 서비스의 tick() 을 직접 불러 확인한다
+    final-fix:
+      biz: off   # 마무리 수정(에이전트 호출)은 기본이 켜져 있지만 테스트에서는 끈다. 동작은 GenFixTest 가 가짜 에이전트로 확인한다
     translate:
       require-docker: false   # 테스트 서버는 local 실행이라 Python·C++ 를 못 돌린다. 개발 과제 생성 시작을 거절하지 않게 한다(거절 동작은 LanguageVariantServiceTest)
   # 기존 콘솔 인가 테스트는 개발용 사용자 헤더를 사용한다.

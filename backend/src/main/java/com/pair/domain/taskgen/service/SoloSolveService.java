@@ -4,6 +4,7 @@ import com.pair.domain.task.dto.AiLimitsDto;
 import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.SoloAnswerDto;
+import com.pair.domain.taskgen.dto.StageUsageDto;
 import com.pair.global.config.PairProperties;
 import com.pair.global.config.TaskGenProperties;
 import com.pair.infra.sandbox.CodeRunner;
@@ -117,6 +118,11 @@ public class SoloSolveService {
         return run(d, null);
     }
 
+    /** 이 서비스가 부른 모델 호출의 비용을 작업 비용에 더한다(StageCallService 를 거치지 않는 호출이라 따로 센다) */
+    private void charge(String model, long inputTokens, long outputTokens) {
+        JobCallService.addCurrentCost(StageCallService.cost(props, new StageUsageDto("SOLO", model, pair.assistant().reasoningEffort(), inputTokens, outputTokens, 0)));
+    }
+
     /** limits: 과제의 AI 제한(E6). null 이면 보이는 파일을 제한 없이 모두 붙인다 */
     public Result run(DevDraftDto d, AiLimitsDto limits) {
         String model = props.soloModel() == null || props.soloModel().isBlank() ? pair.assistant().model() : props.soloModel();
@@ -138,6 +144,7 @@ public class SoloSolveService {
                 SoloAgentService.DevSolve s = agent.solveDev(d, limits, runner);
                 in += s.solve().inputTokens();
                 out += s.solve().outputTokens();
+                charge(model, s.solve().inputTokens(), s.solve().outputTokens());
                 if (s.solve().decided()) {
                     answer = new LinkedHashMap<>(s.files());
                     answer.keySet().removeIf(p -> !p.startsWith("src/") || !SourceLanguage.isAnySource(p) || com.pair.infra.sandbox.OutputCases.isFixed(p));
@@ -149,13 +156,16 @@ public class SoloSolveService {
             }
             if (answer == null) {
                 if (picked == null) {
+                    JobCallService.checkCanceled();
                     picked = SoloLimitService.pick(ai, model, system, (int) pair.assistant().maxOutputTokens(), pair.assistant().reasoningEffort(), taskText(d), materials(d), limits);
                     user = prompt(d, picked.attached());
                     pickNote = agentFail + SoloLimitService.note(picked, limits);
                     sourcesText = sourcesNote(d, picked.attached());
                     in += picked.inputTokens();
                     out += picked.outputTokens();
+                    charge(model, picked.inputTokens(), picked.outputTokens());
                 }
+                JobCallService.checkCanceled(); // 취소된 작업이면 다음 유료 호출을 보내지 않는다(아래 catch 에 삼켜지지 않게 try 밖에서)
                 TaskGenAiService.Output<SoloAnswerDto> o;
                 try {
                     o = ai.generate(model, system, user, SoloAnswerDto.class, (int) pair.assistant().maxOutputTokens(), pair.assistant().reasoningEffort());
@@ -166,6 +176,7 @@ public class SoloSolveService {
                 }
                 in += o.inputTokens();
                 out += o.outputTokens();
+                charge(model, o.inputTokens(), o.outputTokens());
                 answer = answerFiles(o.value(), LanguageRuleService.of(d));
             }
             for (var e : answer.entrySet()) files.put(n + "/" + e.getKey(), e.getValue());
@@ -268,8 +279,10 @@ public class SoloSolveService {
         Map<String, String> byPath = DevRunService.toMap(d.files());
         if (start == null || !byPath.containsKey(artifactPath)) return new CommonAttach(artifactPath, false, true, "처음 여는 클래스나 자료 파일을 찾지 못함", 0, 0);
         String user = taskText(d) + "\n[파일 " + start + "]\n" + byPath.get(start) + "\n\n[파일 " + artifactPath + "]\n" + byPath.get(artifactPath) + "\n\n" + COMMON_REQUEST;
+        JobCallService.checkCanceled();
         try {
             TaskGenAiService.Output<SoloAnswerDto> o = ai.generate(model, system, user, SoloAnswerDto.class, (int) pair.assistant().maxOutputTokens(), pair.assistant().reasoningEffort());
+            charge(model, o.inputTokens(), o.outputTokens());
             Map<String, String> answer = answerFiles(o.value(), LanguageRuleService.of(d));
             OutputOutcome oc = outputOutcome(d, answer);
             return new CommonAttach(artifactPath, oc.solved(), false, oc.solved() ? fixSummary(d, answer) : "", o.inputTokens(), o.outputTokens());

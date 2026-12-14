@@ -89,7 +89,7 @@ final class GenReportService {
             detail.put("cost", cost);
             if (!in.runRedone().isEmpty()) detail.put("redoStages", in.runRedone());
             Map<String, Object> g = new LinkedHashMap<>();
-            g.put("passed", in.results().stream().noneMatch(GenCheckResultDto::needsRegeneration));
+            g.put("passed", in.results().stream().noneMatch(c -> c.needsRegeneration() || c.unverified()));
             g.put("rounds", in.gateRounds());
             g.put("regenerations", in.regenerations());
             g.put("budget", in.budget());
@@ -105,7 +105,7 @@ final class GenReportService {
                 .map(c -> new Problem(c.name(), c.level(), c.detail() == null || c.detail().length() <= PROBLEM_CHARS ? c.detail()
                         : c.detail().substring(0, PROBLEM_CHARS) + "…"))
                 .toList();
-        boolean passed = results.stream().noneMatch(GenCheckResultDto::needsRegeneration);
+        boolean passed = results.stream().noneMatch(c -> c.needsRegeneration() || c.unverified());
         return new AttemptLog(number, passed, Math.round((System.nanoTime() - startedNanos) / 1e9), problems);
     }
 

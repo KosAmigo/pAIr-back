@@ -18,6 +18,8 @@ import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -39,7 +41,8 @@ import lombok.extern.slf4j.Slf4j;
  * 제출 직후 그 응시의 대화에서 후속 질문 2개(결정, 확인)를 뽑는다. 세 번째(한계)는 과제 고정 질문 그대로다.
  *
  * <p>흐름: 제출 때 startAsync 가 백그라운드에서 모델을 부르고(제출 API 는 기다리지 않는다), 검사를 통과한 질문만 응시 행에 저장한다.
- * 화면이 응시 상태를 읽을 때 ensureQuestions 가 저장을 최대 timeoutMs(기본 8초) 기다리고, 그래도 없으면 고정 질문으로 채운다.
+ * 화면이 응시 상태를 읽을 때 ensureQuestions 는 기다리지 않는다: 질문이 아직 없으면 만드는 중(generating)으로 바로 답하고,
+ * 제한 시간(timeoutMs, 기본 8초)이 지나도 없으면 고정 질문으로 채운다.
  * 만드는 쪽과 대체하는 쪽은 응시 행을 잠그고 "아직 비었을 때만" 채우므로 먼저 온 하나만 저장되고, 늦게 끝난 생성은 버려진다.
  * 숨은 정답, 체크리스트, 숨은 사례 내용은 모델 입력에 넣지 않는다.
  */
@@ -55,7 +58,6 @@ public class FollowUpQuestionService {
     private static final int MAX_CALLS = 2;
     private static final long TOOL_TIMEOUT_MS = 120_000;
     private static final long WAIT_GRACE_MS = 1500;
-    private static final long POLL_MS = 200;
     private static final Pattern TOKEN_SPLIT = Pattern.compile("[^\\p{L}\\p{N}_]+");
     /** 인용 비교에서 무시하는 글자: 글자와 숫자가 아닌 것(따옴표, 마크다운 기호, 공백) */
     private static final Pattern NOT_LETTERS = Pattern.compile("[^\\p{L}\\p{N}]+");
@@ -82,7 +84,7 @@ public class FollowUpQuestionService {
         t.setDaemon(true);
         return t;
     });
-    private final String devSystem = resource("followup/dev-system.md");
+    private final String devSystem =resource("followup/dev-system.md");
     private final String bizSystem = resource("followup/biz-system.md");
 
     public FollowUpQuestionService(AttemptStateRepository store, TaskDefRepository tasks, AttemptRepository records, ModelClient models,
@@ -106,8 +108,24 @@ public class FollowUpQuestionService {
         pool.shutdownNow();
     }
 
-    /** 제출 직후 부른다. 기다리지 않고 바로 돌아온다. 못 만들면 상태를 읽을 때 고정 질문으로 채운다 */
+    /**
+     * 제출 직후 부른다. 기다리지 않고 바로 돌아온다. 못 만들면 상태를 읽을 때 고정 질문으로 채운다.
+     * 호출한 쪽이 트랜잭션 안이면 커밋 뒤에 시작한다(커밋 전에 생성 스레드가 읽으면 아직 풀이 중으로 보고 아무것도 만들지 않는다).
+     */
     public void startAsync(String attemptId) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    enqueue(attemptId);
+                }
+            });
+        } else {
+            enqueue(attemptId);
+        }
+    }
+
+    private void enqueue(String attemptId) {
         long start = System.nanoTime();
         try {
             pool.execute(() -> generate(attemptId, start));
@@ -117,31 +135,23 @@ public class FollowUpQuestionService {
     }
 
     /**
-     * 후속 질문 단계인데 질문이 아직 없으면 생성 결과를 최대 timeoutMs 까지 기다리고, 그래도 없으면 고정 질문으로 채운다.
-     * 이미 질문이 있거나 다른 단계면 그대로 돌려준다.
+     * 요청 스레드를 붙잡지 않는다. 후속 질문 단계인데 질문이 아직 없고 생성 제한 시간(timeoutMs 와 여유)이 남아 있으면
+     * 기다리지 않고 만드는 중(generating)으로 바로 돌려준다(화면이 다시 읽는다).
+     * 제한 시간이 지났으면 고정 질문으로 채워서 돌려준다. 생성이 실패하면 생성 쪽이 이미 고정 질문을 채워 두므로
+     * 화면은 어느 쪽이든 정해진 시간 안에 질문을 받는다. 이미 질문이 있거나 다른 단계면 그대로 돌려준다.
      */
-    public AttemptStateDto ensureQuestions(AttemptStateDto a) {
-        if (a.status() != AttemptStateDto.Status.FOLLOWUP || !isEmpty(a.followUpQuestions())) return a;
+    public Questions ensureQuestions(AttemptStateDto a) {
+        if (a.status() != AttemptStateDto.Status.FOLLOWUP || !isEmpty(a.followUpQuestions())) return new Questions(a, false);
         Long id = AttemptRegistryService.parse(a.id());
-        if (id == null) return a;
+        if (id == null) return new Questions(a, false);
         long deadline = a.submittedAt() == null ? 0 : a.submittedAt().toEpochMilli() + timeoutMs + WAIT_GRACE_MS;
-        AttemptStateDto now = a;
-        while (isEmpty(now.followUpQuestions()) && System.currentTimeMillis() < deadline) {
-            try {
-                Thread.sleep(POLL_MS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
-            }
-            now = store.load(a.id());
-            if (now.status() != AttemptStateDto.Status.FOLLOWUP) return now;
-        }
-        if (isEmpty(now.followUpQuestions())) {
-            fill(id, fixedOnly(tasks.get(a.taskId())));
-            now = store.load(a.id());
-        }
-        return now;
+        if (System.currentTimeMillis() < deadline) return new Questions(a, true);
+        fill(id, fixedOnly(tasks.get(a.taskId())));
+        return new Questions(store.load(a.id()), false);
     }
+
+    /** 응시 상태 조회의 후속 질문 결과: generating 이면 질문이 아직 없고 만드는 중이다 */
+    public record Questions(AttemptStateDto attempt, boolean generating) {}
 
     /** 응시를 만들 때 쓰는 고정 질문(과제 생성 때 정한 질문, 종류는 순서대로 확인, 결정, 한계) */
     public static Built fixedOnly(TaskDefDto task) {

@@ -64,6 +64,9 @@ class CheckpointRollbackPostgresTest {
         r.add("spring.datasource.username", () -> System.getenv().getOrDefault("PAIR_PG_TEST_USER", "postgres"));
         r.add("spring.datasource.password", () -> System.getenv("PAIR_PG_TEST_PASSWORD"));
         r.add("pair.exam.scheduler-enabled", () -> "false");
+        r.add("pair.scoring.recovery-enabled", () -> "false");
+        r.add("pair.auth.jwt.secret", () -> "dGVzdC1vbmx5LXNpZ25pbmcta2V5LTMyaXRlbXMtbG9uZw=="); // 테스트용 임의 키
+        r.add("pair.auth.withdrawn-email.secret", () -> "dGVzdC1vbmx5LXNpZ25pbmcta2V5LTMyaXRlbXMtbG9uZw==");
         // 테스트에서는 실제 AI 키를 쓰지 않는다 (application-secret.yml 을 읽어 와도 비움)
         r.add("spring.ai.openai.api-key", () -> "");
         r.add("spring.ai.anthropic.api-key", () -> "");
@@ -114,9 +117,12 @@ class CheckpointRollbackPostgresTest {
 
         // 롤백: 새 응시가 갈라지고 파일·앞 대화가 복원된다
         Long cp3 = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(id)).get(1).getId();
+        int startBalance = credits.balance(userId);
         String forkId = rollbacks.rollback(userId, cp3).attemptId();
-        assertThat(credits.balance(userId)).isEqualTo(190);
         var charge = ledger.findFirstByUserIdOrderByIdDesc(userId).orElseThrow();
+        int rollbackCost = -charge.getAmount(); // 설정 값(pair.credit.rollback)이 바뀌어도 맞도록 장부의 금액으로 비교한다
+        assertThat(rollbackCost).isPositive();
+        assertThat(credits.balance(userId)).isEqualTo(startBalance - rollbackCost);
         assertThat(charge.getReason()).isEqualTo("ROLLBACK");
         assertThat(charge.getAttemptId()).isEqualTo(Long.valueOf(forkId));
         Attempt fork = records.findById(Long.valueOf(forkId)).orElseThrow();
@@ -131,7 +137,7 @@ class CheckpointRollbackPostgresTest {
         checkpoints.appendQuestion(forkId, turn(3, "user"), checkpoints.restore(forkId, Integer.MAX_VALUE));
         Long forkCp = checkpointRecords.findByAttemptIdOrderByTurnNoAsc(Long.valueOf(forkId)).getFirst().getId();
         String grandId = rollbacks.rollback(userId, forkCp).attemptId();
-        assertThat(credits.balance(userId)).isEqualTo(180);
+        assertThat(credits.balance(userId)).isEqualTo(startBalance - 2 * rollbackCost);
         var nodes = replayTree.tree(userId, grandId);
         assertThat(nodes).extracting(ReplayTreeService.Node::attemptId).containsExactly(id, forkId, grandId);
         assertThat(nodes.get(2).parentAttemptId()).isEqualTo(forkId);

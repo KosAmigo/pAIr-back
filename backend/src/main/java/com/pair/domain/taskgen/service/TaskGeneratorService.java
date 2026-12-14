@@ -3,6 +3,7 @@ package com.pair.domain.taskgen.service;
 import com.pair.domain.taskgen.dto.BlueprintDto;
 import com.pair.domain.taskgen.dto.DevDraftDto;
 import com.pair.domain.taskgen.dto.GenCheckResultDto;
+import com.pair.domain.taskgen.dto.GenFixOutcomeDto;
 import com.pair.domain.taskgen.dto.GenStepDto;
 import com.pair.domain.taskgen.entity.GenStep;
 import com.pair.domain.taskgen.dto.ReviewResultDto.Violation;
@@ -224,6 +225,14 @@ public abstract class TaskGeneratorService<D> {
         this.consistencyAgent = consistencyAgent;
     }
 
+    private GenFixService genFix;
+
+    /** 생성 중 에이전트 수정(스위치 pair.taskgen.fix-mode.*). 없거나 꺼져 있으면 기존 다시 쓰기만 쓴다 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setGenFix(GenFixService genFix) {
+        this.genFix = genFix;
+    }
+
     /** 정답 키 점검 위반에서 버릴 것을 거른다(직군별). 기본은 그대로 */
     protected List<Violation> keyViolations(BlueprintDto bp, D draft, List<Violation> violations) {
         return violations;
@@ -255,6 +264,9 @@ public abstract class TaskGeneratorService<D> {
     /** 다시 만들어도 같은 이유로 실패해 남은 시도를 쓰지 않고 멈춤(RegenBudgetService.sameFailureAgain) */
     static final String SAME_FAIL_CHECK = "같은 실패 반복";
     static final String STEP_REVIEW = "품질 게이트 검사 중";
+    public static final String STEP_FINAL_FIXING = "마무리 수정 중";
+    /** 마무리 수정 뒤 AI 검사(품질 게이트, AI 단독 풀이)를 다시 돌리지 않았다는 경고 */
+    static final String FINAL_FIX_UNVERIFIED = "마무리 수정 뒤 AI 검사를 돌리지 않음";
     public static final String STEP_SOLO = "AI 단독 풀이 중";
     static final String GATE_SKIPPED = "품질 게이트 검사 호출 실패";
     private static final String CREDIT_SHORT = "크레딧이 부족합니다";
@@ -280,6 +292,17 @@ public abstract class TaskGeneratorService<D> {
     /** 품질 게이트 1번의 실행 결과 */
     record GateRun(TaskReviewService.Gate gate, GenCheckResultDto result, List<Violation> warnings, int dropped, Map<String, Object> notes) {}
 
+    /** 게이트 호출이 예외로 실패하면 한 번만 더 시도한다(일시적 오류가 과제를 미확인으로 만들지 않게). 크레딧 부족은 다시 해도 같아 바로 던진다 */
+    private List<GateRun> runGatesOnce(TaskReviewService reviewer, TaskGenRequest form, BlueprintDto bp, D draft, boolean backingChecked) {
+        try {
+            return runGates(reviewer, form, bp, draft, backingChecked);
+        } catch (RuntimeException e) {
+            if (e.getMessage() != null && e.getMessage().contains(CREDIT_SHORT)) throw e;
+            log.warn("품질 게이트 호출 실패, 한 번 다시 시도: {}", e.getMessage());
+            return runGates(reviewer, form, bp, draft, backingChecked);
+        }
+    }
+
     private List<GateRun> runGates(TaskReviewService reviewer, TaskGenRequest form, BlueprintDto bp, D draft, boolean backingChecked) {
         List<GateRun> out = new ArrayList<>();
         for (TaskReviewService.Gate g : TaskReviewService.gates(devTrack())) {
@@ -303,16 +326,55 @@ public abstract class TaskGeneratorService<D> {
             out.add(run);
             if (!run.result().ok()) break; // 품질 게이트 하나가 실패하면 나머지는 돌리지 않는다(다시 만들면 결과가 바뀌므로 비용만 든다)
         }
+        if (out.stream().allMatch(g -> g.result().ok())) consistencyGate(bp, draft).ifPresent(out::add); // 다른 게이트를 모두 통과한 과제에만(비용)
         return out;
+    }
+
+    /** 마무리 수정본에 답 노출 게이트(첫 게이트 하나)를 다시 돌린다. 통과하면 null, 걸렸거나 호출이 실패해 확인하지 못했으면 이유 */
+    private String leakAfterFix(TaskReviewService reviewer, TaskGenRequest form, BlueprintDto bp, D fixed) {
+        TaskReviewService.Gate g = TaskReviewService.gates(devTrack()).getFirst();
+        try {
+            String input = checkInput(g.check(), form, bp, fixed);
+            if (input == null) return null;
+            TaskReviewService.Findings f = reviewer.run(g.check(), g.stage(), input);
+            GenCheckResultDto r = TaskReviewService.result(g, f.violations());
+            return r.ok() ? null : "고친 글에서 " + g.name() + " 실패: " + clip(r.detail());
+        } catch (RuntimeException e) {
+            log.warn("마무리 수정본 답 노출 재검사 실패(수정본을 쓰지 않는다): {}", e.getMessage());
+            return "답 노출 재검사를 하지 못함: " + clip(e.getMessage());
+        }
+    }
+
+    /** 일관성 검수 모드 gate(개발): 에이전트가 확정한 모순이 있으면 실패. 에이전트 오류, 예산 초과, 판정 없음은 통과. 이 직군이 gate 가 아니면 없다 */
+    private java.util.Optional<GateRun> consistencyGate(BlueprintDto bp, D draft) {
+        if (consistencyAgent == null || !TaskReviewProperties.GATE.equals(consistencyAgent.mode(devTrack()))) return java.util.Optional.empty();
+        com.pair.domain.agent.dto.ReviewMaterialDto material = reviewMaterial(bp, draft);
+        if (material == null) return java.util.Optional.empty();
+        ConsistencyAgentService.Result r = consistencyAgent.run(devTrack(), bp, material);
+        StageUsageDto usage = new StageUsageDto("REVIEW:CONSISTENCY_AGENT", r.model(), r.effort(), r.inputTokens(), r.outputTokens(), r.millis() / 1000);
+        recordUsage(usage);
+        Map<String, Object> notes = new LinkedHashMap<>();
+        notes.put("model", r.model());
+        notes.put("costUsd", StageCallService.cost(props, usage));
+        notes.put("decided", r.decided());
+        notes.put("reason", r.reason());
+        notes.put("dropped", r.dropped());
+        notes.put("steps", r.steps());
+        notes.put("toolCalls", r.toolCalls());
+        notes.put("runId", r.runId());
+        TaskReviewService.Gate gate = new TaskReviewService.Gate(TaskPipelineService.CONSISTENCY_GATE, TaskReviewService.Check.CONSISTENCY, Stage.REVIEW);
+        return java.util.Optional.of(new GateRun(gate, ConsistencyAgentService.gateResult(r), List.of(), r.dropped(), notes));
     }
 
     public final Outcome generate(TaskGenRequest form, long adminId, Consumer<GenStepDto> onStep) {
         EXTRA_USAGE.set(new ArrayList<>());
+        EXTRA_COST.set(u -> StageCallService.cost(props, u));
         RUN_TALLY.set(new long[3]);
         try {
             return generateInner(form, adminId, onStep);
         } finally {
             EXTRA_USAGE.remove();
+            EXTRA_COST.remove();
             RUN_TALLY.remove();
             LATER_BUDGET.remove();
         }
@@ -340,8 +402,14 @@ public abstract class TaskGeneratorService<D> {
     /** 검사 안에서 부른 모델(BIZ 풀이 검사 등)의 토큰을 이 생성 작업의 report 에 남긴다 */
     protected static void recordUsage(StageUsageDto usage) {
         List<StageUsageDto> l = EXTRA_USAGE.get();
-        if (l != null) l.add(usage);
+        if (l == null) return;
+        l.add(usage);
+        // report 에 남기는 호출은 작업 비용(task_gen_jobs.cost_usd)에도 같이 더한다: 예전에는 report 합계보다 작업 비용이 적게 기록됐다
+        var price = EXTRA_COST.get();
+        if (price != null) JobCallService.addCurrentCost(price.applyAsDouble(usage));
     }
+
+    private static final ThreadLocal<java.util.function.ToDoubleFunction<StageUsageDto>> EXTRA_COST = new ThreadLocal<>();
 
     private static final ThreadLocal<List<StageUsageDto>> EXTRA_USAGE = new ThreadLocal<>();
 
@@ -369,6 +437,7 @@ public abstract class TaskGeneratorService<D> {
         List<Map<String, Object>> gateRounds = new ArrayList<>();
         List<Map<String, Object>> regenerations = new ArrayList<>();
         List<Map<String, Object>> outputLimitLog = new ArrayList<>();
+        List<Map<String, Object>> finalFixLog = new ArrayList<>();
         String retryError = null;
         boolean gateSkipped = false;
         int attempts = 1;
@@ -402,9 +471,9 @@ public abstract class TaskGeneratorService<D> {
             if (gated && allPassed(results)) { // 코드 검사를 통과한 뒤에만 AI 품질 게이트를 돈다(비용)
                 onStep.accept(GenStepDto.of(GenStep.GATE, STEP_REVIEW));
                 try {
-                    gates = runGates(reviewer, form, run.blueprint(), draft, run.backingChecked());
+                    gates = runGatesOnce(reviewer, form, run.blueprint(), draft, run.backingChecked());
                     round.put("gates", GenReportService.gateRecords(gates));
-                } catch (RuntimeException e) { // 품질 게이트 호출이 실패하면 과제를 버리지 않고 경고로 남긴다
+                } catch (RuntimeException e) { // 한 번 더 해도 호출이 실패하면 과제를 버리지 않되 통과로 저장하지도 않는다(미확인)
                     retryError = "품질 게이트 검사 호출 실패: " + e.getMessage();
                     gateSkipped = true;
                     round.put("gates", "호출 실패: " + e.getMessage());
@@ -412,7 +481,7 @@ public abstract class TaskGeneratorService<D> {
             } else if (gated) {
                 round.put("gates", "코드 검사가 실패해 돌리지 않음");
             }
-            if (allPassed(results) && !gateSkipped && gates.stream().allMatch(g -> g.result().ok())) {
+            if (allPassed(results) && !gateSkipped && gates.stream().allMatch(g -> g.result().ok() || g.result().unverified())) {
                 if (soloInChecks()) onStep.accept(GenStepDto.of(GenStep.SOLO, STEP_SOLO));
                 List<GenCheckResultDto> last = lastChecks(form, draft, run.blueprint());
                 if (!last.isEmpty()) {
@@ -449,9 +518,16 @@ public abstract class TaskGeneratorService<D> {
             java.util.Set<String> kinds = staged ? run.kinds(failed) : java.util.Set.of("test");
             RegenBudgetService.Redo how = budget.decide(staged, natural, kinds);
             if (how == RegenBudgetService.Redo.STOP) break;
+            // 날짜, 문서 구조, 필러 실패는 설계도를 다시 받아도 안 고쳐진다: 단계 다시 만들기 예산을 다 썼으면 설계도 재시작 대신 멈춘다
+            boolean soft = staged && !devTrack() && RegenBudgetService.softOnly(failed); // 비개발만(개발은 다른 세션이 고치는 중)
+            if (soft && how == RegenBudgetService.Redo.RESTART && !natural) {
+                budget.noteRestartSkipped(failed);
+                break;
+            }
             boolean same = budget.sameFailureAgain(failed); // 남은 시도가 있을 때만 본다(남은 시도가 없으면 원래대로 끝난다)
-            // 같은 이유로 2번 연속 실패해도 글 단계 문제면 바로 멈추지 않고 한 번 "올림": 설계도 사실을 부분 수정해 다시 돈다(예산 밖). 그래도 같으면 멈춘다
-            boolean lifted = same && staged && kinds.equals(java.util.Set.of("text")) && budget.lift();
+            // 같은 이유로 2번 연속 실패해도 글 단계 문제면 바로 멈추지 않고 한 번 "올림": 설계도 사실을 부분 수정해 다시 돈다(예산 밖). 그래도 같으면 멈춘다.
+            // 날짜, 문서 구조, 필러 실패는 올리지 않는다(설계도를 고쳐도 안 풀린다)
+            boolean lifted = same && !soft && staged && kinds.equals(java.util.Set.of("text")) && budget.lift();
             if (same && !lifted) {
                 budget.noteFalseAlarm(run.presentInText(StageRouteService.pointedSentences(failed))); // 지목한 문장이 글에 실제 있으면 검사 오탐 의심으로 남긴다
                 break;
@@ -488,13 +564,50 @@ public abstract class TaskGeneratorService<D> {
                     failed.stream().map(c -> Map.<String, Object>of("name", c.name(), "detail", clip(c.detail()))).toList(), discardedStarted, discardedUsd));
         }
 
+        // 마지막 실패 직전 마무리 수정(비개발, 켜 둔 때만): 이대로 저장하면 검사 실패본이 되는 과제에서, 남은 fail 이 모두 고칠 수 있는 코드 검사일 때만 과제 수정 에이전트를 한 번 부른다.
+        // 고친 글이 코드 검사를 모두 통과하고 사실(숫자, 날짜, 이름, 소제목)이 그대로일 때만 고친 본을 쓰고, 아니면 원래 실패본을 그대로 저장한다. AI 검사는 다시 돌리지 않는다
+        boolean finalFixed = false;
+        if (staged && !devTrack() && genFix != null && genFix.finalFixOn() && !budget.capStopped() && !gateSkipped) {
+            List<GenCheckResultDto> all = new ArrayList<>(results);
+            gates.forEach(g -> all.add(g.result()));
+            List<GenCheckResultDto> fails = all.stream().filter(GenCheckResultDto::needsRegeneration).toList();
+            if (!fails.isEmpty() && genFix.eligible(fails)) {
+                onStep.accept(GenStepDto.of(GenStep.FINAL_FIX, STEP_FINAL_FIXING));
+                GenFixOutcomeDto<D> fix = run.finalFix(draft, fails, genFix);
+                if (fix != null) {
+                    Map<String, Object> rec = new LinkedHashMap<>(fix.record());
+                    if (job != null) job.addCost(fix.costUsd());
+                    if (fix.draft() != null) {
+                        List<GenCheckResultDto> after = runChecks(form, fix.draft(), run);
+                        List<String> still = after.stream().filter(GenCheckResultDto::needsRegeneration).map(GenCheckResultDto::name).toList();
+                        rec.put("outcome", still.isEmpty() ? "saved" : "reverted");
+                        if (!still.isEmpty()) rec.put("stillFailing", still);
+                        if (still.isEmpty()) {
+                            // 고친 글에 답이 새지 않았는지 답 노출 게이트 한 번만 다시 본다(비용을 아끼려 첫 게이트만). 못 돌렸거나 걸리면 원래 실패본을 저장한다
+                            String leak = leakAfterFix(reviewer, form, run.blueprint(), fix.draft());
+                            if (leak == null) {
+                                draft = fix.draft();
+                                results = after;
+                                finalFixed = true;
+                            } else {
+                                rec.put("outcome", "reverted");
+                                rec.put("leakRecheck", leak);
+                            }
+                        }
+                    }
+                    finalFixLog.add(rec);
+                }
+            }
+        }
+
         // 설계도 부분 수정을 한 번 쓴 뒤에도 필요한 자료만으로 함정이 풀리면 실패가 아니라 경고로 남긴다(BizSoloSolveService.trapDodged)
         List<GenCheckResultDto> finalChecks = new ArrayList<>(results.stream().map(c -> !c.ok() && (BizSoloSolveService.TRAP_DODGED_NAME.equals(c.name()) || SoloSolveService.COMMON_ATTACH_NAME.equals(c.name()))
                 ? new GenCheckResultDto(c.name(), false, "참고(설계도 부분 수정 뒤에도 남음): " + c.detail(), GenCheckResultDto.WARN) : c).toList());
         gates.forEach(g -> finalChecks.add(g.result()));
+        if (finalFixed) finalChecks.add(new GenCheckResultDto(FINAL_FIX_UNVERIFIED, false, "글을 마무리 수정한 뒤 답 노출 게이트 하나만 다시 돌렸고, 나머지 품질 게이트와 AI 단독 풀이는 다시 돌리지 않았습니다. 검수에서 문서 간 모순을 직접 확인하세요", GenCheckResultDto.WARN));
         if (budget.capStopped()) finalChecks.add(new GenCheckResultDto(COST_CAP_CHECK, false, budget.capDetail()));
         if (budget.sameFailDetail() != null) finalChecks.add(new GenCheckResultDto(SAME_FAIL_CHECK, false, budget.sameFailDetail()));
-        if (gateSkipped) finalChecks.add(new GenCheckResultDto(GATE_SKIPPED, false, "품질 게이트 검사를 하지 못했어요(" + retryError + ")", GenCheckResultDto.WARN));
+        if (gateSkipped) finalChecks.add(GenCheckResultDto.unverified(GATE_SKIPPED, "품질 게이트 검사를 하지 못해 통과로 보지 않습니다(" + retryError + ")"));
         Map<String, Object> warnLog = new LinkedHashMap<>();
         if (gated && !gateSkipped && allPassed(finalChecks)) warnLog = addWarnings(reviewer, form, run, draft, gates, finalChecks);
         // 번역(afterChecks) 예산 = 생성 상한에서 남은 돈 + 번역 전용 추가 예산(통과한 과제를 번역 비용 때문에 버리지 않도록). AI 단독 풀이는 luna 라 몇 센트 미만이어서 빼지 않았다
@@ -511,10 +624,11 @@ public abstract class TaskGeneratorService<D> {
         Map<String, Object> detail = GenReportService.details(new GenReportService.Input(props, staged, details(draft), extra, usage, RUN_TALLY.get(), results,
                 attempts, budget.cap(), budget.capStopped(), budget.costEstimates(), gateRounds, regenerations, budget.budgetRecord(), warnLog, outputLimitLog,
                 run.blueprintRetries(), run.blueprintFixes(), run.redone(), budget.capBasis()));
+        if (!finalFixLog.isEmpty()) detail.put("finalFix", finalFixLog);
         long in = usage.stream().mapToLong(StageUsageDto::inputTokens).sum();
         long out = usage.stream().mapToLong(StageUsageDto::outputTokens).sum();
 
-        boolean passed = results.stream().noneMatch(GenCheckResultDto::needsRegeneration);
+        boolean passed = results.stream().noneMatch(c -> c.needsRegeneration() || c.unverified());
         if (job != null && !job.mayStore()) {
             throw new com.pair.domain.taskgen.exception.JobLostException("작업이 다른 워커에게 넘어갔거나 이미 과제가 저장되어 저장하지 않습니다: " + job.jobId());
         }
@@ -548,6 +662,7 @@ public abstract class TaskGeneratorService<D> {
      */
     private List<Violation> consistencyWarnings(TaskReviewService reviewer, TaskGenRequest form, BlueprintDto bp, D draft, Map<String, Object> warnLog) {
         String mode = consistencyAgent == null ? TaskReviewProperties.CLASSIC : consistencyAgent.mode(devTrack());
+        if (TaskReviewProperties.GATE.equals(mode)) return List.of(); // 품질 게이트에서 이미 봤다(classic 호출은 중복이라 끈다)
         com.pair.domain.agent.dto.ReviewMaterialDto material = TaskReviewProperties.CLASSIC.equals(mode) ? null : reviewMaterial(bp, draft);
         if (material == null) mode = TaskReviewProperties.CLASSIC;
         List<Violation> classic = List.of();
@@ -559,7 +674,12 @@ public abstract class TaskGeneratorService<D> {
                 warnLog.put("consistencyError", String.valueOf(e.getMessage()));
             }
         }
-        if (TaskReviewProperties.CLASSIC.equals(mode)) return classic;
+        List<Violation> spelling = classic.stream().filter(Violation::isSpelling).toList();
+        if (!spelling.isEmpty()) {
+            warnLog.put("spelling", spelling.stream().map(v -> v.location() + ": " + clip(v.quote())).toList());
+            classic = classic.stream().filter(v -> !v.isSpelling()).toList();
+        }
+        if (TaskReviewProperties.CLASSIC.equals(mode)) return withSpelling(classic, spelling);
         ConsistencyAgentService.Result r = consistencyAgent.run(devTrack(), bp, material);
         StageUsageDto usage = new StageUsageDto("REVIEW:CONSISTENCY_AGENT", r.model(), r.effort(), r.inputTokens(), r.outputTokens(), r.millis() / 1000);
         recordUsage(usage);
@@ -578,9 +698,17 @@ public abstract class TaskGeneratorService<D> {
         log.put("outputTokens", r.outputTokens());
         log.put("runId", r.runId());
         warnLog.put("consistencyAgent", log);
-        if (TaskReviewProperties.SHADOW.equals(mode)) return classic;
-        if (r.decided()) return r.violations();
-        return List.of(new Violation("Q0", "", "일관성 에이전트", "판정하지 못했습니다(" + clip(r.reason()) + ")"));
+        if (TaskReviewProperties.SHADOW.equals(mode)) return withSpelling(classic, spelling);
+        if (r.decided()) return withSpelling(r.violations(), spelling);
+        return withSpelling(List.of(new Violation("Q0", "", "일관성 에이전트", "판정하지 못했습니다(" + clip(r.reason()) + ")")), spelling);
+    }
+
+    /** 일관성 지적 뒤에 맞춤법 경고(S1)를 이어 붙인다. 경고로만 남고 일관성 지적 수에는 들어가지 않는다 */
+    private static List<Violation> withSpelling(List<Violation> consistency, List<Violation> spelling) {
+        if (spelling.isEmpty()) return consistency;
+        List<Violation> all = new ArrayList<>(consistency);
+        all.addAll(spelling);
+        return all;
     }
 
     /** 지금까지 쓴 비용($): 단계 호출 + 품질 게이트 호출 + 검사 안의 풀이 호출 */
@@ -624,7 +752,7 @@ public abstract class TaskGeneratorService<D> {
     }
 
     static String clip(String s) {
-        return s == null ? "" : s.length() > 80 ? s.substring(0, 80) + "…" : s;
+        return TextClipService.clip(s, 80);
     }
 
     /** lastChecks 안에서 AI 단독 풀이를 하면 true(진행 알림에 SOLO 를 먼저 알린다) */

@@ -36,6 +36,8 @@ public interface TaskPipelineService<D> {
     String KEY_GATE = "정답 키 점검";
     String BACKING_GATE = "테스트 근거 점검";
     String ALT_GATE = "다른 풀이 실행 점검";
+    /** 일관성 에이전트가 확정한 모순(C1~C3)을 보는 개발 품질 게이트 */
+    String CONSISTENCY_GATE = "일관성 점검(에이전트)";
 
     String FILLER_GATE = "관련 적은 자료 점검(M6)";
     String M6_NEEDED_CHECK = "필요한 묶음이 맥락 한도 안(M6)";
@@ -71,6 +73,7 @@ public interface TaskPipelineService<D> {
     String MENTION_CHECK = "설명에서 말한 파일이 실제로 있음";
     String FILLER_CHECK = "군더더기 문장 없음";
     String HAN_CHECK = "한자가 섞이지 않음";
+    String TEXT_CHECK = "글이 깨지지 않음";
 
     String CHOICE_CHECK = "보기에 다른 문항 정답·판단 지점 객관식 없음";
     String CASES_CHECK = "숨은 테스트·문항이 설계도 사례와 같음";
@@ -102,6 +105,14 @@ public interface TaskPipelineService<D> {
          * 고칠 것이 없거나 못 고치면 null. 단계별 생성이 아니면 null
          */
         default D fixLeakSentences(List<GenCheckResultDto> failed) {
+            return null;
+        }
+
+        /**
+         * 마지막 실패 직전 마무리 수정(GenFixService): 남은 실패가 모두 고칠 수 있는 코드 검사일 때 과제 수정 에이전트가 draft 의 글을 사본에서 고친다.
+         * 이 직군이 안 쓰거나 안 돌렸으면 null. 돌렸으면 못 고친 경우에도 쓴 비용과 기록을 담아 돌려준다(draft 가 null). 고쳤으면 이 실행의 글 상태도 고친 글로 바꾸고 검사를 새로 만든다
+         */
+        default com.pair.domain.taskgen.dto.GenFixOutcomeDto<D> finalFix(D draft, List<GenCheckResultDto> failed, GenFixService fixer) {
             return null;
         }
 

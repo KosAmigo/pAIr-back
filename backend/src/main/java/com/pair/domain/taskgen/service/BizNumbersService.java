@@ -59,6 +59,15 @@ final class BizNumbersService {
         return text == null ? "" : DATE_LIKE.matcher(text).replaceAll(" ");
     }
 
+    /** 글 속 날짜·시각·문서번호 모양(공백을 뺀 글). 숫자 비교에서는 빠지는 것들이라 따로 비교할 때 쓴다 */
+    static Set<String> dates(String text) {
+        Set<String> out = new LinkedHashSet<>();
+        if (text == null) return out;
+        Matcher m = DATE_LIKE.matcher(text);
+        while (m.find()) out.add(m.group().replaceAll("\\s+", ""));
+        return out;
+    }
+
     private static List<Hit> scan(String text) {
         List<Hit> out = new ArrayList<>();
         for (String line : maskDates(text).split("\\R")) {

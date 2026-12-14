@@ -68,7 +68,7 @@ class BizSentenceFixServiceTest {
 
         // 쓴 직후 걸린 문장만 고쳐 쓴다(문서를 다시 쓰지 않음)
         assertThat(ai.order).contains(BizSentenceFixDto.class);
-        assertThat(run.checks()).filteredOn(c -> c.name().equals(BizCheckService.SHAPE)).allSatisfy(c -> assertThat(c.ok()).as(c.detail()).isTrue());
+        assertThat(run.checks()).filteredOn(c -> BizCheckService.isShape(c.name())).allSatisfy(c -> assertThat(c.ok()).as(c.detail()).isTrue());
     }
 
     @Test

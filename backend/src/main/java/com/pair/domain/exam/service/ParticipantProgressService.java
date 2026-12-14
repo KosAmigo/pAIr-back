@@ -54,10 +54,8 @@ public class ParticipantProgressService {
     /** 초대된 응시자가 한 명 이상이고 모든 응시자가 회차 과제를 제출했는지 확인한다. */
     @Transactional(readOnly = true)
     public boolean allSubmitted(Long sessionId) {
-        List<ExamParticipant> ps = participants.findBySessionIdOrderByIdAsc(sessionId);
-        if (ps.isEmpty()) return false;
-        Map<Long, Progress> progress = of(ps);
-        return ps.stream().allMatch(p -> progress.get(p.getId()).finished());
+        // 2초마다 도는 점검이라 응시와 과제를 읽지 않고 DB 에서 센다(응시자 수에 비례하지 않게)
+        return participants.countBySessionId(sessionId) > 0 && participants.countNotFinishedBySessionId(sessionId) == 0;
     }
 
     @Transactional(readOnly = true)

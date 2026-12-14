@@ -15,6 +15,7 @@ import com.pair.domain.agent.service.AgentDefinitionService;
 import com.pair.domain.agent.service.AgentRunnerService;
 import com.pair.domain.agent.service.ReviewToolService;
 import com.pair.domain.taskgen.dto.BlueprintDto;
+import com.pair.domain.taskgen.dto.GenCheckResultDto;
 import com.pair.domain.taskgen.dto.ReviewResultDto.Violation;
 import com.pair.global.config.TaskGenProperties;
 import com.pair.global.config.TaskReviewProperties;
@@ -48,25 +49,41 @@ public class ConsistencyAgentService {
 
     public Result run(boolean dev, BlueprintDto bp, ReviewMaterialDto material) {
         TaskGenProperties.Stage stage = props.stage(dev, "REVIEW");
-        TaskGenProperties.Stage cfg = new TaskGenProperties.Stage(review.agentModelOr(dev, stage.model()), stage.effort(), stage.maxTokens());
+        TaskGenProperties.Stage cfg = new TaskGenProperties.Stage(review.agentModel(dev), stage.effort(), stage.maxTokens());
         try {
             AgentDefinitionDto base = definitions.get(AGENT);
             AgentDefinitionDto def = new AgentDefinitionDto(base.name(), cfg.model(), cfg.effort(), cfg.maxTokens(), base.tools(), base.budget(), base.verdictSchema(), base.systemPrompt(), base.toolsets());
+            JobCallService.checkCanceled();
             AgentResultDto r = runner.run(def, input(bp, material), new AgentRunnerService.RunOptions(ReviewToolService.tools(material), null, null, null, null).withToolsets(ReviewToolService.TOOLSETS));
             if (!r.decided()) return new Result(false, r.reason(), List.of(), 0, r.inputTokens(), r.outputTokens(), r.steps(), r.toolCalls(), r.millis(), r.runId(), cfg.model(), cfg.effort());
             List<Violation> kept = checked(r.verdict(), material, bp);
             return new Result(true, null, kept, r.verdict().path("violations").size() - kept.size(), r.inputTokens(), r.outputTokens(), r.steps(), r.toolCalls(), r.millis(), r.runId(), cfg.model(), cfg.effort());
+        } catch (com.pair.domain.taskgen.exception.JobCanceledException e) {
+            throw e;
         } catch (RuntimeException e) {
             log.warn("일관성 에이전트 실패: {}", e.toString());
             return new Result(false, "agent failed: " + e.getMessage(), List.of(), 0, 0, 0, 0, 0, 0, null, cfg.model(), cfg.effort());
         }
     }
 
+    /**
+     * 품질 게이트 결과. 에이전트가 확정한 모순이 있으면 실패(글 단계를 다시 쓴다. 시작 코드, 테스트 파일을 가리키면 시작 코드 단계).
+     * 위반이 없으면 통과. 판정하지 못했으면(오류, 예산 초과) 미확인: 글을 다시 쓰게 하지는 않지만 통과로 저장하지도 않는다
+     */
+    static GenCheckResultDto gateResult(Result r) {
+        String name = TaskPipelineService.CONSISTENCY_GATE;
+        if (!r.decided()) return GenCheckResultDto.unverified(name, "판정하지 못해 미확인으로 둠(" + r.reason() + ")");
+        if (r.violations().isEmpty()) return new GenCheckResultDto(name, true, "위반 없음");
+        boolean code = r.violations().stream().anyMatch(v -> v.location() != null && (v.location().contains("src/") || v.location().contains("test/")));
+        return new GenCheckResultDto(name, false, TaskReviewService.describe(r.violations())).withStages(code ? "CODE" : "WRITING");
+    }
+
     /** 첫 글: 파일 목록(경로, 크기)과 상황, 의도한 결함·판단 지점. 본문은 도구로 연다 */
     static String input(BlueprintDto bp, ReviewMaterialDto material) {
         StringBuilder sb = new StringBuilder("[Files] (path, size)\n").append(ReviewToolService.list(material)).append('\n');
         if (bp != null) sb.append('\n').append("[상황] ").append(bp.scenario()).append('\n').append(TaskReviewService.intended(bp));
-        sb.append("\nFind contradictions with the tools, then call submit_verdict.");
+        sb.append('\n').append(ConsistencyCandidateService.section(material));
+        sb.append("\nCheck the candidate pairs above first, then find contradictions with the tools, then call submit_verdict.");
         return sb.toString();
     }
 

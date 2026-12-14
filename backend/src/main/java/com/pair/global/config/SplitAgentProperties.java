@@ -14,7 +14,7 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
  */
 @ConfigurationProperties(prefix = "pair.scoring.split-agent")
 public record SplitAgentProperties(String mode, String modeDev, String modeBiz, String model, String effort, Integer maxOutputTokens, Integer maxSteps,
-        Integer maxToolCalls, Long maxTokens, Integer maxSeconds, Integer maxCasesPerAttempt, Boolean showVotes) {
+        Integer maxToolCalls, Long maxTokens, Integer maxSeconds, Integer maxCasesPerAttempt, Boolean showVotes, String alwaysChecksDev, String alwaysChecksBiz) {
 
     public static final String OFF = "off";
     public static final String SHADOW = "shadow";
@@ -32,7 +32,17 @@ public record SplitAgentProperties(String mode, String modeDev, String modeBiz, 
     /** 직군별 스위치 없이 만든다(mode 하나가 두 직군에 모두 적용) */
     public SplitAgentProperties(String mode, String model, String effort, Integer maxOutputTokens, Integer maxSteps, Integer maxToolCalls,
             Long maxTokens, Integer maxSeconds, Integer maxCasesPerAttempt, Boolean showVotes) {
-        this(mode, null, null, model, effort, maxOutputTokens, maxSteps, maxToolCalls, maxTokens, maxSeconds, maxCasesPerAttempt, showVotes);
+        this(mode, null, null, model, effort, maxOutputTokens, maxSteps, maxToolCalls, maxTokens, maxSeconds, maxCasesPerAttempt, showVotes, null, null);
+    }
+
+    /**
+     * 갈림 여부와 관계없이 항상 에이전트로 판정할 심판 체크 코드(쉼표로 구분, 기본은 비어 있음). 갈림은 회차마다 따로 정해져 같은 응시를 다시 채점하면
+     * 점수가 엇갈리므로(흔들림), 한 회차에서만 갈리는 일이 잦은 체크는 표가 일치해도 에이전트가 정하게 한다
+     */
+    public Set<String> alwaysChecks(boolean dev) {
+        String own = dev ? alwaysChecksDev : alwaysChecksBiz;
+        if (own == null || own.isBlank()) return Set.of();
+        return java.util.Arrays.stream(own.split(",")).map(String::strip).filter(s -> !s.isEmpty()).collect(java.util.stream.Collectors.toUnmodifiableSet());
     }
 
     /** 이 직군의 방식. 직군별 값(mode-dev, mode-biz)이 있으면 그것, 없으면 mode. 비었거나 모르는 값은 off(개발과 비개발은 따로 평가하고 따로 켠다) */
@@ -82,7 +92,7 @@ public record SplitAgentProperties(String mode, String modeDev, String modeBiz, 
 
     /** 응시 하나에서 조사할 갈린 항목의 상한. 넘는 항목은 가중 투표 결과를 쓴다 */
     public int maxCasesPerAttemptOr() {
-        return positive(maxCasesPerAttempt, 8);
+        return positive(maxCasesPerAttempt, 12);
     }
 
     /** 에이전트에게 4표(이유와 근거)를 단서로 보여 줄지. 기본은 숨김: 틀린 표에 끌리지 않고 기록만 보고 정하게 한다(단서를 주는 쪽은 따로 평가해 본 뒤에만 켠다) */

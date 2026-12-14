@@ -12,6 +12,16 @@ class GenCheckResultDtoTest {
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Test
+    @DisplayName("미확인은 다시 만들기 대상이 아니고 JSON 으로 쓰고 읽어도 같다")
+    void unverifiedRoundTrip() throws Exception {
+        var r = GenCheckResultDto.unverified("검사", "호출 실패");
+        assertThat(r.ok()).isFalse();
+        assertThat(r.needsRegeneration()).isFalse();
+        assertThat(r.unverified()).isTrue();
+        assertThat(mapper.readValue(mapper.writeValueAsString(r), GenCheckResultDto.class)).isEqualTo(r);
+    }
+
+    @Test
     @DisplayName("stages 가 있으면 JSON 으로 쓰고 읽어도 같다")
     void roundTrip() throws Exception {
         var r = new GenCheckResultDto("검사", false, "설명", GenCheckResultDto.WARN).withStages("WRITING", "CODE");

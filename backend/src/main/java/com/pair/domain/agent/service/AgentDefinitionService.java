@@ -31,7 +31,7 @@ import com.pair.domain.agent.exception.AgentDefinitionException;
  * maxOutputTokens: 4000       # 선택. 모델 호출 한 번의 출력 한도
  * tools: [read_transcript]    # 허용 도구 이름. 여기 없는 도구는 모델에게 보이지 않는다
  * toolsets: [record, calc]    # 선택. 실행 때 코드가 넘기는 도구 묶음(TOOLSETS). 넘긴 묶음이 여기 없으면 러너가 거부한다
- * budget: {maxSteps: 12, maxToolCalls: 30, maxTokens: 200000, maxSeconds: 180}   # 선택
+ * budget: {maxSteps: 12, maxToolCalls: 30, maxTokens: 200000, maxSeconds: 180, maxCostUsd: 0.5}   # 선택 (maxCostUsd 를 안 쓰면 비용은 따지지 않음)
  * verdictSchema: {type: object, ...}   # submit_verdict 입력 스키마(JSON Schema, 엄격)
  * ---
  * 시스템 글...
@@ -41,8 +41,8 @@ import com.pair.domain.agent.exception.AgentDefinitionException;
 @RequiredArgsConstructor
 public class AgentDefinitionService {
 
-    /** 도구 묶음 이름: material(자료 읽기), record(응시 기록), calc(계산), task(과제 읽기), practice(응시 흉내) */
-    public static final java.util.Set<String> TOOLSETS = java.util.Set.of("material", "record", "calc", "task", "practice");
+    /** 도구 묶음 이름: material(자료 읽기), record(응시 기록), calc(계산), task(과제 읽기), practice(응시 흉내), task-fix(과제 사본 읽고 고치기), report(리포트 근거 질문: 채점 결과와 과제 읽기) */
+    public static final java.util.Set<String> TOOLSETS = java.util.Set.of("material", "record", "calc", "task", "practice", "task-fix", "report");
 
     private final ObjectMapper json;
     private volatile Map<String, AgentDefinitionDto> all;
@@ -113,7 +113,7 @@ public class AgentDefinitionService {
         JsonNode b = h.path("budget");
         AgentBudgetDto d0 = AgentBudgetDto.DEFAULT;
         AgentBudgetDto budget = new AgentBudgetDto(b.path("maxSteps").asInt(d0.maxSteps()), b.path("maxToolCalls").asInt(d0.maxToolCalls()),
-                b.path("maxTokens").asLong(d0.maxTokens()), b.path("maxSeconds").asInt(d0.maxSeconds()));
+                b.path("maxTokens").asLong(d0.maxTokens()), b.path("maxSeconds").asInt(d0.maxSeconds()), b.path("maxCostUsd").asDouble(d0.maxCostUsd()));
         String effort = h.path("effort").asText("");
         return new AgentDefinitionDto(name, model, effort.isBlank() ? null : effort, h.path("maxOutputTokens").asInt(4000), tools, budget, schema, body, toolsets);
     }

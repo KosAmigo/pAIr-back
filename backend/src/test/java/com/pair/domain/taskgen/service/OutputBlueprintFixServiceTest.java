@@ -79,6 +79,19 @@ class OutputBlueprintFixServiceTest {
     }
 
     @Test
+    void 차례_이름_ID_를_바꿀_때_숫자_바로_뒤의_낱말은_건드리지_않는다_20차_meal() {
+        var facts = new ArrayList<>(RAW.facts());
+        facts.add(new BlueprintDto.Fact("공급처가 3건, 공급처나 5건을 냈고 할인율 입력 예시는 10공급처가 아니라 정수이다.", "docs/memo.md"));
+        var raw = new DevOutputBlueprintDto(RAW.title(), RAW.summary(), RAW.code(), RAW.category(), RAW.competencies(), RAW.scenario(), RAW.api(), facts,
+                RAW.flaws(), RAW.judgments(), RAW.trapKeywords(), RAW.commandList(), RAW.plans(), RAW.neededFiles(), RAW.fillers());
+        List<String> notes = new ArrayList<>();
+        var out = OutputBlueprintFixService.renamedSequencedIds(raw, notes);
+        String text = out.facts().getLast().text();
+        assertThat(text).contains("R-1001 3건").contains("10공급처가").doesNotContain("10R-");
+        assertThat(notes).anyMatch(n -> n.contains("번호 꼴 ID"));
+    }
+
+    @Test
     void 종류를_알_수_없는_이름은_그대로_두어_검사가_잡게_한다() {
         List<CasePlan> plans = new ArrayList<>(RAW.plans());
         plans.set(0, new CasePlan("example_1", plans.getFirst().situation(), plans.getFirst().expected(), "", false));

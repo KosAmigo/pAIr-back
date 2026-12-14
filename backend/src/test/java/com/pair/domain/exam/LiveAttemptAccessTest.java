@@ -163,7 +163,7 @@ class LiveAttemptAccessTest extends BearerIntegrationTest {
         Set<String> live = Set.of("", "/file", "/language", "/build", "/run", "/diagnostics", "/complete", "/definition", "/chat", "/chat/stream",
                 "/attachments/{}", "/edits", "/questions", "/questions/{}/answer", "/materials", "/materials/file", "/materials/pages",
                 "/submit", "/followups", "/summary");
-        Set<String> blocked = Set.of("/active", "/checkpoints", "/tree", "/compare", "/compare/files", "/rescore", "/report", "/stars", "/rating");
+        Set<String> blocked = Set.of("/active", "/checkpoints", "/tree", "/compare", "/compare/files", "/rescore", "/report", "/report/ask", "/stars", "/rating");
         Set<String> known = new java.util.TreeSet<>(live);
         known.addAll(blocked);
         Set<String> found = new java.util.TreeSet<>();

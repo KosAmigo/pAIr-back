@@ -62,8 +62,12 @@ public class VisionEventService {
             Map.entry(ProctorEvent.Type.TABLET, PHONE), Map.entry(ProctorEvent.Type.NOTE, PHONE),
             Map.entry(ProctorEvent.Type.SMARTWATCH, PHONE));
 
-    /** 저장 결과: created 가 true 면 201, 아니면 200 */
-    public record Outcome(boolean created, VisionEventResponse body) {}
+    /** 저장 결과: created 가 true 면 201, 아니면 200. notice 는 커밋 뒤 응시자 화면에 알릴 사건 단계(없으면 null) */
+    public record Outcome(boolean created, VisionEventResponse body, IncidentNotice notice) {}
+
+    /** 응시자 감독 패널에 보낼 사건 단계 (open·update·close). 기록 전 예고는 추론 서버가 알리지 않아 없다 */
+    public record IncidentNotice(long participantId, String clientId, String phase, ProctorEvent.Type type, ProctorEvent.Source source,
+            long startedAtMs, int durationMs) {}
 
     private final ExamParticipantRepository participants;
     private final ProctorEventRepository events;
@@ -72,9 +76,11 @@ public class VisionEventService {
     private final ObjectMapper json;
     private final Clock clock;
     private final TransactionTemplate tx;
+    private final VisionRelayService relay;
 
     public VisionEventService(ExamParticipantRepository participants, ProctorEventRepository events, ParticipantProgressService progress,
-            VisionSessionService vision, ObjectMapper json, Clock clock, PlatformTransactionManager txManager) {
+            VisionSessionService vision, ObjectMapper json, Clock clock, PlatformTransactionManager txManager, VisionRelayService relay) {
+        this.relay = relay;
         this.participants = participants;
         this.events = events;
         this.progress = progress;
@@ -86,11 +92,14 @@ public class VisionEventService {
 
     public Outcome receive(VisionEventRequest req) {
         Parsed parsed = validate(req);
+        Outcome out;
         try {
-            return tx.execute(status -> store(req, parsed));
+            out = tx.execute(status -> store(req, parsed));
         } catch (DataIntegrityViolationException raced) {
-            return tx.execute(status -> store(req, parsed)); // 같은 clientId 가 동시에 들어왔다: 먼저 저장된 것을 찾는다
+            out = tx.execute(status -> store(req, parsed)); // 같은 clientId 가 동시에 들어왔다: 먼저 저장된 것을 찾는다
         }
+        if (out != null && out.notice() != null) relay.notifyIncident(out.notice()); // 커밋된 사건만 알린다
+        return out;
     }
 
     private Outcome store(VisionEventRequest req, Parsed parsed) {
@@ -115,7 +124,9 @@ public class VisionEventService {
             if (Boolean.TRUE.equals(req.finalState()) && parsed.points()) {
                 e.replaceDetail(EventFaceService.withPointsFrom(json, e.getDetail(), parsed.detailNode()));
             }
-            return new Outcome(false, new VisionEventResponse(e.getId(), true, longer));
+            boolean last = Boolean.TRUE.equals(req.finalState());
+            IncidentNotice notice = last || longer ? notice(p, e, req.clientId(), last ? "close" : "update") : null;
+            return new Outcome(false, new VisionEventResponse(e.getId(), true, longer), notice);
         }
         long startedMs = req.startedAtMs();
         if (startedMs < examStarted.toEpochMilli() || startedMs > now.toEpochMilli() + FUTURE_SKEW_MS) {
@@ -128,7 +139,13 @@ public class VisionEventService {
                 parsed.confidence(), parsed.detail(), now);
         e.assignClientId(req.clientId());
         events.saveAndFlush(e); // 같은 clientId 가 동시에 들어왔다면 여기서 유니크 위반으로 드러난다
-        return new Outcome(true, new VisionEventResponse(e.getId(), false, null));
+        // 열림과 닫힘이 합쳐져 마무리로 처음 온 사건은 끝난 사건으로 알린다
+        return new Outcome(true, new VisionEventResponse(e.getId(), false, null),
+                notice(p, e, req.clientId(), Boolean.TRUE.equals(req.finalState()) ? "close" : "open"));
+    }
+
+    private static IncidentNotice notice(ExamParticipant p, ProctorEvent e, String clientId, String phase) {
+        return new IncidentNotice(p.getId(), clientId, phase, e.getType(), e.getSource(), e.getStartedAt().toEpochMilli(), e.getDurationMs());
     }
 
     /** 필드 모양 검사. 틀리면 400 INVALID_EVENT (추론 서버는 재시도하지 않고 버린다) */

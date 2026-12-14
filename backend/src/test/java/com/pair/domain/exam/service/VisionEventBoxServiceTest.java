@@ -39,13 +39,15 @@ class VisionEventBoxServiceTest {
     VisionSessionService vision = mock(VisionSessionService.class);
     ExamParticipant participant = mock(ExamParticipant.class);
     ExamSession session = mock(ExamSession.class);
+    VisionRelayService relay = mock(VisionRelayService.class);
     VisionEventService service;
     ProctorEvent saved;
 
     @BeforeEach
     void setUp() {
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-        service = new VisionEventService(participants, events, progress, vision, json, clock, mock(PlatformTransactionManager.class));
+        service = new VisionEventService(participants, events, progress, vision, json, clock, mock(PlatformTransactionManager.class),
+                relay);
         when(participants.findByVisionKey(KEY)).thenReturn(Optional.of(participant));
         when(participant.getId()).thenReturn(7L);
         when(participant.getSession()).thenReturn(session);
@@ -101,5 +103,19 @@ class VisionEventBoxServiceTest {
         service.receive(request("{\"label\":\"tablet\",\"boxes\":[" + box(1000) + "]}", false, 3000));
         service.receive(request("{\"label\":\"tablet\"}", true, 9000));
         assertThat(EventBoxService.read(json, saved.getDetail())).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("응시자 화면에 같은 사건을 열림 → 늘어남 → 닫힘으로 알리고, 길이가 그대로인 재전송은 알리지 않는다")
+    void notifiesIncidentPhases() throws Exception {
+        service.receive(request("{\"label\":\"tablet\"}", false, 3000));
+        service.receive(request("{\"label\":\"tablet\"}", false, 3000));
+        service.receive(request("{\"label\":\"tablet\"}", false, 5000));
+        service.receive(request("{\"label\":\"tablet\"}", true, 9000));
+        org.mockito.ArgumentCaptor<VisionEventService.IncidentNotice> sent = org.mockito.ArgumentCaptor.forClass(VisionEventService.IncidentNotice.class);
+        org.mockito.Mockito.verify(relay, org.mockito.Mockito.times(3)).notifyIncident(sent.capture());
+        assertThat(sent.getAllValues()).extracting(VisionEventService.IncidentNotice::phase).containsExactly("open", "update", "close");
+        assertThat(sent.getAllValues()).extracting(VisionEventService.IncidentNotice::durationMs).containsExactly(3000, 5000, 9000);
+        assertThat(sent.getAllValues()).extracting(VisionEventService.IncidentNotice::clientId).containsOnly(CLIENT_ID);
     }
 }

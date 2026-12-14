@@ -92,6 +92,27 @@ class SplitJudgeAgentServiceTest {
     }
 
     @Test
+    @DisplayName("루프 도중 작업이 취소되면 실패 결과로 바꾸지 않고 취소 예외가 그대로 나간다")
+    void cancelIsRethrownNotSwallowed() {
+        script.add(tool("1", "no_such_tool", "{}"));
+        script.add(tool("2", "submit_verdict", "{}"));
+        var checks = new java.util.concurrent.atomic.AtomicInteger();
+        var job = new com.pair.domain.taskgen.service.JobCallService("job-1", null, JSON);
+        job.canceledWhen(() -> checks.incrementAndGet() >= 2);
+        SplitCaseDto c = caseOf(check("K1", 6));
+
+        job.bind();
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service("agent", null, null).investigate(c, material()))
+                    .isInstanceOf(com.pair.domain.taskgen.exception.JobCanceledException.class);
+        } finally {
+            com.pair.domain.taskgen.service.JobCallService.unbind();
+        }
+
+        assertThat(script).as("취소 뒤에는 다음 모델 호출을 보내지 않는다").hasSize(1);
+    }
+
+    @Test
     @DisplayName("입력에 체크의 판정 기준 설명(judgeHint)이 일반 판정과 같은 형태로 들어간다")
     void inputCarriesJudgeHint() {
         SplitCaseDto c = caseOf(check("K1", 6));
@@ -177,11 +198,11 @@ class SplitJudgeAgentServiceTest {
         assertThat(new SplitAgentProperties("bogus", null, null, null, null, null, null, null, null, null).modeOrOff(true)).isEqualTo("off");
         assertThat(new SplitAgentProperties(null, null, null, null, null, null, null, null, null, null).enabled(false)).isFalse();
         // 직군별 값이 있으면 그것, 없으면 mode
-        var perTrack = new SplitAgentProperties("shadow", "agent", "", null, null, null, null, null, null, null, null, null);
+        var perTrack = new SplitAgentProperties("shadow", "agent", "", null, null, null, null, null, null, null, null, null, null, null);
         assertThat(perTrack.modeOrOff(true)).isEqualTo("agent");
         assertThat(perTrack.modeOrOff(false)).isEqualTo("shadow");
-        assertThat(new SplitAgentProperties("off", null, "agent", null, null, null, null, null, null, null, null, null).enabled(true)).isFalse();
-        assertThat(new SplitAgentProperties("off", null, "agent", null, null, null, null, null, null, null, null, null).enabled(false)).isTrue();
+        assertThat(new SplitAgentProperties("off", null, "agent", null, null, null, null, null, null, null, null, null, null, null).enabled(true)).isFalse();
+        assertThat(new SplitAgentProperties("off", null, "agent", null, null, null, null, null, null, null, null, null, null, null).enabled(false)).isTrue();
     }
 
     @Test
@@ -237,6 +258,21 @@ class SplitJudgeAgentServiceTest {
     }
 
     @Test
+    @DisplayName("항상 에이전트 목록의 심판 체크는 표가 일치해도 넘기고, 목록 밖이거나 건너뜀이면 안 넘긴다. 기본은 갈린 체크만")
+    void alwaysChecks() {
+        var dev = new SplitAgentProperties("agent", null, null, "claude-sonnet-5-5", "medium", null, null, null, null, null, null, null, "A1", "F3, J1");
+        SplitReviewService review = new SplitReviewService(service("agent", null, null), dev);
+        CheckOutcome agreed = new CheckOutcome("J1", "라벨", "JUDGE", 6, 0, "AWARDED", List.of(), "일치", List.of());
+        assertThat(review.isCandidate(agreed, false)).isTrue();
+        assertThat(review.isCandidate(agreed, true)).isFalse();
+        assertThat(review.isCandidate(new CheckOutcome("J1", "라벨", "JUDGE", 6, 6, "SKIPPED", List.of(), "", List.of()), false)).isFalse();
+        assertThat(review.isCandidate(new CheckOutcome("J1", "라벨", "AUTO", 6, 0, "PASSED", List.of(), "", List.of()), false)).isFalse();
+        assertThat(review.isCandidate(new CheckOutcome("K1", "라벨", "JUDGE", 6, 0, "AWARDED", List.of(), "", List.of()), false)).isFalse();
+        assertThat(review.isCandidate(split(check("K1", 6)), false)).isTrue();
+        assertThat(new SplitAgentProperties("agent", null, null, null, null, null, null, null, null, null).alwaysChecks(false)).isEmpty();
+    }
+
+    @Test
     @DisplayName("응시당 상한을 넘는 갈린 항목은 에이전트를 부르지 않고 기존 결과를 쓴다")
     void caseCap() {
         Check a = check("K1", 6);
@@ -249,5 +285,20 @@ class SplitJudgeAgentServiceTest {
         assertThat(out.get("K1").log()).containsEntry("adopted", true);
         assertThat(out.get("K2").outcome()).isSameAs(baseB);
         assertThat((String) out.get("K2").log().get("undecided")).contains("case cap");
+    }
+
+    @Test
+    @DisplayName("상한을 넘으면 항상 보내는 체크가 먼저 조사되고, 기본 상한은 12")
+    void alwaysChecksFirstUnderCap() {
+        Check a = check("K2", 4);
+        Check b = check("K1", 6);
+        SplitAgentProperties p = new SplitAgentProperties("agent", null, null, "claude-sonnet-5-5", "medium", null, null, null, null, null, 1, null, "K1", null);
+        SplitReviewService review = new SplitReviewService(service("agent", null, null), p);
+        script.add(tool("c1", "submit_verdict", "{\"shown\":false,\"reason\":\"없음\",\"evidence\":[]}"));
+        CheckOutcome baseA = split(a);
+        var out = review.review("a1", List.of(new SplitReviewService.Candidate(a, baseA, "# 과제"), new SplitReviewService.Candidate(b, split(b), "# 과제")), material());
+        assertThat(out.get("K1").log()).containsEntry("adopted", true);
+        assertThat(out.get("K2").outcome()).isSameAs(baseA);
+        assertThat(new SplitAgentProperties("agent", null, null, null, null, null, null, null, null, null).maxCasesPerAttemptOr()).isEqualTo(12);
     }
 }

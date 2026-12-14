@@ -1,7 +1,6 @@
 package com.pair.domain.taskgen.service;
 
 import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -291,11 +290,7 @@ public final class CompanyRosterService {
         if (s == null) return null;
         Matcher m = Pattern.compile("\\d{4}-\\d{2}-\\d{2}").matcher(s);
         if (!m.find()) return null;
-        try {
-            return LocalDate.parse(m.group());
-        } catch (DateTimeParseException e) {
-            return null;
-        }
+        return DateParseService.iso(m.group()).orElse(null);
     }
 
     private static String md(LocalDate d) {

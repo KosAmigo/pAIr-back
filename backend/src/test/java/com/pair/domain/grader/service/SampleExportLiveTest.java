@@ -21,6 +21,7 @@ import com.pair.domain.attempt.repository.AttemptStateRepository;
 /**
  * 팀 RDS 의 실제 응시 하나를 채점 툴 샘플 폴더(grader/samples/{샘플 ID}/)로 복사한다. RDS 는 읽기만 한다.
  * PAIR_SAMPLE_EXPORT=응시ID:샘플ID (예: 141:att-261130-141-postal) 일 때만 돈다. 키·DB 비밀번호는 application-secret.yml 에서 읽는다.
+ * 원격 DB 에 붙는 유일한 테스트라 테스트의 운영 DB 가드(TestDatabaseGuardConfig)를 PAIR_TEST_ALLOW_REMOTE_DB=true 로 열어야 돈다.
  * 사람 정답(expected.json)과 목록(index.json)은 사람이 직접 고친다.
  */
 @SpringBootTest(properties = {"spring.main.lazy-initialization=true", "pair.scoring.recovery-enabled=false"})

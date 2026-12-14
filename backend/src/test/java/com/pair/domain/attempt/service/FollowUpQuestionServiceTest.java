@@ -98,6 +98,21 @@ class FollowUpQuestionServiceTest {
     }
 
     @Test
+    void 트랜잭션_안에서_부르면_커밋_뒤에야_생성을_시작한다() throws Exception {
+        when(store.load("1")).thenReturn(followUpState(Instant.now()));
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        try {
+            service(8000).startAsync("1");
+            Thread.sleep(300);
+            verify(store, never()).load("1"); // 아직 커밋 전: 생성 스레드가 옛 상태를 읽으면 안 된다
+            for (var s : org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()) s.afterCommit();
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+        }
+        verify(store, org.mockito.Mockito.timeout(3000).atLeastOnce()).load("1");
+    }
+
+    @Test
     void 생성에_성공하면_결정과_확인은_대화에서_뽑고_한계는_고정_질문이다() {
         when(store.turns("1")).thenReturn(turns(3));
         modelReturns(draft(
@@ -195,14 +210,30 @@ class FollowUpQuestionServiceTest {
         when(store.load("1")).thenReturn(waiting);
         FollowUpQuestionService svc = service(50);
 
-        AttemptStateDto after = svc.ensureQuestions(waiting);
+        var result = svc.ensureQuestions(waiting);
+        AttemptStateDto after = result.attempt();
 
+        assertThat(result.generating()).isFalse();
         assertThat(attempt.getFollowupQuestions()).contains("고정 확인 질문");
         assertThat(attempt.getFollowupMeta()).contains("\"generated\":false");
         assertThat(after).isNotNull();
         // 이미 채워졌으니 늦게 끝난 생성은 아무것도 바꾸지 못한다
         assertThat(svc.fill(1L, new FollowUpQuestionService.Built(List.of("늦은 질문"), List.of(), "m", 1, 1))).isFalse();
         assertThat(attempt.getFollowupQuestions()).doesNotContain("늦은 질문");
+    }
+
+    @Test
+    void 제한_시간_안에_질문이_없으면_기다리지_않고_만드는_중으로_바로_돌려준다() {
+        AttemptStateDto waiting = followUpState(Instant.now());
+        FollowUpQuestionService svc = service(8000);
+
+        long start = System.nanoTime();
+        var result = svc.ensureQuestions(waiting);
+
+        assertThat(result.generating()).isTrue();
+        assertThat(result.attempt()).isSameAs(waiting);
+        assertThat(java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)).isLessThan(200);
+        verify(records, never()).findForFollowUps(any());
     }
 
     @Test
@@ -213,8 +244,9 @@ class FollowUpQuestionServiceTest {
         AttemptStateDto solving = new AttemptStateDto("1", "t1", "p", "m", Instant.now(), null, null, null,
                 AttemptStateDto.Status.SOLVING, List.of(), null, null);
 
-        assertThat(svc.ensureQuestions(withQuestions)).isSameAs(withQuestions);
-        assertThat(svc.ensureQuestions(solving)).isSameAs(solving);
+        assertThat(svc.ensureQuestions(withQuestions).attempt()).isSameAs(withQuestions);
+        assertThat(svc.ensureQuestions(withQuestions).generating()).isFalse();
+        assertThat(svc.ensureQuestions(solving).attempt()).isSameAs(solving);
         verify(records, never()).findForFollowUps(any());
     }
 
